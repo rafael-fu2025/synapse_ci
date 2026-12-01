@@ -20,6 +20,7 @@ const sources = Object.fromEntries(['ai-settings', 'csrf', 'auth-session', 'load
   [`/assets/js/${name}.js`, fs.readFileSync(path.join(root, `public/assets/js/${name}.js`), 'utf8')]));
 sources['/assets/js/toast.js'] = fs.readFileSync(path.join(root, 'public/assets/js/toast.js'), 'utf8');
 sources['/assets/vendor/bootstrap/js/bootstrap.bundle.min.js'] = fs.readFileSync(path.join(root, 'public/assets/vendor/bootstrap/js/bootstrap.bundle.min.js'), 'utf8');
+sources['/assets/css/pages/ai-settings.css'] = fs.readFileSync(path.join(root, 'public/assets/css/pages/ai-settings.css'), 'utf8');
 const fixtures = new Map();
 let browser;
 
@@ -103,6 +104,7 @@ async function open(t, settings = {}, access = { ready: true, grants: [] }) {
         return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><html><head>
           <meta charset="utf-8"><meta name="csrf-name" content="csrf_fixture"><meta name="csrf-token" content="initial-token">
           <meta name="csrf-header" content="X-CSRF-TOKEN"><meta name="synapse-login-url" content="/auth/login">
+          <link rel="stylesheet" href="/assets/css/pages/ai-settings.css">
           <script src="/assets/vendor/bootstrap/js/bootstrap.bundle.min.js"></script>
           <script src="/assets/js/loading.js"></script>
           <script src="/assets/js/toast.js"></script>
@@ -111,7 +113,7 @@ async function open(t, settings = {}, access = { ready: true, grants: [] }) {
       }
       if (url.pathname === '/auth/login') return route.fulfill({ contentType: 'text/html', body: '<h1>Synthetic login</h1>' });
     } else if (sources[url.pathname] && request.method() === 'GET') {
-      return route.fulfill({ contentType: 'text/javascript', body: sources[url.pathname] });
+      return route.fulfill({ contentType: url.pathname.endsWith('.css') ? 'text/css' : 'text/javascript', body: sources[url.pathname] });
     } else if (/^\/admin\/ai\/(?:status|save|test|enable|disable|access)$/.test(url.pathname)) {
       const entry = { path: url.pathname, method: request.method(), url: request.url(), headers: request.headers(), body: request.postData() };
       h.requests.push(entry);
@@ -645,6 +647,7 @@ test('authoritative baselines synchronize shared navigation while real provider 
   h.respond = () => ok(saved({ model: 'saved/model', connection_tested: false, version: nextVersion }));
   await submit(h, 'save');
   assert.equal(await h.page.evaluate(() => window.SynapseNavigation.hasUnsavedChanges()), false, 'Save applies a clean authoritative baseline');
+  h.respond = () => ok(saved({ model: 'saved/model', connection_tested: true, version: nextVersion }));
   await submit(h, 'test');
   assert.equal(await h.page.evaluate(() => window.SynapseNavigation.hasUnsavedChanges()), false, 'Test reconciliation stays clean');
 
@@ -683,7 +686,7 @@ test('dirty settings disable Test and Enable, including synthetic submits, until
 test('Enable requires confirmation, then server response switches to Pause without replaying provider settings', { timeout: 20000 }, async t => {
   const h = await open(t, saved({ connection_tested: true }));
   await h.page.locator('[data-ai-enable-open]').click();
-  await form(h, 'enable').locator('button').click();
+  await h.page.locator('[data-ai-settings-enable]').click();
   assert.deepEqual(h.requests, []);
   await h.page.locator('#ai-confirm-analytics').check();
   h.respond = () => ok(saved({ connection_tested: true, enabled: true }));

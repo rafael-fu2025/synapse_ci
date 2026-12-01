@@ -681,7 +681,10 @@
 }
 
 .ai-settings-page .ai-url-target {
+  display: block;
+  flex: 1 1 auto;
   min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1618,6 +1621,17 @@ html body .ai-settings-page .ai-settings-model-launch button[data-ai-model-drawe
 
   .ai-settings-page .ai-consent-boundary-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ai-settings-page .ai-url-preview {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+
+  .ai-settings-page .ai-url-target {
+    flex: 1 1 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .ai-settings-page .ai-access-matrix thead {
