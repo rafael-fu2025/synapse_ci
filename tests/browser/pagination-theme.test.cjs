@@ -30,6 +30,7 @@ const assets = new Set([
   '/assets/css/pages/portal-surveys.css', '/assets/css/pages/portal-referrals.css',
   '/assets/css/pages/portal-announcements.css', '/assets/css/pages/portal-appointments.css',
   '/assets/css/pages/portal-visits.css', '/assets/css/pages/admin-workspace.css',
+  '/assets/css/pages/ai-settings.css',
   '/assets/css/pages/ai-insights.css', '/assets/css/pages/referrals-workspace.css',
   '/assets/css/pages/clinic-reports.css', '/assets/css/pages/clinic-isolation.css',
   '/assets/css/pages/clinic-inventory.css', '/assets/css/pages/appointments-workspace.css',

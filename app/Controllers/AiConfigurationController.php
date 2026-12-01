@@ -225,7 +225,20 @@ class AiConfigurationController extends BaseController
     protected function probe(Profile $profile, int $tenantId): array { return (new SyntheticProbe($profile))->execute($tenantId); }
     protected function verifyCsrf() { return (new WebCsrfFilter())->before($this->request); }
     protected function releaseSession(): void { session()->close(); }
-    protected function renderStatus(array $status): string { return view('admin/ai', ['title' => 'AI Settings', 'status' => $status, 'settings' => $status['settings'], 'access' => $status['access'], 'catalog' => $status['catalog']]); }
+    protected function renderStatus(array $status): string
+    {
+        return view('admin/ai', [
+            'title' => 'AI Settings',
+            'breadcrumbs' => [
+                ['label' => 'Administration', 'url' => site_url('admin')],
+                ['label' => 'AI Settings', 'url' => ''],
+            ],
+            'status' => $status,
+            'settings' => $status['settings'],
+            'access' => $status['access'],
+            'catalog' => $status['catalog'],
+        ]);
+    }
 
     private function mutation(string $permission, callable $action)
     {

@@ -222,18 +222,19 @@ test('anchored three-step flow and setup summary reconcile after each authoritat
   const steps = h.page.locator('[data-ai-step-link]');
   assert.equal(await steps.count(), 3);
   assert.deepEqual(await steps.evaluateAll(nodes => nodes.map(node => ({ text: node.querySelector('strong').textContent, href: node.getAttribute('href') }))), [
-    { text: 'Connection', href: '#ai-section-connection' },
-    { text: 'Access', href: '#ai-section-access' },
-    { text: 'Activate', href: '#ai-section-activation' },
+    { text: 'Save connection', href: '#ai-endpoint' },
+    { text: 'Verify connection', href: '#ai-section-activation' },
+    { text: 'Activate analytics', href: '#ai-section-activation' },
   ]);
-  assert.equal(await h.page.locator('[data-ai-progress-item]').count(), 8);
+  assert.equal(await h.page.locator('[data-ai-progress-item]').count(), 6);
   assert.equal(await h.page.locator('[data-ai-progress-endpoint]').textContent(), 'https://gateway.example.test/team/v1');
   assert.equal(await h.page.locator('[data-ai-progress-model]').textContent(), 'org/synthetic-model');
   assert.equal(await h.page.locator('[data-ai-progress-key]').textContent(), 'Saved securely');
   assert.equal(await h.page.locator('[data-ai-progress-grants]').textContent(), '0 active');
-  assert.equal(await h.page.locator('[data-ai-progress-step="access"]').getAttribute('aria-current'), 'step');
+  assert.equal(await h.page.locator('[data-ai-progress-step="verify"]').getAttribute('aria-current'), 'step');
   assert.deepEqual(h.requests, [], 'SSR summary must not trigger an initial status GET');
 
+  await h.page.locator('[data-ai-tab="access"]').click();
   const access = form(h, 'access').filter({ has: h.page.locator('[name="role"][value="clinic_staff"]') })
     .filter({ has: h.page.locator('[name="permission"][value="ai.insights.read"]') });
   h.respond = () => json({ success: true, access: { ready: true, grants: [
@@ -242,18 +243,19 @@ test('anchored three-step flow and setup summary reconcile after each authoritat
   await access.locator('button').click();
   await idle(h);
   assert.equal(await h.page.locator('[data-ai-progress-grants]').textContent(), '1 active');
-  assert.equal(await h.page.locator('[data-ai-progress-step="activate"]').getAttribute('aria-current'), 'step');
+  assert.equal(await h.page.locator('[data-ai-progress-step="verify"]').getAttribute('aria-current'), 'step');
 
   h.respond = () => ok(saved({ version: nextVersion, connection_tested: true }));
   await submit(h, 'test');
-  assert.equal(await h.page.locator('[data-ai-progress-test]').textContent(), 'Passed');
-  assert.equal(await h.page.locator('[data-ai-progress-analytics]').textContent(), 'Paused');
+  assert.equal(await h.page.locator('[data-ai-progress-step="verify"]').getAttribute('data-state'), 'complete');
+  assert.equal(await h.page.locator('[data-ai-progress-step="activate"]').getAttribute('aria-current'), 'step');
   assert.equal(await h.page.locator('[data-ai-progress-grants]').textContent(), '1 active', 'Settings-only responses preserve reconciled access');
 
+  await h.page.locator('[data-ai-enable-open]').click();
   await h.page.locator('#ai-confirm-analytics').check();
   h.respond = () => ok(saved({ version: nextVersion, connection_tested: true, enabled: true }));
   await submit(h, 'enable');
-  assert.equal(await h.page.locator('[data-ai-progress-analytics]').textContent(), 'Enabled');
+  assert.equal(await h.page.locator('[data-ai-progress-step="activate"]').getAttribute('data-state'), 'complete');
   assert.match(await h.page.locator('[data-ai-settings-state]').textContent(), /enabled/);
 });
 
@@ -331,6 +333,7 @@ test('drawer returns focus after Escape and close without implicit model fetch',
 test('permission rows expose labels, state, source reason, and unsafe grant revocation', { timeout: 20000 }, async t => {
   const grant = { unit: 'guidance', role: 'counsellor', permission: 'ai.insights.generate' };
   const h = await open(t, saved(), { ready: true, grants: [grant] });
+  await h.page.locator('[data-ai-tab="access"]').click();
   const formLocator = form(h, 'access').filter({ has: h.page.locator('[name="role"][value="counsellor"]') })
     .filter({ has: h.page.locator('[name="permission"][value="ai.insights.generate"]') });
   const row = formLocator.locator('xpath=ancestor::*[@data-ai-permission-row]');
@@ -373,6 +376,7 @@ test('initial persisted grant survives initialization without a status fetch', {
 test('persisted counsellor Generate grant stays revocable while a new unsafe grant stays blocked', { timeout: 20000 }, async t => {
   const grant = { unit: 'guidance', role: 'counsellor', permission: 'ai.insights.generate' };
   const h = await open(t, saved(), { ready: true, grants: [grant] });
+  await h.page.locator('[data-ai-tab="access"]').click();
   const access = form(h, 'access').filter({ has: h.page.locator('[name="role"][value="counsellor"]') })
     .filter({ has: h.page.locator('[name="permission"][value="ai.insights.generate"]') });
   assert.equal(await access.locator('[name="operation"]').inputValue(), 'revoke');
@@ -464,6 +468,7 @@ test('approved department checkboxes post explicit selection and apply the saved
 test('department matrix grants and revokes scoped permissions without saving dirty provider fields', { timeout: 20000 }, async t => {
   const h = await open(t);
   await fill(h);
+  await h.page.locator('[data-ai-tab="access"]').click();
   const access = h.page.locator('[data-ai-settings-form="access"]').filter({ has: h.page.locator('[name="role"][value="counsellor"]') })
     .filter({ has: h.page.locator('[name="permission"][value="ai.insights.read"]') });
   assert.equal(await access.count(), 1);
@@ -497,6 +502,7 @@ test('department matrix grants and revokes scoped permissions without saving dir
 
 test('missing access schema disables only grant controls and explicit status reload recovers them', { timeout: 20000 }, async t => {
   const h = await open(t, { approved_units: [] }, { ready: false, grants: [] });
+  await h.page.locator('[data-ai-tab="access"]').click();
   const buttons = h.page.locator('[data-ai-settings-form="access"] button');
   assert.equal(await buttons.count(), 40);
   assert.equal(await buttons.first().isDisabled(), true);
@@ -512,6 +518,7 @@ test('missing access schema disables only grant controls and explicit status rel
 
 test('access writes reject cross-origin actions and never retry an uncertain mutation', { timeout: 20000 }, async t => {
   const h = await open(t);
+  await h.page.locator('[data-ai-tab="access"]').click();
   const access = form(h, 'access').first();
   await access.evaluate(item => { item.action = 'https://untrusted.example/admin/ai/access'; });
   await access.locator('button').click();
@@ -641,8 +648,11 @@ test('authoritative baselines synchronize shared navigation while real provider 
   await submit(h, 'test');
   assert.equal(await h.page.evaluate(() => window.SynapseNavigation.hasUnsavedChanges()), false, 'Test reconciliation stays clean');
 
+  await h.page.locator('[data-ai-enable-open]').click();
   await h.page.locator('#ai-confirm-analytics').check();
   assert.equal(await h.page.evaluate(() => window.SynapseNavigation.hasUnsavedChanges()), false, 'Command-only confirmation does not dirty provider settings');
+  await h.page.locator('[data-ai-consent-close]').first().click();
+  await h.page.locator('[data-ai-tab="access"]').click();
   const access = form(h, 'access').first();
   access.locator('button').click();
   await until(() => h.posts().length >= 3, 'Access command');
@@ -652,10 +662,12 @@ test('authoritative baselines synchronize shared navigation while real provider 
 test('dirty settings disable Test and Enable, including synthetic submits, until Save completes', { timeout: 20000 }, async t => {
   const h = await open(t, saved({ connection_tested: true }));
   assert.equal(await h.page.locator('[data-ai-settings-enable]').isDisabled(), false);
+  assert.equal(await h.page.locator('[data-ai-enable-open]').isDisabled(), false);
   await h.page.locator('#ai-model').fill('unsaved-model');
   assert.equal(await h.page.locator('[data-ai-settings-test]').isDisabled(), true);
   assert.equal(await h.page.locator('[data-ai-settings-enable]').isDisabled(), true);
-  await h.page.locator('#ai-confirm-analytics').check();
+  assert.equal(await h.page.locator('[data-ai-enable-open]').isDisabled(), true);
+  await h.page.locator('#ai-confirm-analytics').evaluate(el => { el.checked = true; });
   await h.page.evaluate(() => {
     for (const action of ['test', 'enable']) document.querySelector(`[data-ai-settings-form="${action}"]`)
       .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
@@ -670,19 +682,20 @@ test('dirty settings disable Test and Enable, including synthetic submits, until
 
 test('Enable requires confirmation, then server response switches to Pause without replaying provider settings', { timeout: 20000 }, async t => {
   const h = await open(t, saved({ connection_tested: true }));
+  await h.page.locator('[data-ai-enable-open]').click();
   await form(h, 'enable').locator('button').click();
   assert.deepEqual(h.requests, []);
   await h.page.locator('#ai-confirm-analytics').check();
   h.respond = () => ok(saved({ connection_tested: true, enabled: true }));
   await submit(h, 'enable');
   assert.deepEqual(Object.fromEntries(new URLSearchParams(h.posts()[0].body)), { csrf_fixture: 'initial-token', version, confirm_analytics: '1' });
-  assert.equal(await form(h, 'enable').isHidden(), true);
+  assert.equal(await h.page.locator('[data-ai-enable-open]').isHidden(), true);
   assert.equal(await form(h, 'disable').isVisible(), true);
   h.respond = () => ok(saved({ connection_tested: true }));
   await submit(h, 'disable');
   assert.deepEqual(Object.fromEntries(new URLSearchParams(h.posts()[1].body)), { csrf_fixture: 'fresh-token', version });
   assert.equal(await form(h, 'disable').isHidden(), true);
-  assert.equal(await form(h, 'enable').isVisible(), true);
+  assert.equal(await h.page.locator('[data-ai-enable-open]').isVisible(), true);
   await samePage(h);
   await noStoredSecret(h);
 });
@@ -864,7 +877,7 @@ test('before-swap aborts in-flight work, clears detached password and removes ha
 });
 
 test('real view escapes hostile provider fields without executable attributes or network requests', { timeout: 20000 }, async t => {
-  const attack = '\"><img src="/xss-probe" onerror="window.fixtureXss=1"><script>window.fixtureXss=1</script>&';
+  const attack = '"><img src="/xss-probe" onerror="window.fixtureXss=1"><script>window.fixtureXss=1</script>&';
   const h = await open(t, saved({ base_url: attack, model: attack, version: attack }));
   assert.equal(await h.page.locator('#ai-base-url').inputValue(), attack);
   assert.equal(await h.page.locator('#ai-model').inputValue(), attack);

@@ -227,7 +227,6 @@ test('saved key discovery sends blank key plus version; unsaved auth and private
   await fetchModels(h);
   let body = Object.fromEntries(new URLSearchParams(h.requests[0].body));
   assert.equal(body.api_key, ''); assert.equal(body.version, version); assert.equal(body.remove_api_key, '0');
-  await h.page.locator('[data-ai-settings-form="save"] > details').evaluate(el => { el.open = true; });
   await h.page.locator('[name="auth_mode"]').selectOption('none');
   await h.page.locator('[name="remove_api_key"]').check();
   await h.page.locator('[name="allow_private_network"]').check();
@@ -524,7 +523,7 @@ test('missing initial catalog and legacy discovery markup leave original setting
   await idle(h);
   assert.equal(await h.page.locator('[data-ai-model-select]').isDisabled(), true);
   assert.equal(await h.page.locator('[data-ai-settings-test]').isEnabled(), true);
-  h.fixture.html = h.fixture.html.replace(/<div class="offcanvas offcanvas-end ai-settings-model-drawer"[\s\S]*?<\/div>\s*<section class="card ai-settings-section" id="ai-section-access"/, '<section class="card ai-settings-section" id="ai-section-access"');
+  h.fixture.html = h.fixture.html.replace(/<div class="offcanvas offcanvas-end ai-settings-model-drawer"[\s\S]*?<\/section>\s*<script/, '</section>\n<script');
   await h.page.reload();
   await idle(h);
   assert.equal(await h.page.locator('[data-ai-model-select]').count(), 0);
