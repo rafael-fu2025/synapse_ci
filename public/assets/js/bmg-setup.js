@@ -23,6 +23,14 @@
       result[suffix] = url.href;
     }
     if (result.build.replace(/build$/, 'setup-status') !== result['setup-status'] || result.build.replace(/build$/, 'sketch') !== result.sketch) throw new Error();
+    const rawDevice = root.dataset.usbDeviceUrl;
+    if (rawDevice) {
+      if (/[\\\s?#]/.test(rawDevice) || /%2e|%2f|%5c/i.test(rawDevice) || rawDevice.split('/').some(part => part === '.' || part === '..')) throw new Error();
+      const deviceUrl = new URL(rawDevice);
+      if (!/^https?:$/.test(deviceUrl.protocol) || deviceUrl.origin !== location.origin || deviceUrl.username || deviceUrl.password
+        || deviceUrl.href !== result.build.replace(/\/usb\/build$/, '/device')) throw new Error();
+      result.device = deviceUrl.href;
+    }
     return result;
   }
   // Small, deterministic STORE-only ZIP: fixed filenames, UTF-8 text, no compression dependency.
@@ -73,24 +81,50 @@ static const char DEVICE_TOKEN[] = "REPLACE_WITH_NEW_64_LOWERCASE_HEX_DEVICE_TOK
   function workspace(root) {
     const el = name => root.querySelector(`[data-setup-${name}]`);
     let urls, pending = root.dataset.setupBusy === '1', building = pending, dead = false, custom = false, loaded = false;
-    let available = root.dataset.builderAvailable === '1', policy = null, requestingBuild = false;
+    let available = root.dataset.builderAvailable === '1', motorAvailable = root.dataset.motorAvailable === '1', policy = null, requestingBuild = false;
     const message = text => { el('message').textContent = text; };
     try { urls = endpoints(root); } catch (_) {
       el('fields').disabled = true;
-      ['check', 'verify', 'source', 'support', 'upload', 'editor', 'download'].forEach(name => { el(name).disabled = true; });
+      ['check', 'verify', 'source', 'support', 'upload', 'editor', 'download', 'issue-token', 'copy-token'].forEach(name => {
+        const control = el(name);
+        if (control) control.disabled = true;
+      });
       message('Invalid setup endpoint configuration. Setup is disabled.'); return { root, dispose() {} };
     }
     const idle = () => !dead && !pending && window.SynapseBmgUsb?.canSetup(root) === true;
+    function setTokenStatus(text, tone = '') {
+      const box = el('token-status');
+      if (!box) return;
+      box.textContent = text;
+      box.hidden = !text;
+      box.classList.toggle('is-ok', tone === 'ok');
+      box.classList.toggle('is-error', tone === 'error');
+    }
+    function syncProfileControl() {
+      const select = el('firmware-profile');
+      if (!select) return;
+      const motorOpt = select.querySelector('option[value="motor"]');
+      if (motorOpt) motorOpt.disabled = !motorAvailable;
+      if (select.value === 'motor' && !motorAvailable) select.value = 'commissioning';
+      const warn = el('motor-warning');
+      if (warn) warn.hidden = select.value !== 'motor';
+    }
     function update() {
       const locked = !idle();
+      syncProfileControl();
+      const isMotor = el('firmware-profile')?.value === 'motor' && motorAvailable;
       el('fields').disabled = locked;
       el('build').disabled = locked || !available || custom || !root.querySelector('[data-usb-isolated]').checked;
       ['check', 'verify', 'source', 'support', 'upload'].forEach(name => { el(name).disabled = locked; });
+      if (el('issue-token')) el('issue-token').disabled = locked || !urls.device;
+      if (el('copy-token')) el('copy-token').disabled = locked || !el('token').value;
       el('editor').disabled = locked || !loaded;
       el('download').disabled = locked || !loaded || policy === null;
       el('form').setAttribute('aria-busy', String(requestingBuild));
       el('build').setAttribute('aria-busy', String(requestingBuild));
-      el('build').textContent = requestingBuild ? 'Compiling reviewed firmware…' : 'Compile reviewed network firmware';
+      el('build').textContent = requestingBuild
+        ? 'Compiling reviewed firmware…'
+        : (isMotor ? 'Compile motor controller firmware' : 'Compile reviewed network firmware');
       el('waiting').hidden = !requestingBuild;
     }
     async function request(url, options = {}) {
@@ -119,9 +153,11 @@ static const char DEVICE_TOKEN[] = "REPLACE_WITH_NEW_64_LOWERCASE_HEX_DEVICE_TOK
     }
     function builder(status) {
       available = status?.available === true && status.motor_outputs_enabled === false;
+      motorAvailable = available && status?.motor_profile_available === true;
       el('builder').textContent = typeof status?.message === 'string' ? status.message : 'Builder prerequisites unavailable.';
       el('profile').textContent = typeof status?.board_profile === 'string' ? status.board_profile : 'Not confirmed';
       el('version').textContent = typeof status?.firmware_version === 'string' ? status.firmware_version : 'Not confirmed';
+      syncProfileControl();
     }
     async function run(task, mutation = false) {
       if (!idle()) return;
@@ -166,6 +202,7 @@ static const char DEVICE_TOKEN[] = "REPLACE_WITH_NEW_64_LOWERCASE_HEX_DEVICE_TOK
         api_base_url: api.href, device_token: el('token').value, allow_http: el('http').checked ? '1' : '0',
         expected_version: root.dataset.expectedVersion, physical_isolation: '1' })) data.set(key, value);
       if (el('ca').value.trim()) data.set('root_ca_pem', el('ca').value.trim());
+      if (el('firmware-profile')?.value === 'motor' && motorAvailable) data.set('firmware_profile', 'motor');
       return data;
     }
     const submit = event => {
@@ -183,12 +220,91 @@ static const char DEVICE_TOKEN[] = "REPLACE_WITH_NEW_64_LOWERCASE_HEX_DEVICE_TOK
         }
         if (json.success !== true || !window.SynapseBmgUsb.selectBuild(root, json.release)) throw new Error();
         building = false;
-        el('password').value = ''; el('token').value = '';
+        el('password').value = ''; el('password').type = 'password';
+        el('token').value = ''; el('token').type = 'password';
+        setTokenStatus('');
         message('Private reviewed build selected in Step 3. Review all installation gates and explicitly choose Install. No flash or reboot has occurred.');
       }, true);
     };
     const click = event => {
       const button = event.target.closest('button'); if (!button || button.disabled) return;
+      const toggleTarget = button.dataset.setupToggleSecret;
+      if (toggleTarget === 'password' || toggleTarget === 'token') {
+        const field = el(toggleTarget);
+        if (!field) return;
+        const showing = field.type === 'text';
+        field.type = showing ? 'password' : 'text';
+        const icon = button.querySelector('i');
+        if (icon) icon.className = showing ? 'bi bi-eye' : 'bi bi-eye-slash';
+        return;
+      }
+      if (button === el('copy-token')) {
+        const value = el('token').value.trim();
+        if (!value) return;
+        if (navigator.clipboard?.writeText) {
+          navigator.clipboard.writeText(value).then(
+            () => setTokenStatus('Device token copied to clipboard.', 'ok'),
+            () => setTokenStatus('Clipboard unavailable — reveal and copy the token manually.', 'error')
+          );
+        }
+        return;
+      }
+      if (button === el('issue-token') && urls.device) {
+        el('validation').textContent = '';
+        const identifiedMac = (window.SynapseBmgUsb?.identifiedMac?.(root) || '').toLowerCase();
+        const boundMac = (root.dataset.boundMac || '').toLowerCase();
+        if (identifiedMac && boundMac && identifiedMac !== boundMac) {
+          setTokenStatus(`Connected ESP32 (${identifiedMac}) does not match this drum's bound controller (${boundMac}). Open the drum bound to ${identifiedMac}, or revoke its existing binding first.`, 'error');
+          return;
+        }
+        const mac = identifiedMac || boundMac;
+        if (!/^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(mac)) {
+          setTokenStatus('Run Step 1 (Identify ESP32) first so we can read the chip MAC automatically, or use device registration.', 'error');
+          return;
+        }
+        run(async () => {
+          if (!window.SynapseConfirm?.confirm) throw new Error();
+          const hasDeviceId = /^\d+$/.test(root.dataset.deviceId || '');
+          const rotating = boundMac !== '' && mac === boundMac;
+          const accepted = await window.SynapseConfirm.confirm({
+            title: rotating ? 'Rotate device token' : 'Issue device token',
+            message: `${rotating ? 'Rotate' : 'Issue'} a new 64-character token for controller ${mac}? Any existing credential for this drum will immediately stop working and the saved schedule will be disabled.`,
+            confirmLabel: rotating ? 'Rotate & fill token' : 'Issue & fill token',
+            tone: 'warning',
+          });
+          if (!accepted || dead) return;
+          if (!window.SynapseCsrf) { setTokenStatus('Shared CSRF service is unavailable. Reload before issuing a token.', 'error'); return; }
+          const data = new FormData();
+          data.set('chip_mac', mac);
+          data.set('expected_version', root.dataset.expectedVersion || '0');
+          if (rotating && hasDeviceId) data.set('device_id', root.dataset.deviceId);
+          const json = await request(urls.device, {
+            method: 'POST',
+            body: data,
+            headers: { Accept: 'application/json', ...window.SynapseCsrf.headers() },
+          });
+          if (dead) return;
+          if (confirmedFailure(json)) {
+            setTokenStatus(safeFailure(json.message), 'error');
+            return;
+          }
+          if (json.success !== true || typeof json.token !== 'string' || !/^[0-9a-f]{64}$/.test(json.token)) throw new Error();
+          el('token').value = json.token;
+          el('token').setCustomValidity('');
+          el('validation').textContent = '';
+          if (Number.isInteger(json.schedule_version)) root.dataset.expectedVersion = String(json.schedule_version);
+          if (Number.isInteger(json.device_id)) root.dataset.deviceId = String(json.device_id);
+          root.dataset.boundMac = mac;
+          const boundLabel = root.querySelector('[data-usb-bound-label]');
+          if (boundLabel) {
+            boundLabel.textContent = `Bound · ${mac}`;
+            boundLabel.className = 'ce-status-dot ce-status-emerald';
+          }
+          setTokenStatus(`New token issued for ${mac} and filled in memory (not saved to browser storage).`, 'ok');
+          message('Fresh device token issued and filled in Step 2. Complete Wi-Fi / server URL and click Compile.');
+        });
+        return;
+      }
       if (button === el('check') || button === el('verify')) run(async () => {
         const json = await request(urls['setup-status']); if (dead) return;
         builder(json.builder);
@@ -237,6 +353,9 @@ static const char DEVICE_TOKEN[] = "REPLACE_WITH_NEW_64_LOWERCASE_HEX_DEVICE_TOK
           el('ca').setCustomValidity('');
           el('ca').required = /^https:/i.test(el('api').value);
         }
+        if (event.target === el('token') && el('copy-token')) {
+          el('copy-token').disabled = !idle() || !el('token').value;
+        }
       }
     };
     el('form').addEventListener('submit', submit);
@@ -246,7 +365,9 @@ static const char DEVICE_TOKEN[] = "REPLACE_WITH_NEW_64_LOWERCASE_HEX_DEVICE_TOK
     el('editor').addEventListener('input', markCustom);
     update();
     return { root, get active() { return building; }, dispose() {
-      dead = true; el('password').value = ''; el('token').value = ''; el('editor').value = '';
+      dead = true; el('password').value = ''; el('password').type = 'password';
+      el('token').value = ''; el('token').type = 'password'; el('editor').value = '';
+      setTokenStatus('');
       el('form').removeEventListener('submit', submit); root.removeEventListener('click', click); root.removeEventListener('input', input);
       root.removeEventListener('change', change); root.removeEventListener('change', update);
       root.removeEventListener('synapse:bmg-usb-state', update); el('editor').removeEventListener('input', markCustom);

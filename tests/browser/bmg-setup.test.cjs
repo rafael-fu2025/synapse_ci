@@ -64,7 +64,7 @@ async function pageFor(t, settings = {}) {
     }
     if (request.url().endsWith('/sketch')) return route.fulfill({ json: { source: '// reviewed commissioning only\nvoid setup() {}', filename: 'compost.ino', motor_outputs_enabled: false,
       support_files: settings.missingSupport ? {} : { 'commissioning_policy.h': policySource } } });
-    return route.fulfill({ json: { builder: { available: !settings.unavailable, message: 'Prerequisites checked', board_profile: 'esp32:esp32:esp32s3', firmware_version: 'network-v1', motor_outputs_enabled: settings.unsafe === true },
+    return route.fulfill({ json: { builder: { available: !settings.unavailable, message: 'Prerequisites checked', board_profile: 'esp32:esp32:esp32s3', firmware_version: 'network-v1', motor_outputs_enabled: settings.unsafe === true, motor_profile_available: settings.motorAvailable === true, motor_firmware_version: 'bmg-motor-1.0.0' },
       device: { last_seen_at: '2025-01-01 12:00:00', firmware_version: 'old-v0', firmware_reported_at: null }, csrf: { name: 'csrf_test_name', hash: 'fresh-status-token' } } });
   });
   await page.goto(origin + '/facilities/unit/11/usb');
@@ -348,4 +348,58 @@ test('absent setup URLs remain inert for legacy fixtures', async t => {
     window.SynapseBmgSetup.initialize();
   });
   assert.equal(requests.length, 0); assert.deepEqual(errors, []);
+});
+test('inline token issuance confirms first, fills token in memory, syncs version, and never persists to storage', async t => {
+  const { page, errors } = await pageFor(t);
+  const devicePosts = [];
+  const issuedToken = 'cd'.repeat(32);
+  await page.route('**/facilities/unit/11/device', async route => {
+    const req = route.request();
+    devicePosts.push({ body: req.postData(), headers: req.headers() });
+    return route.fulfill({
+      status: 200,
+      headers: { 'Cache-Control': 'private, no-store' },
+      json: {
+        success: true,
+        device_id: 42,
+        unit_id: 11,
+        chip_mac: 'aa:bb:cc:dd:ee:ff',
+        token: issuedToken,
+        schedule_version: 9,
+        csrf: { name: 'csrf_test_name', hash: 'rotated-device-csrf' },
+      },
+    });
+  });
+  await el(page, 'issue-token').click();
+  await page.locator('[data-confirm-accept]').click();
+  await page.waitForFunction(() => document.querySelector('[data-setup-token]').value.length === 64);
+  assert.equal(devicePosts.length, 1);
+  assert.match(devicePosts[0].body, /name="chip_mac"\r\n\r\naa:bb:cc:dd:ee:ff/);
+  assert.match(devicePosts[0].body, /name="expected_version"\r\n\r\n3/);
+  assert.equal(await el(page, 'token').inputValue(), issuedToken);
+  assert.equal(await page.locator('[data-bmg-usb]').evaluate(node => node.dataset.expectedVersion), '9');
+  assert.equal(await page.locator('[data-bmg-usb]').evaluate(node => node.dataset.deviceId), '42');
+  assert.equal(await el(page, 'copy-token').isDisabled(), false);
+  assert.equal(await el(page, 'token').getAttribute('type'), 'password');
+  await page.locator('[data-setup-toggle-secret="token"]').click();
+  assert.equal(await el(page, 'token').getAttribute('type'), 'text');
+  await page.locator('[data-setup-toggle-secret="token"]').click();
+  assert.equal(await el(page, 'token').getAttribute('type'), 'password');
+  assert.equal(await page.evaluate(() => /(?:cd){32}/.test(JSON.stringify({ ...localStorage, ...sessionStorage }))), false);
+  assert.deepEqual(errors, []);
+});
+test('motor controller profile is opt-in, shows warning, and sends firmware_profile=motor only when selected', async t => {
+  const { page, posts, errors } = await pageFor(t, { motorAvailable: true });
+  await prepare(page);
+  assert.equal(await el(page, 'firmware-profile').inputValue(), 'commissioning');
+  assert.equal(await el(page, 'motor-warning').isVisible(), false);
+  await el(page, 'firmware-profile').selectOption('motor');
+  assert.equal(await el(page, 'motor-warning').isVisible(), true);
+  assert.equal(await el(page, 'build').textContent(), 'Compile motor controller firmware');
+  await el(page, 'build').click();
+  await el(page, 'message').filter({ hasText: 'Private reviewed build selected' }).waitFor();
+  assert.equal(posts.length, 1);
+  assert.match(posts[0].body, /name="firmware_profile"\r\n\r\nmotor/);
+  assert.equal(await page.locator('[data-setup-form] [name]').count(), 0);
+  assert.deepEqual(errors, []);
 });

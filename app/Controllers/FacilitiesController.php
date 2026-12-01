@@ -158,10 +158,31 @@ final class FacilitiesController extends BaseController
     public function registerDevice(int $id)
     {
         return $this->respond(function () use ($id) {
-            $token = $this->rotation->registerDevice($id, $this->input(['chip_mac', 'device_id', 'expected_version']));
+            $input = $this->input(['chip_mac', 'device_id', 'expected_version']);
+            if ($this->json() && (!isset($input['device_id']) || $input['device_id'] === '') && is_string($input['chip_mac'] ?? null)) {
+                $bound = $this->rotation->unit($id)['device'] ?? null;
+                if (is_array($bound) && isset($bound['id'], $bound['chip_mac'])
+                    && strtolower((string) $bound['chip_mac']) === strtolower(trim($input['chip_mac']))) {
+                    $input['device_id'] = (int) $bound['id'];
+                }
+            }
+            $token = $this->rotation->registerDevice($id, $input);
             DashboardCache::forget('facilities.dashboard');
             // Never redirect or flash credentials: this no-store response is their only disclosure.
-            $this->response->setHeader('Referrer-Policy', 'no-referrer')->setHeader('X-Robots-Tag', 'noindex, nofollow');
+            $this->response->setHeader('Referrer-Policy', 'no-referrer')
+                ->setHeader('X-Robots-Tag', 'noindex, nofollow')
+                ->setHeader('Pragma', 'no-cache');
+            if ($this->json()) {
+                return $this->response->setJSON([
+                    'success' => true,
+                    'device_id' => $token['device_id'],
+                    'unit_id' => $token['unit_id'],
+                    'chip_mac' => strtolower(trim((string) ($input['chip_mac'] ?? ''))),
+                    'token' => $token['token'],
+                    'schedule_version' => $token['schedule_version'],
+                    'csrf' => ['name' => csrf_token(), 'hash' => csrf_hash()],
+                ]);
+            }
             return view('facilities/device_token', ['tokenResult' => $token, 'title' => 'Controller Credential']);
         });
     }

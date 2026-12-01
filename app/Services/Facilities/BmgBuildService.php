@@ -38,20 +38,29 @@ final class BmgBuildService
         $actor = $this->actor();
         $this->unit($unit, $actor);
         $available = false;
-        try { $this->ready(); $available = true; } catch (Throwable) { /* Fixed public diagnostic only. */ }
+        $motorAvailable = false;
+        try { $this->ready('commissioning'); $available = true; } catch (Throwable) { /* Fixed public diagnostic only. */ }
+        if ($available && in_array('facilities.hardware.manage', $actor['permissions'], true)) {
+            try { $this->ready('motor'); $motorAvailable = true; } catch (Throwable) { /* Optional motor profile unavailable. */ }
+        }
         return ['available' => $available,
             'message' => $available ? 'Network commissioning compiler ready. Motor outputs are disabled; physical isolation is required.'
                 : 'Network commissioning compiler unavailable. Ask an administrator to verify the local toolchain and build configuration.',
-            'board_profile' => BmgBuild::FQBN, 'firmware_version' => BmgBuild::VERSION, 'motor_outputs_enabled' => false];
+            'board_profile' => BmgBuild::FQBN, 'firmware_version' => BmgBuild::VERSION, 'motor_outputs_enabled' => false,
+            'motor_profile_available' => $motorAvailable, 'motor_firmware_version' => BmgBuild::MOTOR_VERSION];
     }
 
     public function build(int $unit, #[\SensitiveParameter] array $data): array
     {
         $actor = $this->actor();
         $input = $this->input($data);
+        $profile = $input['firmware_profile'];
+        if ($profile === 'motor' && !in_array('facilities.hardware.manage', $actor['permissions'], true)) {
+            throw new RuntimeException('Hardware management permission required for motor controller firmware.', 403);
+        }
         $binding = $this->binding($unit, $actor, $input['expected_version'], hash('sha256', $input['device_token']));
-        $sources = $this->sources();
-        $coreRoot = $this->ready();
+        $sources = $this->sources($profile);
+        $coreRoot = $this->ready($profile);
         $this->directory($this->root);
         // Serialize retention and compilation across workers, without holding a database lock for 180s.
         $handle = $this->acquireBuildLock();
@@ -74,7 +83,7 @@ final class BmgBuildService
             $this->write($job . '/compost/device_config.h', $this->header($input));
             $result = $this->run([$this->executable(), 'compile', '--fqbn', BmgBuild::FQBN,
                 '--output-dir', $job . '/out', '--build-path', $job . '/work', '--clean', '--export-binaries',
-                $job . '/compost', '--json'], $job, $this->config->timeoutSeconds);
+                '--jobs', (string) $this->config->jobs, $job . '/compost', '--json'], $job, $this->config->timeoutSeconds);
             if ($result['exit_code'] !== 0) { $this->fail(); }
             // This is property inspection only: never execute the upload recipe or
             // supply a serial port. Its sparse map is authoritative, not merged.bin.
@@ -83,21 +92,25 @@ final class BmgBuildService
                 '--show-properties=expanded', $job . '/compost', '--json'], $job, 15);
             if ($metadata['exit_code'] !== 0) { $this->fail(); }
             $parts = $this->parts($job, $metadata['stdout'], $coreRoot);
-            $entry = ['id' => $id, 'name' => 'Private network commissioning', 'chip_family' => 'ESP32-S3', 'flash_size' => '16MB', 'parts' => $parts];
+            $releaseName = $profile === 'motor'
+                ? 'Private motor controller (' . BmgBuild::MOTOR_VERSION . ')'
+                : 'Private network commissioning';
+            $entry = ['id' => $id, 'name' => $releaseName, 'chip_family' => 'ESP32-S3', 'flash_size' => '16MB', 'parts' => $parts];
             // Reuse the catalog's exact integrity, sector erase, overlap and flash size checks.
             $catalog = new BmgFirmware();
             $catalog->releases = [$entry];
             $public = (new BmgFirmwareService($this->database(), $catalog, $this->root))->catalog()[0];
             $fresh = $this->actor();
             if ($fresh['id'] !== $actor['id'] || $fresh['tenant_id'] !== $actor['tenant_id']
+                || ($profile === 'motor' && !in_array('facilities.hardware.manage', $fresh['permissions'], true))
                 || $this->binding($unit, $fresh, $input['expected_version'], hash('sha256', $input['device_token'])) !== $binding) {
                 throw new RuntimeException('Build binding changed. Start again.', 409);
             }
-            $this->sources();
+            $this->sources($profile);
             $now = time();
             $payload = ['actor' => (int) $actor['id'], 'tenant' => (int) $actor['tenant_id'], 'unit' => $unit,
                 'device' => $binding['device'], 'token_hash' => $binding['token_hash'], 'schedule_version' => $binding['schedule_version'],
-                'source_hash' => $this->sourceHash(), 'created' => $now, 'expires' => $now + BmgBuild::TTL, 'release' => $entry];
+                'profile' => $profile, 'source_hash' => $this->sourceHash($profile), 'created' => $now, 'expires' => $now + BmgBuild::TTL, 'release' => $entry];
             // Only referenced binaries survive, not the private header, sketch, ELF, logs or compilation intermediates.
             $keep = array_column($parts, 'filename');
             foreach (new \FilesystemIterator($job, \FilesystemIterator::SKIP_DOTS) as $file) {
@@ -105,11 +118,19 @@ final class BmgBuildService
             }
             $json = json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
             $this->write($job . '/manifest.json', json_encode(['payload' => $json, 'signature' => hash_hmac('sha256', $json, $this->config->signingKey)], JSON_THROW_ON_ERROR));
-            return ['success' => true, 'release' => $public,
-                'message' => 'Private network commissioning build ready for 30 minutes. Motor outputs are disabled. Compilation does not verify physical isolation, board acceptance, or flashing.'];
+            $readyMessage = $profile === 'motor'
+                ? 'Private motor controller build (' . BmgBuild::MOTOR_VERSION . ') ready for 30 minutes. Motor outputs are enabled (GPIO 4/5/6, 5s countdown) — keep motor power physically isolated during installation.'
+                : 'Private network commissioning build ready for 30 minutes. Motor outputs are disabled. Compilation does not verify physical isolation, board acceptance, or flashing.';
+            return ['success' => true, 'release' => $public, 'message' => $readyMessage];
         } catch (Throwable $error) {
             if ($job !== null) { $this->remove($job); }
             if ($error instanceof RuntimeException && in_array($error->getCode(), [403, 404, 409], true)) { throw $error; }
+            if (function_exists('log_message')) {
+                log_message('error', 'BMG commissioning build failed at {loc} ({type})', [
+                    'loc' => basename($error->getFile()) . ':' . $error->getLine(),
+                    'type' => get_class($error),
+                ]);
+            }
             // No compiler output or exception chain: either can contain credentials or source paths.
             throw new RuntimeException('Commissioning build failed. Ask an administrator to verify the local toolchain.', 503);
         } finally { flock($handle, LOCK_UN); fclose($handle); }
@@ -137,10 +158,14 @@ final class BmgBuildService
         if ($payload === null || ($payload['actor'] ?? null) !== (int) $actor['id']
             || ($payload['tenant'] ?? null) !== (int) $actor['tenant_id'] || ($payload['unit'] ?? null) !== $unit
             || ($payload['release']['id'] ?? null) !== $id) { throw new RuntimeException('Private firmware not found.', 404); }
-        if (!$this->validTime($payload) || ($payload['source_hash'] ?? null) !== $this->sourceHash()) {
+        $profile = ($payload['profile'] ?? 'commissioning') === 'motor' ? 'motor' : 'commissioning';
+        if ($profile === 'motor' && !in_array('facilities.hardware.manage', $actor['permissions'], true)) {
+            throw new RuntimeException('Private firmware not found.', 404);
+        }
+        if (!$this->validTime($payload) || ($payload['source_hash'] ?? null) !== $this->sourceHash($profile)) {
             throw new RuntimeException('Private firmware expired or changed. Rebuild required.', 409);
         }
-        try { $this->sources(); } catch (Throwable) { throw new RuntimeException('Commissioning source changed. Rebuild required.', 409); }
+        try { $this->sources($profile); } catch (Throwable) { throw new RuntimeException('Commissioning source changed. Rebuild required.', 409); }
         $binding = $this->binding($unit, $actor, $payload['schedule_version'] ?? null, $payload['token_hash'] ?? null);
         if ($binding['device'] !== ($payload['device'] ?? null)) { throw new RuntimeException('Device binding changed. Rebuild required.', 409); }
         return $payload['release'];
@@ -236,8 +261,13 @@ final class BmgBuildService
 
     private function input(#[\SensitiveParameter] array $data): array
     {
-        $allowed = ['wifi_ssid', 'wifi_password', 'api_base_url', 'device_token', 'root_ca_pem', 'allow_http', 'expected_version', 'physical_isolation'];
+        $allowed = ['wifi_ssid', 'wifi_password', 'api_base_url', 'device_token', 'root_ca_pem', 'allow_http', 'expected_version', 'physical_isolation', 'firmware_profile'];
         if (array_diff(array_keys($data), $allowed) !== []) { throw new InvalidArgumentException('Unsupported input fields.'); }
+        $profile = $data['firmware_profile'] ?? 'commissioning';
+        if (!is_string($profile) || !in_array($profile, ['commissioning', 'motor'], true)) {
+            throw new InvalidArgumentException('Invalid firmware_profile.');
+        }
+        $data['firmware_profile'] = $profile;
         foreach (['wifi_ssid', 'wifi_password', 'api_base_url', 'device_token'] as $key) {
             if (!is_string($data[$key] ?? null) || str_contains($data[$key], "\0")) { throw new InvalidArgumentException('Invalid network configuration.'); }
         }
@@ -322,25 +352,27 @@ final class BmgBuildService
         return $real;
     }
 
-    private function ready(): string
+    private function ready(string $profile = 'commissioning'): string
     {
         if (!$this->config->enabled || strlen($this->config->signingKey) < 32 || $this->config->fqbn !== BmgBuild::FQBN
-            || $this->config->timeoutSeconds < 1 || $this->config->timeoutSeconds > 180) { $this->fail(); }
+            || $this->config->timeoutSeconds < 1 || $this->config->timeoutSeconds > 300
+            || $this->config->jobs < 1 || $this->config->jobs > 8) { $this->fail(); }
         $cli = $this->executable();
-        $this->sources();
+        $this->sources($profile);
         $core = $this->run([$cli, 'core', 'list', '--json'], ROOTPATH, 15);
         $lib = $this->run([$cli, 'lib', 'list', '--json'], ROOTPATH, 15);
         $platforms = json_decode($core['stdout'], true);
         $libraries = json_decode($lib['stdout'], true);
-        $hasCore = $hasLib = false;
+        $hasCore = $hasLib = $hasRtc = false;
         foreach (is_array($platforms) ? ($platforms['platforms'] ?? $platforms) : [] as $platform) {
             if (is_array($platform) && ($platform['id'] ?? null) === 'esp32:esp32' && ($platform['installed_version'] ?? null) === '3.3.3') { $hasCore = true; }
         }
         foreach (is_array($libraries) ? ($libraries['installed_libraries'] ?? $libraries['libraries'] ?? $libraries) : [] as $library) {
             $library = is_array($library) ? ($library['library'] ?? $library) : [];
             if (($library['name'] ?? null) === 'ArduinoJson' && ($library['version'] ?? null) === '7.4.2') { $hasLib = true; }
+            if (($library['name'] ?? null) === 'RTClib') { $hasRtc = true; }
         }
-        if ($core['exit_code'] !== 0 || $lib['exit_code'] !== 0 || !$hasCore || !$hasLib) { $this->fail(); }
+        if ($core['exit_code'] !== 0 || $lib['exit_code'] !== 0 || !$hasCore || !$hasLib || ($profile === 'motor' && !$hasRtc)) { $this->fail(); }
         $data = $this->run([$cli, 'config', 'get', 'directories.data', '--json'], ROOTPATH, 15);
         $directory = json_decode($data['stdout'], true);
         if ($data['exit_code'] !== 0 || !is_string($directory) || !preg_match('~\A(?:[A-Za-z]:[\\\\/]|/)~', $directory)) { $this->fail(); }
@@ -349,8 +381,15 @@ final class BmgBuildService
         return $root;
     }
 
-    private function sources(): array
+    private function sources(string $profile = 'commissioning'): array
     {
+        if ($profile === 'motor') {
+            $path = ROOTPATH . 'firmware/bmg/compost_motor/compost_motor.ino';
+            $this->safePath($path);
+            $bytes = @file_get_contents($path);
+            if (!is_string($bytes) || !hash_equals(BmgBuild::MOTOR_SOURCES['compost.ino'], hash('sha256', $bytes))) { $this->fail(); }
+            return ['compost.ino' => $bytes];
+        }
         $files = [];
         foreach (BmgBuild::SOURCES as $name => $hash) {
             $path = ROOTPATH . 'firmware/bmg/compost/' . $name;
@@ -362,7 +401,13 @@ final class BmgBuildService
         return $files;
     }
 
-    private function sourceHash(): string { return hash('sha256', json_encode(BmgBuild::SOURCES, JSON_THROW_ON_ERROR)); }
+    private function sourceHash(string $profile = 'commissioning'): string
+    {
+        if ($profile === 'motor') {
+            return hash('sha256', json_encode(['profile' => 'motor'] + BmgBuild::MOTOR_SOURCES, JSON_THROW_ON_ERROR));
+        }
+        return hash('sha256', json_encode(BmgBuild::SOURCES, JSON_THROW_ON_ERROR));
+    }
 
     /** CLI 1.5.x JSON uses builder_result.build_properties, a list of key=value strings. */
     private function parts(string $job, string $json, string $coreRoot): array
@@ -521,8 +566,16 @@ final class BmgBuildService
                 if (!$state['running']) { $exit = $state['exitcode']; break; }
                 if (!$capture && microtime(true) >= $nextDiskCheck) {
                     $size = 0;
-                    foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($cwd, \FilesystemIterator::SKIP_DOTS)) as $file) {
-                        if ($file->isLink() || ($size += $file->getSize()) > self::JOB_LIMIT) { $this->fail(); }
+                    try {
+                        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($cwd, \FilesystemIterator::SKIP_DOTS)) as $file) {
+                            $entryPath = $file->getPathname();
+                            if (is_link($entryPath)) { $this->fail(); }
+                            $bytes = @filesize($entryPath);
+                            if (is_int($bytes) && ($size += $bytes) > self::JOB_LIMIT) { $this->fail(); }
+                        }
+                    } catch (\UnexpectedValueException|\RuntimeException $scanError) {
+                        if ($scanError->getCode() === 503) { throw $scanError; }
+                        // Transient compiler temp files under $cwd/tmp may vanish between directory enumeration and stat.
                     }
                     $nextDiskCheck = microtime(true) + 1;
                 }
