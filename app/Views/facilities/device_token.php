@@ -12,7 +12,12 @@
       <label for="deviceToken" class="form-label">Device token</label>
       <textarea id="deviceToken" class="form-control font-monospace mb-3" rows="3" readonly autocomplete="off" spellcheck="false" data-bmg-token><?= esc($tokenResult['token']) ?></textarea>
       <p class="small text-muted mb-4"><i class="bi bi-shield-lock me-1" aria-hidden="true"></i>This page does not save the token in browser storage. Navigating away clears it from the page.</p>
-      <a href="<?= esc(site_url('/facilities/unit/' . (int) $tokenResult['unit_id'])) ?>" class="btn btn-primary" data-navigation="false">Return to drum<i class="bi bi-arrow-right ms-2" aria-hidden="true"></i></a>
+      <div class="d-flex flex-wrap align-items-center gap-2">
+        <button type="button" class="btn btn-outline-primary" data-bmg-copy-token><i class="bi bi-clipboard me-1" aria-hidden="true"></i>Copy token</button>
+        <a href="<?= esc(site_url('/facilities/unit/' . (int) $tokenResult['unit_id'] . '/usb')) ?>" class="btn btn-primary" data-navigation="false"><i class="bi bi-usb-plug me-1" aria-hidden="true"></i>Continue to USB commissioning</a>
+        <a href="<?= esc(site_url('/facilities/unit/' . (int) $tokenResult['unit_id'])) ?>" class="btn btn-outline-secondary" data-navigation="false">Return to drum</a>
+      </div>
+      <p class="small text-muted mt-2 mb-0" data-bmg-copy-status role="status" aria-live="polite"></p>
     </div>
   </section>
 </div>

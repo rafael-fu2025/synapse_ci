@@ -319,9 +319,11 @@ final class BmgRotationService
             $duplicate = $this->db->table('bmg_devices')->where('tenant_id', $tenant)->where('chip_mac', $mac);
             if ($id !== null) { $duplicate->where('id !=', $id); }
             if ($duplicate->countAllResults() > 0) { throw new RuntimeException('MAC already registered; supply its device_id.', 409); }
-            // Revoke all previous credentials for this unit before issuing a replacement.
-            $this->db->table('bmg_devices')->where('tenant_id', $tenant)->where('unit_id', $unitId)
-                ->update(['status' => 'revoked', 'unit_id' => null, 'revoked_at' => $this->now(), 'updated_at' => $this->now()]);
+            // Revoke all other credentials for this unit before issuing a replacement.
+            // Keep the rotated device row bound to this unit so historical run/command FKs stay valid.
+            $previous = $this->db->table('bmg_devices')->where('tenant_id', $tenant)->where('unit_id', $unitId);
+            if ($id !== null) { $previous->where('id !=', $id); }
+            $previous->update(['status' => 'revoked', 'unit_id' => null, 'revoked_at' => $this->now(), 'updated_at' => $this->now()]);
             $token = bin2hex(random_bytes(32));
             $values = ['unit_id' => $unitId, 'chip_mac' => $mac, 'device_token_hash' => hash('sha256', $token),
                 'status' => 'active', 'revoked_at' => null, 'last_seen_at' => null, 'reported_firmware_version' => null,

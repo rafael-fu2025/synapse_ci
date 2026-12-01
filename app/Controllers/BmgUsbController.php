@@ -90,8 +90,8 @@ final class BmgUsbController extends BaseController
                 }
                 $data[$key] = in_array($data[$key], [true, '1'], true);
             }
-            // The service enforces its own 180-second compile deadline and kills its child tree.
-            set_time_limit(240);
+            // The service enforces its own compile deadline (up to 300s) and kills its child tree.
+            set_time_limit(360);
             return $this->response->setJSON($this->builds->build($id, $data) + ['csrf' => $this->csrf()]);
         });
     }

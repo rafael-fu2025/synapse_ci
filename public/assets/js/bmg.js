@@ -245,6 +245,21 @@
     refresh(form);
   });
   document.addEventListener('click', event => {
+    const copyToken = event.target.closest('[data-bmg-copy-token]');
+    if (copyToken) {
+      const field = document.querySelector('[data-bmg-token]');
+      const status = document.querySelector('[data-bmg-copy-status]');
+      const value = field?.value?.trim() || '';
+      if (!value) return;
+      const done = ok => { if (status) status.textContent = ok ? 'Token copied to clipboard.' : 'Copy failed — select the token box and copy manually.'; };
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(value).then(() => done(true), () => done(false));
+      } else {
+        field.focus(); field.select();
+        try { done(document.execCommand('copy')); } catch (_) { done(false); }
+      }
+      return;
+    }
     const preset = event.target.closest('[data-bmg-preset]');
     if (preset) {
       const form = preset.closest('[data-bmg-schedule]');

@@ -106,7 +106,7 @@ final class BmgBuildServiceTest extends CIUnitTestCase
         $this->assertSame('', $defaults['signingKey']);
         $this->assertTrue($this->builds->status(1)['available']);
         $this->assertFalse($this->builds->status(1)['motor_outputs_enabled']);
-        foreach (['enabled' => false, 'cli' => 'arduino-cli', 'signingKey' => 'short', 'fqbn' => 'esp32:esp32:esp32', 'timeoutSeconds' => 181] as $key => $value) {
+        foreach (['enabled' => false, 'cli' => 'arduino-cli', 'signingKey' => 'short', 'fqbn' => 'esp32:esp32:esp32', 'timeoutSeconds' => 301, 'jobs' => 0] as $key => $value) {
             $old = $this->config->$key;
             $this->config->$key = $value;
             $this->assertFalse($this->builds->status(1)['available']);

@@ -65,16 +65,73 @@
     let identity = null, busy = false, writing = false, monitoring = false, dead = false;
     let operation = null, closing = null, lost = false;
     const requests = new Set();
-    const log = value => { el('log').textContent = (el('log').textContent + String(value)).slice(-65536); };
+    const log = value => {
+      const logEl = el('log');
+      logEl.textContent = (logEl.textContent + String(value)).slice(-65536);
+      logEl.scrollTop = logEl.scrollHeight;
+    };
     const status = value => { el('status').textContent = value; };
+    function syncIdentityPills() {
+      const wrap = el('id-pills');
+      if (!wrap) return;
+      if (!identity) { wrap.hidden = true; return; }
+      const bound = (root.dataset.boundMac || '').toLowerCase();
+      const chipEl = el('pill-chip'), macEl = el('pill-mac'), flashEl = el('pill-flash');
+      if (chipEl) {
+        chipEl.textContent = identity.family || 'Unknown';
+        chipEl.className = 'bmg-usb-pill ' + (identity.family === 'ESP32-S3' ? 'is-ok' : 'is-warn');
+      }
+      if (macEl) {
+        macEl.textContent = identity.mac;
+        macEl.className = 'bmg-usb-pill bmg-code ' + (bound && identity.mac === bound ? 'is-ok' : 'is-warn');
+      }
+      if (flashEl) {
+        flashEl.textContent = `Flash ${identity.flash}`;
+        flashEl.className = 'bmg-usb-pill ' + (identity.flash === '16MB' ? 'is-ok' : 'is-warn');
+      }
+      wrap.hidden = false;
+    }
     function clearIdentity() {
       identity = null;
       el('identity').textContent = 'Not identified. A selected USB serial adapter is not a verified ESP32.';
+      syncIdentityPills();
+    }
+    function gateChecks() {
+      const bound = (root.dataset.boundMac || '').toLowerCase();
+      return {
+        port: !!port,
+        isolated: el('isolated').checked,
+        identity: identity?.family === 'ESP32-S3' && identity.flash === '16MB' && bound !== '' && identity.mac === bound,
+        release: /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(el('release').value),
+        server: root.dataset.flashEnabled === '1',
+      };
     }
     function gate() {
-      return port && identity?.family === 'ESP32-S3' && identity.flash === '16MB'
-        && identity.mac === root.dataset.boundMac.toLowerCase() && root.dataset.flashEnabled === '1'
-        && el('isolated').checked && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(el('release').value);
+      const checks = gateChecks();
+      return checks.port && checks.isolated && checks.identity && checks.release && checks.server;
+    }
+    function syncChecklist() {
+      const checks = gateChecks();
+      let passed = 0;
+      for (const [key, ok] of Object.entries(checks)) {
+        if (ok) passed++;
+        const item = root.querySelector(`[data-usb-gate="${key}"]`);
+        if (!item) continue;
+        const fail = (key === 'server' && !ok) || (key === 'identity' && !!identity && !ok);
+        item.classList.toggle('is-pass', ok);
+        item.classList.toggle('is-fail', fail);
+        const icon = item.querySelector('i');
+        if (icon) icon.className = ok ? 'bi bi-check-circle-fill' : (fail ? 'bi bi-x-circle-fill' : 'bi bi-circle');
+      }
+      const summary = el('gate-summary');
+      if (summary) summary.textContent = passed === 5 ? 'All 5 checks passed — ready to install' : `${passed} of 5 checks complete`;
+      const installed = Number(el('progress')?.value || 0) === 100;
+      const stepDone = { 1: checks.port && checks.isolated && checks.identity, 2: checks.release, 3: installed, 4: false };
+      for (let step = 1; step <= 4; step++) {
+        const node = root.querySelector(`[data-usb-step-item="${step}"]`);
+        if (!node) continue;
+        node.classList.toggle('is-done', !!stepDone[step]);
+      }
     }
     function update() {
       const setupBusy = root.dataset.setupBusy === '1';
@@ -87,6 +144,8 @@
       el('release').disabled = busy || dead;
       el('isolated').disabled = busy || dead;
       if (setupBusy) ['identify', 'monitor', 'disconnect', 'stop-monitor', 'flash', 'release', 'isolated'].forEach(name => { el(name).disabled = true; });
+      syncIdentityPills();
+      syncChecklist();
       root.dispatchEvent(new CustomEvent('synapse:bmg-usb-state', { detail: { busy, writing, monitoring } }));
     }
     function alive() { if (dead || lost || !root.isConnected) throw new Error('Workspace left; operation stopped. Partial firmware may be present.'); }
@@ -149,6 +208,7 @@
       if (!/^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(mac)) throw new Error('Invalid chip MAC identity.');
       let flash = 'unknown';
       try {
+        if (typeof loader.flashSpiAttach === 'function') await loader.flashSpiAttach(0);
         const id = await loader.readFlashId();
         if (Number.isInteger(id) && ((id >>> 16) & 255) === 0x18) flash = '16MB';
       } catch (_) { log('\nFlash capacity could not be proven; installation is disabled.\n'); }
@@ -343,6 +403,7 @@
       : 'USB unavailable. Use desktop Chrome or Edge in a secure context (HTTPS or localhost) with Web Serial enabled.';
     update();
     return { root, update, get active() { return busy; }, get needsCleanup() { return monitoring || !!reader || !!transport; },
+      get identifiedMac() { return identity?.mac || ''; },
       dispose() {
         if (dead) return operation;
         dead = true; clearIdentity(); el('log').textContent = ''; requests.forEach(controller => controller.abort());
@@ -356,6 +417,7 @@
   window.SynapseBmgUsb = {
     initialize,
     canSetup(root) { return current?.root === root && !!current.update && !current.active && !current.needsCleanup && !retiring.size; },
+    identifiedMac(root) { return current?.root === root ? (current.identifiedMac || '') : ''; },
     refresh(root) { if (current?.root === root) current.update?.(); },
     selectBuild(root, release) {
       if (current?.root !== root || !current.update || current.active || current.needsCleanup
