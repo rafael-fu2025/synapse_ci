@@ -277,8 +277,8 @@ $kindMeta = [
 
   <?php if (! $isClosedOrTransferred): ?>
     <!-- Close Episode Modal -->
-    <div class="modal fade" id="closeEpisodeModal" tabindex="-1" aria-labelledby="closeEpisodeModalLabel" aria-hidden="true">
-      <div class="modal-dialog">
+    <div class="modal fade syn-custom-modal" id="closeEpisodeModal" tabindex="-1" data-bs-backdrop="static" aria-labelledby="closeEpisodeModalLabel" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
         <form method="post" action="<?= site_url('guidance/episodes/' . $epId . '/close') ?>" class="modal-content gc-modal-scope"
               data-background-submit
               data-confirm="Close this care episode? Once closed, new clinical entries will be locked unless reopened under policy."
@@ -311,8 +311,8 @@ $kindMeta = [
     </div>
 
     <!-- Transfer Episode Modal -->
-    <div class="modal fade" id="transferEpisodeModal" tabindex="-1" aria-labelledby="transferEpisodeModalLabel" aria-hidden="true">
-      <div class="modal-dialog">
+    <div class="modal fade syn-custom-modal" id="transferEpisodeModal" tabindex="-1" data-bs-backdrop="static" aria-labelledby="transferEpisodeModalLabel" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
         <form method="post" action="<?= site_url('guidance/episodes/' . $epId . '/transfer') ?>" class="modal-content gc-modal-scope" data-background-submit>
           <?= csrf_field() ?>
           <div class="modal-header">

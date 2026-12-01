@@ -1058,6 +1058,71 @@ html body :is(.btn-primary, .btn-outline-primary, .btn-link, .nav-pills .nav-lin
   color: #f3f4f6;
 }
 
+/* Canonical Custom Inline Form & Action Modals (.syn-custom-modal)
+   Matches #appFormModal / #synapseConfirmModal architectural chrome, light & dark. */
+.syn-custom-modal .modal-content {
+  background: var(--surface-color, #ffffff);
+  border: 1px solid var(--border-color, #e4e4e7);
+  border-radius: var(--radius-lg, 0.25rem) !important;
+  box-shadow: none !important;
+  color: var(--default-color, #374151);
+  overflow: hidden;
+}
+
+.syn-custom-modal .modal-header {
+  padding: 1rem 1.35rem;
+  border-bottom: 1px solid var(--border-color, #e4e4e7);
+  background: var(--surface-color, #ffffff);
+  align-items: center;
+}
+
+.syn-custom-modal .modal-title {
+  font-family: var(--heading-font, "Poppins", sans-serif);
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--heading-color, #111827);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0;
+}
+
+.syn-custom-modal .modal-body {
+  padding: 1.2rem 1.35rem;
+  background: var(--surface-color, #ffffff);
+}
+
+.syn-custom-modal .modal-footer {
+  padding: 0.85rem 1.35rem;
+  gap: 0.5rem;
+  border-top: 1px solid var(--border-color, #e4e4e7);
+  background: var(--surface-subtle, #f8f9fb);
+}
+
+:is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .syn-custom-modal .modal-content {
+  background: var(--surface-color, #1c1c1c);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #d4d4d8;
+}
+
+:is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .syn-custom-modal :is(.modal-header, .modal-body) {
+  background: var(--surface-color, #1c1c1c);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+:is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .syn-custom-modal .modal-title {
+  color: #f4f4f5;
+}
+
+:is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .syn-custom-modal .modal-footer {
+  background: #222222;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+:is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .syn-custom-modal .btn-close {
+  filter: invert(1) grayscale(100%) brightness(180%);
+}
+
 :is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) :is(#synapseConfirmModal, #logoutConfirmModal) .synapse-confirm-text {
   color: #d1d5db;
 }

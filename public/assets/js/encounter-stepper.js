@@ -383,8 +383,19 @@
     on(root.querySelector('[data-continue-outcome]'), 'click', () => {
       if (medicineReady()) void save().then(ok => { if (ok) showStep('#step-outcome'); });
     });
-    on(root.querySelector('[data-discard-medicine]'), 'click', () => {
-      if (pendingMedicine() && !window.confirm('Discard this unfinished medicine entry? Already dispensed medicines are not affected.')) return;
+    on(root.querySelector('[data-discard-medicine]'), 'click', async () => {
+      if (pendingMedicine()) {
+        const message = 'Discard this unfinished medicine entry? Already dispensed medicines are not affected.';
+        const approved = window.SynapseConfirm && typeof window.SynapseConfirm.confirm === 'function'
+          ? await window.SynapseConfirm.confirm({
+              title: 'Discard medicine entry',
+              message,
+              confirmLabel: 'Discard entry',
+              tone: 'warning',
+            })
+          : window.confirm(message);
+        if (!approved) return;
+      }
       medicineFields.forEach((field, index) => {
         field.value = medicineDefaults[index];
         field.dispatchEvent(new Event('change', { bubbles: true }));

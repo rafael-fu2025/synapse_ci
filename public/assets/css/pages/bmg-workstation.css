@@ -638,7 +638,7 @@
   background: var(--ce-card);
   border-color: var(--ce-border);
   color: var(--ce-fg-secondary);
-  border-radius: 0.375rem;
+  border-radius: var(--radius-lg, 0.25rem);
 }
 
 .bmg-workstation :is(.modal-header, .modal-footer) {

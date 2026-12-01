@@ -260,8 +260,8 @@ $perPage = (int) $pagination['per_page'];
   </div>
 
   <!-- Open Episode Modal -->
-  <div class="modal fade" id="openEpisodeModal" tabindex="-1" aria-labelledby="openEpisodeModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
+  <div class="modal fade syn-custom-modal" id="openEpisodeModal" tabindex="-1" data-bs-backdrop="static" aria-labelledby="openEpisodeModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
       <form method="post" action="<?= site_url('guidance/episodes/open') ?>" class="modal-content gc-modal-scope" data-background-submit>
         <?= csrf_field() ?>
         <div class="modal-header">

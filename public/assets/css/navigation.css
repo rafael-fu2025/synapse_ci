@@ -10,7 +10,7 @@ body.is-navigating::after {
   left: 0;
   right: 0;
   height: 3px;
-  z-index: 1100;
+  z-index: 995;
   background: var(--fu-maroon, var(--accent-color));
   animation: navigation-pulse 0.9s ease-in-out infinite alternate;
   pointer-events: none;

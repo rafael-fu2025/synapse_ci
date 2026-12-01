@@ -51,6 +51,8 @@
     const baseline = root.querySelector('[data-ai-baseline]');
     const modalElement = root.querySelector('[data-ai-review-modal]');
     const modalTitle = modalElement?.querySelector('[data-ai-review-modal-title]');
+    const modalStatus = modalElement?.querySelector('[data-ai-review-modal-status]');
+    const modalMeta = modalElement?.querySelector('[data-ai-review-modal-meta]');
     const modalBody = modalElement?.querySelector('[data-ai-review-modal-body]');
     const modalActions = modalElement?.querySelector('[data-ai-review-modal-actions]');
     const staleNotice = modalElement?.querySelector('[data-ai-review-stale]');
@@ -78,6 +80,13 @@
     let pageChanging = false;
     let pageAddress = location.href;
     let pageHistoryState = history.state;
+    let finishLoading = null;
+    const lastHtml = new WeakMap();
+
+    function endLoading() {
+      finishLoading?.();
+      finishLoading = null;
+    }
 
     const active = () => !stopped && !suspended && !auth && root.isConnected && !document.hidden;
     const modalShown = () => Boolean(modalElement?.classList.contains('show'));
@@ -146,13 +155,13 @@
       return true;
     }
 
-    async function navigatePage(value) {
+    async function navigatePage(value, loadingOptions = null) {
       if (!pagingAllowed()) return;
       try {
         const url = new URL(endpoint(value, basePath, false, true));
         const query = pageQuery(url.searchParams);
         clearModal();
-        await refresh(query);
+        await refresh(query, 'push', loadingOptions);
       } catch (error) {
         if (!auth && !stopped) say(error.message || 'Page selection is unavailable.', 'warning');
       }
@@ -228,6 +237,8 @@
       }
       review = null;
       if (modalTitle) modalTitle.textContent = 'AI draft';
+      if (modalStatus) { modalStatus.textContent = ''; modalStatus.removeAttribute('data-ai-tone'); modalStatus.hidden = true; }
+      if (modalMeta) { modalMeta.textContent = ''; modalMeta.hidden = true; }
       if (modalBody) modalBody.replaceChildren();
       if (modalActions) modalActions.replaceChildren();
       if (staleNotice) staleNotice.hidden = true;
@@ -262,11 +273,14 @@
 
     function replace(target, html, kind) {
       const template = fragment(html);
-      if (target.innerHTML === template.innerHTML) return false;
+      if (lastHtml.get(target) === html || target.innerHTML === template.innerHTML) return false;
       const state = capture(target);
       const previousAnalysis = kind === 'panel' ? (selectedAnalysis || selectorValue(target)) : '';
       if (kind === 'panel') reconcileReview(template.content);
+      window.BalaySelect?.destroy(target);
       target.replaceChildren(template.content);
+      lastHtml.set(target, html);
+      window.BalaySelect?.init(target);
       restore(target, state);
       if (kind === 'panel') {
         applyAnalysis(target, previousAnalysis);
@@ -292,6 +306,19 @@
       modalElement.removeAttribute('data-ai-review-stale');
       if (staleNotice) staleNotice.hidden = true;
       if (modalTitle) modalTitle.textContent = content.dataset.title || `AI insight #${id}`;
+      if (modalStatus) {
+        const statusLabel = content.dataset.statusLabel || '';
+        const statusTone = content.dataset.statusTone || '';
+        modalStatus.textContent = statusLabel;
+        if (statusTone) modalStatus.dataset.aiTone = statusTone;
+        else modalStatus.removeAttribute('data-ai-tone');
+        modalStatus.hidden = !statusLabel;
+      }
+      if (modalMeta) {
+        const metaText = content.dataset.meta || '';
+        modalMeta.textContent = metaText;
+        modalMeta.hidden = !metaText;
+      }
       modalBody.replaceChildren(content.content.cloneNode(true));
       modalActions.replaceChildren(actions.content.cloneNode(true));
       const csrfName = document.querySelector('meta[name="csrf-name"]')?.content;
@@ -323,7 +350,9 @@
       read = null;
       ++readSequence;
       pageChanging = false;
+      endLoading();
       clearModal();
+      window.BalaySelect?.destroy(panel);
       panel.replaceChildren();
       baseline.replaceChildren();
     }
@@ -370,8 +399,9 @@
       }
     }
 
-    async function refresh(nextQuery = null, historyMode = 'push') {
+    async function refresh(nextQuery = null, historyMode = 'push', loadingOptions = null) {
       const changingPage = nextQuery !== null;
+      const showLoading = changingPage || loadingOptions?.show === true;
       if (!active() || writing || (!changingPage && read)) return;
       if (changingPage) { read?.abort(); read = null; }
       dirty = false;
@@ -382,6 +412,17 @@
       const sequence = ++readSequence;
       read = owner;
       pageChanging = changingPage;
+      endLoading();
+      if (showLoading && typeof window.SynapseLoading?.begin === 'function') {
+        const loadingTarget = loadingOptions?.target && root.contains(loadingOptions.target)
+          ? loadingOptions.target
+          : (panel.querySelector('.ai-insights__drafts') || panel);
+        finishLoading = window.SynapseLoading.begin(loadingTarget, {
+          label: loadingOptions?.label || 'Loading drafts…',
+          skeleton: loadingOptions?.skeleton !== false,
+          button: loadingOptions?.button || null,
+        });
+      }
       try {
         const query = pageQuery(changingPage ? nextQuery : pageState);
         const payload = await request(panelReadUrl(query), owner);
@@ -389,6 +430,7 @@
           const next = fragment(payload.html);
           const rendered = renderedPageState(next.content);
           if (changingPage && !rendered) throw new Error('Analysis page information is unavailable. Refresh status before changing pages.');
+          endLoading();
           replace(panel, payload.html, 'panel');
           // Use SQL-clamped response cursors. A failed or aborted page load keeps the old state.
           pageState = rendered || query;
@@ -398,6 +440,7 @@
         if (!stopped && !writing && !auth && !owner.signal.aborted && sequence === readSequence) say(error.message || 'Status refresh failed.');
       } finally {
         if (read === owner && sequence === readSequence) {
+          endLoading();
           read = null;
           pageChanging = false;
           if (dirty && active()) invalidate();
@@ -421,7 +464,16 @@
             pageLink.hasAttribute('download') || (pageLink.target && pageLink.target !== '_self')) return;
         event.preventDefault();
         event.stopPropagation();
-        void navigatePage(pageLink.getAttribute('href'));
+        const isJobs = pageLink.closest('[data-ai-pagination]')?.dataset.aiPagination === 'jobs';
+        const target = isJobs
+          ? (panel.querySelector('.ai-insights__history') || panel)
+          : (panel.querySelector('.ai-insights__drafts') || panel);
+        void navigatePage(pageLink.getAttribute('href'), {
+          show: true,
+          target,
+          label: isJobs ? 'Loading requests…' : 'Loading drafts…',
+          skeleton: true,
+        });
         return;
       }
       const choice = event.target.closest('[data-ai-analysis-choice]');
@@ -447,9 +499,16 @@
         openReview(opener);
         return;
       }
-      if (event.target.closest('[data-ai-refresh]')) {
+      const refreshButton = event.target.closest('[data-ai-refresh]');
+      if (refreshButton) {
         event.preventDefault();
-        void refresh();
+        void refresh(null, 'replace', {
+          show: true,
+          target: panel.querySelector('.ai-insights__drafts') || panel,
+          button: refreshButton,
+          label: 'Refreshing status…',
+          skeleton: true,
+        });
       }
     }, { signal: events.signal });
 
@@ -461,7 +520,16 @@
         try {
           const url = new URL(endpoint(pageForm.getAttribute('action'), basePath, false, true));
           url.search = pageQuery(new URLSearchParams(new FormData(pageForm))).toString();
-          await navigatePage(url.href);
+          const isJobs = Boolean(pageForm.closest('.ai-insights__history'));
+          const target = isJobs
+            ? (panel.querySelector('.ai-insights__history') || panel)
+            : (panel.querySelector('.ai-insights__drafts') || panel);
+          await navigatePage(url.href, {
+            show: true,
+            target,
+            label: isJobs ? 'Loading requests…' : 'Loading drafts…',
+            skeleton: true,
+          });
         } catch (error) { say(error.message || 'Page selection is unavailable.', 'warning'); }
         return;
       }
@@ -470,7 +538,18 @@
       event.preventDefault();
       if (writing || auth || stopped || (form.hasAttribute('data-ai-review-form') && review?.stale)) return;
       if (pageChanging) { say('Wait for the selected page to finish loading before submitting an action.', 'warning'); return; }
-      if (form.dataset.aiConfirm && !window.confirm(form.dataset.aiConfirm)) return;
+      if (form.dataset.aiConfirm) {
+        const message = form.dataset.aiConfirm;
+        const approved = window.SynapseConfirm && typeof window.SynapseConfirm.confirm === 'function'
+          ? await window.SynapseConfirm.confirm({
+              title: form.dataset.aiConfirmTitle || 'Please confirm',
+              message,
+              confirmLabel: form.dataset.aiConfirmLabel || 'Yes, continue',
+              tone: form.dataset.aiConfirmTone || 'warning',
+            })
+          : window.confirm(message);
+        if (!approved || writing || auth || stopped || !form.isConnected) return;
+      }
 
       writing = true;
       uncertain = false;
@@ -550,6 +629,7 @@
       read = null;
       ++readSequence;
       pageChanging = false;
+      endLoading();
     }
 
     modalElement?.addEventListener('hide.bs.modal', () => {
@@ -560,6 +640,8 @@
       restoreReviewFocus(modalClosingReview);
       modalClosingReview = null;
       review = null;
+      if (modalStatus) { modalStatus.textContent = ''; modalStatus.removeAttribute('data-ai-tone'); modalStatus.hidden = true; }
+      if (modalMeta) { modalMeta.textContent = ''; modalMeta.hidden = true; }
       modalBody?.replaceChildren();
       modalActions?.replaceChildren();
       modalElement.removeAttribute('data-ai-review-stale');
@@ -608,6 +690,7 @@
     } catch (error) {
       say(error.message || 'Invalid analysis page selection.', 'warning');
     }
+    window.BalaySelect?.init(panel);
     applyAnalysis();
     applyFilter();
     schedule();

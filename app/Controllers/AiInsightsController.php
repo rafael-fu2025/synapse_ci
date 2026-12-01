@@ -19,8 +19,19 @@ class AiInsightsController extends BaseController
         try {
             $actor = $this->actor('ai.insights.read');
             $query = $this->readQuery();
-            return $this->response->setHeader('Cache-Control', 'private, no-store')->setBody(view('ai/index',
-                ['title' => 'Department Insights & Program Planning'] + $this->application()->panel($actor, $query)));
+            $unit = $this->unit();
+            $unitCrumb = match ($unit) {
+                'guidance' => ['label' => 'Guidance', 'url' => site_url('/guidance')],
+                'bmg' => ['label' => 'Facilities', 'url' => site_url('/facilities/dashboard')],
+                default => ['label' => 'Clinic', 'url' => site_url('/clinic')],
+            };
+            return $this->response->setHeader('Cache-Control', 'private, no-store')->setBody(view('ai/index', [
+                'title' => 'Department Insights & Program Planning',
+                'breadcrumbs' => [
+                    $unitCrumb,
+                    ['label' => 'Insights & Program Planning', 'url' => ''],
+                ],
+            ] + $this->application()->panel($actor, $query)));
         } catch (Throwable $error) { return $this->failure($error); }
     }
 

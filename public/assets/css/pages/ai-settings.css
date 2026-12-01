@@ -90,6 +90,13 @@
   background: var(--adm-surface-subtle) !important;
 }
 
+/* overflow-x: clip preserves horizontal containment without creating a scroll container that blocks sticky. */
+#main.main:has(.ai-settings-page),
+#main.main > .main-content:has(.ai-settings-page) {
+  overflow-x: clip;
+  overflow-y: visible;
+}
+
 /* Two-Column Workspace Grid */
 .ai-settings-page .ai-settings-workspace-grid {
   display: grid;
@@ -108,7 +115,12 @@
   grid-column: 2;
   grid-row: 1;
   position: sticky;
-  top: 5.25rem;
+  top: calc(var(--header-height, 64px) + 1rem);
+  align-self: start;
+  max-height: calc(100dvh - var(--header-height, 64px) - 2rem);
+  overflow-x: clip;
+  overflow-y: auto;
+  scrollbar-width: thin;
   display: grid;
   gap: 1rem;
   min-width: 0;
@@ -129,6 +141,8 @@
     grid-column: 1;
     grid-row: 1;
     position: static;
+    max-height: none;
+    overflow: visible;
   }
   .ai-settings-page .ai-settings-main {
     grid-column: 1;
@@ -231,19 +245,45 @@
   padding-bottom: 0;
 }
 
-.ai-settings-page .ai-rail-step:not(:last-child)::before {
+.ai-settings-page .ai-rail-step:not(:last-child)::before,
+.ai-settings-page .ai-rail-step:not(:last-child)::after {
   content: "";
   position: absolute;
   left: 11px;
-  top: 26px;
-  bottom: 4px;
+  top: 22px;
+  bottom: -2px;
   width: 2px;
-  border-radius: 999px;
+  z-index: 0;
+  border-radius: 0;
+}
+
+.ai-settings-page .ai-rail-step:not(:last-child)::before {
   background: var(--adm-border);
 }
 
-.ai-settings-page .ai-rail-step[data-state="complete"]:not(:last-child)::before {
-  background: var(--fu-brand, #800000);
+.ai-settings-page .ai-rail-step:not(:last-child)::after {
+  background: linear-gradient(
+    to bottom,
+    var(--fu-brand, #800000) 0%,
+    var(--fu-brand, #800000) 35%,
+    color-mix(in srgb, var(--fu-brand, #800000) 58%, #ffffff) 50%,
+    var(--fu-brand, #800000) 65%,
+    var(--fu-brand, #800000) 100%
+  );
+  background-size: 100% 240%;
+  background-position: 0 100%;
+  transform-origin: top center;
+  transform: scaleY(0);
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ai-settings-page .ai-rail-step[data-state="complete"]:not(:last-child)::after {
+  transform: scaleY(1);
+  animation: aiRailFlow 2.6s linear infinite;
+}
+
+.ai-settings-page .ai-rail-step[data-state="complete"]:nth-child(2):not(:last-child)::after {
+  animation-delay: 0.45s;
 }
 
 .ai-settings-page .ai-rail-step-link {
@@ -270,6 +310,16 @@
   font-size: 0.7rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+  transition:
+    background-color 0.28s ease,
+    border-color 0.28s ease,
+    color 0.28s ease,
+    transform 0.22s ease,
+    box-shadow 0.28s ease;
+}
+
+.ai-settings-page .ai-rail-step-link:hover .ai-rail-step-dot {
+  transform: scale(1.08);
 }
 
 .ai-settings-page .ai-rail-step[data-state="complete"] .ai-rail-step-dot {
@@ -284,18 +334,59 @@
   content: "\f26e";
   font-family: "bootstrap-icons";
   font-size: 0.78rem;
+  animation: aiRailCheckPop 0.32s cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
 
 .ai-settings-page .ai-rail-step[data-state="current"] .ai-rail-step-dot {
   border: 2px solid var(--fu-brand, #800000);
   background: var(--adm-surface);
   color: var(--adm-accent);
+  animation: aiRailPulse 2.2s ease-out infinite;
 }
 
 .ai-settings-page .ai-rail-step[data-state="attention"] .ai-rail-step-dot {
   border: 2px solid var(--adm-warning);
   background: var(--adm-surface);
   color: var(--adm-warning);
+  animation: aiRailPulseWarn 2.2s ease-out infinite;
+}
+
+@keyframes aiRailFlow {
+  0% { background-position: 0 100%; }
+  100% { background-position: 0 -140%; }
+}
+
+@keyframes aiRailCheckPop {
+  0% { transform: scale(0.45); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes aiRailPulse {
+  0% { box-shadow: 0 0 0 0 rgba(128, 0, 0, 0.35); }
+  70% { box-shadow: 0 0 0 7px rgba(128, 0, 0, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(128, 0, 0, 0); }
+}
+
+@keyframes aiRailPulseWarn {
+  0% { box-shadow: 0 0 0 0 rgba(180, 83, 9, 0.35); }
+  70% { box-shadow: 0 0 0 7px rgba(180, 83, 9, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(180, 83, 9, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-settings-page .ai-rail-step:not(:last-child)::after,
+  .ai-settings-page .ai-rail-step-dot {
+    transition: none;
+  }
+  .ai-settings-page .ai-rail-step[data-state="complete"]:not(:last-child)::after,
+  .ai-settings-page .ai-rail-step[data-state="complete"] .ai-rail-step-dot::before,
+  .ai-settings-page .ai-rail-step[data-state="current"] .ai-rail-step-dot,
+  .ai-settings-page .ai-rail-step[data-state="attention"] .ai-rail-step-dot {
+    animation: none;
+  }
+  .ai-settings-page .ai-rail-step-link:hover .ai-rail-step-dot {
+    transform: none;
+  }
 }
 
 .ai-settings-page .ai-rail-step-copy {
@@ -934,6 +1025,28 @@ html body .ai-settings-page .ai-settings-model-launch button[data-ai-model-drawe
   border-radius: 12px;
   background: transparent;
   overflow: hidden;
+  interpolate-size: allow-keywords;
+}
+
+.ai-settings-page .ai-settings-advanced[open] {
+  overflow: visible;
+}
+
+.ai-settings-page .ai-settings-advanced::details-content {
+  block-size: 0;
+  opacity: 0;
+  overflow: clip;
+  transition:
+    block-size 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.22s ease,
+    overflow 0.28s allow-discrete,
+    content-visibility 0.28s allow-discrete;
+}
+
+.ai-settings-page .ai-settings-advanced[open]::details-content {
+  block-size: auto;
+  opacity: 1;
+  overflow: visible;
 }
 
 .ai-settings-page .ai-settings-advanced > summary {
@@ -942,10 +1055,12 @@ html body .ai-settings-page .ai-settings-model-launch button[data-ai-model-drawe
   justify-content: space-between;
   gap: 0.75rem;
   padding: 0.95rem 1.35rem;
+  border-radius: 12px;
   background: var(--adm-surface);
   color: var(--adm-heading);
   cursor: pointer;
   list-style: none;
+  transition: background-color 0.16s ease;
 }
 
 .ai-settings-page .ai-settings-advanced > summary::-webkit-details-marker {
@@ -970,15 +1085,23 @@ html body .ai-settings-page .ai-settings-model-launch button[data-ai-model-drawe
   font-family: "bootstrap-icons";
   font-size: 0.78rem;
   color: var(--adm-muted);
-  transition: transform 0.16s ease;
+  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .ai-settings-page .ai-settings-advanced[open] > summary {
   border-bottom: 1px solid var(--adm-border-subtle);
+  border-radius: 12px 12px 0 0;
 }
 
 .ai-settings-page .ai-settings-advanced[open] > summary::after {
   transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-settings-page .ai-settings-advanced::details-content,
+  .ai-settings-page .ai-settings-advanced > summary::after {
+    transition: none;
+  }
 }
 
 .ai-settings-page .ai-advanced-count-chip {
@@ -1483,7 +1606,7 @@ html body .ai-settings-page .ai-settings-model-launch button[data-ai-model-drawe
 
 /* Consent Modal */
 .ai-settings-page .ai-consent-modal .modal-content {
-  border-radius: 14px;
+  border-radius: var(--radius-lg, 0.25rem);
   border: 1px solid var(--adm-border);
   background: var(--adm-surface);
   color: var(--adm-text);

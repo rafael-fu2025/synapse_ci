@@ -3,6 +3,26 @@
 $legacyAnalysisFixture = $legacyAnalysisFixture ?? !isset($analyses);
 $unit = $unit ?? 'clinic';
 $unitLabel = match ($unit) { 'guidance' => 'Guidance', 'bmg' => 'Facilities / BMG', default => 'Clinic' };
+$sourcePermission = match ($unit) {
+    'guidance' => 'guidance.cases.read_any', 'bmg' => 'facilities.read', default => 'clinic.encounters.read',
+};
+$neverSentItems = match ($unit) {
+    'guidance' => [
+        'Student / client names & identifiers',
+        'Counselling notes & case narratives',
+        'Individual survey answers',
+    ],
+    'bmg' => [
+        'Operator / staff names & identifiers',
+        'Free-text logs & incident notes',
+        'Individual survey answers',
+    ],
+    default => [
+        'Patient names & identifiers',
+        'Charts & complaint descriptions',
+        'Individual survey answers',
+    ],
+};
 $basePath = $basePath ?? match ($unit) {
     'guidance' => 'guidance/insights', 'bmg' => 'facilities/insights', default => 'clinic/insights',
 };
