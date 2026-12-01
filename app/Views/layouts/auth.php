@@ -262,6 +262,10 @@
       padding-left: 1.25rem;
     }
 
+    .auth-privacy-modal .modal-content {
+      border-radius: var(--radius-lg, 0.25rem);
+      box-shadow: none;
+    }
     .auth-privacy-modal .modal-header .bi {
       color: var(--fu-maroon, #800000);
     }
@@ -273,19 +277,19 @@
       background-color: var(--fu-maroon-hover, #6b0000);
       border-color: var(--fu-maroon-hover, #6b0000);
     }
-    [data-theme="dark"] .auth-privacy-modal .modal-content {
+    :is([data-theme="dark"], body.dark-mode) .auth-privacy-modal .modal-content {
       background-color: #1a1a1a;
       color: #f0f0f0;
       border-color: rgba(255, 255, 255, 0.14);
     }
-    [data-theme="dark"] .auth-privacy-modal .modal-header,
-    [data-theme="dark"] .auth-privacy-modal .modal-footer {
+    :is([data-theme="dark"], body.dark-mode) .auth-privacy-modal .modal-header,
+    :is([data-theme="dark"], body.dark-mode) .auth-privacy-modal .modal-footer {
       border-color: rgba(255, 255, 255, 0.1);
     }
-    [data-theme="dark"] .auth-privacy-modal .modal-header .bi {
+    :is([data-theme="dark"], body.dark-mode) .auth-privacy-modal .modal-header .bi {
       color: #f0a8a8;
     }
-    [data-theme="dark"] .auth-privacy-modal .btn-close {
+    :is([data-theme="dark"], body.dark-mode) .auth-privacy-modal .btn-close {
       filter: invert(1) grayscale(100%) brightness(200%);
     }
     #auth-alerts:focus { outline: none; }

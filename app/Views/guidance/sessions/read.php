@@ -48,7 +48,7 @@
   <?php endif; ?>
 
   <div class="form-actions">
-    <a href="<?= site_url('/guidance/sessions/' . $session['id'] . '/history') ?>" class="btn btn-outline-primary" data-app-modal-open>Finalized Version History</a>
+    <a href="<?= site_url('/guidance/sessions/' . $session['id'] . '/history') ?>" class="btn btn-outline-primary" data-app-modal-route>Finalized Version History</a>
     <a href="<?= esc($cancelUrl) ?>" class="btn btn-outline-secondary" data-app-modal-close>Close</a>
   </div>
 </div>

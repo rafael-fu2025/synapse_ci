@@ -134,7 +134,7 @@ if (!empty($canArchive) || ($filters['status'] ?? '') === 'archived') {
 <?php if (!empty($canWrite)): ?>
 <!-- Single Reusable Update / Clear Isolation Status Modal -->
 <div class="modal fade iso-modal" id="clearIsolationModal" tabindex="-1" aria-labelledby="clearIsolationModalLabel" aria-hidden="true">
-  <div class="modal-dialog modal-dialog-centered">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
     <form method="POST" action="" class="modal-content" data-iso-clear-form>
       <?= csrf_field() ?>
       <div class="modal-header">
@@ -196,7 +196,7 @@ if (!empty($canArchive) || ($filters['status'] ?? '') === 'archived') {
 <!-- Log Communicable Disease / Isolation Case Modal -->
 <div class="modal fade iso-modal" id="logIsolationModal" tabindex="-1" aria-labelledby="logIsolationModalLabel" aria-hidden="true"
      x-data="isolationLogForm(<?= esc((string) json_encode(['defaultDays' => $defaultDays, 'today' => $today, 'searchUrl' => site_url('/api/patients/search?q=')]), 'attr') ?>)">
-  <div class="modal-dialog modal-lg modal-dialog-centered">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
     <form method="POST" action="<?= esc(site_url('/clinic/isolation/store'), 'attr') ?>" class="modal-content">
       <?= csrf_field() ?>
       <div class="modal-header">

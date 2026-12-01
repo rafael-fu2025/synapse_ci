@@ -6,11 +6,11 @@ $currentReturn = '/admin/archive?tab=' . esc($tab ?? 'records', 'url');
 ?>
 
 <!-- Archive Record Modal -->
-<div class="modal fade" id="arcArchiveModal" tabindex="-1" aria-labelledby="arcArchiveTitle" aria-hidden="true">
-  <div class="modal-dialog modal-dialog-centered">
+<div class="modal fade syn-custom-modal" id="arcArchiveModal" tabindex="-1" aria-labelledby="arcArchiveTitle" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
     <div class="modal-content">
       <div class="modal-header">
-        <h5 class="modal-title fs-6 fw-bold" id="arcArchiveTitle">Archive Record (Reversible)</h5>
+        <h5 class="modal-title" id="arcArchiveTitle"><i class="bi bi-archive text-danger" aria-hidden="true"></i>Archive Record (Reversible)</h5>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <form method="POST"
@@ -44,11 +44,11 @@ $currentReturn = '/admin/archive?tab=' . esc($tab ?? 'records', 'url');
 </div>
 
 <!-- Restore Record Modal -->
-<div class="modal fade" id="arcRestoreModal" tabindex="-1" aria-labelledby="arcRestoreTitle" aria-hidden="true">
-  <div class="modal-dialog modal-dialog-centered">
+<div class="modal fade syn-custom-modal" id="arcRestoreModal" tabindex="-1" aria-labelledby="arcRestoreTitle" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
     <div class="modal-content">
       <div class="modal-header">
-        <h5 class="modal-title fs-6 fw-bold" id="arcRestoreTitle">Restore Archived Record</h5>
+        <h5 class="modal-title" id="arcRestoreTitle"><i class="bi bi-arrow-counterclockwise text-primary" aria-hidden="true"></i>Restore Archived Record</h5>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <form method="POST"
@@ -83,11 +83,11 @@ $currentReturn = '/admin/archive?tab=' . esc($tab ?? 'records', 'url');
 </div>
 
 <!-- Place Legal Hold Modal -->
-<div class="modal fade" id="arcPlaceHoldModal" tabindex="-1" aria-labelledby="arcHoldTitle" aria-hidden="true">
-  <div class="modal-dialog modal-dialog-centered">
+<div class="modal fade syn-custom-modal" id="arcPlaceHoldModal" tabindex="-1" data-bs-backdrop="static" aria-labelledby="arcHoldTitle" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
     <div class="modal-content">
       <div class="modal-header">
-        <h5 class="modal-title fs-6 fw-bold" id="arcHoldTitle">Place Legal Hold</h5>
+        <h5 class="modal-title" id="arcHoldTitle"><i class="bi bi-shield-lock text-primary" aria-hidden="true"></i>Place Legal Hold</h5>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <form method="POST" action="<?= esc(site_url('/admin/archive/holds/place'), 'attr') ?>">
@@ -130,11 +130,11 @@ $currentReturn = '/admin/archive?tab=' . esc($tab ?? 'records', 'url');
 </div>
 
 <!-- Lift Legal Hold Modal -->
-<div class="modal fade" id="arcLiftHoldModal" tabindex="-1" aria-labelledby="arcLiftTitle" aria-hidden="true">
-  <div class="modal-dialog modal-dialog-centered">
+<div class="modal fade syn-custom-modal" id="arcLiftHoldModal" tabindex="-1" aria-labelledby="arcLiftTitle" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
     <div class="modal-content">
       <div class="modal-header">
-        <h5 class="modal-title fs-6 fw-bold" id="arcLiftTitle">Lift Legal Hold</h5>
+        <h5 class="modal-title" id="arcLiftTitle"><i class="bi bi-shield-x text-danger" aria-hidden="true"></i>Lift Legal Hold</h5>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <form method="POST" id="arcLiftHoldForm" action="">
@@ -159,11 +159,11 @@ $currentReturn = '/admin/archive?tab=' . esc($tab ?? 'records', 'url');
 
 <?php if (!empty($scope['can_policies'])): ?>
 <!-- Retention Policy Modal -->
-<div class="modal fade" id="arcPolicyModal" tabindex="-1" aria-labelledby="arcPolicyModalTitle" aria-hidden="true">
-  <div class="modal-dialog modal-dialog-centered">
+<div class="modal fade syn-custom-modal" id="arcPolicyModal" tabindex="-1" data-bs-backdrop="static" aria-labelledby="arcPolicyModalTitle" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
     <div class="modal-content">
       <div class="modal-header">
-        <h5 class="modal-title fs-6 fw-bold" id="arcPolicyModalTitle">Configure Retention Policy</h5>
+        <h5 class="modal-title" id="arcPolicyModalTitle"><i class="bi bi-sliders2 text-primary" aria-hidden="true"></i>Configure Retention Policy</h5>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <form method="POST" action="<?= esc(site_url('/admin/archive/policies/save'), 'attr') ?>">

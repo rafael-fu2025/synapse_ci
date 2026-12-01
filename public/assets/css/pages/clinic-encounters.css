@@ -3065,7 +3065,7 @@ html body section.gcs-workspace .modal-content.gcs-issue-form {
   background: var(--ce-card) !important;
   color: var(--ce-fg-secondary);
   border: 1px solid var(--ce-border);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-lg, 0.25rem);
 }
 
 .gcs-workspace .gcs-issue-form .modal-header,

@@ -579,10 +579,10 @@ details[open] .team-chat-members-chevron {
   margin: auto;
   padding: 0;
   border: 1px solid var(--border-color);
-  border-radius: 12px;
+  border-radius: var(--radius-lg, 0.25rem);
   color: var(--heading-color);
   background: var(--surface-color);
-  box-shadow: 0 1.25rem 3rem rgb(0 0 0 / 22%);
+  box-shadow: none;
   overflow-y: auto;
 }
 
@@ -3592,9 +3592,10 @@ html body .tws-workspace .team-chat-task-chip.btn.btn-outline-secondary:hover {
 
 .tws-workspace .team-chat-task-picker {
   border-color: var(--tws-border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg, 0.25rem);
   background: var(--tws-surface);
   color: var(--tws-text);
+  box-shadow: none;
 }
 
 .tws-workspace :is(.team-chat-task-modal-header, .team-chat-task-modal-footer) {

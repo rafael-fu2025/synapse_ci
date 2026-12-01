@@ -8,8 +8,8 @@ $evalIssueProviders = is_array($evalIssueProviders ?? null) ? $evalIssueProvider
 $evalIssueProviderId = (int) ($evalIssueProviderId ?? 0);
 $evalIssueCanSelectProvider = !empty($evalIssueCanSelectProvider) && $evalIssueProviders !== [];
 ?>
-<div class="modal fade" id="issueEvalTokenModal" tabindex="-1" aria-labelledby="issueEvalTokenModalLabel" aria-hidden="true">
-  <div class="modal-dialog modal-dialog-centered">
+<div class="modal fade syn-custom-modal" id="issueEvalTokenModal" tabindex="-1" data-bs-backdrop="static" aria-labelledby="issueEvalTokenModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
     <div class="modal-content" data-eval-issue-modal data-issue-url="<?= esc(site_url('/guidance/evaluations/issue'), 'attr') ?>" data-lookup-url="<?= esc(site_url('/api/patients/search'), 'attr') ?>">
       <div class="modal-header">
         <h5 class="modal-title" id="issueEvalTokenModalLabel">
