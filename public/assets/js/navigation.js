@@ -254,6 +254,44 @@
     return form && form.method.toUpperCase() !== 'GET' &&
       !form.closest('[data-navigation-dirty="false"], [hx-get], [hx-post], [hx-put], [hx-patch], [hx-delete], [data-table-filters]');
   }
+  function formDiffersFromDefault(form) {
+    if (form.querySelector('[contenteditable="true"], [contenteditable=""]')) return true;
+    const csrfName = document.querySelector('meta[name="csrf-name"]')?.content || '';
+    const controls = Array.from(form.elements);
+    let inspected = false;
+    for (const control of controls) {
+      if (control.disabled || control.matches('button, fieldset, output, object, [type="submit"], [type="button"], [type="reset"], [type="image"], .bd-select-search')) {
+        continue;
+      }
+      if (control.type === 'hidden' && csrfName && control.name === csrfName) continue;
+      if (control.type === 'file') {
+        inspected = true;
+        if (control.files && control.files.length > 0) return true;
+        continue;
+      }
+      if (control.type === 'checkbox' || control.type === 'radio') {
+        inspected = true;
+        if (control.checked !== control.defaultChecked) return true;
+        continue;
+      }
+      if (control.tagName === 'SELECT') {
+        inspected = true;
+        const options = Array.from(control.options);
+        if (options.some(option => option.defaultSelected)) {
+          if (options.some(option => option.selected !== option.defaultSelected)) return true;
+        } else {
+          const firstEnabled = options.findIndex(option => !option.disabled);
+          if (control.selectedIndex !== firstEnabled) return true;
+        }
+        continue;
+      }
+      if ('defaultValue' in control) {
+        inspected = true;
+        if (control.value !== control.defaultValue) return true;
+      }
+    }
+    return !inspected;
+  }
   async function confirmLeave() {
     const message = 'You have unsaved changes. Leave this page?';
     if (window.SynapseConfirm?.confirm && window.confirm === initialConfirm) {
@@ -630,8 +668,15 @@
       void navigate(url.href);
     });
     const markDirty = event => {
+      if (event.target instanceof Element && event.target.matches('.bd-select-search')) return;
       const form = event.target.form || event.target.closest?.('form');
-      if (document.getElementById('main')?.contains(form) && isDirtyForm(form)) { dirty.add(form); ++editVersion; }
+      if (!document.getElementById('main')?.contains(form) || !isDirtyForm(form)) return;
+      if (formDiffersFromDefault(form)) {
+        dirty.add(form);
+        ++editVersion;
+      } else {
+        dirty.delete(form);
+      }
     };
     document.addEventListener('input', markDirty);
     document.addEventListener('change', markDirty);

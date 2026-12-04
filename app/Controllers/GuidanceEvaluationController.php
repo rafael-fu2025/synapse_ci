@@ -199,6 +199,7 @@ final class GuidanceEvaluationController extends BaseController
             $redirectUrl = site_url('/portal');
 
             if ($this->wantsJson()) {
+                session()->setFlashdata('success', $message);
                 return $this->response->setStatusCode(201)
                     ->setHeader('Cache-Control', 'private, no-store')
                     ->setJSON([

@@ -33,6 +33,7 @@ export interface WorkFeatures {
   my_tasks: boolean;
   team_chat: boolean;
   team_calendar: boolean;
+  bmg_operations?: boolean;
 }
 
 export interface WorkUnitEntitlement {
@@ -54,10 +55,25 @@ export interface MeEntitlements {
   };
 }
 
+export interface ProfileCardLogoMeta {
+  url: string;
+  is_default: boolean;
+  mime_type: 'image/svg+xml' | 'image/png' | string;
+  version: string;
+  width: number;
+  height: number;
+  school_year_label: string | null;
+}
+
+export interface MeBranding {
+  profile_card_logo?: ProfileCardLogoMeta;
+}
+
 export interface MeResponse {
   user: User;
   entitlements: MeEntitlements;
   photo_url: string;
+  branding?: MeBranding;
 }
 
 export interface ErrorBody {

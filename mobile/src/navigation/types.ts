@@ -30,10 +30,16 @@ export type PersonalTabsParamList = {
 export type AppTabsParamList = PersonalTabsParamList;
 
 export type WorkspaceTabsParamList = {
+  BmgOperations: NavigatorScreenParams<BmgStackParamList> | undefined;
   TeamBoard: NavigatorScreenParams<TeamTasksStackParamList> | undefined;
   MyTasks: NavigatorScreenParams<MyTasksStackParamList> | undefined;
   TeamChat: { targetMessageId?: number } | undefined;
   TeamCalendar: NavigatorScreenParams<TeamCalendarStackParamList> | undefined;
+};
+
+export type BmgStackParamList = {
+  BmgUnits: undefined;
+  BmgUnitDetail: { id: number };
 };
 
 export type TeamCalendarStackParamList = {

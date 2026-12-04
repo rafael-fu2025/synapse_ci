@@ -279,6 +279,7 @@ def _populate_header_row(row: Any, headers: Sequence[str], col_widths: Sequence[
             space_before_pt=0.0,
             space_after_pt=0.0,
             line_spacing=1.05,
+            keep_with_next=True,
             replace_first=True,
         )
 

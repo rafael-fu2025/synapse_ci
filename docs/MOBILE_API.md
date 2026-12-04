@@ -94,10 +94,12 @@ with `Retry-After: 60`.
 
 | Endpoint | Purpose |
 |---|---|
-| `GET me` | Identity, permissions, Personal entitlement, authorized Team Workspace units/features, and `staff_queue_units` |
+| `GET me` | Identity, permissions, Personal entitlement, authorized Team Workspace units/features, `staff_queue_units`, and `branding.profile_card_logo` metadata |
 | `GET me/health-summary` | Lean health card: person + blood type/allergies/conditions/emergency contact. **No clinical encounter data.** |
 | `GET me/photo` | WebP bytes or initials SVG fallback |
 | `POST me/photo` | Multipart `photo` (JPEG/PNG/WebP ≤10 MB) |
+| `GET branding/profile-card-logo` | Active tenant profile card logo bytes (`image/svg+xml` sanitized or `image/png` with alpha), falling back to built-in default SVG |
+| `GET branding/profile-card-logo/meta` | Active tenant profile card logo metadata (`url`, `is_default`, `mime_type`, `version`, `width`, `height`, `school_year_label`) |
 | `DELETE me/photo` | Remove photo |
 | `GET appointments?service&status&sort` | Personal list (person-scoped) |
 | `POST appointments` | `{unit, date, preferred_time, type, reason}` → 201; field-level 422 |

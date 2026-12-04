@@ -236,7 +236,14 @@
   }
   function noteEdit(event) {
     const target = event.target instanceof Element ? event.target : null;
-    if (!target) return;
+    if (!target || target.matches('.bd-select-search')) return;
+    const form = target.form || target.closest('form');
+    if (form) {
+      if (markedSaved.has(form) || (form.getAttribute('method') || form.method || 'GET').toUpperCase() === 'GET' ||
+          form.closest('[data-navigation-dirty="false"], [data-table-filters]')) return;
+    } else if (!target.isContentEditable) {
+      return;
+    }
     const region = target.closest('[data-refresh-region]');
     const owner = region?.closest('[data-refresh-owner]');
     if (!owner) return;
@@ -293,10 +300,24 @@
     let timedOut = false, destructive = false;
     const timeout = setTimeout(() => { timedOut = true; controller.abort(); }, 20000);
     try {
-      const response = await fetch(request.url, { method: 'GET', credentials: 'same-origin', cache: 'no-store', redirect: 'follow',
+      const fetchRegion = () => fetch(request.url, { method: 'GET', credentials: 'same-origin', cache: 'no-store', redirect: 'follow',
         referrer: location.href, referrerPolicy: 'same-origin', signal: controller.signal,
         headers: { Accept: 'text/html', 'X-Synapse-Navigation': '1', 'X-Synapse-Refresh': '1', ...window.SynapseCsrf?.headers() } });
+      let response = await fetchRegion();
       if (pending.get(request.owner) !== job || controller.signal.aborted) return status('superseded', request);
+      if (response.status === 409 && response.headers.get('X-Synapse-Session') === 'rotated') {
+        const retrySeconds = Number.parseFloat(response.headers.get('Retry-After') || '');
+        const delayMs = Number.isFinite(retrySeconds) ? Math.min(Math.max(retrySeconds * 1000, 250), 1500) : 1000;
+        await new Promise((resolve, reject) => {
+          const onAbort = () => { clearTimeout(retryTimer); reject(new DOMException('Refresh interrupted.', 'AbortError')); };
+          const retryTimer = setTimeout(() => { controller.signal.removeEventListener('abort', onAbort); resolve(); }, delayMs);
+          if (controller.signal.aborted) onAbort();
+          else controller.signal.addEventListener('abort', onAbort, { once: true });
+        });
+        if (pending.get(request.owner) !== job || controller.signal.aborted) return status('superseded', request);
+        response = await fetchRegion();
+        if (pending.get(request.owner) !== job || controller.signal.aborted) return status('superseded', request);
+      }
       const finalUrl = sameOriginUrl(response.url || request.url);
       if (!finalUrl) return status('failed', request, { reason: 'unsafe-final-url' });
       if (window.SynapseCsrf?.fromResponse(response)) return status('security', request, { reason: 'auth' });

@@ -20,18 +20,18 @@ final class SidebarRoleVisibilityTest extends CIUnitTestCase
         $facilities = ['Facilities (BMG)'];
 
         return [
-            'superadmin' => ['superadmin', [], array_merge($clinic, $guidance, $facilities, $personal, ['Governance', 'Appearance']), ['/clinic', '/guidance', '/facilities', '/admin', '/admin/audit', '/admin/carousel'], []],
-            'clinic_admin' => ['clinic_admin', ['clinic.announcements.manage', 'reports.read', 'rbac.manage'], array_merge($clinic, $personal, ['Appearance']), ['/clinic', '/admin/carousel'], ['/guidance', '/facilities', '/admin/audit', '/dashboard']],
-            'clinic_staff' => ['clinic_staff', ['clinic.queue.read'], array_merge($clinic, $personal), ['/clinic'], ['/guidance', '/facilities', '/admin', '/admin/audit', '/admin/carousel', '/dashboard']],
-            'guidance_admin' => ['guidance_admin', ['guidance.announcements.manage', 'guidance.surveys.manage', 'reports.read', 'rbac.manage'], array_merge($guidance, $personal, ['Appearance']), ['/guidance', '/admin/carousel'], ['/clinic', '/facilities', '/admin/audit', '/dashboard']],
-            'guidance_supervisor' => ['guidance_supervisor', ['guidance.announcements.manage', 'guidance.surveys.manage', 'reports.read'], array_merge($guidance, $personal), ['/guidance'], ['/clinic', '/facilities', '/admin', '/admin/audit', '/admin/carousel', '/dashboard']],
-            'counsellor' => ['counsellor', ['guidance.cases.read'], array_merge($guidance, $personal), ['/guidance'], ['/clinic', '/facilities', '/admin', '/admin/audit', '/admin/carousel', '/dashboard']],
-            'bmg_admin' => ['bmg_admin', ['facilities.read', 'reports.read'], array_merge($facilities, $personal), ['/facilities'], ['/clinic', '/guidance', '/admin', '/admin/audit', '/admin/carousel', '/dashboard']],
-            'facilities_op' => ['facilities_op', ['facilities.read'], array_merge($facilities, $personal), ['/facilities'], ['/clinic', '/guidance', '/admin', '/admin/audit', '/admin/carousel', '/dashboard']],
-            'audit_reader' => ['audit_reader', ['audit.read', 'reports.read'], array_merge($personal, ['Governance']), ['/admin', '/admin/audit'], ['/clinic', '/guidance', '/facilities', '/admin/carousel', '/dashboard']],
-            'report_viewer' => ['report_viewer', ['reports.read'], array_merge($personal, ['Governance']), ['/dashboard'], ['/clinic', '/guidance', '/facilities', '/admin', '/admin/audit', '/admin/carousel']],
-            'student' => ['student', [], $personal, ['/portal'], ['/clinic', '/guidance', '/facilities', '/admin', '/admin/audit', '/admin/carousel', '/dashboard']],
-            'employee' => ['employee', [], $personal, ['/portal'], ['/clinic', '/guidance', '/facilities', '/admin', '/admin/audit', '/admin/carousel', '/dashboard']],
+            'superadmin' => ['superadmin', [], array_merge($clinic, $guidance, $facilities, $personal, ['Governance', 'Appearance']), ['/clinic', '/guidance', '/facilities', '/admin', '/admin/audit', '/admin/carousel', '/admin/branding/profile-card'], []],
+            'clinic_admin' => ['clinic_admin', ['clinic.announcements.manage', 'reports.read', 'rbac.manage'], array_merge($clinic, $personal, ['Appearance']), ['/clinic', '/admin/carousel'], ['/guidance', '/facilities', '/admin/audit', '/admin/branding/profile-card', '/dashboard']],
+            'clinic_staff' => ['clinic_staff', ['clinic.queue.read'], array_merge($clinic, $personal), ['/clinic'], ['/guidance', '/facilities', '/admin', '/admin/audit', '/admin/carousel', '/admin/branding/profile-card', '/dashboard']],
+            'guidance_admin' => ['guidance_admin', ['guidance.announcements.manage', 'guidance.surveys.manage', 'reports.read', 'rbac.manage'], array_merge($guidance, $personal, ['Appearance']), ['/guidance', '/admin/carousel'], ['/clinic', '/facilities', '/admin/audit', '/admin/branding/profile-card', '/dashboard']],
+            'guidance_supervisor' => ['guidance_supervisor', ['guidance.announcements.manage', 'guidance.surveys.manage', 'reports.read'], array_merge($guidance, $personal), ['/guidance'], ['/clinic', '/facilities', '/admin', '/admin/audit', '/admin/carousel', '/admin/branding/profile-card', '/dashboard']],
+            'counsellor' => ['counsellor', ['guidance.cases.read'], array_merge($guidance, $personal), ['/guidance'], ['/clinic', '/facilities', '/admin', '/admin/audit', '/admin/carousel', '/admin/branding/profile-card', '/dashboard']],
+            'bmg_admin' => ['bmg_admin', ['facilities.read', 'reports.read'], array_merge($facilities, $personal), ['/facilities'], ['/clinic', '/guidance', '/admin', '/admin/audit', '/admin/carousel', '/admin/branding/profile-card', '/dashboard']],
+            'facilities_op' => ['facilities_op', ['facilities.read'], array_merge($facilities, $personal), ['/facilities'], ['/clinic', '/guidance', '/admin', '/admin/audit', '/admin/carousel', '/admin/branding/profile-card', '/dashboard']],
+            'audit_reader' => ['audit_reader', ['audit.read', 'reports.read'], array_merge($personal, ['Governance']), ['/admin', '/admin/audit'], ['/clinic', '/guidance', '/facilities', '/admin/carousel', '/admin/branding/profile-card', '/dashboard']],
+            'report_viewer' => ['report_viewer', ['reports.read'], array_merge($personal, ['Governance']), ['/dashboard'], ['/clinic', '/guidance', '/facilities', '/admin', '/admin/audit', '/admin/carousel', '/admin/branding/profile-card']],
+            'student' => ['student', [], $personal, ['/portal'], ['/clinic', '/guidance', '/facilities', '/admin', '/admin/audit', '/admin/carousel', '/admin/branding/profile-card', '/dashboard']],
+            'employee' => ['employee', [], $personal, ['/portal'], ['/clinic', '/guidance', '/facilities', '/admin', '/admin/audit', '/admin/carousel', '/admin/branding/profile-card', '/dashboard']],
         ];
     }
 
@@ -71,7 +71,7 @@ final class SidebarRoleVisibilityTest extends CIUnitTestCase
                 foreach ($denied as $link) {
                     $this->assertFalse($this->hasLink($hrefs, $link), "{$role} on /{$path} must not expose {$link}");
                 }
-                $this->assertSame(1, substr_count($html, '>My Surveys<'), "{$role} must have one consolidated My Surveys link");
+                $this->assertSame(1, substr_count($html, '>Surveys &amp; Assessments<'), "{$role} must have one consolidated Surveys & Assessments link");
                 $this->assertStringNotContainsString('>Multiple Intelligence<', $html, "{$role} must not have a separate student MI link");
                 if ($role === 'student') {
                     $this->assertFalse($this->hasLink($hrefs, '/portal/referrals'), 'Students must not see employee Guidance referrals.');

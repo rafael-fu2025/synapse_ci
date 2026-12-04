@@ -36,10 +36,17 @@ use Throwable;
 final class BmgRotationService
 {
     private BaseConnection $db;
+    private ?array $bearerActor = null;
 
-    public function __construct(?BaseConnection $db = null)
+    public function __construct(?BaseConnection $db = null, ?array $bearerActor = null)
     {
         $this->db = $db ?? Database::connect();
+        $this->bearerActor = $bearerActor;
+    }
+
+    public static function forBearer(array $actor, ?BaseConnection $db = null): self
+    {
+        return new self($db, $actor);
     }
 
     public function authorizeRead(): array
@@ -530,7 +537,23 @@ final class BmgRotationService
     private function actor(string $permission): array
     {
         $request = service('request');
-        if ($request->getHeaderLine('X-Device-Token') !== '' || $request->getHeaderLine('Authorization') !== '') {
+        if ($request->getHeaderLine('X-Device-Token') !== '') {
+            throw new RuntimeException('Human authentication required; device tokens cannot act as users.', 403);
+        }
+        if ($this->bearerActor !== null) {
+            $actor = $this->bearerActor;
+            $permissions = is_array($actor['permissions'] ?? null) ? $actor['permissions'] : [];
+            $role = (string) ($actor['role'] ?? '');
+            if ((int) ($actor['id'] ?? 0) <= 0 || (int) ($actor['tenant_id'] ?? 0) <= 0) {
+                throw new RuntimeException('Authentication required.', 401);
+            }
+            if (!PortalContext::isRolePermitted($role, PortalContext::PORTAL_BMG)
+                || !in_array($permission, $permissions, true)) {
+                throw new RuntimeException('Facilities permission required: ' . $permission, 403);
+            }
+            return $actor;
+        }
+        if ($request->getHeaderLine('Authorization') !== '') {
             throw new RuntimeException('Human session authentication required; tokens cannot act as users.', 403);
         }
         $actor = (new AuthenticatedUser())->current();

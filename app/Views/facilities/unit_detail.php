@@ -221,14 +221,14 @@ $formatBatchTime = static function (?string $utc): string {
       <div class="card-body bmg-panel-body"><p class="small text-muted">Requests are queued for the device. Delivery or acknowledgement is not proof of physical rotation or a safe stop.</p>
       <div class="bmg-command-grid">
       <div class="bmg-command-box border rounded p-3"><h3 class="h6">Rotation run request</h3>
-      <form action="<?= esc(site_url($base . '/command')) ?>" method="POST" data-bmg-submit class="mb-3" data-confirm="Queue a run request for this drum? Confirm that the equipment and surrounding area are safe before continuing." data-confirm-title="Request rotation" data-confirm-label="Queue run" data-confirm-tone="warning">
+      <form action="<?= esc(site_url($base . '/command')) ?>" method="POST" data-bmg-submit data-navigation-dirty="false" class="mb-3" data-confirm="Queue a run request for this drum? Confirm that the equipment and surrounding area are safe before continuing." data-confirm-title="Request rotation" data-confirm-label="Queue run" data-confirm-tone="warning">
         <?= csrf_field() ?><input type="hidden" name="expected_version" value="<?= (int) ($schedule['version'] ?? 0) ?>"><input type="hidden" name="command" value="run_now">
         <div class="mb-2"><label for="manualRotations" class="form-label">Rotations</label><input id="manualRotations" type="number" name="rotations" class="form-control" min="1" max="100" step="1" value="7" required <?= $canRunNow ? '' : 'disabled' ?>></div>
         <button class="btn btn-primary" type="submit" <?= $canRunNow ? '' : 'disabled' ?>>Request run now</button>
       </form>
       </div>
       <div class="bmg-command-box border rounded p-3"><h3 class="h6">Web stop request</h3><p class="small text-muted">Delivery is not guaranteed. For immediate safety, use the local physical emergency stop.</p>
-      <form action="<?= esc(site_url($base . '/command')) ?>" method="POST" data-bmg-submit data-confirm="Queue a web stop request? This is not an emergency stop and delivery is not guaranteed. Use the local physical emergency stop for immediate safety." data-confirm-title="Request web stop" data-confirm-label="Queue stop" data-confirm-tone="danger">
+      <form action="<?= esc(site_url($base . '/command')) ?>" method="POST" data-bmg-submit data-navigation-dirty="false" data-confirm="Queue a web stop request? This is not an emergency stop and delivery is not guaranteed. Use the local physical emergency stop for immediate safety." data-confirm-title="Request web stop" data-confirm-label="Queue stop" data-confirm-tone="danger">
         <?= csrf_field() ?><input type="hidden" name="expected_version" value="<?= (int) ($schedule['version'] ?? 0) ?>"><input type="hidden" name="command" value="stop"><button class="btn btn-outline-danger" type="submit" <?= $canStop ? '' : 'disabled' ?>>Request web stop</button>
       </form>
       </div></div>

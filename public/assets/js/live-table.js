@@ -145,11 +145,25 @@
       const requestUrl = new URL(url);
       requestUrl.searchParams.set('fragment', '1');
       try {
-        const response = await fetch(requestUrl, {
+        const fetchFragment = () => fetch(requestUrl, {
           credentials: 'same-origin', cache: 'no-store', signal: requestController.signal,
           headers: { 'Accept': 'text/html, application/json', 'X-Requested-With': 'XMLHttpRequest' }
         });
+        let response = await fetchFragment();
         if (token !== sequence || requestController.signal.aborted) return;
+        if (response.status === 409 && response.headers.get('X-Synapse-Session') === 'rotated') {
+          const retrySeconds = Number.parseFloat(response.headers.get('Retry-After') || '');
+          const delayMs = Number.isFinite(retrySeconds) ? Math.min(Math.max(retrySeconds * 1000, 250), 1500) : 1000;
+          await new Promise((resolve, reject) => {
+            const onAbort = () => { clearTimeout(retryTimer); reject(new DOMException('Aborted', 'AbortError')); };
+            const retryTimer = setTimeout(() => { requestController.signal.removeEventListener('abort', onAbort); resolve(); }, delayMs);
+            if (requestController.signal.aborted) onAbort();
+            else requestController.signal.addEventListener('abort', onAbort, { once: true });
+          });
+          if (token !== sequence || requestController.signal.aborted) return;
+          response = await fetchFragment();
+          if (token !== sequence || requestController.signal.aborted) return;
+        }
         if (window.SynapseCsrf?.fromResponse(response)) return;
         if (response.redirected) throw new Error('Your session or access changed. Reload this page to sign in or check access.');
         if (!response.ok) {

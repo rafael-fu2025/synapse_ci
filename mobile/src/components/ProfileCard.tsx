@@ -1,8 +1,9 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
 import { SvgXml } from 'react-native-svg';
 import { IdCard, TriangleAlert } from 'lucide-react-native';
+import type { ProfileCardLogoAsset } from '../api/endpoints/branding';
 import { LEVIN7_ART, LEVIN7_VIEWBOX } from '../assets/brand/levin7Art';
 import { useTheme } from '../theme/ThemeProvider';
 import { font } from '../theme/tokens';
@@ -18,24 +19,30 @@ const ART_HEIGHT_RATIO = 0.72;
 
 /**
  * Mobile twin of the web portal's student/employee profile card: maroon ID-1 card with
- * the Levin7 art, caption, name, ID number and a label/value detail list.
+ * the yearly decorative logo (dynamic from server or bundled Levin7 fallback), caption,
+ * name, ID number and a label/value detail list.
  */
 export function ProfileCard({
   caption,
   name,
   idNumber,
   rows,
+  logo,
 }: {
   caption: string;
   name: string;
   idNumber: string;
   rows: ProfileCardRow[];
+  logo?: ProfileCardLogoAsset | null;
 }) {
   const { theme } = useTheme();
   const dark = theme.mode === 'dark';
   const [height, setHeight] = React.useState(0);
   const artHeight = height * ART_HEIGHT_RATIO;
-  const artWidth = artHeight * (LEVIN7_VIEWBOX.width / LEVIN7_VIEWBOX.height);
+  const aspectRatio = logo && logo.width > 0 && logo.height > 0
+    ? logo.width / logo.height
+    : LEVIN7_VIEWBOX.width / LEVIN7_VIEWBOX.height;
+  const artWidth = artHeight * aspectRatio;
 
   return (
     <LinearGradient
@@ -50,7 +57,20 @@ export function ProfileCard({
         <View
           pointerEvents="none"
           style={[styles.art, dark ? styles.artDark : styles.artLight, { top: (height - artHeight) / 2 }]}>
-          <SvgXml xml={LEVIN7_ART} width={artWidth} height={artHeight} />
+          {logo?.kind === 'raster' ? (
+            <Image
+              source={{ uri: logo.uri }}
+              style={{ width: artWidth, height: artHeight }}
+              resizeMode="contain"
+              testID="profile-card-logo-image"
+            />
+          ) : (
+            <SvgXml
+              xml={logo?.kind === 'svg' ? logo.xml : LEVIN7_ART}
+              width={artWidth}
+              height={artHeight}
+            />
+          )}
         </View>
       ) : null}
 

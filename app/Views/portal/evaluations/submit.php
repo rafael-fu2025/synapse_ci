@@ -333,6 +333,9 @@ $submitUrl = $submitUrl ?? site_url('/portal/evaluations/submit');
         return;
       }
       form.reset();
+      if (window.SynapseToast?.show && data.message) {
+        window.SynapseToast.show(data.message, { type: 'success', duration: 5000 });
+      }
       const targetHref = data.redirect || '<?= esc(site_url('/portal'), 'js') ?>';
       if (window.SynapsePortalWorkspace?.isActive?.()) {
         void window.SynapsePortalWorkspace.navigate(targetHref, { bypassDirtyCheck: true });

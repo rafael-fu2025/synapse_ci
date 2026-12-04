@@ -1096,6 +1096,13 @@ class BlackBoxToolTests(unittest.TestCase):
 
         with zipfile.ZipFile(io.BytesIO(payload), "r") as archive:
             doc_xml = ET.fromstring(archive.read("word/document.xml"))
+            footer_text = "".join(
+                "".join(t.text or "" for t in ET.fromstring(archive.read(name)).findall(".//w:t", {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}))
+                for name in archive.namelist()
+                if name.startswith("word/footer") and name.endswith(".xml")
+            )
+        self.assertNotIn("SYNAPSE Black-Box Testing (Live Evaluation)", footer_text)
+        self.assertIn("Page ", footer_text)
 
         ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
         w_ns = f"{{{ns['w']}}}"
@@ -1108,15 +1115,26 @@ class BlackBoxToolTests(unittest.TestCase):
             self.assertEqual("720", pg_mar.attrib[f"{w_ns}{edge}"])
 
         expected_headers = ["Test Case ID", "Module / Function", "Test Scenario", "Expected Results", "Pass", "Remarks"]
-        matched_case_table = False
+        full_text = "".join(t.text or "" for t in doc_xml.findall(".//w:t", ns))
+        self.assertNotIn("2-Hour Live Evaluation Split Plan", full_text)
+        matched_case_tables = 0
         for tbl in doc_xml.findall(".//w:tbl", ns):
-            for row in tbl.findall("w:tr", ns):
+            rows = tbl.findall("w:tr", ns)
+            is_case_table = False
+            for row in rows:
                 if row.find("w:trPr/w:tblHeader", ns) is None:
                     continue
                 texts = ["".join(t.text or "" for t in tc.findall(".//w:t", ns)) for tc in row.findall("w:tc", ns)]
                 if texts == expected_headers:
-                    matched_case_table = True
-        self.assertTrue(matched_case_table, "expected 6-column black-box table header in defense DOCX")
+                    is_case_table = True
+            if is_case_table:
+                matched_case_tables += 1
+                last_cells = [
+                    "".join(t.text or "" for t in tc.findall(".//w:t", ns))
+                    for tc in rows[-1].findall("w:tc", ns)
+                ]
+                self.assertEqual(["Test executed by:", "Test Executed Date:"], last_cells)
+        self.assertGreater(matched_case_tables, 0, "expected 6-column black-box table header in defense DOCX")
         sizes = {sz.attrib.get(f"{w_ns}val") for sz in doc_xml.findall(".//w:sz", ns)}
         self.assertIn("21", sizes)
         self.assertIn("22", sizes)

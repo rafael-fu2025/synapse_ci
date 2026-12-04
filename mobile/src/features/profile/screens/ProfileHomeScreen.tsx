@@ -29,6 +29,7 @@ import { useTheme } from '../../../theme/ThemeProvider';
 import { useAuth } from '../../../store/auth';
 import { unitLabel } from '../../appointments/status';
 import { useHealthSummary } from '../hooks';
+import { useProfileCardLogo } from '../useProfileCardLogo';
 import { useProfilePhoto } from '../useProfilePhoto';
 import { profileCardFromSummary } from '../profileCardModel';
 import type { ProfileNavigation } from '../../../navigation/types';
@@ -42,6 +43,7 @@ export function ProfileHomeScreen() {
   const api = useApiClient();
   const profileQuery = useQuery({ queryKey: queryKeys.me, queryFn: () => me(api) });
   const summaryQuery = useHealthSummary();
+  const cardLogo = useProfileCardLogo(profileQuery.data?.branding?.profile_card_logo);
   const staffUnits = profileQuery.data?.entitlements.staff_queue_units ?? [];
   const isEmployee = user?.role !== 'student';
 
@@ -90,7 +92,7 @@ export function ProfileHomeScreen() {
         </StatusPill>
       </View>
 
-      <ProfileCard {...card} />
+      <ProfileCard {...card} logo={cardLogo} />
       {summaryQuery.isError && !summaryQuery.data ? (
         <View style={styles.profileNotice}>
           <PlaceholderCard

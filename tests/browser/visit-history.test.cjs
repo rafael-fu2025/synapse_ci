@@ -204,7 +204,7 @@ async function open(t, { width = 1280, theme = 'light', scenario = 'normal', que
   }, workspace);
   await page.evaluate(() => document.fonts.ready);
   const title = workspace ? '#portal-workspace-pane .portal-workspace-title' : '#main h1';
-  assert.equal((await page.locator(title).textContent()).trim(), 'My Visit History');
+  assert.equal((await page.locator(title).textContent()).trim(), 'Appointment History');
   assert.equal(await page.locator('body.app-shell #app-sidebar').count(), 1);
   assert.equal(await page.locator('html').getAttribute('data-theme'), theme);
   assert.equal(await page.locator('script[src$="/live-filters.js"]').count(), 1);
@@ -298,7 +298,7 @@ function currentQuery(page) { return new URL(page.url()).searchParams; }
 
 test('actual view exposes GET filters, safe attendance, escaped staff and portal navigation', { timeout: 25_000 }, async t => {
   const page = await open(t);
-  assert.match(await page.title(), /^My Visit History - /);
+  assert.match(await page.title(), /^Appointment History - /);
   const form = page.locator(`${scope} [data-filter-form]`);
   assert.equal(await form.getAttribute('method'), 'get');
   assert.equal(new URL(await form.getAttribute('action')).pathname, '/portal/visits');
@@ -317,7 +317,7 @@ test('actual view exposes GET filters, safe attendance, escaped staff and portal
   const links = page.locator('#main a').filter({ hasText: 'My Health Portal' });
   assert.ok(await links.count() >= 2, 'Page action and breadcrumb return to personal portal');
   for (const link of await links.all()) assert.equal(new URL(await link.getAttribute('href')).pathname, '/portal');
-  const sidebar = page.locator('#app-sidebar a').filter({ hasText: 'My Visit History' });
+  const sidebar = page.locator('#app-sidebar a').filter({ hasText: 'Appointment History' });
   assert.equal(await sidebar.count(), 1);
   assert.match(await sidebar.getAttribute('class'), /active/);
   assert.equal(new URL(await sidebar.getAttribute('href')).pathname, '/portal/visits');

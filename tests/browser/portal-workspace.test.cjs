@@ -274,7 +274,7 @@ test('optional shell403 preserves visible independently authorized survey and it
   await page.waitForURL(origin + '/portal/surveys'); await ready(page, true);
   assert.equal(state.posts.length, 1); assert.equal(state.posts[0].other, 'Authorized without records access');
   assert.equal(documents.length, 2, 'Standalone success uses its authorized destination, not /portal');
-  assert.equal(await page.locator('#main h1').innerText(), 'My Surveys');
+  assert.equal(await page.locator('#main h1').innerText(), 'Surveys & Assessments');
   assert.equal(state.reads.filter(read => read.path === '/portal').length, 2, 'At most one optional attempt per full standalone document');
 });
 
@@ -307,7 +307,7 @@ test('MI detail routes activate the single My Surveys pane without a separate MI
   assert.equal(await page.locator('.portal-app-dock [data-portal-pane-link="mi"]').count(), 0);
   assert.equal(await page.locator('.sidebar-nav a[href$="/portal/surveys"].active').count(), 1);
   assert.equal(await page.locator('.sidebar-nav a[href*="/portal/assessments/mi"]').count(), 0);
-  assert.equal(await page.getByRole('link', { name: 'My Surveys', exact: true }).first().getAttribute('href'), origin + '/portal/surveys');
+  assert.equal(await page.getByRole('link', { name: 'Surveys & Assessments', exact: true }).first().getAttribute('href'), origin + '/portal/surveys');
 });
 
 test('a forbidden pane destination is still a strict full-document denial, not optional shell fallback', { timeout: 20000 }, async t => {
@@ -568,7 +568,7 @@ test('portal shell places quick services in page actions, tickets above profile,
   assert.ok(Math.abs(mobile.q.width - mobile.p.width) <= 2, 'Tickets match profile width on mobile');
 
   await page.setViewportSize({ width: 1280, height: 900 });
-  for (const [pane, expectedTitle] of [['announcements', 'Announcements'], ['surveys', 'My Surveys']]) {
+  for (const [pane, expectedTitle] of [['announcements', 'Announcements'], ['surveys', 'Surveys & Assessments']]) {
     await page.locator(`.portal-app-dock [data-portal-pane-link="${pane}"]`).click();
     await ready(page);
     assert.equal(await page.locator('#portal-workspace-pane .portal-workspace-title').innerText(), expectedTitle);

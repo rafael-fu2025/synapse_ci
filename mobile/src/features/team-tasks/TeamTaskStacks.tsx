@@ -20,6 +20,17 @@ export function TeamBoardStack() {
   );
 }
 
+export function CombinedTasksStack() {
+  const motion = useNativeStackMotionOptions();
+  return (
+    <BoardStack.Navigator screenOptions={motion}>
+      <BoardStack.Screen name="TeamTaskList">{() => <TeamTaskListScreen scope="team" allowScopeSwitch />}</BoardStack.Screen>
+      <BoardStack.Screen name="TeamTaskDetail" component={TeamTaskDetailScreen} />
+      <BoardStack.Screen name="TeamTaskForm" component={TeamTaskFormScreen} options={{ gestureEnabled: false }} />
+    </BoardStack.Navigator>
+  );
+}
+
 export function MyTasksStack() {
   const motion = useNativeStackMotionOptions();
   return (

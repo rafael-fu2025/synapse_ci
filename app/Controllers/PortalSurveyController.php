@@ -99,7 +99,7 @@ final class PortalSurveyController extends BaseController
 
             $this->response->setHeader('Cache-Control', 'private, no-store');
             $viewData = [
-                'title'         => 'My Surveys',
+                'title'         => 'Surveys & Assessments',
                 'baseUrl'       => site_url('portal/surveys'),
                 'items'         => $items,
                 'miAssignments' => $miAssignments,

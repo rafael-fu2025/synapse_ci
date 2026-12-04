@@ -175,9 +175,23 @@
         }
       }
       try {
-        const response = await fetch(url.href, { method: 'GET', credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal: controller.signal,
+        const fetchFiltered = () => fetch(url.href, { method: 'GET', credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal: controller.signal,
           headers: { Accept: 'text/html', 'X-Requested-With': 'XMLHttpRequest', ...window.SynapseCsrf?.headers() } });
+        let response = await fetchFiltered();
         if (token !== sequence || controller.signal.aborted || !root.isConnected) return;
+        if (response.status === 409 && response.headers.get('X-Synapse-Session') === 'rotated') {
+          const retrySeconds = Number.parseFloat(response.headers.get('Retry-After') || '');
+          const delayMs = Number.isFinite(retrySeconds) ? Math.min(Math.max(retrySeconds * 1000, 250), 1500) : 1000;
+          await new Promise((resolve, reject) => {
+            const onAbort = () => { clearTimeout(retryTimer); reject(new DOMException('Aborted', 'AbortError')); };
+            const retryTimer = setTimeout(() => { controller.signal.removeEventListener('abort', onAbort); resolve(); }, delayMs);
+            if (controller.signal.aborted) onAbort();
+            else controller.signal.addEventListener('abort', onAbort, { once: true });
+          });
+          if (token !== sequence || controller.signal.aborted || !root.isConnected) return;
+          response = await fetchFiltered();
+          if (token !== sequence || controller.signal.aborted || !root.isConnected) return;
+        }
         window.SynapseCsrf?.fromResponse(response);
         denied = [401, 403, 419].includes(response.status);
         if (!response.ok) throw new Error(denied ? 'Your session or access changed. Retry or reload this page.' : 'Unable to update results. Please retry.');

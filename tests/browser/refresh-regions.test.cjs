@@ -59,6 +59,17 @@ before(async () => {
     if (!state) return send(res, 404, 'text/plain', 'Unknown fixture');
     state.reads++;
     if (state.mode === 'failure') return send(res, 503, 'text/plain', 'Unavailable');
+    if (state.mode === 'rotated-once') {
+      state.mode = 'ok';
+      return send(res, 409, 'application/json', '{"message":"Your session is being renewed."}', {
+        'X-Synapse-Session': 'rotated', 'Retry-After': '0.25',
+      });
+    }
+    if (state.mode === 'rotated-stuck') {
+      return send(res, 409, 'application/json', '{"message":"Your session is being renewed."}', {
+        'X-Synapse-Session': 'rotated', 'Retry-After': '0.25',
+      });
+    }
     if (state.mode === 'nonhtml') return send(res, 200, 'application/json', '{}');
     if (state.mode === 'denied') return send(res, 403, 'text/html', pageHtml(state));
     send(res, 200, 'text/html', pageHtml(state, {
@@ -324,4 +335,37 @@ test('disabled or unknown owner is unclaimed without issuing a read', async t =>
   }));
   assert.equal(result.status, 'not-owned');
   assert.equal(state.reads, before);
+});
+
+test('regional refresh retries 409 rotated session once, ignores dropdown search and reverted inputs', async t => {
+  const { page, state } = await fixture(t);
+  await page.evaluate(() => {
+    const form = document.createElement('form');
+    form.method = 'post';
+    form.innerHTML = '<input name="title" value="Original"><input type="search" class="bd-select-search" value="">';
+    document.querySelector('[data-refresh-region="records"]').append(form);
+    const search = form.querySelector('.bd-select-search');
+    search.value = 'filter';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    const title = form.querySelector('[name="title"]');
+    title.value = 'Edited';
+    title.dispatchEvent(new Event('input', { bubbles: true }));
+    title.value = 'Original';
+    title.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  assert.equal(await page.evaluate(() => SynapseNavigation.hasUnsavedChanges()), false, 'Reverted field and dropdown search must not stay dirty');
+
+  const before = state.reads;
+  state.version = 1;
+  state.mode = 'rotated-once';
+  const recovered = await refresh(page, state);
+  assert.equal(recovered.status, 'refreshed');
+  assert.equal(state.reads, before + 2, 'Should retry rotated 409 once and succeed');
+  assert.equal(await page.locator('#record-action').textContent(), 'Record 1');
+
+  const stuckBefore = state.reads;
+  state.mode = 'rotated-stuck';
+  const stuck = await refresh(page, state);
+  assert.equal(stuck.status, 'failed');
+  assert.equal(state.reads, stuckBefore + 2, 'Should stop after a single rotated-session retry');
 });

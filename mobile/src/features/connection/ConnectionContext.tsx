@@ -5,10 +5,13 @@ import type { ConnectionProfile, ConnectionProfileId } from './profiles';
 export type ConnectionContextValue = {
   enabled: boolean;
   profile: ConnectionProfile | null;
+  profiles?: readonly ConnectionProfile[];
   owner: number;
   switching: boolean;
   error: string | null;
   selectProfile: (id: ConnectionProfileId) => Promise<void>;
+  addCustomProfile?: (input: { label: string; apiBaseUrl: string }) => Promise<ConnectionProfile>;
+  removeCustomProfile?: (id: ConnectionProfileId) => Promise<void>;
 };
 
 export const ConnectionContext = createContext<ConnectionContextValue | null>(null);

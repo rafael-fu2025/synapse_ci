@@ -55,7 +55,7 @@ $callSlipsBadgeCount = $unacknowledgedCallSlipsCount > 0 ? $unacknowledgedCallSl
 $appointmentsTooltip = 'My appointments: View and filter your Clinic and Guidance appointment schedule.';
 $announcementsTooltip = 'Campus announcements: Read current notices from the Clinic and Guidance teams.'
     . ($unreadAnnouncementsCount > 0 ? ' (' . $unreadAnnouncementsCount . ' unread)' : '');
-$surveysTooltip = 'My surveys: View eligible Guidance surveys, assigned Multiple Intelligence assessments, and your submission status.'
+$surveysTooltip = 'Surveys & assessments: View eligible Guidance surveys, assigned Multiple Intelligence assessments, and your submission status.'
     . ($surveysBadgeCount > 0 ? ' (' . $surveysBadgeCount . ' available or assigned)' : '');
 $referralTooltip = 'Guidance referral: Submit confidential referrals for one or more students without leaving the portal.';
 $evaluationTooltip = 'Service evaluation: Redeem a pseudonymous Guidance evaluation token to share confidential feedback.';
@@ -112,7 +112,7 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
     <span class="portal-app-icon" aria-hidden="true">
       <i class="bi bi-clipboard2-check-fill"></i>
     </span>
-    <span class="portal-app-label">My Surveys</span>
+    <span class="portal-app-label">Surveys &amp; Assessments</span>
   </a>
 
   <?php if ($isEmployee): ?>
@@ -241,7 +241,7 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
         <span class="visually-hidden">Medical Flags</span>
 
         <!-- Card background decorative art -->
-        <img src="<?= base_url('assets/img/brand/levin7-white-fade.svg') ?>"
+        <img src="<?= esc($profileCardLogoUrl ?? base_url('assets/img/brand/levin7-white-fade.svg'), 'attr') ?>"
              alt=""
              aria-hidden="true"
              draggable="false"

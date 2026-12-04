@@ -267,17 +267,13 @@ for (const theme of ['light', 'dark']) for (const width of [320, 390, 768, 1440]
       assert.equal(thumb.opacity, thumb.variant === frontVariant ? '1' : '0',
         `${theme}: hidden slide must keep only the ${frontVariant} card visible`);
     }
-    // Thumbnails use the shell's Bootstrap tooltips, never the native title tooltip.
+    // Thumbnails carry floating hover previews instead of text tooltips; no native title tooltips anywhere.
     assert.equal(await page.locator('.slide-thumb[title]').count(), 0, 'thumbnails must not carry native title tooltips');
-    assert.equal(await page.locator('.slide-thumb[data-bs-toggle="tooltip"]').count(), 5);
-    assert.equal(await page.evaluate(() => {
-      const el = document.querySelector('.slide-thumb[data-bs-toggle="tooltip"]');
-      return Boolean(el && window.bootstrap?.Tooltip?.getInstance(el));
-    }), true, 'thumbnail tooltips must be initialized by the shell');
-    // One tooltip language across the row: no native titles; 5 thumbs + 3 drag
-    // handles + 15 action controls, all Bootstrap.
+    assert.equal(await page.locator('.slide-thumb[data-bs-toggle="tooltip"]').count(), 0);
+    assert.equal(await page.locator('.slide-thumbnails[data-preview-light]').count(), 3);
+    // One tooltip language across row controls: no native titles; 3 drag handles + 15 action controls, all Bootstrap.
     assert.equal(await page.locator('.slide-row [title]').count(), 0, 'no native title tooltips anywhere in the slide rows');
-    assert.equal(await page.locator('.slide-row [data-bs-toggle="tooltip"]').count(), 23);
+    assert.equal(await page.locator('.slide-row [data-bs-toggle="tooltip"]').count(), 18);
     assert.equal(await page.locator('.drag-handle[data-bs-toggle="tooltip"]').count(), 3);
     assert.equal(await page.locator('.slide-actions [data-bs-toggle="tooltip"]').count(), 15);
     assert.equal(await page.evaluate(() => {
@@ -301,6 +297,31 @@ for (const theme of ['light', 'dark']) for (const width of [320, 390, 768, 1440]
     assert.deepEqual(await page.locator('.slide-row').evaluateAll(rows => rows.map(row => row.dataset.id)), ['42', '17', '93']);
   });
 }
+test('hovering stacked thumbnails shows a larger floating preview for dual and single variants and hides on leave or Escape', { timeout: 20000 }, async t => {
+  const { page } = await open(t, 1440, 'dark');
+  const dualThumbs = page.locator('.slide-row').first().locator('.slide-thumbnails');
+  await dualThumbs.hover();
+  const popover = page.locator('.carousel-hover-preview.is-visible');
+  assert.equal(await popover.count(), 1);
+  assert.equal(await popover.locator('.carousel-hover-preview-pane').count(), 2);
+  const dualBox = await popover.boundingBox();
+  assert.ok(dualBox && dualBox.width >= 400 && dualBox.height >= 160, 'dual-variant floating preview must be substantially larger than the stacked thumbs');
+
+  // Escape dismisses cleanly.
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('.carousel-hover-preview.is-visible').count(), 0);
+
+  // Single-variant slide shows one focused preview pane.
+  const singleThumbs = page.locator('.slide-row').nth(2).locator('.slide-thumbnails');
+  await singleThumbs.hover();
+  assert.equal(await popover.count(), 1);
+  assert.equal(await popover.locator('.carousel-hover-preview-pane').count(), 1);
+
+  // Moving pointer away hides the preview.
+  await page.mouse.move(10, 10);
+  assert.equal(await page.locator('.carousel-hover-preview.is-visible').count(), 0);
+});
+
 test('keyboard Space moves last slide up with refreshed CSRF', { timeout: 20000 }, async t => {
   const { page, posts, saves } = await open(t);
   const csrf = await token(page, true);

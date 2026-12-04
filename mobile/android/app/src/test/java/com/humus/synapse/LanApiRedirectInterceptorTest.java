@@ -52,7 +52,7 @@ public final class LanApiRedirectInterceptorTest {
         && client.networkInterceptors().get(0) instanceof LanApiRedirectInterceptor,
         "Redirect check is a network interceptor, not an after-follow-up application interceptor");
 
-    for (String host : Arrays.asList("172.16.153.237", "192.168.1.11")) {
+    for (String host : Arrays.asList("172.16.153.237", "192.168.1.11", "10.251.192.252", "10.0.0.5", "192.168.43.1")) {
       for (int code = 300; code < 400; code++) {
         for (String location : Arrays.asList("/same-origin", "http://example.invalid/leak", "https://example.invalid/leak")) {
           MemorySockets sockets = new MemorySockets(reply(code, location), reply(200, null));
@@ -72,6 +72,11 @@ public final class LanApiRedirectInterceptorTest {
       }
     }
 
+    for (String customLanUrl : Arrays.asList("http://10.251.192.252:9000/api", "http://172.16.0.1:8081/api",
+        "http://172.31.255.254:8080/api", "http://192.168.0.10/api")) {
+      check(LanApiRedirectInterceptor.isLanApi(HttpUrl.get(customLanUrl)), "Private RFC1918 HTTP APIs are protected");
+    }
+
     MemorySockets success = new MemorySockets(reply(200, null));
     try (Response response = offlineClient(client, success)
         .newCall(credentialRequest("http://172.16.153.237:8080/api/v1/login")).execute()) {
@@ -84,9 +89,11 @@ public final class LanApiRedirectInterceptorTest {
     }
 
     for (String url : Arrays.asList("https://172.16.153.237:8080/api", "https://fcm.googleapis.com/fcm/send",
-        "https://192.168.1.11:8081/socket", "http://172.16.153.237:8081/api", "http://192.168.1.11/api",
-        "http://172.16.153.237.example.invalid:8080/api", "http://172.16.153.238:8080/api")) {
-      check(!LanApiRedirectInterceptor.isLanApi(HttpUrl.get(url)), "Exact scheme/host/port only");
+        "https://192.168.1.11:8081/socket", "https://10.251.192.252:8080/api",
+        "http://172.16.153.237.example.invalid:8080/api", "http://8.8.8.8:8080/api",
+        "http://172.15.0.1:8080/api", "http://172.32.0.1:8080/api",
+        "http://192.169.1.1:8080/api", "http://127.0.0.1:8080/api")) {
+      check(!LanApiRedirectInterceptor.isLanApi(HttpUrl.get(url)), "Private RFC1918 HTTP origins only");
       TrackingBody body = new TrackingBody();
       Response response = new LanApiRedirectInterceptor().intercept(new FakeChain(url, 302, body));
       check(response.code() == 302 && !body.closed, "Other HTTP/HTTPS response not intercepted");

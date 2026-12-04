@@ -42,7 +42,7 @@ let connection: ConnectionContextValue;
 let content: React.ReactElement;
 let withWorkspace = false;
 let workspace: ReturnType<typeof useWorkspace>;
-const selectProfile = jest.fn<Promise<void>, ['university' | 'home']>();
+const selectProfile = jest.fn<Promise<void>, [string]>();
 const signIn = jest.fn<Promise<void>, [string, string]>();
 const retryBootstrap = jest.fn<Promise<void>, []>();
 const signOut = jest.fn<Promise<void>, []>();
@@ -311,7 +311,7 @@ it.each(['ios', 'android'] as const)('wraps radio addresses with 44-point target
   const styles = StyleSheet.flatten(radio('home').props.style({ pressed: false }));
   expect(styles.minHeight).toBeGreaterThanOrEqual(44);
   const addresses = renderer!.root.findByType(ServerProfileChoices).findAllByType(Text).filter(node => CONNECTION_PROFILES.some(profile => profile.apiBaseUrl === node.props.children));
-  expect(addresses).toHaveLength(2);
+  expect(addresses).toHaveLength(CONNECTION_PROFILES.length);
   addresses.forEach(node => { expect(node.props.numberOfLines).toBeUndefined(); expect(node.props.ellipsizeMode).toBeUndefined(); expect(StyleSheet.flatten(node.props.style).flexShrink).toBe(1); });
   const row = renderer!.root.findAllByType(View).find(node => StyleSheet.flatten(node.props.style)?.minHeight === 61)!;
   expect(StyleSheet.flatten(row.props.style).flexDirection).toBe('column');
@@ -544,4 +544,34 @@ it('preserves sign-in fields and allows changing server during a pending sign-in
   expect(signOut).not.toHaveBeenCalled();
   toConfirmation(); confirmSwitch();
   expect(selectProfile).toHaveBeenCalledWith('home');
+});
+
+it('allows adding a custom server inside the chooser sheet and confirming a switch to it', async () => {
+  const customProfile = { id: 'custom-hotspot1', label: 'Demo Hotspot', apiBaseUrl: 'http://10.20.30.40:8080', custom: true };
+  const addCustomProfile = jest.fn(async () => {
+    connection = { ...connection, profiles: [...CONNECTION_PROFILES, customProfile] };
+    act(() => renderer!.update(tree()));
+    return customProfile;
+  });
+  connection = { ...connection, profiles: [...CONNECTION_PROFILES], addCustomProfile };
+  await mount();
+  change();
+  expect(radio('mobile').props.accessibilityLabel).toContain('http://10.251.192.252:8080');
+  const addBtn = renderer!.root.findAll(node => node.props.testID === 'add-custom-server-button' && typeof node.props.onPress === 'function')[0];
+  act(() => addBtn.props.onPress());
+  const labelInput = renderer!.root.findAllByType(TextInput).find(node => node.props.testID === 'custom-server-label-input')!;
+  const urlInput = renderer!.root.findAllByType(TextInput).find(node => node.props.testID === 'custom-server-url-input')!;
+  act(() => {
+    labelInput.props.onChangeText('Demo Hotspot');
+    urlInput.props.onChangeText('10.20.30.40');
+  });
+  await act(async () => { await actions('Save server')[0].props.onPress(); });
+  expect(addCustomProfile).toHaveBeenCalledWith({ label: 'Demo Hotspot', apiBaseUrl: '10.20.30.40' });
+  expect(radio(customProfile.id).props.accessibilityState.checked).toBe(true);
+  press('Continue');
+  dismissNative();
+  expect(renderer!.root.findByType(ConfirmDialog).props.title).toBe('Switch to Demo Hotspot?');
+  expect(renderer!.root.findByType(ConfirmDialog).props.message).toContain('http://10.20.30.40:8080');
+  confirmSwitch();
+  expect(selectProfile).toHaveBeenCalledWith(customProfile.id);
 });

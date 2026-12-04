@@ -7,6 +7,7 @@
   let pendingWrite = null;
   const committed = new WeakSet();
   const confirmationHandoffs = new WeakSet();
+  const dismissedModals = new WeakSet();
 
   function facilitiesUrl(value) {
     if (typeof value !== 'string' || !value) return null;
@@ -110,13 +111,20 @@
         modal.removeEventListener('shown.bs.modal', hide);
       }
       if (mutations) {
-        const descriptor = window.SynapseRefreshRegions?.descriptor?.(payload.refresh, redirect.href) || null;
+        const isArchiveExit = url.pathname.endsWith('/archive') && !payload.refresh && redirect.pathname !== location.pathname;
+        if (isArchiveExit) {
+          refreshRoot?.querySelectorAll('form').forEach(item => window.SynapseNavigation?.markSaved?.(item));
+        }
+        const effectiveDescriptor = isArchiveExit
+          ? { mode: 'navigate', url: redirect.href, history: 'replace' }
+          : payload.refresh;
+        const descriptor = window.SynapseRefreshRegions?.descriptor?.(effectiveDescriptor, redirect.href) || null;
         if (descriptor?.mode === 'regions') {
           const root = document.querySelector(`[data-refresh-owner="${CSS.escape(descriptor.owner)}"]`);
           if (!root) location.assign(redirect.href);
-          else await mutations.refresh(payload.refresh?.url ? descriptor.url : location.href, payload.message,
-            { form, descriptor: payload.refresh });
-        } else await mutations.refresh(redirect.href, payload.message, { form, descriptor: payload.refresh });
+          else await mutations.refresh(effectiveDescriptor?.url ? descriptor.url : location.href, payload.message,
+            { form, descriptor: effectiveDescriptor });
+        } else await mutations.refresh(redirect.href, payload.message, { form, descriptor: effectiveDescriptor });
       } else location.assign(redirect.href);
     } catch (_) {
       errorBox(form, 'The save response could not be received. Your fields are retained. The write may have completed; check the facilities record before retrying.');
@@ -325,14 +333,24 @@
     event.preventDefault();
     if (!pendingWrite) save(form, event.submitter);
   });
+  document.addEventListener('click', event => {
+    const dismiss = event.target?.closest?.('[data-bmg-modal] [data-bs-dismiss="modal"]');
+    if (dismiss) dismissedModals.add(dismiss.closest('[data-bmg-modal]'));
+  }, true);
   document.addEventListener('hide.bs.modal', event => {
     if (event.target.matches('[data-bmg-modal]') && pendingWrite?.closest('[data-bmg-modal]') === event.target) event.preventDefault();
   });
   document.addEventListener('hidden.bs.modal', event => {
-    const form = event.target.querySelector?.('form[data-bmg-create]');
+    const modal = event.target;
+    if (!modal?.matches?.('[data-bmg-modal]')) return;
+    const wasDismissed = dismissedModals.delete(modal);
+    const form = modal.querySelector?.('form');
     if (!form || pendingWrite === form) return;
-    form.reset();
-    form.querySelectorAll('[data-bmg-submit-error]').forEach(box => { box.hidden = true; });
+    if (wasDismissed || form.matches('[data-bmg-create]')) {
+      form.reset();
+      form.querySelectorAll('select').forEach(select => select.dispatchEvent(new Event('bd-select:sync')));
+      form.querySelectorAll('[data-bmg-submit-error]').forEach(box => { box.hidden = true; });
+    }
   });
   document.addEventListener('shown.bs.modal', event => {
     if (!event.target.matches('[data-bmg-modal]')) return;

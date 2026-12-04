@@ -57,6 +57,8 @@ $routes->group('api/v1', static function (RouteCollection $routes): void {
         $routes->get('me/photo', 'Api\V1\MeController::photo');
         $routes->post('me/photo', 'Api\V1\MeController::uploadPhoto');
         $routes->delete('me/photo', 'Api\V1\MeController::deletePhoto');
+        $routes->get('branding/profile-card-logo', 'Api\V1\BrandingApiController::profileCardLogo');
+        $routes->get('branding/profile-card-logo/meta', 'Api\V1\BrandingApiController::profileCardLogoMeta');
 
         // Bearer-only Team Workspace. Unit is an exact server route segment; tenant/actor/role are never accepted.
         foreach (['clinic', 'guidance', 'facilities'] as $unit) {
@@ -105,6 +107,15 @@ $routes->group('api/v1', static function (RouteCollection $routes): void {
 
         // Staff monitoring only; no staff action endpoint exists on the mobile API.
         $routes->get('staff/queue-summary', 'Api\V1\StaffQueueApiController::index');
+
+        // BMG Facilities mobile field operations (Bearer-authenticated, RBAC + tenant-scoped).
+        $routes->get('bmg/units', 'Api\V1\BmgApiController::index');
+        $routes->get('bmg/units/(:num)', 'Api\V1\BmgApiController::show/$1');
+        $routes->post('bmg/units/(:num)/command', 'Api\V1\BmgApiController::command/$1');
+        $routes->post('bmg/units/(:num)/schedule', 'Api\V1\BmgApiController::saveSchedule/$1');
+        $routes->post('bmg/units/(:num)/batches', 'Api\V1\BmgApiController::startBatch/$1');
+        $routes->post('bmg/batches/(:num)/release', 'Api\V1\BmgApiController::releaseBatch/$1');
+        $routes->post('bmg/batches/(:num)/cancel', 'Api\V1\BmgApiController::cancelBatch/$1');
 
         // Student Guidance Mobile Self-Service V1 Contracts
         $routes->get('guidance/dashboard', 'Api\V1\GuidanceMobileController::dashboard');
@@ -178,6 +189,7 @@ $routes->group('', ['filter' => ['auth', 'web_csrf', 'portal_host', 'web_access'
     $routes->get('people/(:num)/photo', 'ProfileSettingsController::personPhoto/$1');
 
     // Student & Employee Personal Health Portal
+    $routes->get('portal/profile-card-logo', 'AdminProfileCardLogoController::show');
     $routes->get('portal/queue', 'PortalQueueController::index');
     foreach (['clinic', 'guidance'] as $unit) {
         $routes->get($unit . '/dashboard/queue-counts', 'QueueDashboardController::' . $unit, ['filter' => 'portal_access:' . $unit]);
@@ -344,6 +356,13 @@ $routes->group('', ['filter' => ['auth', 'web_csrf', 'portal_host', 'web_access'
         $routes->post('(:num)/archive', 'AdminCarouselController::archive/$1');
         $routes->post('(:num)/restore', 'AdminCarouselController::restore/$1');
         $routes->post('(:num)/delete', 'AdminCarouselController::delete/$1');
+    });
+
+    // Portal Profile Card Yearly Logo - Superadmin-only
+    $routes->group('admin/branding/profile-card', static function (RouteCollection $routes): void {
+        $routes->get('', 'AdminProfileCardLogoController::index');
+        $routes->post('upload', 'AdminProfileCardLogoController::upload');
+        $routes->post('reset', 'AdminProfileCardLogoController::reset');
     });
 
     // APIs

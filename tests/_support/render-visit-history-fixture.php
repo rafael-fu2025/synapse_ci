@@ -65,9 +65,9 @@ $page = min(max(1, (int) ($query['page'] ?? 1)), $pages);
 $offset = ($page - 1) * 25;
 $visits = array_slice($rows, $offset, 25);
 echo view('portal/visit_history', [
-    'title' => 'My Visit History', 'pageTitle' => 'My Visit History',
+    'title' => 'Appointment History', 'pageTitle' => 'Appointment History',
     'baseUrl' => site_url('portal/visits'),
-    'breadcrumbs' => [['label' => 'My Health Portal', 'url' => site_url('portal')], ['label' => 'My Visit History', 'url' => '']],
+    'breadcrumbs' => [['label' => 'My Health Portal', 'url' => site_url('portal')], ['label' => 'Appointment History', 'url' => '']],
     'visits' => $visits, 'filters' => ['service' => $service],
     'pagination' => ['page' => $page, 'pages' => $pages, 'per_page' => 25, 'total' => $total,
         'from' => $total > 0 ? $offset + 1 : 0, 'to' => $offset + count($visits)],

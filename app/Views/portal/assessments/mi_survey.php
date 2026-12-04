@@ -2,7 +2,7 @@
 
 <?= $this->section('page_actions') ?>
 <a href="<?= esc($backUrl, 'attr') ?>" class="portal-back-btn">
-  <i class="bi bi-arrow-left" aria-hidden="true"></i>My Surveys
+  <i class="bi bi-arrow-left" aria-hidden="true"></i>Surveys &amp; Assessments
 </a>
 <?= $this->endSection() ?>
 
@@ -146,9 +146,6 @@ $initialCount = count($draft);
               <span>Previous Section</span>
             </button>
             <div class="mi-section-nav-actions">
-              <button type="button" class="btn btn-outline-secondary btn-sm mi-btn mi-save-draft-btn">
-                <span>Save Encrypted Draft</span>
-              </button>
               <?php if ($secIdx < count($chunks) - 1): ?>
                 <button type="button"
                         class="btn btn-primary btn-sm mi-btn mi-next-btn"
@@ -194,7 +191,8 @@ $initialCount = count($draft);
 
         <div class="mi-attestation-actions">
           <button type="button" class="btn btn-outline-secondary mi-btn mi-save-draft-btn" id="mi-save-draft-footer">
-            <span>Save Encrypted Draft (<span id="mi-footer-count"><?= $initialCount ?></span>/80)</span>
+            <i class="bi bi-shield-check" aria-hidden="true"></i>
+            <span id="mi-save-draft-label">Save Encrypted Draft (<span id="mi-footer-count"><?= $initialCount ?></span>/80)</span>
           </button>
           <button type="submit"
                   id="mi-finalize-btn"
@@ -279,6 +277,19 @@ $initialCount = count($draft);
   };
 
   const setFeedback = (type, message) => {
+    const toastType = type === 'danger' ? 'error' : (type === 'success' || type === 'warning' || type === 'info' ? type : 'info');
+    if (window.SynapseToast?.show) {
+      if (feedback) {
+        feedback.classList.add('d-none');
+        feedback.textContent = '';
+      }
+      window.SynapseToast.show(message, {
+        type: toastType,
+        key: 'mi-survey-feedback',
+        duration: toastType === 'success' ? 4000 : 6000,
+      });
+      return;
+    }
     if (!feedback) return;
     feedback.className = `alert alert-${type} mi-feedback-banner`;
     feedback.textContent = message;
@@ -304,7 +315,16 @@ $initialCount = count($draft);
     };
   };
 
+  let savingDraft = false;
+  const saveDraftBtn = document.getElementById('mi-save-draft-footer');
+
   const saveDraft = async () => {
+    if (savingDraft) return;
+    savingDraft = true;
+    if (saveDraftBtn) {
+      saveDraftBtn.disabled = true;
+      saveDraftBtn.setAttribute('aria-busy', 'true');
+    }
     const responses = collectResponses();
     try {
       const res = await fetch(form.dataset.draftUrl, {
@@ -322,6 +342,12 @@ $initialCount = count($draft);
       setFeedback('success', `Encrypted draft saved (${data.saved_count} / 80 items).`);
     } catch (_) {
       setFeedback('danger', 'Network error while saving draft. Your selections remain on screen.');
+    } finally {
+      savingDraft = false;
+      if (saveDraftBtn) {
+        saveDraftBtn.disabled = false;
+        saveDraftBtn.removeAttribute('aria-busy');
+      }
     }
   };
 

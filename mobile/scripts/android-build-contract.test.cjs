@@ -77,7 +77,7 @@ test('native markers sanitize the mutable DSL before variant provider queries', 
   for (const name of ['build_config_package', 'SYNAPSE_BUILD_PROFILE', 'SYNAPSE_ALLOW_LAN_HTTP']) { assert.ok(keep.includes(`@string/${name}`)); }
 });
 
-test('debug remains unmodified and both release overlays default deny with exact LAN IPs only', () => {
+test('debug remains unmodified, production default-denies cleartext, and LAN test allows dynamic LAN cleartext with system trust only', () => {
   const debug = block(block(gradle, 'buildTypes'), 'debug');
   assert.match(debug, /signingConfig signingConfigs\.debug/);
   assert.match(debug, /usesCleartextTraffic: "true"/);
@@ -90,14 +90,13 @@ test('debug remains unmodified and both release overlays default deny with exact
     assert.match(readFileSync(path.join(app, `src/${profile}/AndroidManifest.xml`), 'utf8'), /android:networkSecurityConfig="@xml\/network_security_config"/);
   }
   for (const config of [production, lan]) {
-    assert.match(config, /<base-config cleartextTrafficPermitted="false">/);
     assert.match(config, /<certificates src="system"\s*\/>/);
     assert.doesNotMatch(config, /debug-overrides|src="user"|overridePins/);
   }
+  assert.match(production, /<base-config cleartextTrafficPermitted="false">/);
   assert.doesNotMatch(production, /domain-config|cleartextTrafficPermitted="true"/);
-  const hosts = [...lan.matchAll(/<domain includeSubdomains="false">([^<]+)<\/domain>/g)].map(match => match[1]).sort();
-  assert.deepEqual(hosts, ['172.16.153.237', '192.168.1.11']);
-  assert.equal((lan.match(/<domain\s/g) || []).length, 2);
+  assert.match(lan, /<base-config cleartextTrafficPermitted="true">/);
+  assert.doesNotMatch(lan, /domain-config/);
   assert.match(readFileSync(path.join(app, 'src/lanTestRelease/res/values/strings.xml'), 'utf8'), />Synapse LAN Test</);
 });
 

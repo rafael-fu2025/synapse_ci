@@ -269,3 +269,18 @@ for (const variant of ['reader', 'operator', 'config-only']) {
     assert.equal(await archived.getByRole('button', { name: /Restore drum/ }).count(), Number(allowed));
   });
 }
+
+test('dismissing an edited BMG modal resets its form and clears dirty state', { timeout: 60000 }, async t => {
+  const page = await pageFor(t, '/facilities/unit/11?variant=idle');
+  await page.getByRole('button', { name: 'Edit drum', exact: true }).click();
+  const modal = page.locator('#unitModal');
+  await modal.waitFor({ state: 'visible' });
+  const nameInput = modal.locator('#unitName');
+  const originalName = await nameInput.inputValue();
+  await nameInput.fill('Temporarily Edited Drum');
+  assert.equal(await page.evaluate(() => window.SynapseNavigation?.hasUnsavedChanges?.() ?? false), true);
+  await modal.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await modal.waitFor({ state: 'hidden' });
+  assert.equal(await nameInput.inputValue(), originalName);
+  assert.equal(await page.evaluate(() => window.SynapseNavigation?.hasUnsavedChanges?.() ?? false), false, 'Cancelled modal must not block subsequent regional refreshes');
+});

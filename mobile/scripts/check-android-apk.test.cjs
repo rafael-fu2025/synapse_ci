@@ -208,18 +208,10 @@ function resourceDump(profile = 'lanTestRelease') {
 function networkDump(profile = 'lanTestRelease') {
   return `E: network-security-config (line=2)
   E: base-config (line=3)
-    A: cleartextTrafficPermitted=false
+    A: cleartextTrafficPermitted=${profile === 'lanTestRelease' ? 'true' : 'false'}
     E: trust-anchors (line=4)
       E: certificates (line=5)
-        A: src="system"${profile === 'lanTestRelease' ? `
-  E: domain-config (line=8)
-    A: cleartextTrafficPermitted=true
-    E: domain (line=9)
-      A: includeSubdomains=false
-      T: "172.16.153.237"
-    E: domain (line=10)
-      A: includeSubdomains=false
-      T: "192.168.1.11"` : ''}`;
+        A: src="system"`;
 }
 
 function bundleFixture() {
@@ -259,17 +251,17 @@ test('compiled manifest gate checks suffix, nondebuggable, exact native strings 
   assert.doesNotMatch(JSON.stringify([...table.resources]), /private-fixture/);
 });
 
-test('compiled network XML permits only exact LAN hosts with system HTTPS trust and default deny', () => {
-  assert.deepEqual(verifyNetworkConfig(parseXmlTree(networkDump()), 'lanTestRelease'), { cleartextHosts: ['172.16.153.237', '192.168.1.11'] });
-  for (const malformed of [networkDump().replace('172.16.153.237', '172.16.153.237.example.invalid'),
-    networkDump().replace('includeSubdomains=false', 'includeSubdomains=true'),
+test('compiled network XML permits dynamic LAN cleartext only in lanTestRelease and keeps system HTTPS trust', () => {
+  assert.deepEqual(verifyNetworkConfig(parseXmlTree(networkDump()), 'lanTestRelease'), { cleartextHosts: ['*'] });
+  for (const malformed of [
     networkDump().replace('src="system"', 'src="user"'),
-    networkDump().replace('cleartextTrafficPermitted=false', 'cleartextTrafficPermitted=true'),
+    networkDump().replace('cleartextTrafficPermitted=true', 'cleartextTrafficPermitted=false'),
+    networkDump() + '\n  E: domain-config (line=8)\n    A: cleartextTrafficPermitted=true',
     networkDump() + '\n  E: debug-overrides (line=15)']) {
     assert.throws(() => verifyNetworkConfig(parseXmlTree(malformed), 'lanTestRelease'), /network|Network|cleartext|LAN|trust|system/);
   }
   assert.deepEqual(verifyNetworkConfig(parseXmlTree(networkDump('release')), 'release'), { cleartextHosts: [] });
-  assert.throws(() => verifyNetworkConfig(parseXmlTree(networkDump()), 'release'), /Production/);
+  assert.throws(() => verifyNetworkConfig(parseXmlTree(networkDump()), 'release'), /deny cleartext|Production/);
 });
 
 test('bundled code gate is existence/format only and never authorizes LAN without native fields', () => {

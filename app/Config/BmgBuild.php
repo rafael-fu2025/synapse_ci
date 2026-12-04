@@ -29,6 +29,6 @@ final class BmgBuild extends BaseConfig
     ];
     /** Reviewed motor-enabled controller source; requires explicit profile selection + facilities.hardware.manage. */
     public const MOTOR_SOURCES = [
-        'compost.ino' => 'a8a07d23d4146a5ad7a1ec314f99d577cb8f8a78b7cb1a2e5d89a6a60c3f2498',
+        'compost.ino' => '1eb4a5c0f935710d5a7a715a5b916c3c2be3cf6bf9ab108f8e11ef1365e86c80',
     ];
 }

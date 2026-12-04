@@ -109,6 +109,13 @@ final class PortalController extends BaseController
             // Optional survey schema guard.
         }
 
+        $profileCardLogoUrl = base_url(\App\Services\Branding\ProfileCardLogoService::DEFAULT_PUBLIC_ASSET);
+        try {
+            $profileCardLogoUrl = (new \App\Services\Branding\ProfileCardLogoService($db))->webLogoUrl($tenantId);
+        } catch (\Throwable) {
+            // Fall back to the built-in asset if branding storage is unavailable.
+        }
+
         return view('portal/index', [
             'title'        => 'My Health Portal',
             'pageTitle'    => match ($user['role']) {
@@ -126,6 +133,7 @@ final class PortalController extends BaseController
             'pinnedAdvisories' => $pinnedAdvisories,
             'unreadAnnouncementsCount' => $unreadAnnouncementsCount,
             'availableSurveysCount' => $availableSurveysCount,
+            'profileCardLogoUrl' => $profileCardLogoUrl,
             'breadcrumbs'  => [
                 ['label' => 'Campus Portal', 'url' => site_url('/portal')],
                 ['label' => 'Personal Workspace', 'url' => ''],

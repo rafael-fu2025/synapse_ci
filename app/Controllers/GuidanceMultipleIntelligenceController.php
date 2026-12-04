@@ -469,7 +469,7 @@ final class GuidanceMultipleIntelligenceController extends BaseController
             'backUrl'             => site_url('/portal/surveys#multiple-intelligence'),
             'breadcrumbs'         => [
                 ['label' => 'Campus Portal', 'url' => site_url('/portal')],
-                ['label' => 'My Surveys', 'url' => site_url('/portal/surveys#multiple-intelligence')],
+                ['label' => 'Surveys & Assessments', 'url' => site_url('/portal/surveys#multiple-intelligence')],
                 ['label' => 'Survey #' . $assignmentId, 'url' => ''],
             ],
         ]);
@@ -624,7 +624,7 @@ final class GuidanceMultipleIntelligenceController extends BaseController
                 ]
                 : [
                     ['label' => 'Campus Portal', 'url' => site_url('/portal')],
-                    ['label' => 'My Surveys', 'url' => site_url('/portal/surveys#multiple-intelligence')],
+                    ['label' => 'Surveys & Assessments', 'url' => site_url('/portal/surveys#multiple-intelligence')],
                     ['label' => 'Results #' . $submissionId, 'url' => ''],
                 ];
 

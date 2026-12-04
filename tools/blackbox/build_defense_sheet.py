@@ -36,7 +36,6 @@ DEFENSE_JSON_REL = "papers/blackbox/defense-sheet.json"
 DEFENSE_DOCX_REL = "papers/blackbox/SYNAPSE-BlackBox-Testing-Defense.docx"
 DEFENSE_PDF_REL = "papers/blackbox/SYNAPSE-BlackBox-Testing-Defense.pdf"
 
-TRACK_COL_WIDTHS = (1100, 1750, 5250, 1200, 1500)  # sum = 10800 dxa
 DEF_MATRIX_COL_WIDTHS = (1050, 950, 2000, 4650, 2150)  # sum = 10800 dxa
 DEF_CASE_COL_WIDTHS = (1100, 1750, 3950, 2400, 600, 1000)  # sum = 10800 dxa
 
@@ -188,7 +187,7 @@ def _configure_defense_footer(section: Any) -> None:
     footer.is_linked_to_previous = False
     p = docx_template._add_styled_paragraph(
         footer,
-        "SYNAPSE Black-Box Testing (Live Evaluation) — Page ",
+        "Page ",
         size_pt=9.5,
         color=docx_template.FOOTER_GRAY,
         align=WD_ALIGN_PARAGRAPH.RIGHT,
@@ -211,10 +210,6 @@ def build_defense_docx(sheet: DefenseSheet, output_path: Path) -> Path:
     use_cases = list(catalog["use_cases"])
 
     role_by_id = {str(r["id"]): r for r in roles}
-    role_to_track = {}
-    for tr in sheet.tracks:
-        for rid in tr["roles"]:
-            role_to_track[str(rid)] = str(tr["id"])
 
     cases_by_role: dict[str, list[dict[str, Any]]] = {str(r["id"]): [] for r in roles}
     for case in sheet.cases:
@@ -250,8 +245,8 @@ def build_defense_docx(sheet: DefenseSheet, output_path: Path) -> Path:
     section.bottom_margin = Inches(0.5)
     section.left_margin = Inches(0.5)
     section.right_margin = Inches(0.5)
-    section.header_distance = Inches(0.3)
-    section.footer_distance = Inches(0.3)
+    section.header_distance = Inches(0.25)
+    section.footer_distance = Inches(0.22)
     _configure_defense_footer(section)
 
     # Title & plain-English intro
@@ -284,67 +279,14 @@ def build_defense_docx(sheet: DefenseSheet, output_path: Path) -> Path:
         line_spacing=1.15,
     )
 
-    # 1. 2-Hour Evaluator Split Plan
+    # 1. Quick Use Case Traceability Table
     docx_template._add_styled_paragraph(
         doc,
-        "1. 2-Hour Live Evaluation Split Plan",
+        f"1. Use Case Coverage Checklist (All {len(use_cases)} Use Cases)",
         size_pt=11.0,
         bold=True,
         color=docx_template.BLACK,
         space_before_pt=2.0,
-        space_after_pt=4.0,
-        keep_with_next=True,
-    )
-    track_table = doc.add_table(rows=1, cols=len(TRACK_COL_WIDTHS))
-    docx_template._configure_fixed_table(track_table, TRACK_COL_WIDTHS)
-    docx_template._populate_header_row(
-        track_table.rows[0],
-        ("Track", "Assigned Evaluator", "Assigned User Roles", "Cases", "Est. Time"),
-        TRACK_COL_WIDTHS,
-    )
-    total_mins = 0
-    for tr in sheet.tracks:
-        tr_roles = [str(r) for r in tr["roles"]]
-        tr_case_count = sum(len(cases_by_role.get(rid, [])) for rid in tr_roles)
-        role_labels = ", ".join(str(role_by_id[rid]["label"]).split(" (")[0] for rid in tr_roles)
-        mins = int(tr.get("estimated_minutes") or 0)
-        total_mins += mins
-        row = track_table.add_row()
-        docx_template._set_row_flags(row, cant_split=True, tbl_header=False)
-        vals: tuple[tuple[str, WD_ALIGN_PARAGRAPH, bool], ...] = (
-            (str(tr["id"]), WD_ALIGN_PARAGRAPH.CENTER, True),
-            (str(tr["evaluator"]), WD_ALIGN_PARAGRAPH.LEFT, False),
-            (role_labels, WD_ALIGN_PARAGRAPH.LEFT, False),
-            (str(tr_case_count), WD_ALIGN_PARAGRAPH.CENTER, True),
-            (f"~{mins} mins", WD_ALIGN_PARAGRAPH.CENTER, False),
-        )
-        for ci, (txt, aln, bld) in enumerate(vals):
-            docx_template._populate_cell_text(
-                row.cells[ci], txt, TRACK_COL_WIDTHS[ci], bold=bld, size_pt=10.5, align=aln
-            )
-    tot_row = track_table.add_row()
-    docx_template._set_row_flags(tot_row, cant_split=True, tbl_header=False)
-    for ci, (txt, aln) in enumerate(
-        (
-            ("Total", WD_ALIGN_PARAGRAPH.CENTER),
-            ("3 Evaluators (Parallel)", WD_ALIGN_PARAGRAPH.LEFT),
-            ("All 16 RBAC Roles + Shared & Explicit Grants (100% of 70 Use Cases)", WD_ALIGN_PARAGRAPH.LEFT),
-            (str(len(sheet.cases)), WD_ALIGN_PARAGRAPH.CENTER),
-            ("~60–80 mins", WD_ALIGN_PARAGRAPH.CENTER),
-        )
-    ):
-        docx_template._populate_cell_text(
-            tot_row.cells[ci], txt, TRACK_COL_WIDTHS[ci], bold=True, size_pt=10.5, align=aln, fill_hex="EFEFEF"
-        )
-
-    # 2. Quick Use Case Traceability Table
-    docx_template._add_styled_paragraph(
-        doc,
-        "2. Use Case Coverage Checklist (All 70 Use Cases)",
-        size_pt=11.0,
-        bold=True,
-        color=docx_template.BLACK,
-        space_before_pt=8.0,
         space_after_pt=4.0,
         keep_with_next=True,
     )
@@ -378,11 +320,11 @@ def build_defense_docx(sheet: DefenseSheet, output_path: Path) -> Path:
                 row.cells[ci], txt, DEF_MATRIX_COL_WIDTHS[ci], bold=bld, size_pt=10.0, align=aln
             )
 
-    # 3. Role-by-Role Plain-English Test Case Tables
+    # 2. Role-by-Role Plain-English Test Case Tables
     doc.add_page_break()
     docx_template._add_styled_paragraph(
         doc,
-        "3. Black-Box Test Cases by User Role and Module",
+        "2. Black-Box Test Cases by User Role and Module",
         size_pt=11.0,
         bold=True,
         color=docx_template.BLACK,
@@ -409,11 +351,10 @@ def build_defense_docx(sheet: DefenseSheet, output_path: Path) -> Path:
         banner_cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
 
         role_label = str(role["label"])
-        tr_name = role_to_track.get(rid, "")
         plural = "Case" if len(role_cases) == 1 else "Cases"
         docx_template._add_styled_paragraph(
             banner_cell,
-            f"{role_idx}. {role_label} ({len(role_cases)} Test {plural}) — {tr_name}",
+            f"{role_idx}. {role_label} ({len(role_cases)} Test {plural})",
             size_pt=11.0,
             bold=True,
             italic=True,
@@ -421,6 +362,7 @@ def build_defense_docx(sheet: DefenseSheet, output_path: Path) -> Path:
             space_before_pt=0.0,
             space_after_pt=1.0,
             line_spacing=1.08,
+            keep_with_next=True,
             replace_first=True,
         )
         inherits_text = docx_template._format_inherits(role, role_by_id)
@@ -433,6 +375,7 @@ def build_defense_docx(sheet: DefenseSheet, output_path: Path) -> Path:
                 space_before_pt=0.0,
                 space_after_pt=0.0,
                 line_spacing=1.05,
+                keep_with_next=True,
             )
 
         docx_template._populate_header_row(
@@ -576,6 +519,49 @@ def build_defense_docx(sheet: DefenseSheet, output_path: Path) -> Path:
                     line_spacing=1.05,
                     replace_first=True,
                 )
+
+        # Keep the final test-case row attached to the sign-off row so the sign-off
+        # row never strands alone under a repeated header on a new page.
+        last_case_row = table.rows[-1]
+        for cell in last_case_row.cells:
+            for para in cell.paragraphs:
+                para.paragraph_format.keep_with_next = True
+
+        # Sign-off row matching sample-BlackBox-Testing.docx
+        signoff_row = table.add_row()
+        docx_template._set_row_flags(signoff_row, cant_split=True, tbl_header=False)
+        tr_pr = signoff_row._tr.get_or_add_trPr()
+        tr_height = docx_template.OxmlElement("w:trHeight")
+        tr_height.set(docx_template.qn("w:val"), "520")
+        tr_height.set(docx_template.qn("w:hRule"), "atLeast")
+        tr_pr.append(tr_height)
+
+        left_cell = signoff_row.cells[0]
+        left_cell.merge(signoff_row.cells[2])
+        right_cell = signoff_row.cells[3]
+        right_cell.merge(signoff_row.cells[5])
+
+        left_width = sum(DEF_CASE_COL_WIDTHS[:3])
+        right_width = sum(DEF_CASE_COL_WIDTHS[3:])
+        for cell, label, width in (
+            (left_cell, "Test executed by:", left_width),
+            (right_cell, "Test Executed Date:", right_width),
+        ):
+            cell.vertical_alignment = WD_ALIGN_VERTICAL.TOP
+            docx_template._set_cell_width(cell, width)
+            docx_template._set_cell_margins(cell, top=65, bottom=65, left=80, right=80)
+            docx_template._add_styled_paragraph(
+                cell,
+                label,
+                size_pt=10.5,
+                bold=True,
+                color=docx_template.BLACK,
+                align=WD_ALIGN_PARAGRAPH.LEFT,
+                space_before_pt=0.0,
+                space_after_pt=0.0,
+                line_spacing=1.08,
+                replace_first=True,
+            )
 
         docx_template._add_styled_paragraph(
             doc, "", size_pt=10.5, space_before_pt=0.0, space_after_pt=5.0, line_spacing=1.0

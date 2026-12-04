@@ -7,6 +7,7 @@ namespace App\Controllers\Api\V1;
 use App\Models\EmployeeProfileModel;
 use App\Models\HealthProfileModel;
 use App\Models\StudentProfileModel;
+use App\Services\Branding\ProfileCardLogoService;
 use App\Services\TeamAccess;
 use App\Services\TeamEntitlements;
 use App\Services\UniversityEmail;
@@ -37,6 +38,8 @@ final class MeController extends ApiV1Controller
                 config('TeamWorkspace')->enabled,
                 Database::connect()
             ))->forIdentity($identity);
+            $tenantId = max(1, (int) ($identity['tenant_id'] ?? 1));
+            $profileCardLogo = (new ProfileCardLogoService(Database::connect()))->mobilePayload($tenantId);
             return $this->ok([
                 'user' => $this->presentUser($identity),
                 'entitlements' => [
@@ -44,6 +47,9 @@ final class MeController extends ApiV1Controller
                     'staff_queue_units' => $staffUnits,
                 ] + $teamEntitlements,
                 'photo_url' => 'api/v1/me/photo',
+                'branding' => [
+                    'profile_card_logo' => $profileCardLogo,
+                ],
             ]);
         });
     }

@@ -44,8 +44,7 @@ constexpr uint8_t  DEFAULT_PWM       = 180;    // used when schedule/command pwm
 constexpr uint8_t  DEFAULT_ROTATIONS = 7;
 constexpr uint8_t  MAX_SLOTS         = 8;
 constexpr uint32_t START_DELAY_MS    = 5000UL; // 5-second safety countdown before ANY run
-constexpr uint32_t TURN_ON_MS        = 1200UL; // active drive duration per rotation
-constexpr uint32_t TURN_GAP_MS       = 300UL;  // brief pause between rotations
+constexpr uint32_t TURN_ON_MS        = 1200UL; // continuous drive duration per rotation (no pause between turns)
 constexpr uint32_t SLOT_CATCHUP_MIN  = 5UL;
 constexpr uint32_t MANILA_OFFSET_S   = 8UL * 3600UL;
 constexpr uint32_t MIN_VALID_EPOCH   = 1700000000UL;
@@ -64,7 +63,7 @@ constexpr uint32_t RUN_RETRY_MS      = 15000UL;
 constexpr int32_t  RTC_DRIFT_S       = 5;
 constexpr uint8_t  MAX_PENDING_RUNS  = 8;
 
-enum class MotorState : uint8_t { IDLE, COUNTDOWN, TURNING, TURN_GAP };
+enum class MotorState : uint8_t { IDLE, COUNTDOWN, TURNING };
 enum class CmdKind : uint8_t { RUN_NOW, STOP };
 
 struct ScheduleCfg {
@@ -351,7 +350,10 @@ void runMachine(uint32_t now) {
         activeRun.phaseStartMs = now;
         startMotor(activeRun.pwm);
         mState = MotorState::TURNING;
-        Serial.printf("MOTOR START: rotation 1/%u @ PWM %u\n", activeRun.targetRotations, activeRun.pwm);
+        Serial.printf("MOTOR START: continuous %u rotations (%lu ms) @ PWM %u\n",
+                      activeRun.targetRotations,
+                      static_cast<unsigned long>(activeRun.targetRotations) * TURN_ON_MS,
+                      activeRun.pwm);
       } else {
         uint32_t secs = (START_DELAY_MS - elapsed + 999UL) / 1000UL;
         if (secs != activeRun.lastCountdownSec) {
@@ -362,28 +364,22 @@ void runMachine(uint32_t now) {
       break;
     }
 
-    case MotorState::TURNING:
-      if (now - activeRun.phaseStartMs >= TURN_ON_MS) {
-        outputsOff();
-        activeRun.turnsDone++;
-        if (activeRun.turnsDone >= activeRun.targetRotations) {
-          finishRun("turned_normal", "completed");
-        } else {
-          activeRun.phaseStartMs = now;
-          mState = MotorState::TURN_GAP;
-        }
-      }
-      break;
-
-    case MotorState::TURN_GAP:
-      if (now - activeRun.phaseStartMs >= TURN_GAP_MS) {
-        activeRun.phaseStartMs = now;
-        startMotor(activeRun.pwm);
-        mState = MotorState::TURNING;
-        Serial.printf("MOTOR: rotation %u/%u @ PWM %u\n",
+    case MotorState::TURNING: {
+      uint32_t elapsed = now - activeRun.phaseStartMs;
+      uint32_t totalMs = static_cast<uint32_t>(activeRun.targetRotations) * TURN_ON_MS;
+      uint16_t completed = static_cast<uint16_t>(elapsed / TURN_ON_MS);
+      if (completed > activeRun.targetRotations) completed = activeRun.targetRotations;
+      if (completed > activeRun.turnsDone && completed < activeRun.targetRotations) {
+        activeRun.turnsDone = completed;
+        Serial.printf("MOTOR: rotation %u/%u (continuous) @ PWM %u\n",
                       activeRun.turnsDone + 1, activeRun.targetRotations, activeRun.pwm);
       }
+      if (elapsed >= totalMs) {
+        activeRun.turnsDone = activeRun.targetRotations;
+        finishRun("turned_normal", "completed");
+      }
       break;
+    }
   }
 }
 

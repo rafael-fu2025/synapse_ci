@@ -33,7 +33,7 @@ export class SessionChangedError extends Error {
 export interface ApiRuntime {
   readonly id: number;
   readonly apiBaseUrl: string;
-  readonly profileId: 'university' | 'home' | null;
+  readonly profileId: string | null;
   readonly credentialBinding: string | null;
   readonly lanTest: boolean;
   readonly active: boolean;

@@ -22,7 +22,7 @@ final class TeamEntitlements
     {
         return [
             'personal' => ['enabled' => $this->personalEnabled($identity)],
-            'work' => $this->work(),
+            'work' => $this->work($identity),
         ];
     }
 
@@ -36,11 +36,12 @@ final class TeamEntitlements
     }
 
     /** @return array{enabled:bool,units:list<array<string,mixed>>} */
-    private function work(): array
+    private function work(array $identity = []): array
     {
         if (!$this->workspaceEnabled) {
             return ['enabled' => false, 'units' => []];
         }
+        $permissions = is_array($identity['permissions'] ?? null) ? $identity['permissions'] : [];
         $units = [];
         foreach ([
             'clinic' => 'Clinic',
@@ -55,16 +56,22 @@ final class TeamEntitlements
                 }
                 throw $error;
             }
+            $features = [
+                'team_board' => true,
+                'my_tasks' => true,
+                'team_chat' => true,
+                'team_calendar' => true,
+            ];
+            if ($unit === 'facilities'
+                && PortalContext::isRolePermitted((string) $actor['role'], PortalContext::PORTAL_BMG)
+                && in_array('facilities.read', $permissions, true)) {
+                $features['bmg_operations'] = true;
+            }
             $units[] = [
                 'unit' => $unit,
                 'label' => $label,
                 'can_manage' => TeamAccess::managesRole($unit, (string) $actor['role']),
-                'features' => [
-                    'team_board' => true,
-                    'my_tasks' => true,
-                    'team_chat' => true,
-                    'team_calendar' => true,
-                ],
+                'features' => $features,
             ];
         }
         return ['enabled' => $units !== [], 'units' => $units];

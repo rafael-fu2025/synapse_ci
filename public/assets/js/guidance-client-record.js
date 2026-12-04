@@ -233,7 +233,7 @@
       }, 20000);
 
       try {
-        const response = await fetch(url.href, {
+        const fetchSection = () => fetch(url.href, {
           method: 'GET',
           credentials: 'same-origin',
           cache: 'no-store',
@@ -249,8 +249,21 @@
             ...window.SynapseCsrf?.headers(),
           },
         });
-
+        let response = await fetchSection();
         if (token !== sequence || requestController.signal.aborted || !root.isConnected) return false;
+        if (response.status === 409 && response.headers.get('X-Synapse-Session') === 'rotated') {
+          const retrySeconds = Number.parseFloat(response.headers.get('Retry-After') || '');
+          const delayMs = Number.isFinite(retrySeconds) ? Math.min(Math.max(retrySeconds * 1000, 250), 1500) : 1000;
+          await new Promise((resolve, reject) => {
+            const onAbort = () => { clearTimeout(retryTimer); reject(new DOMException('Aborted', 'AbortError')); };
+            const retryTimer = setTimeout(() => { requestController.signal.removeEventListener('abort', onAbort); resolve(); }, delayMs);
+            if (requestController.signal.aborted) onAbort();
+            else requestController.signal.addEventListener('abort', onAbort, { once: true });
+          });
+          if (token !== sequence || requestController.signal.aborted || !root.isConnected) return false;
+          response = await fetchSection();
+          if (token !== sequence || requestController.signal.aborted || !root.isConnected) return false;
+        }
 
         const finalUrl = sameOriginUrl(response.url || url.href);
         if (!finalUrl) throw new Error('Invalid destination.');

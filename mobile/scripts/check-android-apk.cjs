@@ -16,7 +16,7 @@ const REQUIRED_CLASSES = [
   'Lcom/humus/synapse/SupportedRefreshRatePolicy$Mode;',
 ];
 const NAMESPACE = 'com.humus.synapse';
-const LAN_ORIGINS = ['http://172.16.153.237:8080', 'http://192.168.1.11:8080'];
+const LAN_ORIGINS = ['http://172.16.153.237:8080', 'http://192.168.1.11:8080', 'http://10.251.192.252:8080'];
 const MARKER_NAMES = ['SYNAPSE_BUILD_PROFILE', 'SYNAPSE_ALLOW_LAN_HTTP'];
 const MAX_DEX_BYTES = 64 * 1024 * 1024;
 
@@ -378,27 +378,23 @@ function verifyNetworkConfig(tree, profile) {
   const domains = tree.children.filter(node => node.name === 'domain-config');
   if (bases.length !== 1 || tree.children.length !== 1 + domains.length) { throw new Error('Unexpected compiled network security blocks'); }
   const base = bases[0];
-  if (base.attributes.cleartextTrafficPermitted !== false || Object.keys(base.attributes).length !== 1 || base.children.length !== 1
-      || base.children[0].name !== 'trust-anchors' || base.children[0].children.length !== 1) { throw new Error('Network security base must deny cleartext and retain system trust'); }
+  const expectedCleartext = lan;
+  if (base.attributes.cleartextTrafficPermitted !== expectedCleartext || Object.keys(base.attributes).length !== 1 || base.children.length !== 1
+      || base.children[0].name !== 'trust-anchors' || base.children[0].children.length !== 1) {
+    throw new Error(lan
+      ? 'LAN test network security base must permit cleartext for dynamic LAN servers and retain system trust'
+      : 'Network security base must deny cleartext and retain system trust');
+  }
   const anchors = base.children[0];
   const cert = anchors.children[0];
   if (Object.keys(anchors.attributes).length || cert.name !== 'certificates' || cert.attributes.src !== 'system'
       || Object.keys(cert.attributes).length !== 1 || cert.children.length) { throw new Error('Only system HTTPS trust anchors are allowed'); }
-  if (!lan) {
-    if (domains.length) { throw new Error('Production network config must not permit LAN cleartext'); }
-    return { cleartextHosts: [] };
+  if (domains.length) {
+    throw new Error(lan
+      ? 'LAN test network config uses base-config cleartext without extra domain overrides'
+      : 'Production network config must not permit LAN cleartext');
   }
-  if (domains.length !== 1) { throw new Error('LAN must contain one exact-IP domain config'); }
-  const domainConfig = domains[0];
-  if (domainConfig.attributes.cleartextTrafficPermitted !== true || Object.keys(domainConfig.attributes).length !== 1
-      || domainConfig.children.length !== 2) { throw new Error('LAN cleartext exceptions must be the two exact IPs'); }
-  const hosts = domainConfig.children.map(node => {
-    if (node.name !== 'domain' || node.attributes.includeSubdomains !== false || Object.keys(node.attributes).length !== 1
-        || node.children.length) { throw new Error('LAN cleartext exception is not an exact domain'); }
-    return node.text.trim();
-  }).sort();
-  if (hosts.join(',') !== '172.16.153.237,192.168.1.11') { throw new Error('LAN cleartext exceptions must be the two exact IPs'); }
-  return { cleartextHosts: hosts };
+  return { cleartextHosts: lan ? ['*'] : [] };
 }
 
 /** Existence/format only: native compiled fields, not these strings, authorize LAN. */

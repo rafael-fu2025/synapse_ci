@@ -175,11 +175,11 @@ $canMisNavigation = $canMain && in_array($role, ['superadmin', 'clinic_admin', '
         <?php endif; ?>
         <li class="nav-item<?= $isSelfServiceRole ? ' personal-portal-entry' : '' ?>"><a class="nav-link <?= $isActive('portal') && !$isActive('portal/announcements') && !$isActive('portal/surveys') && !$isActive('portal/settings') && !$isActive('portal/visits') && !$isActive('portal/referrals') && !$isActive('portal/assessments') && !$isActive('portal/evaluations') ? 'active' : '' ?>" href="<?= esc(PortalContext::urlFor('main', 'portal')) ?>"><span class="nav-icon"><i class="ph-light ph-user-circle"></i></span><span class="nav-text">My Health Portal</span></a></li>
         <?php if (!empty($currentUser['person_id']) && in_array('portal.records.read', $currentUser['permissions'] ?? [], true)): ?>
-          <li class="nav-item"><a class="nav-link <?= $isActive('portal/visits') ? 'active' : '' ?>" href="<?= esc(PortalContext::urlFor('main', 'portal/visits')) ?>"><span class="nav-icon"><i class="bi bi-clock-history" aria-hidden="true"></i></span><span class="nav-text">My Visit History</span></a></li>
+          <li class="nav-item"><a class="nav-link <?= $isActive('portal/visits') ? 'active' : '' ?>" href="<?= esc(PortalContext::urlFor('main', 'portal/visits')) ?>"><span class="nav-icon"><i class="bi bi-clock-history" aria-hidden="true"></i></span><span class="nav-text">Appointment History</span></a></li>
         <?php endif; ?>
         <li class="nav-item"><a class="nav-link <?= $isActive('portal/announcements') ? 'active' : '' ?>" href="<?= esc(PortalContext::urlFor('main', 'portal/announcements')) ?>"><span class="nav-icon"><i class="bi bi-megaphone"></i></span><span class="nav-text">Announcements</span></a></li>
         <?php if (!empty($currentUser['person_id'])): ?>
-          <li class="nav-item"><a class="nav-link <?= $isActive('portal/surveys') || $isActive('portal/assessments/mi') ? 'active' : '' ?>" href="<?= esc(PortalContext::urlFor('main', 'portal/surveys')) ?>"><span class="nav-icon"><i class="bi bi-clipboard-check"></i></span><span class="nav-text">My Surveys</span></a></li>
+          <li class="nav-item"><a class="nav-link <?= $isActive('portal/surveys') || $isActive('portal/assessments/mi') ? 'active' : '' ?>" href="<?= esc(PortalContext::urlFor('main', 'portal/surveys')) ?>"><span class="nav-icon"><i class="bi bi-clipboard-check"></i></span><span class="nav-text">Surveys &amp; Assessments</span></a></li>
           <?php if ($role !== 'guest' && in_array(($currentUser['person_kind'] ?? ($role === 'employee' ? 'employee' : null)), ['employee'], true)): ?>
             <li class="nav-item"><a class="nav-link <?= $isActive('portal/referrals') ? 'active' : '' ?>" href="<?= esc(PortalContext::urlFor('main', 'portal/referrals/create')) ?>"><span class="nav-icon"><i class="bi bi-envelope-paper"></i></span><span class="nav-text">Guidance Referral</span></a></li>
           <?php endif; ?>
@@ -225,9 +225,12 @@ $canMisNavigation = $canMain && in_array($role, ['superadmin', 'clinic_admin', '
           <?php endif; ?>
         <?php endif; ?>
 
-        <?php if ($canMain && $canContent('rbac.manage')): ?>
+        <?php if ($canMain && ($canContent('rbac.manage') || $role === 'superadmin')): ?>
           <li class="nav-heading mt-3 mb-1 px-3 text-uppercase small text-muted">Appearance</li>
           <?= $sidebarLink('main', 'admin/carousel', 'Login Carousel', 'ph-light ph-images', ['rbac.manage']) ?>
+          <?php if ($role === 'superadmin'): ?>
+            <?= $sidebarLink('main', 'admin/branding/profile-card', 'Profile Card Logo', 'bi bi-person-vcard') ?>
+          <?php endif; ?>
         <?php endif; ?>
       </ul>
     </nav>

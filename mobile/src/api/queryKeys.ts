@@ -4,6 +4,7 @@ import type { TeamUnit } from './types';
 export const queryKeys = {
   me: ['me'] as const,
   profilePhoto: (tenantId: number, userId: number) => ['me', 'photo', tenantId, userId] as const,
+  profileCardLogo: (tenantId: number, version: string) => ['branding', 'profile-card-logo', tenantId, version] as const,
   healthSummary: ['health-summary'] as const,
   appointments: (filters: { service: string; status: string; sort: string }) => ['appointments', filters] as const,
   appointment: (id: number) => ['appointments', 'detail', id] as const,
@@ -25,4 +26,7 @@ export const queryKeys = {
     ['team', tenantId, userId, unit, 'tasks', filters] as const,
   teamTask: (tenantId: number, userId: number, unit: TeamUnit | null, id: number) =>
     ['team', tenantId, userId, unit, 'tasks', 'detail', id] as const,
+  bmgRoot: (tenantId: number, userId: number) => ['bmg', tenantId, userId] as const,
+  bmgUnits: (tenantId: number, userId: number) => ['bmg', tenantId, userId, 'units'] as const,
+  bmgUnit: (tenantId: number, userId: number, unitId: number) => ['bmg', tenantId, userId, 'unit', unitId] as const,
 } as const;

@@ -60,16 +60,28 @@ foreach ($slides as $s) {
                 <i class="bi bi-grip-vertical fs-5" aria-hidden="true"></i>
               </span>
 
-              <?php $hasDarkVariant = ! empty($slide['dark_image']); ?>
-              <div class="d-flex flex-shrink-0 slide-thumbnails<?= $hasDarkVariant ? '' : ' slide-thumbnails-single' ?>">
+              <?php
+                $hasDarkVariant = ! empty($slide['dark_image']);
+                $lightPreviewUrl = base_url((string) $slide['light_image']);
+                $darkPreviewUrl  = $hasDarkVariant ? base_url((string) $slide['dark_image']) : '';
+                $fitModeValue    = ($slide['fit_mode'] ?? 'cover') === 'contain_blur' ? 'contain_blur' : 'cover';
+              ?>
+              <div class="d-flex flex-shrink-0 slide-thumbnails<?= $hasDarkVariant ? '' : ' slide-thumbnails-single' ?>"
+                   tabindex="0"
+                   aria-label="Preview images for <?= esc($slideTitle, 'attr') ?>"
+                   data-preview-light="<?= esc($lightPreviewUrl, 'attr') ?>"
+                   data-preview-dark="<?= esc($darkPreviewUrl, 'attr') ?>"
+                   data-preview-title="<?= esc($slideTitle, 'attr') ?>"
+                   data-preview-subtitle="<?= esc((string) ($slide['subtitle'] ?? ''), 'attr') ?>"
+                   data-preview-fit="<?= esc($fitModeValue, 'attr') ?>">
                 <!-- Light thumb: front card in light mode, peeks out behind in dark mode -->
-                <div class="slide-thumb slide-thumb-light" data-bs-toggle="tooltip" data-bs-title="Light mode variant">
-                  <img src="<?= base_url(esc($slide['light_image'])) ?>" alt="Light">
+                <div class="slide-thumb slide-thumb-light">
+                  <img src="<?= esc($lightPreviewUrl, 'attr') ?>" alt="Light">
                 </div>
                 <!-- Dark thumb: front card in dark mode, peeks out behind in light mode -->
                 <?php if ($hasDarkVariant): ?>
-                  <div class="slide-thumb slide-thumb-dark" data-bs-toggle="tooltip" data-bs-title="Dark mode variant">
-                    <img src="<?= base_url(esc($slide['dark_image'])) ?>" alt="Dark">
+                  <div class="slide-thumb slide-thumb-dark">
+                    <img src="<?= esc($darkPreviewUrl, 'attr') ?>" alt="Dark">
                   </div>
                 <?php endif; ?>
               </div>
@@ -194,9 +206,152 @@ foreach ($slides as $s) {
     position: relative;
     width: 78px;
     height: 58px;
+    cursor: zoom-in;
+    border-radius: 0.5rem;
+  }
+  .carousel-admin .slide-thumbnails:focus-visible {
+    outline: 2px solid var(--fu-brand, #800000);
+    outline-offset: 4px;
   }
   /* Single-variant slides have no stack: one flat thumb, no reserved peek space. */
   .carousel-admin .slide-thumbnails-single { width: 64px; height: 44px; }
+
+  /* Floating hover preview popover mounted on document.body */
+  .carousel-hover-preview {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 1080;
+    width: 472px;
+    max-width: calc(100vw - 24px);
+    padding: 0.75rem;
+    border-radius: 10px;
+    border: 1px solid #dfe3ea;
+    background: #ffffff;
+    color: #111827;
+    box-shadow: 0 18px 40px -12px rgba(15, 23, 42, 0.24), 0 4px 12px -2px rgba(15, 23, 42, 0.1);
+    pointer-events: none;
+    opacity: 0;
+    transform: translateY(4px) scale(0.985);
+    transition: opacity 0.14s ease, transform 0.14s ease;
+  }
+  .carousel-hover-preview.is-single {
+    width: 312px;
+  }
+  .carousel-hover-preview.is-visible {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  :is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .carousel-hover-preview {
+    border-color: rgba(255, 255, 255, 0.14);
+    background: #1c1c1c;
+    color: #f3f4f6;
+    box-shadow: 0 20px 44px -10px rgba(0, 0, 0, 0.7), 0 4px 14px rgba(0, 0, 0, 0.45);
+  }
+  .carousel-hover-preview-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.65rem;
+  }
+  .carousel-hover-preview.is-single .carousel-hover-preview-grid {
+    grid-template-columns: 1fr;
+  }
+  .carousel-hover-preview-pane {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    min-width: 0;
+  }
+  .carousel-hover-preview-label {
+    display: flex;
+    align-items: center;
+    gap: 0.32rem;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: #596577;
+  }
+  :is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .carousel-hover-preview-label {
+    color: #9ca3af;
+  }
+  .carousel-hover-preview-stage {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    border-radius: 7px;
+    overflow: hidden;
+    border: 1px solid #e5e7eb;
+    background: #f3f4f6;
+  }
+  .carousel-hover-preview-stage.is-dark-slot {
+    background: #141414;
+    border-color: rgba(255, 255, 255, 0.12);
+  }
+  :is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .carousel-hover-preview-stage {
+    border-color: rgba(255, 255, 255, 0.12);
+  }
+  .carousel-hover-preview-bg {
+    position: absolute;
+    inset: -12px;
+    width: calc(100% + 24px);
+    height: calc(100% + 24px);
+    object-fit: cover;
+    filter: blur(14px) brightness(0.75);
+    transform: scale(1.06);
+  }
+  .carousel-hover-preview-fg {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    height: 100%;
+    display: block;
+    object-fit: cover;
+  }
+  .carousel-hover-preview-stage.is-contain .carousel-hover-preview-fg {
+    object-fit: contain;
+    padding: 6px;
+  }
+  .carousel-hover-preview-foot {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-top: 0.6rem;
+    padding-top: 0.55rem;
+    border-top: 1px solid #eef0f4;
+  }
+  :is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .carousel-hover-preview-foot {
+    border-top-color: rgba(255, 255, 255, 0.08);
+  }
+  .carousel-hover-preview-copy {
+    min-width: 0;
+  }
+  .carousel-hover-preview-title {
+    font-size: 0.8rem;
+    font-weight: 600;
+    line-height: 1.3;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .carousel-hover-preview-subtitle {
+    font-size: 0.72rem;
+    color: #596577;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  :is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .carousel-hover-preview-subtitle {
+    color: #9ca3af;
+  }
+  .carousel-hover-preview-fit {
+    flex-shrink: 0;
+    font-size: 0.7rem;
+    font-weight: 600;
+    color: #596577;
+  }
+  :is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .carousel-hover-preview-fit {
+    color: #9ca3af;
+  }
   .carousel-admin .slide-thumb {
     position: absolute;
     top: 0;
@@ -322,18 +477,177 @@ foreach ($slides as $s) {
   var savedOrder = currentOrder();
   var feedback = null;
   var events = new AbortController();
+  var previewPopover = null;
+  var activePreviewTrigger = null;
+  var canHover = window.matchMedia ? window.matchMedia('(hover: hover)').matches : true;
+  var fallbackThumbSrc = <?= json_encode(base_url('assets/img/favicon.png')) ?>;
+
+  function hideSlidePreview() {
+    activePreviewTrigger = null;
+    if (previewPopover) {
+      previewPopover.classList.remove('is-visible');
+      previewPopover.setAttribute('aria-hidden', 'true');
+    }
+  }
+
+  function ensurePreviewPopover() {
+    if (previewPopover && previewPopover.isConnected) return previewPopover;
+    var el = document.createElement('div');
+    el.className = 'carousel-hover-preview';
+    el.setAttribute('role', 'tooltip');
+    el.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(el);
+    previewPopover = el;
+    return el;
+  }
+
+  function buildPreviewPane(labelText, iconClass, src, fitMode, isDarkSlot) {
+    var pane = document.createElement('div');
+    pane.className = 'carousel-hover-preview-pane';
+
+    var label = document.createElement('div');
+    label.className = 'carousel-hover-preview-label';
+    var icon = document.createElement('i');
+    icon.className = 'bi ' + iconClass;
+    icon.setAttribute('aria-hidden', 'true');
+    label.appendChild(icon);
+    label.appendChild(document.createTextNode(labelText));
+    pane.appendChild(label);
+
+    var stage = document.createElement('div');
+    stage.className = 'carousel-hover-preview-stage'
+      + (isDarkSlot ? ' is-dark-slot' : '')
+      + (fitMode === 'contain_blur' ? ' is-contain' : '');
+
+    if (fitMode === 'contain_blur') {
+      var bg = document.createElement('img');
+      bg.className = 'carousel-hover-preview-bg';
+      bg.src = src;
+      bg.alt = '';
+      bg.addEventListener('error', function() { bg.src = fallbackThumbSrc; }, { once: true });
+      stage.appendChild(bg);
+    }
+
+    var fg = document.createElement('img');
+    fg.className = 'carousel-hover-preview-fg';
+    fg.src = src;
+    fg.alt = labelText;
+    fg.addEventListener('error', function() { fg.src = fallbackThumbSrc; }, { once: true });
+    stage.appendChild(fg);
+
+    pane.appendChild(stage);
+    return pane;
+  }
+
+  function positionSlidePreview(trigger, popover) {
+    var margin = 12;
+    var gap = 14;
+    var rect = trigger.getBoundingClientRect();
+    var popRect = popover.getBoundingClientRect();
+    var vw = window.innerWidth;
+    var vh = window.innerHeight;
+
+    var left = rect.right + gap;
+    var top = rect.top + (rect.height - popRect.height) / 2;
+
+    if (left + popRect.width + margin > vw) {
+      left = Math.max(margin, Math.min(rect.left, vw - popRect.width - margin));
+      top = rect.bottom + 10;
+      if (top + popRect.height + margin > vh) {
+        top = rect.top - popRect.height - 10;
+      }
+    }
+
+    top = Math.max(margin, Math.min(top, vh - popRect.height - margin));
+    left = Math.max(margin, Math.min(left, vw - popRect.width - margin));
+
+    popover.style.left = Math.round(left) + 'px';
+    popover.style.top = Math.round(top) + 'px';
+  }
+
+  function showSlidePreview(trigger) {
+    if (!trigger || dragged) return;
+    var lightSrc = trigger.dataset.previewLight || '';
+    if (!lightSrc) return;
+    var darkSrc = trigger.dataset.previewDark || '';
+    var title = trigger.dataset.previewTitle || 'Untitled Slide';
+    var subtitle = trigger.dataset.previewSubtitle || '';
+    var fitMode = trigger.dataset.previewFit === 'contain_blur' ? 'contain_blur' : 'cover';
+
+    var popover = ensurePreviewPopover();
+    popover.classList.toggle('is-single', !darkSrc);
+    popover.textContent = '';
+
+    var grid = document.createElement('div');
+    grid.className = 'carousel-hover-preview-grid';
+    grid.appendChild(buildPreviewPane(darkSrc ? 'Light mode' : 'Light & Dark mode', 'bi-sun', lightSrc, fitMode, false));
+    if (darkSrc) {
+      grid.appendChild(buildPreviewPane('Dark mode', 'bi-moon-stars', darkSrc, fitMode, true));
+    }
+    popover.appendChild(grid);
+
+    var foot = document.createElement('div');
+    foot.className = 'carousel-hover-preview-foot';
+    var copy = document.createElement('div');
+    copy.className = 'carousel-hover-preview-copy';
+    var titleEl = document.createElement('div');
+    titleEl.className = 'carousel-hover-preview-title';
+    titleEl.textContent = title;
+    copy.appendChild(titleEl);
+    if (subtitle) {
+      var subEl = document.createElement('div');
+      subEl.className = 'carousel-hover-preview-subtitle';
+      subEl.textContent = subtitle;
+      copy.appendChild(subEl);
+    }
+    var fitEl = document.createElement('span');
+    fitEl.className = 'carousel-hover-preview-fit';
+    fitEl.textContent = fitMode === 'contain_blur' ? 'Contained + Blur' : 'Full Cover';
+    foot.appendChild(copy);
+    foot.appendChild(fitEl);
+    popover.appendChild(foot);
+
+    activePreviewTrigger = trigger;
+    positionSlidePreview(trigger, popover);
+    popover.setAttribute('aria-hidden', 'false');
+    popover.classList.add('is-visible');
+  }
+
   disposeCurrent = function() {
     events.abort();
     feedback?.dismiss();
+    if (previewPopover) {
+      previewPopover.remove();
+      previewPopover = null;
+    }
+    activePreviewTrigger = null;
     delete list.dataset.reorderReady;
     disposeCurrent = null;
   };
   var options = { signal: events.signal };
   list.querySelectorAll('.slide-thumb img').forEach(function(image) {
     image.addEventListener('error', function fallback() {
-      image.src = <?= json_encode(base_url('assets/img/favicon.png')) ?>;
+      image.src = fallbackThumbSrc;
     }, { once: true, signal: events.signal });
   });
+
+  list.querySelectorAll('.slide-thumbnails').forEach(function(thumbs) {
+    if (canHover) {
+      thumbs.addEventListener('mouseenter', function() { showSlidePreview(thumbs); }, options);
+      thumbs.addEventListener('mouseleave', function() {
+        if (activePreviewTrigger === thumbs) hideSlidePreview();
+      }, options);
+    }
+    thumbs.addEventListener('focusin', function() { showSlidePreview(thumbs); }, options);
+    thumbs.addEventListener('focusout', function() {
+      if (activePreviewTrigger === thumbs) hideSlidePreview();
+    }, options);
+  });
+  window.addEventListener('scroll', hideSlidePreview, { passive: true, capture: true, signal: events.signal });
+  window.addEventListener('resize', hideSlidePreview, { passive: true, signal: events.signal });
+  document.addEventListener('keydown', function(event) {
+    if (event.key === 'Escape' && activePreviewTrigger) hideSlidePreview();
+  }, options);
 
   function announce(message, state) {
     feedback = window.SynapseToast.show(message, {
@@ -398,6 +712,7 @@ foreach ($slides as $s) {
 
   list.querySelectorAll('.slide-row').forEach(function(row) {
     row.addEventListener('dragstart', function(event) {
+      hideSlidePreview();
       if (submitting || event.target.closest('button, a, form')) {
         event.preventDefault();
         return;

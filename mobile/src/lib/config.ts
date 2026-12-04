@@ -18,7 +18,7 @@ export const config = {
   lanTest,
   get apiBaseUrl(): string {
     if (!lanTest) { return resolveApiBaseUrl(Config.API_BASE_URL, __DEV__); }
-    if (!selected) { throw new Error('Choose University or Home before connecting.'); }
+    if (!selected) { throw new Error('Choose a LAN server before connecting.'); }
     return selected.apiBaseUrl;
   },
 };

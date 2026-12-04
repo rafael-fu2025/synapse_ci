@@ -7,12 +7,14 @@ import { ConnectionProvider } from '../src/features/connection/ConnectionProvide
 import { useOptionalConnection } from '../src/features/connection/ConnectionContext';
 import { CONNECTION_PROFILES } from '../src/features/connection/profiles';
 import {
-  credentialBindingFor, newSavedConnection, readSavedConnection, writeSavedConnection, type SavedConnection,
+  credentialBindingFor, newSavedConnection, readCustomProfiles, readSavedConnection,
+  resolveSavedConnectionProfile, writeCustomProfiles, writeSavedConnection, type SavedConnection,
 } from '../src/features/connection/storage';
 import { bindRuntimeApiBaseUrl } from '../src/lib/config';
 import { bindCredentialStorage, clearLanRefreshToken } from '../src/lib/keychain';
 import { clearUnownedPushScope } from '../src/lib/push/scope';
 import { setNavigationIntentOwner } from '../src/features/workspace/navigationIntent';
+import { secureClientNonce } from '../src/lib/secureNonce';
 
 jest.mock('../src/lib/config', () => ({
   config: { lanTest: true }, bindRuntimeApiBaseUrl: jest.fn(),
@@ -26,8 +28,14 @@ jest.mock('../src/lib/push/registration', () => ({
 jest.mock('../src/lib/push/scope', () => ({ clearUnownedPushScope: jest.fn() }));
 jest.mock('../src/features/connection/storage', () => ({
   credentialBindingFor: jest.fn(), newSavedConnection: jest.fn(),
-  readSavedConnection: jest.fn(), writeSavedConnection: jest.fn(),
+  readCustomProfiles: jest.fn(), readSavedConnection: jest.fn(),
+  resolveSavedConnectionProfile: jest.fn(),
+  writeCustomProfiles: jest.fn(), writeSavedConnection: jest.fn(),
 }));
+jest.mock('../src/lib/secureNonce', () => ({
+  secureClientNonce: jest.fn(() => '22222222-2222-4222-8222-222222222222'),
+}));
+jest.mock('lucide-react-native', () => new Proxy({}, { get: () => () => null }));
 jest.mock('../src/features/workspace/navigationIntent', () => ({
   clearNavigationIntents: jest.fn(), setNavigationIntentOwner: jest.fn(),
 }));
@@ -59,11 +67,37 @@ async function mount() {
 beforeEach(() => {
   __resetClientForTests();
   jest.resetAllMocks();
+  jest.mocked(secureClientNonce).mockReturnValue('22222222-2222-4222-8222-222222222222');
+  jest.mocked(readCustomProfiles).mockResolvedValue([]);
+  jest.mocked(writeCustomProfiles).mockResolvedValue(undefined);
   jest.mocked(readSavedConnection).mockResolvedValue(saved());
   jest.mocked(writeSavedConnection).mockResolvedValue(undefined);
-  jest.mocked(newSavedConnection).mockImplementation(profileId => ({ ...saved(profileId), phase: 'pending', session: 'signed-out' }));
+  jest.mocked(resolveSavedConnectionProfile).mockImplementation((record, custom = []) => {
+    const builtIn = CONNECTION_PROFILES.find(profile => profile.id === record.profileId);
+    if (builtIn) { return builtIn; }
+    const matched = custom.find(profile => profile.id === record.profileId);
+    if (matched) { return matched; }
+    if (record.apiBaseUrl) {
+      return { id: record.profileId, label: record.label ?? record.profileId, apiBaseUrl: record.apiBaseUrl, custom: true };
+    }
+    return null;
+  });
+  jest.mocked(newSavedConnection).mockImplementation(profileOrId => {
+    if (typeof profileOrId === 'string') {
+      return { ...saved(profileOrId), phase: 'pending', session: 'signed-out' };
+    }
+    return {
+      ...saved(profileOrId.id),
+      apiBaseUrl: profileOrId.apiBaseUrl,
+      label: profileOrId.label,
+      phase: 'pending',
+      session: 'signed-out',
+    };
+  });
   jest.mocked(credentialBindingFor).mockImplementation(record => JSON.stringify([
-    record.profileId, CONNECTION_PROFILES.find(profile => profile.id === record.profileId)!.apiBaseUrl, record.generation,
+    record.profileId,
+    record.apiBaseUrl ?? CONNECTION_PROFILES.find(profile => profile.id === record.profileId)!.apiBaseUrl,
+    record.generation,
   ]));
   jest.mocked(bindRuntimeApiBaseUrl).mockReturnValue(releaseConfig);
   jest.mocked(bindCredentialStorage).mockReturnValue(releaseCredential);
@@ -145,4 +179,39 @@ it('does not finalize a pending server switch whose cleanup completed after unmo
   expect(writeSavedConnection).toHaveBeenCalledTimes(1);
   expect(bindRuntimeApiBaseUrl).toHaveBeenCalledTimes(1);
   expect(() => getApiRuntime()).toThrow(SessionChangedError);
+});
+
+it('includes Mobile preset and supports adding, selecting, and removing a custom private LAN server', async () => {
+  await mount();
+  expect(connection.profiles?.map(item => [item.id, item.apiBaseUrl])).toEqual([
+    ['university', 'http://172.16.153.237:8080'],
+    ['home', 'http://192.168.1.11:8080'],
+    ['mobile', 'http://10.251.192.252:8080'],
+  ]);
+
+  await act(async () => { await connection.selectProfile('mobile'); });
+  expect(connection.profile?.id).toBe('mobile');
+  expect(getApiRuntime().apiBaseUrl).toBe('http://10.251.192.252:8080');
+
+  let created!: Awaited<ReturnType<NonNullable<typeof connection.addCustomProfile>>>;
+  await act(async () => {
+    created = await connection.addCustomProfile!({ label: 'Field Hotspot', apiBaseUrl: '10.10.20.30' });
+  });
+  expect(created).toEqual({
+    id: 'custom-22222222',
+    label: 'Field Hotspot',
+    apiBaseUrl: 'http://10.10.20.30:8080',
+    custom: true,
+  });
+  expect(writeCustomProfiles).toHaveBeenCalledWith([created]);
+
+  await act(async () => { await connection.selectProfile(created.id); });
+  expect(connection.profile?.id).toBe(created.id);
+  expect(getApiRuntime().apiBaseUrl).toBe('http://10.10.20.30:8080');
+
+  await expect(connection.removeCustomProfile!(created.id)).rejects.toThrow('Switch to another server');
+
+  await act(async () => { await connection.selectProfile('home'); });
+  await act(async () => { await connection.removeCustomProfile!(created.id); });
+  expect(connection.profiles?.some(item => item.id === created.id)).toBe(false);
 });

@@ -1,4 +1,5 @@
 import { resolveApiBaseUrl } from '../src/lib/apiConfig';
+import { CONNECTION_PROFILES, normalizeLanServerUrl, resolveLanApiBaseUrl } from '../src/features/connection/profiles';
 
 jest.mock('react-native-config', () => ({
   __esModule: true,
@@ -42,5 +43,41 @@ describe('API configuration', () => {
   it('uses the native compiled environment value', () => {
     const { config } = require('../src/lib/config');
     expect(config.apiBaseUrl).toBe('https://api.example.test');
+  });
+});
+
+describe('LAN server profiles and dynamic URL validation', () => {
+  it('keeps University and Home presets and adds Mobile preset', () => {
+    expect(CONNECTION_PROFILES).toEqual([
+      { id: 'university', label: 'University', apiBaseUrl: 'http://172.16.153.237:8080' },
+      { id: 'home', label: 'Home', apiBaseUrl: 'http://192.168.1.11:8080' },
+      { id: 'mobile', label: 'Mobile', apiBaseUrl: 'http://10.251.192.252:8080' },
+    ]);
+  });
+
+  it.each([
+    ['10.251.192.252', 'http://10.251.192.252:8080'],
+    ['10.251.192.252:8080', 'http://10.251.192.252:8080'],
+    [' http://192.168.43.1:9000/ ', 'http://192.168.43.1:9000'],
+    ['http://172.16.0.5:8080', 'http://172.16.0.5:8080'],
+  ])('normalizes custom private LAN input %s to %s', (input, expected) => {
+    expect(normalizeLanServerUrl(input)).toBe(expected);
+    expect(resolveLanApiBaseUrl(expected)).toBe(expected);
+  });
+
+  it.each([
+    '',
+    'https://10.251.192.252:8080',
+    'http://8.8.8.8:8080',
+    'http://127.0.0.1:8080',
+    'http://172.15.0.1:8080',
+    'http://172.32.0.1:8080',
+    'http://192.169.1.1:8080',
+    'http://10.251.192.252:8080/api',
+    'http://user:pass@10.251.192.252:8080',
+    'http://10.251.192.252.example.invalid:8080',
+  ])('rejects non-private or malformed custom LAN input (%s)', value => {
+    expect(() => normalizeLanServerUrl(value)).toThrow();
+    expect(() => resolveLanApiBaseUrl(value)).toThrow();
   });
 });

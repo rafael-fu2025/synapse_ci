@@ -23,16 +23,18 @@ import { Theme, font, memoizeStyles, palette, type } from '../../../theme/tokens
 import { useTheme } from '../../../theme/ThemeProvider';
 import { formatCompactDate, formatManilaDayLabel } from '../../team-calendar/manila';
 
-interface Props { scope: 'team' | 'mine' }
+interface Props { scope: 'team' | 'mine'; allowScopeSwitch?: boolean }
 type Navigation = NativeStackNavigationProp<TeamTasksStackParamList | MyTasksStackParamList>;
 
-export function TeamTaskListScreen({ scope }: Props) {
+export function TeamTaskListScreen({ scope: initialScope, allowScopeSwitch = false }: Props) {
   const { activeUnit, openUnitPicker } = useWorkspace();
   const { user } = useAuth();
   const unit = activeUnit?.unit ?? null;
   const navigation = useNavigation<Navigation>();
   const { theme } = useTheme();
   const styles = makeStyles(theme);
+  const [selectedScope, setSelectedScope] = useState<'team' | 'mine'>(initialScope);
+  const scope = allowScopeSwitch ? selectedScope : initialScope;
   const [draftSearch, setDraftSearch] = useState('');
   const draftSearchRef = useRef('');
   const [search, setSearch] = useState('');
@@ -124,7 +126,7 @@ export function TeamTaskListScreen({ scope }: Props) {
   }
   function createTask() { if (isCurrentScope() && unit && !forbidden) { navigation.navigate('TeamTaskForm', undefined); } }
 
-  const header = <PageHeader edgeToEdge title={scope === 'mine' ? 'My Tasks' : 'Team Board'} subtitle={activeUnit?.label ?? 'Choose a Team Workspace'}
+  const header = <PageHeader edgeToEdge title={allowScopeSwitch ? 'Tasks' : scope === 'mine' ? 'My Tasks' : 'Team Board'} subtitle={activeUnit?.label ?? 'Choose a Team Workspace'}
     action={<WorkspaceHeaderActions root>{unit && !forbidden ? <IconAction label="Create task" onPress={createTask} icon={<Plus size={20} color={theme.brandIcon} />} /> : null}</WorkspaceHeaderActions>} />;
 
   if (!unit) {
@@ -132,6 +134,28 @@ export function TeamTaskListScreen({ scope }: Props) {
   }
 
   const listHeader = <View>
+    {allowScopeSwitch ? (
+      <View accessibilityRole="tablist" accessibilityLabel="Task scope" style={styles.scopeSwitch}>
+        <Pressable
+          accessibilityRole="tab"
+          accessibilityState={{ selected: scope === 'team' }}
+          onPress={() => setSelectedScope('team')}
+          testID="tasks-scope-team"
+          style={({ pressed }) => [styles.scopeButton, scope === 'team' && styles.scopeButtonActive, pressed && styles.pressed]}>
+          <Users size={15} color={scope === 'team' ? theme.brandText : theme.ink500} />
+          <Text style={[styles.scopeLabel, scope === 'team' && styles.scopeLabelActive]}>Team Board</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="tab"
+          accessibilityState={{ selected: scope === 'mine' }}
+          onPress={() => setSelectedScope('mine')}
+          testID="tasks-scope-mine"
+          style={({ pressed }) => [styles.scopeButton, scope === 'mine' && styles.scopeButtonActive, pressed && styles.pressed]}>
+          <UserRound size={15} color={scope === 'mine' ? theme.brandText : theme.ink500} />
+          <Text style={[styles.scopeLabel, scope === 'mine' && styles.scopeLabelActive]}>My Tasks</Text>
+        </Pressable>
+      </View>
+    ) : null}
     {!forbidden ? <WorkflowOverview counts={meta?.counts} narrowed={search !== '' || priority !== 'all'} previous={query.isPlaceholderData} /> : null}
     <View style={styles.toolbar}>
       <View style={styles.searchControl}>
@@ -292,6 +316,11 @@ const TaskRow = memo(function TaskRowView({ task, onOpen }: { task: TeamTaskSumm
 function createStyles(theme: Theme) {
   return StyleSheet.create({
     screen: { paddingHorizontal: 18, paddingTop: 16, paddingBottom: 0 },
+    scopeSwitch: { flexDirection: 'row', gap: 6, padding: 4, borderRadius: 14, backgroundColor: theme.surfaceWarm, marginBottom: 14 },
+    scopeButton: { flex: 1, minHeight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: 10, paddingHorizontal: 10 },
+    scopeButtonActive: { backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.mode === 'dark' ? '#303030' : theme.line },
+    scopeLabel: { fontFamily: font.body, fontSize: 12, fontWeight: '700', color: theme.ink500 },
+    scopeLabelActive: { color: theme.brandText },
     overview: { padding: 16, borderRadius: 18, backgroundColor: theme.surface, marginBottom: 16 },
     overviewHeading: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 6 },
     eyebrow: { fontFamily: font.body, fontSize: 9, fontWeight: '800', letterSpacing: 1.3, color: theme.ink500 },

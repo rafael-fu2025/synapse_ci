@@ -59,6 +59,11 @@ final class WebAccessFilter implements FilterInterface
                 $this->permit('portal.appointments.create');
             }
             if (str_starts_with($path, 'admin/audit')) $this->permit('audit.read');
+            if ($path === 'admin/branding/profile-card' || str_starts_with($path, 'admin/branding/profile-card/')) {
+                if (!PortalContext::isRolePermitted($actor['role'], 'main') || ($actor['role'] ?? '') !== 'superadmin') {
+                    throw new RuntimeException('Only a superadmin may manage the portal profile card logo.', 403);
+                }
+            }
             if ($path === 'admin/interns' || str_starts_with($path, 'admin/interns/')) {
                 if (!PortalContext::isRolePermitted($actor['role'], 'main')
                     || !in_array($actor['role'], ['superadmin', 'clinic_admin', 'guidance_admin', 'bmg_admin'], true)) {

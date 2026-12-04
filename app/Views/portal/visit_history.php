@@ -13,7 +13,7 @@ $localTime = static function (?string $value): string {
 };
 $visitCount = max(0, (int) ($pagination['total'] ?? 0));
 ?>
-<section class="portal-engagement pv-workspace" data-live-filters data-filter-url="<?= esc($baseUrl, 'attr') ?>" data-filter-key="personal-visit-history" data-live-events="portal.queue.changed" aria-label="My Visit History">
+<section class="portal-engagement pv-workspace" data-live-filters data-filter-url="<?= esc($baseUrl, 'attr') ?>" data-filter-key="personal-visit-history" data-live-events="portal.queue.changed" aria-label="Appointment History">
   <div class="pv-sheet">
     <header class="pv-band pv-header-band">
       <div class="pv-intro">
