@@ -93,36 +93,45 @@
       min-height: 0;
       height: auto;
       line-height: 1.25;
-      border: 1px solid rgba(128, 0, 0, 0.2);
+      border: 1px solid transparent;
       border-radius: 6px;
-      background-color: transparent;
+      background-color: var(--fu-maroon, #800000);
       cursor: pointer;
       font-size: 0.78rem;
       font-weight: 600;
-      color: var(--fu-maroon, #800000);
+      color: #ffffff;
       text-decoration: none;
       transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
     }
     .auth-privacy-trigger:hover,
     .auth-privacy-trigger:focus-visible {
-      background-color: rgba(128, 0, 0, 0.08);
-      border-color: rgba(128, 0, 0, 0.35);
-      color: var(--fu-maroon-hover, #6b0000);
+      background-color: var(--fu-maroon-hover, #6b0000);
+      border-color: transparent;
+      color: #ffffff;
       text-decoration: none;
+    }
+    .auth-privacy-trigger:active {
+      background-color: var(--fu-maroon-active, #5a0000);
+      color: #ffffff;
     }
     .auth-privacy-trigger:focus-visible {
       outline: 2px solid var(--fu-maroon, #800000);
       outline-offset: 2px;
     }
     [data-theme="dark"] .auth-privacy-trigger {
-      color: #f0a8a8;
-      border-color: rgba(240, 168, 168, 0.25);
+      background-color: #8f1616;
+      border-color: rgba(255, 255, 255, 0.1);
+      color: #ffffff;
     }
     [data-theme="dark"] .auth-privacy-trigger:hover,
     [data-theme="dark"] .auth-privacy-trigger:focus-visible {
-      background-color: rgba(240, 168, 168, 0.12);
-      border-color: rgba(240, 168, 168, 0.45);
-      color: #fecaca;
+      background-color: #a31b1b;
+      border-color: rgba(255, 255, 255, 0.16);
+      color: #ffffff;
+    }
+    [data-theme="dark"] .auth-privacy-trigger:active {
+      background-color: #7a1212;
+      color: #ffffff;
     }
     [data-theme="dark"] .auth-privacy-trigger:focus-visible {
       outline-color: #f0a8a8;
