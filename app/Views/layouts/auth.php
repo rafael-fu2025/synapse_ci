@@ -414,7 +414,8 @@
 
     .auth-photo-container {
       position: absolute;
-      inset: 0.5rem;
+      inset: 0;
+      border-radius: 0;
       background-color: var(--surface-color, #ffffff);
       border: 0 !important;
       outline: 0 !important;
@@ -446,7 +447,7 @@
       }
     }
 
-    /* Carousel fills the full rounded container */
+    /* Carousel fills the full photo container */
     #loginPhotoCarousel,
     #loginPhotoCarousel .carousel-inner,
     #loginPhotoCarousel .carousel-item {

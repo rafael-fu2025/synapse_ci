@@ -96,7 +96,8 @@ for (const theme of ['light', 'dark']) {
     await page.waitForFunction(() => window.carousel && [...document.images].every(image => image.complete));
     const geometry = await page.locator('.auth-photo-container').evaluate(el => ({
       height: el.getBoundingClientRect().height, background: getComputedStyle(el).backgroundColor,
-      expected: window.innerHeight - parseFloat(getComputedStyle(document.documentElement).fontSize)
+      radius: parseFloat(getComputedStyle(el).borderTopLeftRadius),
+      expected: window.innerHeight
     }));
     const indicators = await page.locator('.auth-carousel-indicators button').evaluateAll(buttons => buttons.map(el => {
       const style = getComputedStyle(el);
@@ -110,6 +111,7 @@ for (const theme of ['light', 'dark']) {
       assert.equal(indicator.border, 0, 'Bootstrap indicator borders must not flatten the pill');
     });
     assert.equal(geometry.height, geometry.expected);
+    assert.equal(geometry.radius, 0, 'Photo container must have no corner radius');
     assert.notEqual(geometry.background, 'rgb(172, 30, 55)');
     assert.equal(await page.locator('.carousel-item').first().locator('.auth-slide-img-bg').count(), 0);
     for (const direction of ['next', 'next', 'next', 'prev']) {
@@ -211,7 +213,8 @@ for (const theme of ['light', 'dark']) {
     assert.ok(geometry.photoHeight > 600, 'Photo must grow with the content rather than stop at the viewport');
     assert.equal(geometry.carouselHeight, geometry.photoHeight);
     assert.equal(geometry.asideBottom, geometry.paneBottom);
-    assert.equal(geometry.gap, geometry.inset, 'Keep only the intended inset below the photo');
+    assert.equal(geometry.inset, 0, 'Photo container must be flush with no inset');
+    assert.equal(geometry.gap, 0, 'No gap below the photo');
     assert.ok(geometry.scrollWidth <= geometry.width, 'No horizontal overflow at enlarged zoom');
   });
 }

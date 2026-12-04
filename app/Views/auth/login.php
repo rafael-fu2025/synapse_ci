@@ -19,8 +19,8 @@
   <div class="row g-0">
 
     <!-- Left 60% Pane: Photo Carousel (hidden on small viewports) -->
-    <aside class="col-lg-7 d-none d-lg-block p-2 auth-photo-aside" aria-label="Campus showcase">
-      <div class="rounded-4 overflow-hidden auth-photo-container">
+    <aside class="col-lg-7 d-none d-lg-block p-0 auth-photo-aside" aria-label="Campus showcase">
+      <div class="overflow-hidden auth-photo-container">
 
         <!-- Bootstrap 5 Carousel: JS-managed playback with reduced-motion & pause/play control -->
         <div id="loginPhotoCarousel"
