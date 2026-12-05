@@ -381,8 +381,10 @@ final class CarouselAdminRoutesTest extends CIUnitTestCase
         $body = $res->getBody();
         $this->assertStringContainsString('data-current="' . base_url('assets/img/brand/fuel-bg.jpg') . '"', $body);
         $this->assertStringContainsString('data-current="' . base_url('assets/img/brand/guidance-dark.png') . '"', $body);
-        $this->assertStringContainsString('xhr.upload.addEventListener', $body);
-        $this->assertStringContainsString('URL.createObjectURL', $body);
+        $this->assertStringContainsString('src="' . base_url('assets/js/carousel-form.js') . '"', $body);
+        $carouselScript = (string) file_get_contents(FCPATH . 'assets/js/carousel-form.js');
+        $this->assertStringContainsString('xhr.upload.addEventListener', $carouselScript);
+        $this->assertStringContainsString('URL.createObjectURL', $carouselScript);
         $this->assertStringContainsString('role="progressbar"', $body);
         $this->assertStringContainsString('Save Changes', $body);
         $this->assertStringNotContainsString('name="light_path"', $body);

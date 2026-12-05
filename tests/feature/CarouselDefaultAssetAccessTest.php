@@ -378,7 +378,7 @@ final class CarouselDefaultAssetAccessTest extends CIUnitTestCase
         $res->assertStatus(200);
         $body = (string) $res->response()->getBody();
         $this->assertStringContainsString('Default image &middot; protected', $body);
-        $this->assertStringContainsString('Only a superadmin may delete the permanent default image', $body);
+        $this->assertStringContainsString('Only a superadmin may archive or delete the permanent default image', $body);
     }
 
     public function testTheLoginPagePublishesThePermanentDefaultPair(): void

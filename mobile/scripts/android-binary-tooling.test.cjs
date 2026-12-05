@@ -10,7 +10,7 @@ const { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 const { homedir, tmpdir } = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const { buildConfigStrings, parseResourceTable, parseXmlTree, verifyCompiledManifest, verifyNetworkConfig,
+const { LAN_ORIGINS, buildConfigStrings, parseResourceTable, parseXmlTree, verifyCompiledManifest, verifyNetworkConfig,
   verifyBundle, verifyBundleBytecode } = require('./check-android-apk.cjs');
 
 const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT
@@ -79,7 +79,7 @@ test('provisioned native tools parse actual compiled XML/resource tables and DEX
         let network;
         try { network = verifyNetworkConfig(parseXmlTree(networkText), profile); }
         catch (error) { assert.fail(`${error.message}\nSynthetic fixture XML dump\n${networkText}`); }
-        assert.deepEqual(network, { cleartextHosts: lan ? ['172.16.153.237', '192.168.1.11'] : [] });
+        assert.deepEqual(network, { cleartextHosts: lan ? ['*'] : [] });
         assert.equal(table.firebaseAppIdPresent, true); assert.equal(table.firebaseApiKeyPresent, true);
         assert.doesNotMatch(JSON.stringify([...table.resources]), /unit-fixture-not-firebase/);
       }
@@ -105,7 +105,7 @@ test('provisioned native tools parse actual compiled XML/resource tables and DEX
 
       const bundleSource = fixtureFile(root, 'bundle.js', `var __BUNDLE_START_TIME__ = 0;
         function __d(fn) { fn(); }
-        __d(function() { print("SYNAPSE_BUILD_PROFILE", "SYNAPSE_ALLOW_LAN_HTTP", "http://172.16.153.237:8080", "http://192.168.1.11:8080"); });
+        __d(function() { print("SYNAPSE_BUILD_PROFILE", "SYNAPSE_ALLOW_LAN_HTTP", ${LAN_ORIGINS.map(JSON.stringify).join(', ')}); });
         ${' '.repeat(512)}`);
       const bytecode = path.join(root, 'fixture.hbc');
       run(hermesc, ['-O', '-emit-binary', '-out', bytecode, bundleSource], root);
