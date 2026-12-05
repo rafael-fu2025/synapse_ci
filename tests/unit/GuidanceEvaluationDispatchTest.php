@@ -1,0 +1,157 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit;
+
+use App\Services\Guidance\GuidanceEvaluationDispatchService;
+use App\Services\Guidance\GuidanceServiceEvaluationService;
+use CodeIgniter\Database\BaseConnection;
+use CodeIgniter\Test\CIUnitTestCase;
+use Config\Database;
+
+final class GuidanceEvaluationDispatchTest extends CIUnitTestCase
+{
+    private BaseConnection $conn;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->conn = Database::connect([
+            'DBDriver' => 'SQLite3',
+            'database' => ':memory:',
+            'DBDebug'  => true,
+        ]);
+
+        $this->conn->query('CREATE TABLE people (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            tenant_id INTEGER NOT NULL DEFAULT 1,
+            first_name TEXT NOT NULL,
+            last_name TEXT NOT NULL,
+            email TEXT NULL
+        )');
+
+        $this->conn->query('CREATE TABLE guidance_evaluation_tokens (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            tenant_id INTEGER NOT NULL DEFAULT 1,
+            episode_id INTEGER NULL,
+            session_id INTEGER NULL,
+            appointment_id INTEGER NULL,
+            person_id INTEGER NULL,
+            evaluation_type TEXT NOT NULL,
+            provider_user_id INTEGER NOT NULL,
+            eligibility_hmac TEXT NOT NULL,
+            token_hash TEXT NOT NULL,
+            encrypted_token TEXT NULL,
+            status TEXT NOT NULL DEFAULT "issued",
+            issued_at TEXT NOT NULL,
+            email_sent_at TEXT NULL,
+            redeemed_at TEXT NULL,
+            expires_at TEXT NULL,
+            created_at TEXT NULL,
+            updated_at TEXT NULL
+        )');
+
+        $this->conn->query('CREATE TABLE guidance_service_evaluations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            tenant_id INTEGER NOT NULL DEFAULT 1,
+            evaluation_type TEXT NOT NULL,
+            form_code TEXT NOT NULL,
+            provider_user_id INTEGER NOT NULL,
+            academic_term TEXT NULL,
+            academic_year TEXT NULL,
+            visit_type TEXT NOT NULL,
+            ratings_json TEXT NOT NULL,
+            boolean_response INTEGER NOT NULL,
+            comments_cipher TEXT NULL,
+            comment_moderation_status TEXT NOT NULL DEFAULT "pending_review",
+            moderated_by_user_id INTEGER NULL,
+            moderated_at TEXT NULL,
+            submitted_date TEXT NOT NULL,
+            created_at TEXT NULL,
+            updated_at TEXT NULL
+        )');
+
+        $this->conn->table('people')->insert([
+            'id'         => 101,
+            'tenant_id'  => 1,
+            'first_name' => 'Maria',
+            'last_name'  => 'Santos',
+            'email'      => 'maria.santos@foundationu.com',
+        ]);
+    }
+
+    public function testDispatchIssuesOneClickLinkSendsEmailAndWipesCipherOnRedemption(): void
+    {
+        $sentEmails = [];
+        $evalService = new GuidanceServiceEvaluationService(db: $this->conn);
+        $dispatch = new GuidanceEvaluationDispatchService(
+            db: $this->conn,
+            evaluationService: $evalService,
+            mailer: static function (array $payload) use (&$sentEmails): bool {
+                $sentEmails[] = $payload;
+                return true;
+            }
+        );
+
+        // 1. Dispatch upon Guidance appointment completion
+        $result = $dispatch->dispatchForCompletedService(
+            personId: 101,
+            providerUserId: 7,
+            evaluationType: GuidanceServiceEvaluationService::TYPE_PSYCHOSOCIAL,
+            context: ['appointment_id' => 55],
+            tenantId: 1
+        );
+
+        $this->assertTrue($result['issued']);
+        $this->assertTrue($result['email_sent']);
+        $this->assertSame('maria.santos@foundationu.com', $result['recipient']);
+        $this->assertCount(1, $sentEmails);
+        $this->assertStringContainsString('/portal/evaluations/redeem/', $sentEmails[0]['url']);
+        $this->assertStringContainsString('Psychosocial Support Evaluation Form', $sentEmails[0]['html']);
+
+        // 2. Duplicate dispatch for the same completed appointment is idempotent
+        $dup = $dispatch->dispatchForCompletedService(
+            personId: 101,
+            providerUserId: 7,
+            evaluationType: GuidanceServiceEvaluationService::TYPE_PSYCHOSOCIAL,
+            context: ['appointment_id' => 55],
+            tenantId: 1
+        );
+        $this->assertFalse($dup['issued']);
+        $this->assertTrue($dup['duplicate']);
+        $this->assertCount(1, $sentEmails);
+
+        // 3. Student portal lookup exposes direct 1-click button mapped to appointment_id 55
+        $summary = $dispatch->portalSummaryForPerson(101, 1);
+        $this->assertCount(1, $summary['pending']);
+        $this->assertArrayHasKey(55, $summary['by_appointment']);
+        $this->assertSame($sentEmails[0]['url'], $summary['by_appointment'][55]['redeem_url']);
+        $this->assertEmpty($summary['evaluated_appointments']);
+
+        // Extract raw token from the 1-click URL and submit the evaluation
+        $rawToken = rawurldecode((string) basename((string) parse_url($summary['by_appointment'][55]['redeem_url'], PHP_URL_PATH)));
+        $saved = $evalService->submitEvaluation($rawToken, [
+            'visit_type'              => 'walk_in',
+            'rating_clarity'          => 5,
+            'rating_helpfulness'      => 5,
+            'rating_welcoming'        => 5,
+            'rating_empathy'          => 5,
+            'rating_environment'      => 5,
+            'future_visit_willingness' => true,
+            'qualitative_comments'    => 'Very supportive session.',
+        ], 1);
+
+        $this->assertSame(GuidanceServiceEvaluationService::TYPE_PSYCHOSOCIAL, $saved['evaluation_type']);
+        $this->assertArrayNotHasKey('person_id', $saved);
+
+        // 4. Token row is redeemed and encrypted_token is wiped to NULL; appointment marked evaluated
+        $tokenRow = $this->conn->table('guidance_evaluation_tokens')->where('tenant_id', 1)->where('id', $result['token_id'])->get()->getRowArray();
+        $this->assertSame('redeemed', $tokenRow['status']);
+        $this->assertNull($tokenRow['encrypted_token']);
+
+        $afterSummary = $dispatch->portalSummaryForPerson(101, 1);
+        $this->assertEmpty($afterSummary['pending']);
+        $this->assertArrayHasKey(55, $afterSummary['evaluated_appointments']);
+    }
+}

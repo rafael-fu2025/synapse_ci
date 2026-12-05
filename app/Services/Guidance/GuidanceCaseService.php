@@ -320,7 +320,8 @@ final class GuidanceCaseService
 
     public function closeSession(int $sessionId, ?array $actor = null): array
     {
-        return $this->transaction(function () use ($sessionId, $actor): array {
+        $dispatchMeta = null;
+        $closed = $this->transaction(function () use ($sessionId, $actor, &$dispatchMeta): array {
             $authority = $this->mutationActor($actor, 'guidance.cases.write');
             $candidate = $this->sessionRow($sessionId);
             $case = $this->caseRow((int) $candidate['case_id'], true);
@@ -341,11 +342,31 @@ final class GuidanceCaseService
                     || (int) ($ticket['appointment_id'] ?? 0) !== (int) ($session['appointment_id'] ?? 0)) {
                     throw new RuntimeException('Session queue linkage is inconsistent.', 409);
                 }
-                $this->queueService->completeConsultation((int) $ticket['id'], 'guidance');
+                $this->queueService->completeConsultation((int) $ticket['id'], 'guidance', false);
             }
             $this->must($this->sessionModel->scoped()->update($sessionId, ['status' => 'completed', 'ended_at' => date('Y-m-d H:i:s')]));
-            return $this->getSession($sessionId);
+            $result = $this->getSession($sessionId);
+            $dispatchMeta = [
+                'session'  => $result,
+                'case'     => $case,
+                'actor_id' => (int) ($authority['user']['id'] ?? 0),
+            ];
+            return $result;
         });
+
+        if ($dispatchMeta !== null) {
+            try {
+                (new GuidanceEvaluationDispatchService($this->db))->onGuidanceSessionCompleted(
+                    $dispatchMeta['session'],
+                    $dispatchMeta['case'],
+                    $dispatchMeta['actor_id']
+                );
+            } catch (\Throwable) {
+                // Never fail session closure if evaluation invitation or SMTP fails.
+            }
+        }
+
+        return $closed;
     }
 
     public function closeCase(

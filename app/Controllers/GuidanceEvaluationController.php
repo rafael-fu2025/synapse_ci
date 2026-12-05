@@ -128,9 +128,24 @@ final class GuidanceEvaluationController extends BaseController
 
         $isPsychosocial = $evaluationType === GuidanceServiceEvaluationService::TYPE_PSYCHOSOCIAL;
 
+        $pendingEvaluations = [];
+        if ($tokenState !== 'valid') {
+            try {
+                $personId = (int) ($actor['person_id'] ?? 0);
+                if ($personId > 0) {
+                    $summary = (new \App\Services\Guidance\GuidanceEvaluationDispatchService())
+                        ->portalSummaryForPerson($personId, $tenantId);
+                    $pendingEvaluations = $summary['pending'];
+                }
+            } catch (Throwable) {
+                $pendingEvaluations = [];
+            }
+        }
+
         $this->response->setHeader('Cache-Control', 'private, no-store');
 
         return view('portal/evaluations/submit', [
+            'pendingEvaluations' => $pendingEvaluations,
             'title'            => $isPsychosocial ? 'Psychosocial Support Evaluation' : 'Counseling Evaluation',
             'pageTitle'        => $isPsychosocial ? 'Psychosocial Support Evaluation Form' : 'Counseling Evaluation Form',
             'tokenState'       => $tokenState,

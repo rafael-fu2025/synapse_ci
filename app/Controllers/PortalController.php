@@ -143,6 +143,14 @@ final class PortalController extends BaseController
             // Optional survey schema guard.
         }
 
+        $evaluationSummary = ['pending' => [], 'by_appointment' => [], 'evaluated_appointments' => []];
+        try {
+            $evaluationSummary = (new \App\Services\Guidance\GuidanceEvaluationDispatchService($db))
+                ->portalSummaryForPerson($personId, $tenantId);
+        } catch (\Throwable) {
+            // Optional evaluations schema guard.
+        }
+
         $profileCardLogoUrl = base_url(\App\Services\Branding\ProfileCardLogoService::DEFAULT_PUBLIC_ASSET);
         try {
             $profileCardLogoUrl = (new \App\Services\Branding\ProfileCardLogoService($db))->webLogoUrl($tenantId);
@@ -171,6 +179,9 @@ final class PortalController extends BaseController
             'recentAnnouncements' => $recentAnnouncements,
             'unreadAnnouncementsCount' => $unreadAnnouncementsCount,
             'availableSurveysCount' => $availableSurveysCount,
+            'pendingEvaluations' => $evaluationSummary['pending'],
+            'evaluationsByAppointment' => $evaluationSummary['by_appointment'],
+            'evaluatedAppointments' => $evaluationSummary['evaluated_appointments'],
             'profileCardLogoUrl' => $profileCardLogoUrl,
             'breadcrumbs'  => $activePane === 'appointments'
                 ? [

@@ -20,6 +20,7 @@ $booleanField = $booleanField ?? 'future_visit_willingness';
 $booleanQuestion = $booleanQuestion ?? '';
 $commentField = $commentField ?? 'qualitative_comments';
 $submitUrl = $submitUrl ?? site_url('/portal/evaluations/submit');
+$pendingEvaluations = is_array($pendingEvaluations ?? null) ? $pendingEvaluations : [];
 ?>
 
 <div class="pe-eval">
@@ -70,27 +71,49 @@ $submitUrl = $submitUrl ?? site_url('/portal/evaluations/submit');
             <h3 class="pe-eval-token-title">Evaluation Token Not Recognized</h3>
             <p class="pe-eval-token-desc">The token you entered does not match an active evaluation issued by Guidance. Check for typos or paste the full evaluation link from your counselor.</p>
           <?php else: ?>
-            <span class="pe-eval-state-indicator is-ready">Ready to Redeem</span>
-            <h3 class="pe-eval-token-title">Enter Your Evaluation Token</h3>
-            <p class="pe-eval-token-desc">Paste the one-time evaluation token or link given to you after your Guidance psychosocial support or counseling session to open the anonymous feedback form.</p>
+            <?php if (!empty($pendingEvaluations)): ?>
+              <span class="pe-eval-state-indicator is-ready">Pending Evaluation</span>
+              <h3 class="pe-eval-token-title">Select a Completed Session to Evaluate</h3>
+              <p class="pe-eval-token-desc">Choose your completed Guidance session below to open the anonymous feedback form directly—no token entry required.</p>
+              <div class="d-flex flex-column gap-2 my-3">
+                <?php foreach ($pendingEvaluations as $ev): ?>
+                  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 p-3 border rounded">
+                    <div>
+                      <div class="fw-semibold"><?= esc((string) ($ev['title'] ?? 'Psychosocial Support Evaluation')) ?></div>
+                      <?php if (!empty($ev['issued_at'])): ?>
+                        <div class="small text-muted">Completed <?= esc(date('M j, Y', strtotime((string) $ev['issued_at']))) ?></div>
+                      <?php endif; ?>
+                    </div>
+                    <a href="<?= esc((string) $ev['redeem_url'], 'attr') ?>" class="btn btn-primary btn-sm pe-eval-btn">Take Evaluation Survey</a>
+                  </div>
+                <?php endforeach; ?>
+              </div>
+            <?php else: ?>
+              <span class="pe-eval-state-indicator is-ready">No Pending Evaluations</span>
+              <h3 class="pe-eval-token-title">No Service Evaluations Pending</h3>
+              <p class="pe-eval-token-desc">Once your Guidance session is marked completed, a direct <strong>Evaluate Service</strong> button will appear on your appointment and be sent to your university email.</p>
+            <?php endif; ?>
           <?php endif; ?>
 
-          <form method="GET" action="<?= esc(site_url('/portal/evaluations/redeem'), 'attr') ?>" class="pe-eval-redeem-form" id="eval-redeem-form">
-            <label for="eval-redeem-token-input" class="pe-eval-label">One-Time Evaluation Token</label>
-            <div class="pe-eval-redeem-row">
-              <input id="eval-redeem-token-input"
-                     type="text"
-                     name="token"
-                     class="form-control pe-eval-input"
-                     maxlength="512"
-                     value="<?= esc($submittedToken, 'attr') ?>"
-                     placeholder="Paste your one-time evaluation token or link…"
-                     autocomplete="off">
-              <button type="submit" class="btn btn-primary pe-eval-btn">Redeem Token</button>
-              <a href="<?= esc(site_url('/portal'), 'attr') ?>" class="btn btn-outline-secondary pe-eval-btn">Return to Personal Portal</a>
-            </div>
-            <div id="eval-redeem-error" class="alert alert-danger py-2 px-3 small mt-2 d-none" role="alert"></div>
-          </form>
+          <details class="mt-3"<?= $tokenState !== 'empty' ? ' open' : '' ?>>
+            <summary class="small text-muted" style="cursor:pointer;">Have a manual evaluation token or link?</summary>
+            <form method="GET" action="<?= esc(site_url('/portal/evaluations/redeem'), 'attr') ?>" class="pe-eval-redeem-form mt-2" id="eval-redeem-form">
+              <label for="eval-redeem-token-input" class="pe-eval-label">One-Time Evaluation Token</label>
+              <div class="pe-eval-redeem-row">
+                <input id="eval-redeem-token-input"
+                       type="text"
+                       name="token"
+                       class="form-control pe-eval-input"
+                       maxlength="512"
+                       value="<?= esc($submittedToken, 'attr') ?>"
+                       placeholder="Paste your one-time evaluation token or link…"
+                       autocomplete="off">
+                <button type="submit" class="btn btn-primary pe-eval-btn">Redeem Token</button>
+                <a href="<?= esc(site_url('/portal'), 'attr') ?>" class="btn btn-outline-secondary pe-eval-btn">Return to Personal Portal</a>
+              </div>
+              <div id="eval-redeem-error" class="alert alert-danger py-2 px-3 small mt-2 d-none" role="alert"></div>
+            </form>
+          </details>
         </div>
       </section>
     <?php else: ?>
