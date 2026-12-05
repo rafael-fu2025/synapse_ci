@@ -247,9 +247,10 @@ final class QueueService
      *
      * @return array<string, mixed>
      */
-    public function completeConsultation(int $queueEntryId, ?string $unit = null): array
+    public function completeConsultation(int $queueEntryId, ?string $unit = null, bool $dispatchEvaluation = true): array
     {
-        return $this->transaction(function () use ($queueEntryId, $unit): array {
+        $wasAlreadyDone = false;
+        $completed = $this->transaction(function () use ($queueEntryId, $unit, &$wasAlreadyDone): array {
             $candidate = $this->queueModel->scoped()->find($queueEntryId);
             if ($candidate === null || ($unit !== null && $candidate['unit'] !== $unit)) {
                 throw new \InvalidArgumentException('Queue ticket not found.', 404);
@@ -272,6 +273,7 @@ final class QueueService
                 throw new \RuntimeException('Queue ticket changed. Reload before completing.', 409);
             }
             if ($entry['status'] === 'done') {
+                $wasAlreadyDone = true;
                 return $entry;
             }
             $this->assertState($entry, 'in_consultation');
@@ -292,6 +294,21 @@ final class QueueService
                 'status' => 'done', 'completed_at' => SchedulingClock::timestamp(),
             ]);
         });
+
+        if ($dispatchEvaluation && ! $wasAlreadyDone && ($completed['unit'] ?? '') === 'guidance') {
+            try {
+                $actorUser = (new \App\Services\AuthenticatedUser())->current();
+                $actorId = (int) ($actorUser['id'] ?? $completed['called_by_user_id'] ?? 0);
+                if ($actorId > 0) {
+                    (new \App\Services\Guidance\GuidanceEvaluationDispatchService($this->db))
+                        ->onGuidanceTicketCompleted($completed, $actorId);
+                }
+            } catch (\Throwable) {
+                // Never fail consultation completion if evaluation invitation or SMTP fails.
+            }
+        }
+
+        return $completed;
     }
 
     /**

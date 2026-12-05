@@ -52,6 +52,10 @@ foreach ($callSlipsList as $csItem) {
     }
 }
 $callSlipsBadgeCount = $unacknowledgedCallSlipsCount > 0 ? $unacknowledgedCallSlipsCount : $callSlipsCount;
+$pendingEvaluationsList = is_array($pendingEvaluations ?? null) ? $pendingEvaluations : [];
+$pendingEvaluationsCount = count($pendingEvaluationsList);
+$evaluationsByAppointment = is_array($evaluationsByAppointment ?? null) ? $evaluationsByAppointment : [];
+$evaluatedAppointments = is_array($evaluatedAppointments ?? null) ? $evaluatedAppointments : [];
 $activePane = ($activePane ?? 'dashboard') === 'appointments' ? 'appointments' : 'dashboard';
 $overviewTooltip = 'Health Portal Overview: See upcoming visits, pending call slips, surveys, and recent announcements.';
 $appointmentsTooltip = 'My appointments: View and filter your Clinic and Guidance appointment schedule.';
@@ -144,17 +148,27 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
     </a>
   <?php endif; ?>
 
-  <a href="<?= esc(site_url('/portal/evaluations/redeem')) ?>"
-     class="portal-app-tile"
-     data-portal-pane-link="evaluations"
-     data-app-tooltip="<?= esc($evaluationTooltip, 'attr') ?>"
-     aria-label="<?= esc($evaluationTooltip, 'attr') ?>">
-    <span class="portal-app-icon" aria-hidden="true">
-      <i class="bi bi-chat-square-heart-fill"></i>
-    </span>
-    <span class="portal-app-label">Evaluation</span>
-    <span class="visually-hidden">Service evaluation</span>
-  </a>
+  <?php if ($pendingEvaluationsCount > 0): ?>
+    <?php
+    $evalTileHref = $pendingEvaluationsCount === 1 && !empty($pendingEvaluationsList[0]['redeem_url'])
+        ? (string) $pendingEvaluationsList[0]['redeem_url']
+        : site_url('/portal/evaluations/redeem');
+    ?>
+    <a href="<?= esc($evalTileHref, 'attr') ?>"
+       class="portal-app-tile"
+       data-portal-pane-link="evaluations"
+       data-app-tooltip="<?= esc($evaluationTooltip, 'attr') ?>"
+       aria-label="<?= esc($evaluationTooltip, 'attr') ?>">
+      <span class="portal-app-badge" data-portal-badge="evaluations" aria-label="<?= esc((string) $pendingEvaluationsCount, 'attr') ?> pending service evaluations">
+        <?= $pendingEvaluationsCount > 99 ? '99+' : $pendingEvaluationsCount ?>
+      </span>
+      <span class="portal-app-icon" aria-hidden="true">
+        <i class="bi bi-chat-square-heart-fill"></i>
+      </span>
+      <span class="portal-app-label">Evaluation</span>
+      <span class="visually-hidden">Service evaluation</span>
+    </a>
+  <?php endif; ?>
 
   <?php if (!empty($person['id']) || !empty($user['person_id'])): ?>
     <a href="<?= esc(site_url('/portal/settings')) ?>"
@@ -419,6 +433,7 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
             'unacknowledgedCallSlipsCount' => $unacknowledgedCallSlipsCount,
             'unreadAnnouncementsCount' => $unreadAnnouncementsCount,
             'surveysBadgeCount' => $surveysBadgeCount,
+            'pendingEvaluations' => $pendingEvaluationsList,
             'serviceLabel' => $serviceLabel,
             'typeLabel' => $typeLabel,
             'statusLabel' => $statusLabel,
@@ -628,7 +643,17 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
                         </td>
                         <td class="text-end">
                           <div class="pa-actions">
-                            <a href="<?= esc(site_url('/portal/appointments/' . (int) $a['id'])) ?>"
+                            <?php $apptId = (int) $a['id']; ?>
+                            <?php if ($unitKey === 'guidance' && ($a['status'] ?? '') === 'completed'): ?>
+                              <?php if (!empty($evaluationsByAppointment[$apptId]['redeem_url'])): ?>
+                                <a href="<?= esc($evaluationsByAppointment[$apptId]['redeem_url'], 'attr') ?>"
+                                   class="btn btn-primary btn-sm pa-action-btn"
+                                   data-portal-pane-target="evaluations">Evaluate Service</a>
+                              <?php elseif (!empty($evaluatedAppointments[$apptId])): ?>
+                                <span class="badge bg-success-subtle text-success border border-success-subtle align-self-center">Evaluated</span>
+                              <?php endif; ?>
+                            <?php endif; ?>
+                            <a href="<?= esc(site_url('/portal/appointments/' . $apptId)) ?>"
                                class="btn btn-outline-secondary btn-sm pa-action-btn"
                                data-app-modal-open
                                aria-label="<?= esc('View details for ' . $serviceLabel($unitKey) . ' appointment on ' . date('M j, Y', strtotime($a['starts_at']))) ?>">Details</a>

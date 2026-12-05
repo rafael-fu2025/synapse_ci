@@ -419,7 +419,7 @@ final class GuidanceMiAndEvalWebWorkflowTest extends FreshDatabaseTestCase
         $emptyRedeem = $this->withSession($this->sessionFor($this->studentUser))
             ->get('portal/evaluations/redeem');
         $emptyRedeem->assertStatus(200);
-        $emptyRedeem->assertSee('Enter Your Evaluation Token');
+        $emptyRedeem->assertSee('No Service Evaluations Pending');
         $emptyRedeem->assertDontSee('Evaluation Token Not Recognized');
 
         // 2. Submitting an unrecognized token reports invalid state and preserves the typed value

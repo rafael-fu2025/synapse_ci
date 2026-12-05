@@ -3,6 +3,7 @@ $upcomingAppointments = is_array($upcomingAppointments ?? null) ? $upcomingAppoi
 $upcomingAppointmentsCount = max(0, (int) ($upcomingAppointmentsCount ?? count($upcomingAppointments)));
 $recentAnnouncements = is_array($recentAnnouncements ?? null) ? $recentAnnouncements : [];
 $activeMiAssignments = is_array($activeMiAssignments ?? null) ? $activeMiAssignments : [];
+$pendingEvaluations = is_array($pendingEvaluations ?? null) ? $pendingEvaluations : [];
 $callSlipsList = is_array($callSlipsList ?? null) ? $callSlipsList : [];
 $pendingOnlySlips = array_values(array_filter(
     $callSlipsList,
@@ -122,6 +123,46 @@ $previewAnnouncements = array_slice($recentAnnouncements, 0, 3);
             </div>
           <?php endforeach; ?>
         </div>
+      </div>
+    </section>
+  <?php endif; ?>
+
+  <!-- Pending Service Evaluations (Action Required) -->
+  <?php if (!empty($pendingEvaluations)): ?>
+    <section class="pa-sheet mb-3" aria-label="Pending service evaluations">
+      <div class="pd-section-head">
+        <div>
+          <h3 class="pd-section-title">Evaluate Your Recent Guidance Service</h3>
+          <p class="pd-section-desc">Share anonymous feedback on your completed session—no token entry needed.</p>
+        </div>
+      </div>
+      <div class="pd-list">
+        <?php foreach (array_slice($pendingEvaluations, 0, 3) as $ev): ?>
+          <div class="pd-list-row">
+            <div class="pd-list-main">
+              <div class="pd-list-title">
+                <i class="bi bi-chat-square-heart text-danger me-1" aria-hidden="true"></i>
+                <span><?= esc((string) ($ev['title'] ?? 'Psychosocial Support Evaluation')) ?></span>
+              </div>
+              <div class="pd-list-sub">
+                <span>Guidance &amp; Counseling</span>
+                <?php if (!empty($ev['issued_at'])): ?>
+                  <span aria-hidden="true">·</span>
+                  <span>Completed <?= esc(date('M j, Y', strtotime((string) $ev['issued_at']))) ?></span>
+                <?php endif; ?>
+                <span aria-hidden="true">·</span>
+                <span>Anonymous (RA 10173)</span>
+              </div>
+            </div>
+            <div class="pd-list-action">
+              <a href="<?= esc((string) ($ev['redeem_url'] ?? site_url('/portal/evaluations/redeem')), 'attr') ?>"
+                 class="btn btn-primary btn-sm pa-btn pa-btn-sm"
+                 data-portal-pane-target="evaluations">
+                Evaluate Service
+              </a>
+            </div>
+          </div>
+        <?php endforeach; ?>
       </div>
     </section>
   <?php endif; ?>

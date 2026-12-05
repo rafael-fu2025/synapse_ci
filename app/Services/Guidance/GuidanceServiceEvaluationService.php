@@ -154,7 +154,8 @@ class GuidanceServiceEvaluationService
         int $personId,
         string $evaluationType,
         ?int $episodeId = null,
-        ?int $sessionId = null
+        ?int $sessionId = null,
+        ?int $appointmentId = null
     ): string {
         $canonicalType = $this->resolveEvaluationType($evaluationType);
         $epPart = $episodeId !== null && $episodeId > 0 ? $episodeId : 0;
@@ -168,6 +169,9 @@ class GuidanceServiceEvaluationService
             $sesPart,
             $canonicalType
         );
+        if ($appointmentId !== null && $appointmentId > 0) {
+            $payload .= sprintf('|appointment=%d', $appointmentId);
+        }
 
         $secret = (string) (env('COUNSELLING_KEY') ?: env('encryption.key') ?: 'humus-guidance-eval-hmac-key-v1');
 
@@ -207,8 +211,9 @@ class GuidanceServiceEvaluationService
 
         $episodeId = !empty($context['episode_id']) ? (int) $context['episode_id'] : null;
         $sessionId = !empty($context['session_id']) ? (int) $context['session_id'] : null;
+        $appointmentId = !empty($context['appointment_id']) ? (int) $context['appointment_id'] : null;
 
-        $eligibilityHmac = $this->computeEligibilityHmac($tid, $personId, $canonicalType, $episodeId, $sessionId);
+        $eligibilityHmac = $this->computeEligibilityHmac($tid, $personId, $canonicalType, $episodeId, $sessionId, $appointmentId);
 
         $existing = $this->tokenModel->findByEligibilityHmac($eligibilityHmac, $tid);
         if ($existing !== null) {
@@ -238,6 +243,19 @@ class GuidanceServiceEvaluationService
             'redeemed_at'      => null,
             'expires_at'       => $expiresAt,
         ];
+        if ($this->db->fieldExists('appointment_id', 'guidance_evaluation_tokens')) {
+            $insertData['appointment_id'] = $appointmentId;
+        }
+        if ($this->db->fieldExists('person_id', 'guidance_evaluation_tokens')) {
+            $insertData['person_id'] = $personId;
+        }
+        if ($this->db->fieldExists('encrypted_token', 'guidance_evaluation_tokens')) {
+            try {
+                $insertData['encrypted_token'] = $this->encryptComment($rawToken);
+            } catch (Throwable) {
+                $insertData['encrypted_token'] = null;
+            }
+        }
 
         $id = $this->tokenModel->insert($insertData);
         if ($id === false) {
@@ -315,7 +333,11 @@ class GuidanceServiceEvaluationService
         }
 
         if (!empty($tokenRow['expires_at']) && strtotime((string) $tokenRow['expires_at']) < time()) {
-            $this->tokenModel->update((int) $tokenRow['id'], ['status' => 'expired']);
+            $expireUpdate = ['status' => 'expired'];
+            if ($this->db->fieldExists('encrypted_token', 'guidance_evaluation_tokens')) {
+                $expireUpdate['encrypted_token'] = null;
+            }
+            $this->tokenModel->update((int) $tokenRow['id'], $expireUpdate);
             throw new DomainException('Evaluation token has expired.', 409);
         }
 
@@ -342,11 +364,15 @@ class GuidanceServiceEvaluationService
             ? substr(trim($payload['academic_year']), 0, 32)
             : null;
 
-        // Mark token as redeemed
-        $this->tokenModel->update((int) $tokenRow['id'], [
+        // Mark token as redeemed and wipe encrypted token delivery payload
+        $redeemUpdate = [
             'status'      => 'redeemed',
             'redeemed_at' => date('Y-m-d H:i:s'),
-        ]);
+        ];
+        if ($this->db->fieldExists('encrypted_token', 'guidance_evaluation_tokens')) {
+            $redeemUpdate['encrypted_token'] = null;
+        }
+        $this->tokenModel->update((int) $tokenRow['id'], $redeemUpdate);
 
         // Insert unlinkable pseudonymous evaluation row (NO person_id, NO session_id, NO episode_id, NO token_id)
         $evalInsert = [

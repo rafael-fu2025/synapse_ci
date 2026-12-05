@@ -189,9 +189,6 @@ $canMisNavigation = $canMain && in_array($role, ['superadmin', 'clinic_admin', '
           <?php if ($role !== 'guest' && in_array(($currentUser['person_kind'] ?? ($role === 'employee' ? 'employee' : null)), ['employee'], true)): ?>
             <li class="nav-item"><a class="nav-link <?= $isActive('portal/referrals') ? 'active' : '' ?>" href="<?= esc(PortalContext::urlFor('main', 'portal/referrals/create')) ?>"><span class="nav-icon"><i class="bi bi-envelope-paper"></i></span><span class="nav-text">Guidance Referral</span></a></li>
           <?php endif; ?>
-          <?php if ($canContent('guidance.evaluations.submit')): ?>
-            <li class="nav-item"><a class="nav-link <?= $isActive('portal/evaluations') ? 'active' : '' ?>" href="<?= esc(PortalContext::urlFor('main', 'portal/evaluations/redeem')) ?>"><span class="nav-icon"><i class="bi bi-chat-square-heart"></i></span><span class="nav-text">Service Evaluation</span></a></li>
-          <?php endif; ?>
         <?php endif; ?>
         <?php if (!empty($currentUser['person_id']) && $role !== 'guest'): ?>
           <li class="nav-item"><a class="nav-link <?= $isActive('portal/settings') ? 'active' : '' ?>" href="<?= esc(PortalContext::urlFor('main', 'portal/settings')) ?>"><span class="nav-icon"><i class="bi bi-person-gear" aria-hidden="true"></i></span><span class="nav-text">Profile &amp; Settings</span></a></li>
