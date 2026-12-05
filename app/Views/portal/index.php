@@ -52,6 +52,8 @@ foreach ($callSlipsList as $csItem) {
     }
 }
 $callSlipsBadgeCount = $unacknowledgedCallSlipsCount > 0 ? $unacknowledgedCallSlipsCount : $callSlipsCount;
+$activePane = ($activePane ?? 'dashboard') === 'appointments' ? 'appointments' : 'dashboard';
+$overviewTooltip = 'Health Portal Overview: See upcoming visits, pending call slips, surveys, and recent announcements.';
 $appointmentsTooltip = 'My appointments: View and filter your Clinic and Guidance appointment schedule.';
 $announcementsTooltip = 'Campus announcements: Read current notices from the Clinic and Guidance teams.'
     . ($unreadAnnouncementsCount > 0 ? ' (' . $unreadAnnouncementsCount . ' unread)' : '');
@@ -70,11 +72,24 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
 <?= $this->section('page_actions') ?>
 <nav class="portal-app-dock" aria-label="Student and Employee quick services">
   <a href="<?= esc(site_url('/portal')) ?>"
-     class="portal-app-tile is-active"
+     class="portal-app-tile<?= $activePane === 'dashboard' ? ' is-active' : '' ?>"
+     data-portal-pane-link="dashboard"
+     data-app-tooltip="<?= esc($overviewTooltip, 'attr') ?>"
+     aria-label="<?= esc($overviewTooltip, 'attr') ?>"
+     <?= $activePane === 'dashboard' ? 'aria-current="page"' : '' ?>>
+    <span class="portal-app-icon" aria-hidden="true">
+      <i class="bi bi-grid-1x2-fill"></i>
+    </span>
+    <span class="portal-app-label">Overview</span>
+    <span class="visually-hidden">Health Portal Overview</span>
+  </a>
+
+  <a href="<?= esc(site_url('/portal/appointments')) ?>"
+     class="portal-app-tile<?= $activePane === 'appointments' ? ' is-active' : '' ?>"
      data-portal-pane-link="appointments"
      data-app-tooltip="<?= esc($appointmentsTooltip, 'attr') ?>"
      aria-label="<?= esc($appointmentsTooltip, 'attr') ?>"
-     aria-current="page">
+     <?= $activePane === 'appointments' ? 'aria-current="page"' : '' ?>>
     <span class="portal-app-icon" aria-hidden="true">
       <i class="bi bi-calendar2-check-fill"></i>
     </span>
@@ -390,9 +405,26 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
     <div id="portal-workspace-pane"
          class="portal-workspace-pane"
          data-portal-workspace-pane
-         data-active-pane="appointments"
+         data-active-pane="<?= esc($activePane, 'attr') ?>"
          data-workspace-url="<?= esc(site_url('/portal'), 'attr') ?>"
          aria-live="polite">
+      <?php if ($activePane === 'dashboard'): ?>
+        <?= view('portal/_dashboard_pane', [
+            'upcomingAppointments' => $upcomingAppointments ?? [],
+            'upcomingAppointmentsCount' => $upcomingAppointmentsCount ?? 0,
+            'recentAnnouncements' => $recentAnnouncements ?? [],
+            'activeMiAssignments' => $activeMiAssignments ?? [],
+            'callSlipsList' => $callSlipsList,
+            'callSlipsCount' => $callSlipsCount,
+            'unacknowledgedCallSlipsCount' => $unacknowledgedCallSlipsCount,
+            'unreadAnnouncementsCount' => $unreadAnnouncementsCount,
+            'surveysBadgeCount' => $surveysBadgeCount,
+            'serviceLabel' => $serviceLabel,
+            'typeLabel' => $typeLabel,
+            'statusLabel' => $statusLabel,
+            'statusTone' => $statusTone,
+        ]) ?>
+      <?php else: ?>
       <div class="portal-workspace-header pb-2 mb-3 border-bottom">
         <div>
           <h2 class="h5 fw-bold mb-0 portal-workspace-title" id="my-appointments-title">My Appointments</h2>
@@ -470,7 +502,7 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
                  data-mutation-refresh
                  data-refresh-owner="appointments.portal"
                  data-refresh-url="<?= esc((string) current_url(true), 'attr') ?>"
-                 data-filter-url="<?= esc(site_url('/portal')) ?>"
+                 data-filter-url="<?= esc(site_url('/portal/appointments')) ?>"
                  data-filter-key="portal-appointments"
                  data-live-events="portal.appointments.changed portal.queue.changed"
                  aria-labelledby="my-appointments-title">
@@ -480,7 +512,7 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
               <p class="pa-intro-desc">Filter by service or status, or change the date order.</p>
             </div>
 
-            <form method="get" action="<?= esc(site_url('/portal')) ?>" class="pa-filter-grid" role="search" aria-label="Filter my appointments" data-filter-form>
+            <form method="get" action="<?= esc(site_url('/portal/appointments')) ?>" class="pa-filter-grid" role="search" aria-label="Filter my appointments" data-filter-form>
               <div class="pa-filter-field">
                 <label for="portal-appointment-service" class="pa-filter-label">Service</label>
                 <select id="portal-appointment-service" name="service" class="form-select form-select-sm">
@@ -523,7 +555,7 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
                 </select>
               </div>
               <div class="pa-filter-actions">
-                <a href="<?= esc(site_url('/portal')) ?>" class="btn btn-outline-secondary btn-sm pa-btn portal-filter-reset-btn" data-filter-reset>Reset</a>
+                <a href="<?= esc(site_url('/portal/appointments')) ?>" class="btn btn-outline-secondary btn-sm pa-btn portal-filter-reset-btn" data-filter-reset>Reset</a>
               </div>
             </form>
 
@@ -541,7 +573,7 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
                 <h3><?= $hasFilters ? 'No matching appointments' : 'No appointments or requests yet' ?></h3>
                 <?php if ($hasFilters): ?>
                   <p>No appointments match these filters.</p>
-                  <a href="<?= esc(site_url('/portal')) ?>" class="btn btn-outline-secondary btn-sm pa-btn" data-filter-reset>Clear filters</a>
+                  <a href="<?= esc(site_url('/portal/appointments')) ?>" class="btn btn-outline-secondary btn-sm pa-btn" data-filter-reset>Clear filters</a>
                 <?php else: ?>
                   <p>You have no appointments or requests. Use the Request Clinic Visit or Request Guidance Session buttons to book a visit.</p>
                 <?php endif; ?>
@@ -637,6 +669,7 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
           </div>
         </section>
       </div>
+      <?php endif; ?>
     </div>
   </div>
 </div>

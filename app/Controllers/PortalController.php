@@ -19,9 +19,24 @@ final class PortalController extends BaseController
     }
 
     /**
-     * Student & Employee Personal Health Portal home.
+     * Student & Employee Personal Health Portal home (Overview Dashboard).
      */
     public function index()
+    {
+        $path = trim($this->request->getUri()->getPath(), '/');
+        $pane = $path === 'portal/appointments' ? 'appointments' : 'dashboard';
+        return $this->renderWorkspace($pane);
+    }
+
+    /**
+     * Student & Employee Personal Appointments schedule & visit requests.
+     */
+    public function appointments()
+    {
+        return $this->renderWorkspace('appointments');
+    }
+
+    private function renderWorkspace(string $activePane)
     {
         $user = (new AuthenticatedUser())->current();
         if ($user === null) {
@@ -52,7 +67,22 @@ final class PortalController extends BaseController
         }
 
         $filters = $this->appointmentFilters();
-        $appointmentPage = $this->historyService->getPortalAppointmentsPage($personId, $filters);
+        if ($activePane === 'dashboard') {
+            $upcomingPage = $this->historyService->getPortalAppointmentsPage($personId, [
+                'service' => 'all',
+                'status' => 'active',
+                'sort' => 'upcoming',
+                'page' => 1,
+                'per_page' => 5,
+            ]);
+            $upcomingAppointments = $upcomingPage['appointments'];
+            $upcomingAppointmentsCount = (int) ($upcomingPage['pagination']['total'] ?? count($upcomingAppointments));
+            $appointmentPage = $upcomingPage;
+        } else {
+            $appointmentPage = $this->historyService->getPortalAppointmentsPage($personId, $filters);
+            $upcomingAppointments = [];
+            $upcomingAppointmentsCount = 0;
+        }
         $filters['page'] = $appointmentPage['pagination']['page'];
         $filters['per_page'] = $appointmentPage['pagination']['per_page'];
 
@@ -91,11 +121,15 @@ final class PortalController extends BaseController
         }
 
         $pinnedAdvisories = [];
+        $recentAnnouncements = [];
         $unreadAnnouncementsCount = 0;
         try {
             $announcementService = new \App\Services\AnnouncementService();
             $pinnedAdvisories = $announcementService->pinnedAdvisories(3);
-            $announcementSummary = $announcementService->portalListing(1, ['per_page' => 1]);
+            $announcementSummary = $announcementService->portalListing(1, ['per_page' => 3]);
+            $recentAnnouncements = is_array($announcementSummary['announcements'] ?? null)
+                ? $announcementSummary['announcements']
+                : [];
             $unreadAnnouncementsCount = (int) ($announcementSummary['counts']['unread'] ?? 0);
         } catch (\Throwable) {
             // Optional announcements schema guard.
@@ -117,27 +151,36 @@ final class PortalController extends BaseController
         }
 
         return view('portal/index', [
-            'title'        => 'My Health Portal',
+            'title'        => $activePane === 'appointments' ? 'My Appointments' : 'My Health Portal',
             'pageTitle'    => match ($user['role']) {
                 'student' => 'Student Health Portal',
                 'employee' => 'Employee Health Portal',
                 default => 'My Health Portal',
             },
+            'activePane'   => $activePane,
             'chart'        => $chart,
             'appointments' => $appointmentPage['appointments'],
             'pagination'   => $appointmentPage['pagination'],
             'filters'      => $filters,
+            'upcomingAppointments' => $upcomingAppointments,
+            'upcomingAppointmentsCount' => $upcomingAppointmentsCount,
             'activeTickets' => $activeTickets,
             'pendingCallSlips' => $pendingCallSlips,
             'activeMiAssignments' => $activeMiAssignments,
             'pinnedAdvisories' => $pinnedAdvisories,
+            'recentAnnouncements' => $recentAnnouncements,
             'unreadAnnouncementsCount' => $unreadAnnouncementsCount,
             'availableSurveysCount' => $availableSurveysCount,
             'profileCardLogoUrl' => $profileCardLogoUrl,
-            'breadcrumbs'  => [
-                ['label' => 'Campus Portal', 'url' => site_url('/portal')],
-                ['label' => 'Personal Workspace', 'url' => ''],
-            ],
+            'breadcrumbs'  => $activePane === 'appointments'
+                ? [
+                    ['label' => 'My Health Portal', 'url' => site_url('/portal')],
+                    ['label' => 'My Appointments', 'url' => ''],
+                ]
+                : [
+                    ['label' => 'Campus Portal', 'url' => site_url('/portal')],
+                    ['label' => 'Overview', 'url' => ''],
+                ],
         ]);
     }
 
@@ -173,7 +216,7 @@ final class PortalController extends BaseController
             'title'     => 'Appointment details',
             'pageTitle' => 'Appointment details',
             'appointment' => $appointment,
-            'cancelUrl' => site_url('/portal'),
+            'cancelUrl' => site_url('/portal/appointments'),
         ]);
     }
 

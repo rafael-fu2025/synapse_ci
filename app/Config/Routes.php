@@ -195,7 +195,7 @@ $routes->group('', ['filter' => ['auth', 'web_csrf', 'portal_host', 'web_access'
         $routes->get($unit . '/dashboard/queue-counts', 'QueueDashboardController::' . $unit, ['filter' => 'portal_access:' . $unit]);
     }
     $routes->get('portal', 'PortalController::index');
-    $routes->get('portal/appointments', 'PortalController::index');
+    $routes->get('portal/appointments', 'PortalController::appointments');
     $routes->get('portal/appointments/(:num)', 'PortalController::appointmentDetail/$1');
     $routes->get('portal/records', 'PortalController::index');
     $routes->get('portal/visits', 'PortalVisitHistoryController::index');

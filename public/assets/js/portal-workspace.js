@@ -60,6 +60,11 @@
     return pane && pane.isConnected ? pane : null;
   }
 
+  /** Return true for native portal panes rendered directly inside #portal-workspace-pane. */
+  function isNativePortalPane(key) {
+    return key === 'dashboard' || key === 'appointments';
+  }
+
   /** Parse a same-origin HTTP(S) URL or return null. */
   function urlFor(value, base = location.href) {
     if (typeof value !== 'string' || !value.trim()) return null;
@@ -114,7 +119,10 @@
 
     const path = normalizeRoutePath(url.pathname);
     const base = portalBasePath(pane);
-    if (path === base || path === `${base}/appointments`) {
+    if (path === base || path === `${base}/records`) {
+      return 'dashboard';
+    }
+    if (path === `${base}/appointments`) {
       return 'appointments';
     }
     if (!path.startsWith(`${base}/`)) {
@@ -335,10 +343,10 @@
     });
 
     const pane = getPane();
-    const currentStrip = pane?.dataset.activePane === 'appointments'
+    const currentStrip = isNativePortalPane(pane?.dataset.activePane)
       ? pane.querySelector(CALLSLIPS_STRIP_SELECTOR)
       : null;
-    const incomingStrip = pane?.dataset.activePane === 'appointments'
+    const incomingStrip = isNativePortalPane(pane?.dataset.activePane)
       ? doc.querySelector(CALLSLIPS_STRIP_SELECTOR)
       : null;
     if (currentStrip && incomingStrip) {
@@ -451,7 +459,7 @@
 
   /** Stage incoming pane CSS without touching the still-live outgoing owner. */
   async function syncPaneStyles(paneKey, incomingDoc, finalHref, signal) {
-    return await stagePageStyles(incomingDoc, finalHref, signal, paneKey === 'appointments');
+    return await stagePageStyles(incomingDoc, finalHref, signal, isNativePortalPane(paneKey));
   }
 
   /** Check whether an external script is already loaded in the host document. */
@@ -520,7 +528,7 @@
     const scriptNodes = [];
     const fragment = document.createDocumentFragment();
 
-    if (paneKey === 'appointments') {
+    if (isNativePortalPane(paneKey)) {
       const incomingPane = incomingDoc.querySelector(PANE_SELECTOR);
       const sourceRoot = incomingPane || incomingDoc.querySelector('#my-appointments');
       if (!sourceRoot) return null;
@@ -634,7 +642,7 @@
         if (!isCurrent()) return false;
       }
 
-      if (paneKey === 'appointments') syncDockAndStripFromDocument(incomingDoc);
+      if (isNativePortalPane(paneKey)) syncDockAndStripFromDocument(incomingDoc);
       stopEmergencyObserver();
       document.dispatchEvent(
         new CustomEvent('synapse:before-swap', {
@@ -698,7 +706,7 @@
           window.scrollTo({ top: Math.max(0, window.scrollY + paneTop - 76), behavior: 'smooth' });
         }
       }
-      if (paneKey !== 'appointments' && !options.skipBadgeRefresh) scheduleBadgeRefresh();
+      if (!isNativePortalPane(paneKey) && !options.skipBadgeRefresh) scheduleBadgeRefresh();
       return true;
     } finally {
       styles?.dispose();
@@ -739,7 +747,7 @@
     let applied = false, swapped = false, restoreEntry = false, timedOut = false;
     const timeout = window.setTimeout(() => { timedOut = true; controller.abort(); }, 20000);
 
-    const previousKey = pane.dataset.activePane || 'appointments';
+    const previousKey = pane.dataset.activePane || 'dashboard';
     const previousPointerEvents = pane.style.pointerEvents;
     pane.classList.add('is-loading');
     // The outgoing editor stays usable until consent is rechecked before swap.
@@ -871,8 +879,11 @@
       return false;
     }
 
-    if (targetPaneKey === 'appointments') {
+    if (targetPaneKey === 'dashboard') {
       return await rawNav(portalShellUrl.href, { history: 'push' });
+    }
+    if (targetPaneKey === 'appointments') {
+      return await rawNav(targetHref, { history: 'push' });
     }
 
     const mounted = await rawNav(portalShellUrl.href, { history: 'push' });
@@ -980,7 +991,7 @@
     const rawAction = submitter?.getAttribute('formaction') || form.getAttribute('action') || location.href;
     const actionUrl = urlFor(rawAction);
     const paneKey = actionUrl ? classifyPortalPane(actionUrl, pane) : null;
-    if (!actionUrl || !paneKey || paneKey === 'appointments') return;
+    if (!actionUrl || !paneKey || isNativePortalPane(paneKey)) return;
 
     event.preventDefault();
     event.stopPropagation();
@@ -1034,7 +1045,7 @@
     if (!pane.dataset.currentPaneUrl) {
       pane.dataset.currentPaneUrl = location.href;
     }
-    const activeKey = classifyPortalPane(pane.dataset.currentPaneUrl, pane) || pane.dataset.activePane || 'appointments';
+    const activeKey = classifyPortalPane(pane.dataset.currentPaneUrl, pane) || pane.dataset.activePane || 'dashboard';
     pane.dataset.activePane = activeKey;
     setActiveTile(activeKey);
   }
@@ -1045,7 +1056,7 @@
     const shellUrl = findPortalShellUrl({ sidebarOnly: true });
     if (!shellUrl) return null;
     const paneKey = classifyPortalPane(location.href);
-    if (!paneKey || paneKey === 'appointments') return null;
+    if (!paneKey || isNativePortalPane(paneKey)) return null;
     const main = document.getElementById('main');
     if (!main) return null;
     return { shellUrl, paneKey, main };
