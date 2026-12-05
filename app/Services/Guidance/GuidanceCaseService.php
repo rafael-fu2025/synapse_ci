@@ -349,7 +349,7 @@ final class GuidanceCaseService
             $dispatchMeta = [
                 'session'  => $result,
                 'case'     => $case,
-                'actor_id' => (int) ($authority['user']['id'] ?? 0),
+                'actor_id' => (int) ($authority['id'] ?? 0),
             ];
             return $result;
         });

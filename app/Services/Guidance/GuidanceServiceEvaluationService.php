@@ -155,7 +155,8 @@ class GuidanceServiceEvaluationService
         string $evaluationType,
         ?int $episodeId = null,
         ?int $sessionId = null,
-        ?int $appointmentId = null
+        ?int $appointmentId = null,
+        ?int $queueEntryId = null
     ): string {
         $canonicalType = $this->resolveEvaluationType($evaluationType);
         $epPart = $episodeId !== null && $episodeId > 0 ? $episodeId : 0;
@@ -171,6 +172,8 @@ class GuidanceServiceEvaluationService
         );
         if ($appointmentId !== null && $appointmentId > 0) {
             $payload .= sprintf('|appointment=%d', $appointmentId);
+        } elseif ($queueEntryId !== null && $queueEntryId > 0) {
+            $payload .= sprintf('|queue=%d', $queueEntryId);
         }
 
         $secret = (string) (env('COUNSELLING_KEY') ?: env('encryption.key') ?: 'humus-guidance-eval-hmac-key-v1');
@@ -212,8 +215,9 @@ class GuidanceServiceEvaluationService
         $episodeId = !empty($context['episode_id']) ? (int) $context['episode_id'] : null;
         $sessionId = !empty($context['session_id']) ? (int) $context['session_id'] : null;
         $appointmentId = !empty($context['appointment_id']) ? (int) $context['appointment_id'] : null;
+        $queueEntryId = !empty($context['queue_entry_id']) ? (int) $context['queue_entry_id'] : null;
 
-        $eligibilityHmac = $this->computeEligibilityHmac($tid, $personId, $canonicalType, $episodeId, $sessionId, $appointmentId);
+        $eligibilityHmac = $this->computeEligibilityHmac($tid, $personId, $canonicalType, $episodeId, $sessionId, $appointmentId, $queueEntryId);
 
         $existing = $this->tokenModel->findByEligibilityHmac($eligibilityHmac, $tid);
         if ($existing !== null) {

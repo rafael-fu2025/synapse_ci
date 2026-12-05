@@ -21,7 +21,7 @@ final class GuidanceEvaluationDispatchTest extends CIUnitTestCase
             'DBDriver' => 'SQLite3',
             'database' => ':memory:',
             'DBDebug'  => true,
-        ]);
+        ], false);
 
         $this->conn->query('CREATE TABLE people (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -153,5 +153,105 @@ final class GuidanceEvaluationDispatchTest extends CIUnitTestCase
         $afterSummary = $dispatch->portalSummaryForPerson(101, 1);
         $this->assertEmpty($afterSummary['pending']);
         $this->assertArrayHasKey(55, $afterSummary['evaluated_appointments']);
+    }
+
+    public function testRepeatWalkInQueueTicketsIssueSeparateEvaluationTokens(): void
+    {
+        $sentEmails = [];
+        $evalService = new GuidanceServiceEvaluationService(db: $this->conn);
+        $dispatch = new GuidanceEvaluationDispatchService(
+            db: $this->conn,
+            evaluationService: $evalService,
+            mailer: static function (array $payload) use (&$sentEmails): bool {
+                $sentEmails[] = $payload;
+                return true;
+            }
+        );
+
+        $first = $dispatch->onGuidanceTicketCompleted([
+            'id'             => 201,
+            'tenant_id'      => 1,
+            'unit'           => 'guidance',
+            'person_id'      => 101,
+            'appointment_id' => null,
+        ], 7);
+        $this->assertNotNull($first);
+        $this->assertTrue($first['issued']);
+
+        // Re-running for the same walk-in ticket remains idempotent
+        $dup = $dispatch->onGuidanceTicketCompleted([
+            'id'             => 201,
+            'tenant_id'      => 1,
+            'unit'           => 'guidance',
+            'person_id'      => 101,
+            'appointment_id' => null,
+        ], 7);
+        $this->assertNotNull($dup);
+        $this->assertFalse($dup['issued']);
+        $this->assertTrue($dup['duplicate']);
+
+        // A later walk-in visit for the same student gets a fresh evaluation invite
+        $second = $dispatch->onGuidanceTicketCompleted([
+            'id'             => 202,
+            'tenant_id'      => 1,
+            'unit'           => 'guidance',
+            'person_id'      => 101,
+            'appointment_id' => null,
+        ], 7);
+        $this->assertNotNull($second);
+        $this->assertTrue($second['issued']);
+        $this->assertNotSame($first['token_id'], $second['token_id']);
+        $this->assertCount(2, $sentEmails);
+
+        $summary = $dispatch->portalSummaryForPerson(101, 1);
+        $this->assertCount(2, $summary['pending']);
+    }
+
+    public function testTicketLinkedToCounselingSessionSkipsPsychosocialDispatch(): void
+    {
+        $this->conn->query('CREATE TABLE counselling_sessions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            tenant_id INTEGER NOT NULL DEFAULT 1,
+            queue_entry_id INTEGER NULL,
+            deleted_at TEXT NULL
+        )');
+        $this->conn->table('counselling_sessions')->insert([
+            'id'             => 401,
+            'tenant_id'      => 1,
+            'queue_entry_id' => 301,
+            'deleted_at'     => null,
+        ]);
+
+        $sentEmails = [];
+        $evalService = new GuidanceServiceEvaluationService(db: $this->conn);
+        $dispatch = new GuidanceEvaluationDispatchService(
+            db: $this->conn,
+            evaluationService: $evalService,
+            mailer: static function (array $payload) use (&$sentEmails): bool {
+                $sentEmails[] = $payload;
+                return true;
+            }
+        );
+
+        $ticketResult = $dispatch->onGuidanceTicketCompleted([
+            'id'             => 301,
+            'tenant_id'      => 1,
+            'unit'           => 'guidance',
+            'person_id'      => 101,
+            'appointment_id' => 88,
+        ], 7);
+        $this->assertNull($ticketResult);
+        $this->assertCount(0, $sentEmails);
+
+        // Session closure dispatches the counseling evaluation (including fallback to actorUserId)
+        $sessionResult = $dispatch->onGuidanceSessionCompleted(
+            ['id' => 401, 'tenant_id' => 1, 'appointment_id' => 88, 'counsellor_user_id' => null],
+            ['person_id' => 101, 'tenant_id' => 1],
+            7
+        );
+        $this->assertNotNull($sessionResult);
+        $this->assertTrue($sessionResult['issued']);
+        $this->assertCount(1, $sentEmails);
+        $this->assertStringContainsString('Counseling Evaluation Form', $sentEmails[0]['html']);
     }
 }

@@ -318,29 +318,65 @@
   function syncDockAndStripFromDocument(doc) {
     if (!doc) return;
 
-    doc.querySelectorAll(DOCK_LINK_SELECTOR).forEach((incomingTile) => {
-      const key = incomingTile.dataset.portalPaneLink;
-      const currentTile = key
-        ? document.querySelector(`.portal-app-dock [data-portal-pane-link="${CSS.escape(key)}"]`)
-        : null;
-      if (!currentTile) return;
+    const currentDock = document.querySelector('.portal-app-dock');
+    const incomingDock = doc.querySelector('.portal-app-dock');
+    if (currentDock && incomingDock) {
+      const incomingTiles = Array.from(incomingDock.querySelectorAll('[data-portal-pane-link]'));
+      if (incomingTiles.length > 0) {
+        const incomingKeys = new Set(incomingTiles.map((tile) => tile.dataset.portalPaneLink).filter(Boolean));
+        const activeKey = currentDock.querySelector('[data-portal-pane-link].is-active')?.dataset.portalPaneLink
+          || getPane()?.dataset.activePane
+          || '';
 
-      for (const attr of ['data-app-tooltip', 'aria-label']) {
-        if (incomingTile.hasAttribute(attr)) {
-          currentTile.setAttribute(attr, incomingTile.getAttribute(attr) || '');
-        }
+        currentDock.querySelectorAll('[data-portal-pane-link]').forEach((tile) => {
+          const key = tile.dataset.portalPaneLink;
+          if (key && !incomingKeys.has(key)) {
+            tile.remove();
+          }
+        });
+
+        let previousTile = null;
+        incomingTiles.forEach((incomingTile) => {
+          const key = incomingTile.dataset.portalPaneLink;
+          if (!key) return;
+          let currentTile = currentDock.querySelector(`[data-portal-pane-link="${CSS.escape(key)}"]`);
+          if (!currentTile) {
+            currentTile = document.importNode(incomingTile, true);
+            const isActive = Boolean(activeKey) && key === activeKey;
+            currentTile.classList.toggle('is-active', isActive);
+            if (isActive) {
+              currentTile.setAttribute('aria-current', 'page');
+            } else {
+              currentTile.removeAttribute('aria-current');
+            }
+            if (previousTile && previousTile.parentNode === currentDock) {
+              previousTile.after(currentTile);
+            } else {
+              currentDock.prepend(currentTile);
+            }
+            previousTile = currentTile;
+            return;
+          }
+
+          for (const attr of ['href', 'data-app-tooltip', 'aria-label']) {
+            if (incomingTile.hasAttribute(attr)) {
+              currentTile.setAttribute(attr, incomingTile.getAttribute(attr) || '');
+            }
+          }
+          const existingBadge = currentTile.querySelector('.portal-app-badge');
+          const incomingBadge = incomingTile.querySelector('.portal-app-badge');
+          if (incomingBadge && existingBadge) {
+            existingBadge.textContent = incomingBadge.textContent;
+            existingBadge.setAttribute('aria-label', incomingBadge.getAttribute('aria-label') || '');
+          } else if (incomingBadge && !existingBadge) {
+            currentTile.prepend(document.importNode(incomingBadge, true));
+          } else if (!incomingBadge && existingBadge) {
+            existingBadge.remove();
+          }
+          previousTile = currentTile;
+        });
       }
-      const existingBadge = currentTile.querySelector('.portal-app-badge');
-      const incomingBadge = incomingTile.querySelector('.portal-app-badge');
-      if (incomingBadge && existingBadge) {
-        existingBadge.textContent = incomingBadge.textContent;
-        existingBadge.setAttribute('aria-label', incomingBadge.getAttribute('aria-label') || '');
-      } else if (incomingBadge && !existingBadge) {
-        currentTile.prepend(document.importNode(incomingBadge, true));
-      } else if (!incomingBadge && existingBadge) {
-        existingBadge.remove();
-      }
-    });
+    }
 
     const pane = getPane();
     const currentStrip = isNativePortalPane(pane?.dataset.activePane)

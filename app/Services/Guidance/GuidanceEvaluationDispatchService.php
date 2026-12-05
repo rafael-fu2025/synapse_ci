@@ -63,6 +63,22 @@ final class GuidanceEvaluationDispatchService
 
         $tenantId = (int) ($entry['tenant_id'] ?? CurrentTenant::id());
         $appointmentId = ! empty($entry['appointment_id']) ? (int) $entry['appointment_id'] : null;
+        $queueEntryId = ! empty($entry['id']) ? (int) $entry['id'] : null;
+
+        // If a counseling session is linked to this queue ticket, let session closure dispatch the counseling evaluation.
+        if ($queueEntryId !== null && $queueEntryId > 0 && $this->db->tableExists('counselling_sessions')) {
+            $linkedSession = $this->db->table('counselling_sessions')
+                ->select('id')
+                ->where('tenant_id', $tenantId)
+                ->where('queue_entry_id', $queueEntryId)
+                ->where('deleted_at', null)
+                ->limit(1)
+                ->get()
+                ->getRowArray();
+            if ($linkedSession !== null) {
+                return null;
+            }
+        }
 
         return $this->dispatchForCompletedService(
             personId: $personId,
@@ -71,6 +87,7 @@ final class GuidanceEvaluationDispatchService
             context: [
                 'tenant_id'      => $tenantId,
                 'appointment_id' => $appointmentId,
+                'queue_entry_id' => $appointmentId === null ? $queueEntryId : null,
             ],
             tenantId: $tenantId
         );
