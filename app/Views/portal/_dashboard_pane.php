@@ -1,0 +1,290 @@
+<?php
+$upcomingAppointments = is_array($upcomingAppointments ?? null) ? $upcomingAppointments : [];
+$upcomingAppointmentsCount = max(0, (int) ($upcomingAppointmentsCount ?? count($upcomingAppointments)));
+$recentAnnouncements = is_array($recentAnnouncements ?? null) ? $recentAnnouncements : [];
+$activeMiAssignments = is_array($activeMiAssignments ?? null) ? $activeMiAssignments : [];
+$callSlipsList = is_array($callSlipsList ?? null) ? $callSlipsList : [];
+$pendingOnlySlips = array_values(array_filter(
+    $callSlipsList,
+    static fn (array $cs): bool => ($cs['attendance_status'] ?? 'pending') === 'pending'
+));
+$previewAppointments = array_slice($upcomingAppointments, 0, 3);
+$previewAnnouncements = array_slice($recentAnnouncements, 0, 3);
+?>
+<div class="portal-workspace-header pb-2 mb-3 border-bottom">
+  <div>
+    <h2 class="h5 fw-bold mb-0 portal-workspace-title" id="portal-overview-title">Health Portal Overview</h2>
+  </div>
+</div>
+
+<div class="pa-workspace pd-workspace" aria-labelledby="portal-overview-title">
+  <!-- Summary Stat Strip -->
+  <section class="pd-stat-grid mb-3" aria-label="Portal summary">
+    <a href="<?= esc(site_url('/portal/appointments')) ?>"
+       class="pd-stat-card"
+       data-portal-pane-target="appointments">
+      <div class="pd-stat-top">
+        <span class="pd-stat-label">Upcoming visits</span>
+        <i class="bi bi-calendar2-check pd-stat-icon" aria-hidden="true"></i>
+      </div>
+      <div class="pd-stat-value"><?= $upcomingAppointmentsCount ?></div>
+      <div class="pd-stat-meta"><?= $upcomingAppointmentsCount === 1 ? 'Active appointment' : 'Active appointments' ?></div>
+    </a>
+
+    <a href="<?= esc(site_url('/portal/announcements')) ?>"
+       class="pd-stat-card"
+       data-portal-pane-target="announcements">
+      <div class="pd-stat-top">
+        <span class="pd-stat-label">Announcements</span>
+        <i class="bi bi-megaphone pd-stat-icon" aria-hidden="true"></i>
+      </div>
+      <div class="pd-stat-value<?= $unreadAnnouncementsCount > 0 ? ' is-accent' : '' ?>"><?= $unreadAnnouncementsCount ?></div>
+      <div class="pd-stat-meta"><?= $unreadAnnouncementsCount === 1 ? 'Unread notice' : 'Unread notices' ?></div>
+    </a>
+
+    <a href="<?= esc(site_url('/portal/surveys')) ?>"
+       class="pd-stat-card"
+       data-portal-pane-target="surveys">
+      <div class="pd-stat-top">
+        <span class="pd-stat-label">Surveys &amp; MI</span>
+        <i class="bi bi-clipboard2-check pd-stat-icon" aria-hidden="true"></i>
+      </div>
+      <div class="pd-stat-value<?= $surveysBadgeCount > 0 ? ' is-accent' : '' ?>"><?= $surveysBadgeCount ?></div>
+      <div class="pd-stat-meta"><?= $surveysBadgeCount === 1 ? 'Open item' : 'Open items' ?></div>
+    </a>
+
+    <a href="<?= esc(site_url('/portal/call-slips')) ?>"
+       class="pd-stat-card"
+       data-portal-pane-target="callslips">
+      <div class="pd-stat-top">
+        <span class="pd-stat-label">Call slips</span>
+        <i class="bi bi-ticket-perforated pd-stat-icon" aria-hidden="true"></i>
+      </div>
+      <div class="pd-stat-value<?= $unacknowledgedCallSlipsCount > 0 ? ' is-warning' : '' ?>"><?= $unacknowledgedCallSlipsCount ?></div>
+      <div class="pd-stat-meta"><?= $unacknowledgedCallSlipsCount === 1 ? 'Awaiting reply' : 'Awaiting reply' ?></div>
+    </a>
+  </section>
+
+  <!-- Pending Call Slips (Action Required) -->
+  <?php if ($unacknowledgedCallSlipsCount > 0): ?>
+    <section class="pa-callslip-sheet mb-3 portal-callslip-strip" data-portal-callslips-strip aria-label="Guidance Call Slips awaiting acknowledgment">
+      <div class="pa-callslip-head">
+        <div class="pa-callslip-head-left">
+          <i class="bi bi-ticket-perforated" aria-hidden="true"></i>
+          <span class="pa-callslip-title">Guidance Call Slips</span>
+          <span class="pa-callslip-sep" aria-hidden="true">·</span>
+          <span class="pa-callslip-status">
+            <?= $unacknowledgedCallSlipsCount ?> awaiting acknowledgment
+          </span>
+        </div>
+        <div class="pa-callslip-head-right">
+          <a href="<?= esc(site_url('/portal/call-slips')) ?>" class="pa-callslip-link" data-portal-pane-target="callslips">
+            View all<?= $callSlipsCount > 0 ? ' (' . $callSlipsCount . ')' : '' ?>
+          </a>
+          <button type="button"
+                  class="pa-callslip-toggle"
+                  data-bs-toggle="collapse"
+                  data-bs-target="#portalCallSlipsBody"
+                  aria-expanded="true"
+                  aria-controls="portalCallSlipsBody">
+            <span>Toggle</span>
+            <i class="bi bi-chevron-down small" aria-hidden="true"></i>
+          </button>
+        </div>
+      </div>
+      <div id="portalCallSlipsBody" class="collapse show">
+        <div class="pa-callslip-list">
+          <?php foreach ($pendingOnlySlips as $cs): ?>
+            <?php
+            $csStatus = (string) ($cs['attendance_status'] ?? 'pending');
+            $csSlipNumber = (string) ($cs['call_slip_number'] ?? '#' . (int) ($cs['id'] ?? 0));
+            $csSchedule = trim((string) ($cs['call_date'] ?? '') . ' ' . (string) ($cs['call_time'] ?? ''));
+            $csPurpose = ucwords(str_replace('_', ' ', (string) ($cs['purpose'] ?? 'counseling')));
+            ?>
+            <div class="pa-callslip-row portal-callslip-item">
+              <div class="pa-callslip-meta">
+                <span class="pa-callslip-num"><?= esc($csSlipNumber) ?></span>
+                <?php if ($csSchedule !== ''): ?>
+                  <span class="pa-callslip-sep" aria-hidden="true">·</span>
+                  <span class="pa-callslip-time"><?= esc($csSchedule) ?></span>
+                <?php endif; ?>
+                <span class="pa-callslip-sep" aria-hidden="true">·</span>
+                <span class="pa-callslip-purpose"><?= esc($csPurpose) ?></span>
+                <span class="pa-callslip-sep" aria-hidden="true">·</span>
+                <span class="pa-callslip-state"><?= esc(ucfirst($csStatus)) ?></span>
+              </div>
+              <div class="pa-callslip-action">
+                <form method="post" action="<?= esc(site_url('/portal/guidance/call-slips/' . (int) ($cs['id'] ?? 0) . '/acknowledge'), 'attr') ?>" class="d-inline">
+                  <?= csrf_field() ?>
+                  <button type="submit" class="btn btn-primary btn-sm pa-btn pa-btn-sm">Acknowledge receipt</button>
+                </form>
+              </div>
+            </div>
+          <?php endforeach; ?>
+        </div>
+      </div>
+    </section>
+  <?php endif; ?>
+
+  <!-- Assigned Multiple Intelligence Assessments (Action Required) -->
+  <?php if (!empty($activeMiAssignments)): ?>
+    <section class="pa-sheet mb-3" aria-label="Assigned assessments">
+      <div class="pd-section-head">
+        <div>
+          <h3 class="pd-section-title">Assigned Assessments</h3>
+          <p class="pd-section-desc">Complete or continue your assigned Guidance evaluations.</p>
+        </div>
+        <a href="<?= esc(site_url('/portal/surveys')) ?>" class="pd-section-link" data-portal-pane-target="surveys">
+          All surveys &amp; assessments <i class="bi bi-arrow-right" aria-hidden="true"></i>
+        </a>
+      </div>
+      <div class="pd-list">
+        <?php foreach (array_slice($activeMiAssignments, 0, 3) as $mi): ?>
+          <?php
+          $miId = (int) ($mi['id'] ?? 0);
+          $miStatus = (string) ($mi['status'] ?? 'assigned');
+          $miTitle = (string) ($mi['title'] ?? 'Multiple Intelligence Inventory');
+          ?>
+          <div class="pd-list-row">
+            <div class="pd-list-main">
+              <div class="pd-list-title"><?= esc($miTitle) ?></div>
+              <div class="pd-list-sub">
+                <span>Guidance Assessment</span>
+                <span aria-hidden="true">·</span>
+                <span><?= esc(ucwords(str_replace('_', ' ', $miStatus))) ?></span>
+              </div>
+            </div>
+            <div class="pd-list-action">
+              <a href="<?= esc(site_url('/portal/assessments/mi/' . $miId)) ?>"
+                 class="btn btn-primary btn-sm pa-btn pa-btn-sm"
+                 data-portal-pane-target="surveys">
+                <?= $miStatus === 'in_progress' ? 'Continue' : 'Start' ?>
+              </a>
+            </div>
+          </div>
+        <?php endforeach; ?>
+      </div>
+    </section>
+  <?php endif; ?>
+
+  <!-- Upcoming Appointments Preview -->
+  <section class="pa-sheet mb-3" aria-label="Upcoming appointments">
+    <div class="pd-section-head">
+      <div>
+        <h3 class="pd-section-title">Upcoming Appointments</h3>
+        <p class="pd-section-desc">Your next scheduled Clinic and Guidance visits.</p>
+      </div>
+      <a href="<?= esc(site_url('/portal/appointments')) ?>" class="pd-section-link" data-portal-pane-target="appointments">
+        View all appointments <i class="bi bi-arrow-right" aria-hidden="true"></i>
+      </a>
+    </div>
+
+    <?php if (empty($previewAppointments)): ?>
+      <div class="pd-empty">
+        <i class="bi bi-calendar2-check" aria-hidden="true"></i>
+        <div>
+          <div class="pd-empty-title">No upcoming appointments</div>
+          <p class="pd-empty-desc mb-0">Use <strong>Request Clinic Visit</strong> or <strong>Request Guidance Session</strong> on the left to book a new visit, or view your <a href="<?= esc(site_url('/portal/visits')) ?>" data-portal-pane-target="visits">appointment history</a>.</p>
+        </div>
+      </div>
+    <?php else: ?>
+      <div class="pd-list">
+        <?php foreach ($previewAppointments as $appt): ?>
+          <?php
+          $unit = (string) ($appt['unit'] ?? 'clinic');
+          $status = (string) ($appt['status'] ?? 'scheduled');
+          $dateStr = !empty($appt['appointment_date']) ? date('M j, Y', strtotime((string) $appt['appointment_date'])) : '—';
+          $timeStr = !empty($appt['start_time']) ? date('g:i A', strtotime((string) $appt['start_time'])) : '';
+          if (!empty($appt['end_time'])) {
+              $timeStr .= ' – ' . date('g:i A', strtotime((string) $appt['end_time']));
+          }
+          ?>
+          <div class="pd-list-row">
+            <div class="pd-list-main">
+              <div class="pd-list-title">
+                <?= view('partials/unit_vector_icon', ['unit' => $unit, 'class' => 'pa-unit-icon me-1']) ?>
+                <span><?= esc($serviceLabel($unit)) ?></span>
+              </div>
+              <div class="pd-list-sub">
+                <span><?= esc($dateStr) ?></span>
+                <?php if ($timeStr !== ''): ?>
+                  <span aria-hidden="true">·</span>
+                  <span><?= esc($timeStr) ?></span>
+                <?php endif; ?>
+                <span aria-hidden="true">·</span>
+                <span><?= esc($typeLabel((string) ($appt['appointment_type'] ?? 'routine'))) ?></span>
+                <span aria-hidden="true">·</span>
+                <span class="pa-status <?= esc($statusTone($status)) ?>"><?= esc($statusLabel($status)) ?></span>
+              </div>
+            </div>
+            <div class="pd-list-action">
+              <a href="<?= esc(site_url('/portal/appointments/' . (int) ($appt['id'] ?? 0)), 'attr') ?>"
+                 class="btn btn-outline-secondary btn-sm pa-btn pa-btn-sm"
+                 data-app-modal-open>Details</a>
+            </div>
+          </div>
+        <?php endforeach; ?>
+      </div>
+    <?php endif; ?>
+  </section>
+
+  <!-- Recent Campus Announcements -->
+  <section class="pa-sheet" aria-label="Recent campus announcements">
+    <div class="pd-section-head">
+      <div>
+        <h3 class="pd-section-title">Recent Announcements</h3>
+        <p class="pd-section-desc">Latest health advisories and guidance updates.</p>
+      </div>
+      <a href="<?= esc(site_url('/portal/announcements')) ?>" class="pd-section-link" data-portal-pane-target="announcements">
+        View all announcements <i class="bi bi-arrow-right" aria-hidden="true"></i>
+      </a>
+    </div>
+
+    <?php if (empty($previewAnnouncements)): ?>
+      <div class="pd-empty">
+        <i class="bi bi-megaphone" aria-hidden="true"></i>
+        <div>
+          <div class="pd-empty-title">No announcements right now</div>
+          <p class="pd-empty-desc mb-0">Clinic and Guidance notices will appear here when published.</p>
+        </div>
+      </div>
+    <?php else: ?>
+      <div class="pd-list">
+        <?php foreach ($previewAnnouncements as $ann): ?>
+          <?php
+          $annId = (int) ($ann['id'] ?? 0);
+          $annUnit = (string) ($ann['unit'] ?? 'clinic');
+          $isUnread = empty($ann['read_at']);
+          $pubDate = !empty($ann['published_at']) ? date('M j, Y', strtotime((string) $ann['published_at'])) : '';
+          ?>
+          <a href="<?= esc(site_url('/portal/announcements/' . $annId)) ?>"
+             class="pd-list-row pd-list-row-link"
+             data-portal-pane-target="announcements">
+            <div class="pd-list-main">
+              <div class="pd-list-title">
+                <?php if ($isUnread): ?>
+                  <span class="pd-unread-dot" aria-label="Unread"></span>
+                <?php endif; ?>
+                <span><?= esc((string) ($ann['title'] ?? 'Campus Notice')) ?></span>
+              </div>
+              <div class="pd-list-sub">
+                <span><?= esc($annUnit === 'clinic' ? 'University Clinic' : 'Guidance & Counseling') ?></span>
+                <?php if ($pubDate !== ''): ?>
+                  <span aria-hidden="true">·</span>
+                  <span><?= esc($pubDate) ?></span>
+                <?php endif; ?>
+                <?php if ($isUnread): ?>
+                  <span aria-hidden="true">·</span>
+                  <span class="pd-unread-label">Unread</span>
+                <?php endif; ?>
+              </div>
+            </div>
+            <div class="pd-list-action">
+              <i class="bi bi-chevron-right text-muted" aria-hidden="true"></i>
+            </div>
+          </a>
+        <?php endforeach; ?>
+      </div>
+    <?php endif; ?>
+  </section>
+</div>
