@@ -841,6 +841,11 @@
   margin-left: auto;
 }
 
+.pa-callslips .pa-cs-perpage .bd-select-wrap,
+.pa-callslips .pa-cs-perpage .form-select {
+  min-width: 5.25rem;
+}
+
 .pa-callslips .pa-cs-tab {
   position: relative;
   display: inline-flex;
