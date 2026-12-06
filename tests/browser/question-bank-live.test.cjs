@@ -46,7 +46,7 @@ async function saveBank(page) {
 test('local Guidance bank: create, copy, revise, archive and preserve unsaved survey snapshots', {
   skip: !enabled && 'Set SYNAPSE_LIVE_QUESTION_BANK_TEST=1 to authorize a synthetic LOCAL bank entry', timeout: 120000
 }, async t => {
-  const { chromium } = require(path.join(root, 'writable/widget-test-tools/node_modules/playwright'));
+  const { chromium } = require('./resolve-playwright.cjs').loadPlaywright();
   const browser = await chromium.launch({ headless: true, executablePath: executable(chromium) });
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   await context.route('https://fonts.googleapis.com/**', route => route.fulfill({ contentType: 'text/css', body: '' }));

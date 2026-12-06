@@ -24,21 +24,17 @@
   <link rel="icon" type="image/png" sizes="192x192" href="<?= base_url('favicon-192.png') ?>">
   <link rel="apple-touch-icon" sizes="180x180" href="<?= base_url('favicon-180.png') ?>">
 
-  <script src="<?= base_url('assets/js/auth-theme-init.js') ?>"></script>
+  <script src="<?= vite_asset('assets/js/auth-theme-init.js') ?>"></script>
 
   <!-- Local Fonts -->
-  <link href="<?= base_url('assets/css/core/fonts.css') ?>" rel="stylesheet">
+  <link href="<?= vite_asset('assets/css/core/fonts.css') ?>" rel="stylesheet">
 
   <!-- Vendor CSS Files -->
-  <link href="<?= base_url('assets/vendor/bootstrap/css/bootstrap.min.css') ?>" rel="stylesheet">
-  <link href="<?= base_url('assets/vendor/bootstrap-icons/bootstrap-icons.css') ?>" rel="stylesheet">
-  <link href="<?= base_url('assets/vendor/boxicons/css/boxicons.min.css') ?>" rel="stylesheet">
-  <link href="<?= base_url('assets/vendor/quill/quill.snow.css') ?>" rel="stylesheet">
-  <link href="<?= base_url('assets/vendor/simple-datatables/style.css') ?>" rel="stylesheet">
-  <link href="<?= base_url('assets/vendor/phosphor/style.css') ?>" rel="stylesheet">
+  <link href="<?= vite_asset('assets/vendor/bootstrap/css/bootstrap.min.css') ?>" rel="stylesheet">
+  <link href="<?= vite_asset('assets/vendor/bootstrap-icons/bootstrap-icons.css') ?>" rel="stylesheet">
 
   <!-- Template Main CSS File -->
-  <link href="<?= base_url('assets/css/style.css') ?>" rel="stylesheet">
+  <link href="<?= vite_asset('assets/css/style.css') ?>" rel="stylesheet">
 
 
   <!-- Offline-ready JS helpers: HTMX & Alpine.js -->
@@ -64,12 +60,13 @@
 
 <?php // Path-based workstations share a shell; dedicated hosts retain their portal boundary. ?>
 <body class="app-shell" hx-boost="false" data-navigation-scope="<?= esc(hash('sha256', serialize([session()->get('user'), session()->get('tenant_id'), \App\Services\PortalContext::hostPortal() ?? 'single-host'])), 'attr') ?>" data-user-id="<?= esc((string) (session()->get('user')['id'] ?? '')) ?>" data-tenant-id="<?= esc((string) (session()->get('tenant_id') ?? '')) ?>">
+  <a href="#main" class="skip-link visually-hidden-focusable">Skip to main content</a>
   <?= $this->include('partials/header') ?>
   <?= $this->include('partials/sidebar') ?>
   <?= $this->include('partials/search_actions') ?>
   <?= $this->include('partials/global_search') ?>
 
-  <main id="main" class="main">
+  <main id="main" class="main" tabindex="-1">
     <div class="main-content">
       <div class="pagetitle d-flex justify-content-between align-items-center mb-3">
         <div class="page-title-copy">
@@ -158,47 +155,46 @@
   </div>
 
   <!-- Vendor JS Files -->
-  <script src="<?= base_url('assets/vendor/apexcharts/apexcharts.min.js') ?>"></script>
-  <script src="<?= base_url('assets/js/chart-theme.js') ?>"></script>
-  <script src="<?= base_url('assets/vendor/bootstrap/js/bootstrap.bundle.min.js') ?>"></script>
-  <script src="<?= base_url('assets/vendor/simple-datatables/simple-datatables.js') ?>"></script>
+  <script src="<?= vite_asset('assets/vendor/apexcharts/apexcharts.min.js') ?>"></script>
+  <script src="<?= vite_asset('assets/js/chart-theme.js') ?>"></script>
+  <script src="<?= vite_asset('assets/vendor/bootstrap/js/bootstrap.bundle.min.js') ?>"></script>
   <!-- Custom widgets: BalaySelect upgrades native selects; BalayDatepicker reuses BalaySelect
        for its month/year controls, so it must load after custom-dropdown.js. -->
-  <script src="<?= base_url('assets/js/custom-dropdown.js') ?>"></script>
-  <script src="<?= base_url('assets/js/datepicker.js') ?>"></script>
-  <script src="<?= base_url('assets/js/datetimepicker.js') ?>"></script>
-  <script src="<?= base_url('assets/js/date-range-picker.js') ?>"></script>
-  <script src="<?= base_url('assets/js/loading.js') ?>"></script>
-  <script src="<?= base_url('assets/js/form-loading.js') ?>"></script>
-  <script src="<?= base_url('assets/js/auth-session.js') ?>"></script>
-  <script src="<?= base_url('assets/js/csrf.js') ?>"></script>
-  <script src="<?= base_url('assets/js/toast.js') ?>"></script>
-  <script src="<?= base_url('assets/js/banner-dismiss.js') ?>"></script>
-  <script src="<?= base_url('assets/js/realtime.js') ?>"></script>
-  <script src="<?= base_url('assets/js/mis-sync.js') ?>"></script>
-  <script src="<?= base_url('assets/js/report-download.js') ?>"></script>
-  <script src="<?= base_url('assets/js/notifications.js') ?>"></script>
-  <script src="<?= base_url('assets/js/confirm.js') ?>"></script>
-  <script src="<?= base_url('assets/js/care-forms.js') ?>"></script>
-  <script src="<?= base_url('assets/js/person-lookup-popover.js') ?>"></script>
-  <script src="<?= base_url('assets/js/availability-workspace.js') ?>?v=<?= @filemtime(FCPATH . 'assets/js/availability-workspace.js') ?: '1' ?>"></script>
-  <script src="<?= base_url('assets/js/availability-filters.js') ?>?v=<?= @filemtime(FCPATH . 'assets/js/availability-filters.js') ?: '1' ?>"></script>
-    <script src="<?= base_url('assets/js/live-filters.js') ?>"></script>
+  <script src="<?= vite_asset('assets/js/custom-dropdown.js') ?>"></script>
+  <script src="<?= vite_asset('assets/js/datepicker.js') ?>"></script>
+  <script src="<?= vite_asset('assets/js/datetimepicker.js') ?>"></script>
+  <script src="<?= vite_asset('assets/js/date-range-picker.js') ?>"></script>
+  <script src="<?= vite_asset('assets/js/loading.js') ?>"></script>
+  <script src="<?= vite_asset('assets/js/form-loading.js') ?>"></script>
+  <script src="<?= vite_asset('assets/js/auth-session.js') ?>"></script>
+  <script src="<?= vite_asset('assets/js/csrf.js') ?>"></script>
+  <script src="<?= vite_asset('assets/js/toast.js') ?>"></script>
+  <script src="<?= vite_asset('assets/js/banner-dismiss.js') ?>"></script>
+  <script src="<?= vite_asset('assets/js/realtime.js') ?>"></script>
+  <script src="<?= vite_asset('assets/js/mis-sync.js') ?>"></script>
+  <script src="<?= vite_asset('assets/js/report-download.js') ?>"></script>
+  <script src="<?= vite_asset('assets/js/notifications.js') ?>"></script>
+  <script src="<?= vite_asset('assets/js/confirm.js') ?>"></script>
+  <script src="<?= vite_asset('assets/js/care-forms.js') ?>"></script>
+  <script src="<?= vite_asset('assets/js/person-lookup-popover.js') ?>"></script>
+  <script src="<?= vite_asset('assets/js/availability-workspace.js') ?>"></script>
+  <script src="<?= vite_asset('assets/js/availability-filters.js') ?>"></script>
+  <script src="<?= vite_asset('assets/js/live-filters.js') ?>"></script>
   <?= $this->include('admin/carousel/_form_scripts') ?>
-  <script src="<?= base_url('assets/js/survey-builder.js') ?>"></script>
-  <script src="<?= base_url('assets/js/profile-settings.js') ?>"></script>
-  <script src="<?= base_url('assets/js/page-styles.js') ?>"></script>
-  <script src="<?= base_url('assets/js/form-modal.js') ?>?v=<?= @filemtime(FCPATH . 'assets/js/form-modal.js') ?: '2' ?>"></script>
-  <script src="<?= base_url('assets/js/responsive-tables.js') ?>"></script>
-  <script src="<?= base_url('assets/js/core/main.js') ?>"></script>
-  <script src="<?= base_url('assets/js/page-lifecycle.js') ?>"></script>
-  <script src="<?= base_url('assets/js/navigation.js') ?>"></script>
-  <script src="<?= base_url('assets/js/portal-workspace.js') ?>?v=<?= @filemtime(FCPATH . 'assets/js/portal-workspace.js') ?: '1' ?>"></script>
-  <script src="<?= base_url('assets/js/refresh-regions.js') ?>"></script>
-  <script src="<?= base_url('assets/js/team-chat.js') ?>"></script>
-  <script src="<?= base_url('assets/js/archive-actions.js') ?>?v=<?= @filemtime(FCPATH . 'assets/js/archive-actions.js') ?: '1' ?>"></script>
-  <script src="<?= base_url('assets/js/background-actions.js') ?>"></script>
-  <script src="<?= base_url('assets/js/global-search.js') ?>"></script>
+  <script src="<?= vite_asset('assets/js/survey-builder.js') ?>"></script>
+  <script src="<?= vite_asset('assets/js/profile-settings.js') ?>"></script>
+  <script src="<?= vite_asset('assets/js/page-styles.js') ?>"></script>
+  <script src="<?= vite_asset('assets/js/form-modal.js') ?>"></script>
+  <script src="<?= vite_asset('assets/js/responsive-tables.js') ?>"></script>
+  <script src="<?= vite_asset('assets/js/core/main.js') ?>"></script>
+  <script src="<?= vite_asset('assets/js/page-lifecycle.js') ?>"></script>
+  <script src="<?= vite_asset('assets/js/navigation.js') ?>"></script>
+  <script src="<?= vite_asset('assets/js/portal-workspace.js') ?>"></script>
+  <script src="<?= vite_asset('assets/js/refresh-regions.js') ?>"></script>
+  <script src="<?= vite_asset('assets/js/team-chat.js') ?>"></script>
+  <script src="<?= vite_asset('assets/js/archive-actions.js') ?>"></script>
+  <script src="<?= vite_asset('assets/js/background-actions.js') ?>"></script>
+  <script src="<?= vite_asset('assets/js/global-search.js') ?>"></script>
 
   <div id="page-scripts" hidden><?= $this->renderSection('scripts') ?></div>
   <div class="navigation-feedback">

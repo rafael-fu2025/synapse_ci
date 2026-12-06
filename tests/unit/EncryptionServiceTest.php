@@ -275,4 +275,58 @@ final class EncryptionServiceTest extends CIUnitTestCase
             $encrypted['key_version']
         );
     }
+
+    public function testEncryptAndDecryptRoundtripWithContextualAad(): void
+    {
+        $aad = EncryptionService::contextAad(1, 'guidance_safety_assessments', 'safety_plan', 42);
+        $encrypted = $this->crypto->encrypt('Crisis safety plan.', null, $aad);
+
+        $this->assertSame(
+            'Crisis safety plan.',
+            $this->crypto->decrypt($encrypted['cipher'], $encrypted['nonce'], $encrypted['tag'], $encrypted['key_version'], $aad)
+        );
+    }
+
+    public function testDecryptRejectsWrongOrMissingAad(): void
+    {
+        $aad = EncryptionService::contextAad(1, 'guidance_safety_assessments', 'safety_plan', 42);
+        $wrongTenantAad = EncryptionService::contextAad(2, 'guidance_safety_assessments', 'safety_plan', 42);
+        $wrongPersonAad = EncryptionService::contextAad(1, 'guidance_safety_assessments', 'safety_plan', 99);
+        $wrongColumnAad = EncryptionService::contextAad(1, 'guidance_safety_assessments', 'indicators', 42);
+
+        $encrypted = $this->crypto->encrypt('Bound confidential text.', null, $aad);
+
+        foreach (['', $wrongTenantAad, $wrongPersonAad, $wrongColumnAad] as $badAad) {
+            try {
+                $this->crypto->decrypt($encrypted['cipher'], $encrypted['nonce'], $encrypted['tag'], $encrypted['key_version'], $badAad);
+                $this->fail('Decryption must fail when AAD does not match: ' . $badAad);
+            } catch (SecurityException $e) {
+                $this->assertStringContainsString('authenticity tag verification rejected', $e->getMessage());
+            }
+        }
+    }
+
+    public function testDecryptWithLegacyFallbackAcceptsLegacyEmptyAadAndRejectsWrongNonEmptyAad(): void
+    {
+        $aad = EncryptionService::contextAad(1, 'guidance_safety_assessments', 'safety_plan', 42);
+        $otherAad = EncryptionService::contextAad(1, 'guidance_safety_assessments', 'safety_plan', 99);
+
+        // Legacy ciphertext written with empty AAD still decrypts cleanly.
+        $legacy = $this->crypto->encrypt('Pre-AAD legacy note.');
+        $this->assertSame(
+            'Pre-AAD legacy note.',
+            $this->crypto->decryptWithLegacyFallback($legacy['cipher'], $legacy['nonce'], $legacy['tag'], $legacy['key_version'], $aad)
+        );
+
+        // New AAD-bound ciphertext decrypts under its own AAD...
+        $bound = $this->crypto->encrypt('New AAD-bound note.', null, $aad);
+        $this->assertSame(
+            'New AAD-bound note.',
+            $this->crypto->decryptWithLegacyFallback($bound['cipher'], $bound['nonce'], $bound['tag'], $bound['key_version'], $aad)
+        );
+
+        // ...but swapping it onto another subject's row fails even with legacy fallback!
+        $this->expectException(SecurityException::class);
+        $this->crypto->decryptWithLegacyFallback($bound['cipher'], $bound['nonce'], $bound['tag'], $bound['key_version'], $otherAad);
+    }
 }

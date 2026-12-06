@@ -12,7 +12,7 @@ const { createHash } = require('node:crypto');
 const { once } = require('node:events');
 const { spawnSync } = require('node:child_process');
 const root = path.resolve(__dirname, '../..');
-const { chromium } = require(path.join(root, 'writable/widget-test-tools/node_modules/playwright'));
+const { chromium } = require('./resolve-playwright.cjs').loadPlaywright();
 let browser, server, origin;
 const cache = new Map(), posts = [], apiCalls = [];
 let failSave = false, failLoad = false, failSlots = false, loadGate = null, saveGate = null;

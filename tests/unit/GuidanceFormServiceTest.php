@@ -277,10 +277,16 @@ final class GuidanceFormServiceTest extends FreshDatabaseTestCase
         $this->assertStringContainsString('DRAFT - PREVIEW ONLY', $preview['latex']);
         $this->assertNotEmpty($preview['pdf']);
 
-        // 2. Finalize instance
+        // 2. Finalize instance — must NOT enqueue an unconsumed guidance_document_jobs row.
         $finalized = $this->formService->finalizeInstance($instanceId, bin2hex(random_bytes(16)), $actor);
+        $this->assertNull($finalized['job'] ?? null);
+        $jobCount = $this->db->table('guidance_document_jobs')
+            ->where('tenant_id', 1)
+            ->where('form_instance_id', $instanceId)
+            ->countAllResults();
+        $this->assertSame(0, $jobCount, 'finalizeInstance() must not enqueue rows into guidance_document_jobs.');
 
-        // 3. Issue Document
+        // 3. Issue Document (passing definition revision metadata — must still resolve guidance_form_revisions.id)
         $issued = $this->documentService->issueDocument(
             $instance,
             $defBundle['definition'],
@@ -293,7 +299,9 @@ final class GuidanceFormServiceTest extends FreshDatabaseTestCase
         $this->assertNotNull($issued['issuance']);
         $verificationCode = $issued['issuance']['verification_code'];
         $this->assertStringStartsWith('SYN-DOC-', $verificationCode);
+        $this->assertSame(40, strlen($verificationCode));
         $this->assertSame('active', $issued['issuance']['status']);
+        $this->assertSame((int) $finalized['revision_id'], (int) $issued['issuance']['form_revision_id']);
 
         // 4. Public Non-PII Verification
         $verified = $this->documentService->verifyCode($verificationCode);
@@ -305,6 +313,31 @@ final class GuidanceFormServiceTest extends FreshDatabaseTestCase
         $this->assertArrayNotHasKey('student_name', $verified);
         $this->assertArrayNotHasKey('narrative', $verified);
         $this->assertArrayNotHasKey('person_id', $verified);
+
+        // 5. Re-issuing the same finalized revision supersedes the prior active row atomically
+        $reissued = $this->documentService->issueDocument(
+            $instance,
+            $defBundle['definition'],
+            $defBundle['revision'],
+            $formData,
+            $finalized['attestation'],
+            $actor
+        );
+        $newCode = (string) $reissued['issuance']['verification_code'];
+        $this->assertNotSame($verificationCode, $newCode);
+        $this->assertSame('active', $reissued['issuance']['status']);
+        $this->assertSame((int) $finalized['revision_id'], (int) $reissued['issuance']['form_revision_id']);
+
+        $priorVerified = $this->documentService->verifyCode($verificationCode);
+        $this->assertSame('superseded', $priorVerified['status'] ?? null);
+
+        $activeCount = $this->db->table('guidance_document_issuances')
+            ->where('tenant_id', 1)
+            ->where('form_instance_id', $instanceId)
+            ->where('form_revision_id', (int) $finalized['revision_id'])
+            ->where('status', 'active')
+            ->countAllResults();
+        $this->assertSame(1, $activeCount, 'Exactly one issuance row must remain active per finalized revision.');
     }
 
     public function testGeneralReferralLatexMatchesOfficialOgcrForm(): void

@@ -1,0 +1,15 @@
+{
+  "name": "synapse-campus-health-web",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Frontend asset pipeline for SYNAPSE Campus Health & Guidance Platform",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "test:browser-safety": "node --test tests/browser/frontend-safety.test.cjs tests/browser/queue.test.cjs"
+  },
+  "devDependencies": {
+    "vite": "^6.2.0"
+  }
+}

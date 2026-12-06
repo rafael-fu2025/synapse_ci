@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Libraries\TablePage;
+use App\Services\Access\InternRecordGuard;
 use App\Services\AuthenticatedUser;
 use App\Services\Guidance\GuidanceAccessPolicy;
 use App\Services\Guidance\GuidanceActivationGateService;
@@ -172,7 +173,7 @@ final class GuidanceIntakeController extends BaseController
                 $existingId     = (int) ($this->request->getPost('referral_id') ?? 0);
 
                 if ($existingId > 0 && !$keepDraft) {
-                    $existing = $this->intakeService->getReferral($existingId, $tenantId, false);
+                    $existing = $this->intakeService->getReferral($existingId, $tenantId, false, $actor);
                     if ((int) $existing['referrer_user_id'] !== (int) $actor['id']) {
                         throw new DomainException('Only the original referrer may submit this draft.', 403);
                     }
@@ -411,6 +412,10 @@ final class GuidanceIntakeController extends BaseController
                 ->join('users u', 'u.id = gir.assigned_counsellor_user_id AND u.tenant_id = gir.tenant_id', 'left')
                 ->where('gir.tenant_id', $tenantId);
 
+            // Interns must never see their own referral in the staff triage queue. Applied before
+            // the totals are counted so pagination cannot reveal that a hidden row exists.
+            InternRecordGuard::excludeSelf($builder, $actor, 'gir.subject_person_id');
+
             $intakeTotal = (clone $builder)->countAllResults();
             if ($statusFilter !== '' && in_array($statusFilter, GuidanceIntakeService::STATUSES, true)) {
                 $builder->where('gir.status', $statusFilter);
@@ -438,6 +443,8 @@ final class GuidanceIntakeController extends BaseController
                 ->where('r.tenant_id', $tenantId)
                 ->where('r.target_module', 'guidance')
                 ->whereIn('r.status', ['submitted', 'acknowledged']);
+            // Interns must never see their own clinic referral in the incoming guidance queue either.
+            InternRecordGuard::excludeSelf($incomingBuilder, $actor, 'r.patient_person_id');
             $incomingTotal = (clone $incomingBuilder)->countAllResults();
             $incomingPagination = $incomingPage->metadata($incomingTotal, $incomingTotal);
             $clinicReferrals = $incomingBuilder
@@ -488,7 +495,7 @@ final class GuidanceIntakeController extends BaseController
         try {
             $actor    = $this->freshActor('guidance.intake.process');
             $tenantId = (int) $actor['tenant_id'];
-            $referral = $this->intakeService->getReferral($id, $tenantId, true);
+            $referral = $this->intakeService->getReferral($id, $tenantId, true, $actor);
 
             $subjectPerson = $this->db->table('people')
                 ->where('id', (int) $referral['subject_person_id'])

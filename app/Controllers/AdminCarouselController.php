@@ -8,6 +8,7 @@ use App\Models\CarouselSlideModel;
 use App\Services\AuthenticatedUser;
 use App\Services\Carousel\CarouselAccessPolicy;
 use App\Services\Carousel\CarouselService;
+use CodeIgniter\HTTP\RedirectResponse;
 use CodeIgniter\HTTP\ResponseInterface;
 use Exception;
 use RuntimeException;
@@ -215,11 +216,11 @@ final class AdminCarouselController extends BaseController
             $now = gmdate('Y-m-d H:i:s');
             $db = \Config\Database::connect();
             $tid = (int) ($slide['tenant_id'] ?? \App\Services\CurrentTenant::id());
-            if ($db->tableExists('archive_legal_holds')) {
+            if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'archive_legal_holds')) {
                 (new \App\Services\Archive\LegalHoldService($db))->assertNotHeld($tid, 'carousel_slide', $id);
             }
             $update = ['is_active' => 0, 'updated_at' => $now];
-            if ($db->fieldExists('deleted_at', 'carousel_slides')) {
+            if (\App\Services\Database\SchemaCapabilities::fieldExists($db, 'deleted_at', 'carousel_slides')) {
                 $update['deleted_at'] = $now;
             }
             $db->table('carousel_slides')->where('tenant_id', $tid)->where('id', $id)->update($update);
@@ -267,7 +268,7 @@ final class AdminCarouselController extends BaseController
 
             $now = gmdate('Y-m-d H:i:s');
             $update = ['is_active' => 0, 'updated_at' => $now];
-            if ($db->fieldExists('deleted_at', 'carousel_slides')) {
+            if (\App\Services\Database\SchemaCapabilities::fieldExists($db, 'deleted_at', 'carousel_slides')) {
                 $update['deleted_at'] = null;
             }
             $db->table('carousel_slides')->where('tenant_id', $tid)->where('id', $id)->update($update);

@@ -10,6 +10,7 @@ use App\Models\PersonModel;
 use App\Models\ReferralModel;
 use App\Models\StudentProfileModel;
 use App\Models\UserModel;
+use App\Services\Access\InternRecordGuard;
 use App\Services\Audit\AuditService;
 use App\Services\Crypto\EncryptionService;
 use App\Services\CurrentTenant;
@@ -143,55 +144,7 @@ final class GuidanceIntakeService
      */
     private function resolvePersonByMisId(string $misId, ?int $tenantId = null, ?string $requiredKind = null): array
     {
-        $cleanMisId = trim($misId);
-
-        // Reject empty or wildcard searches (%, *, ?)
-        if ($cleanMisId === '' || strpbrk($cleanMisId, '%*?') !== false) {
-            throw new InvalidArgumentException('Directory search or wildcard queries are not permitted. Provide an exact MIS ID.', 404);
-        }
-
-        $tid = $tenantId ?? CurrentTenant::id();
-
-        $builder = $this->personModel->scoped($tid)->where('mis_id', $cleanMisId);
-        if ($requiredKind !== null) {
-            $builder->where('kind', $requiredKind);
-        }
-        $person = $builder->first();
-
-        if ($person === null) {
-            $label = $requiredKind === 'student' ? 'Student' : 'Subject';
-            throw new InvalidArgumentException("{$label} not found for MIS ID '{$cleanMisId}'.", 404);
-        }
-
-        $result = [
-            'id' => (int) $person['id'],
-            'person_id' => (int) $person['id'],
-            'mis_id' => (string) $person['mis_id'],
-            'first_name' => (string) $person['first_name'],
-            'last_name' => (string) $person['last_name'],
-            'kind' => (string) $person['kind'],
-            'program' => null,
-            'course' => null,
-            'year_level' => null,
-            'section' => null,
-            'department' => null,
-        ];
-
-        if ($person['kind'] === 'student') {
-            $studentProfile = $this->studentProfileModel->scoped($tid)
-                ->where('person_id', (int) $person['id'])
-                ->first();
-
-            if ($studentProfile !== null) {
-                $result['program'] = $studentProfile['program'] ?? null;
-                $result['course'] = $studentProfile['program'] ?? null;
-                $result['year_level'] = isset($studentProfile['year_level']) ? (int) $studentProfile['year_level'] : null;
-                $result['section'] = $studentProfile['section'] ?? null;
-                $result['department'] = $studentProfile['department'] ?? null;
-            }
-        }
-
-        return $result;
+        return $this->actorResolver()->resolvePersonByMisId($misId, $tenantId, $requiredKind);
     }
 
     /**
@@ -217,57 +170,7 @@ final class GuidanceIntakeService
      */
     public function getConcernCatalog(): array
     {
-        return [
-            'version' => self::CATALOG_VERSION,
-            'form_code' => self::FORM_CODE,
-            'title' => 'Guidance General Referral Concern Catalog',
-            'checklist' => [
-                'family_concerns'            => 'Family concerns',
-                'poor_self_esteem'           => 'Poor Self-esteem',
-                'victim_of_bullying'         => 'Victim of bullying',
-                'victim_of_physical_abuse'   => 'Victim of physical abuse',
-                'victim_of_sexual_abuse'     => 'Victim of sexual abuse',
-                'anger_management_issues'    => 'Anger management issues',
-                'out_of_touch_with_reality'  => 'Student seemed out of touch with reality (e.g., having bizarre thoughts or perceptions)',
-                'excessive_fear'             => 'Excessive fear',
-                'excessive_anxiety'          => 'Excessive anxiety',
-                'persistent_sadness'         => 'Persistent sadness',
-                'self_harming_tendencies'    => 'Self-harming tendencies/behaviors',
-                'absenteeism'                => 'Absenteeism',
-                'tardiness'                  => 'Tardiness',
-                'inattentiveness'            => 'Inattentiveness',
-                'disruptive_behaviors'       => 'Disruptive behaviors inside the classroom',
-                'bullying'                   => 'Bullying',
-                'fighting'                   => 'Fighting',
-                'stealing'                   => 'Stealing',
-                'cheating'                   => 'Cheating',
-                'extreme_behavioral_changes' => 'Extreme behavioral changes',
-                'others'                     => 'Others (Please specify)',
-            ],
-            'items' => [
-                ['code' => 'family_concerns', 'label' => 'Family concerns', 'description' => 'Observed family or home-related difficulties affecting the student'],
-                ['code' => 'poor_self_esteem', 'label' => 'Poor Self-esteem', 'description' => 'Persistent self-doubt, low confidence, or negative self-regard'],
-                ['code' => 'victim_of_bullying', 'label' => 'Victim of bullying', 'description' => 'Student experiencing verbal, physical, social, or cyber bullying'],
-                ['code' => 'victim_of_physical_abuse', 'label' => 'Victim of physical abuse', 'description' => 'Suspected or reported physical mistreatment or harm'],
-                ['code' => 'victim_of_sexual_abuse', 'label' => 'Victim of sexual abuse', 'description' => 'Suspected or reported sexual abuse or exploitation'],
-                ['code' => 'anger_management_issues', 'label' => 'Anger management issues', 'description' => 'Frequent outbursts, difficulty regulating frustration or anger'],
-                ['code' => 'out_of_touch_with_reality', 'label' => 'Student seemed out of touch with reality (e.g., having bizarre thoughts or perceptions)', 'description' => 'Unusual beliefs, disorganized speech, or disorientation'],
-                ['code' => 'excessive_fear', 'label' => 'Excessive fear', 'description' => 'Intense or persistent fearfulness interfering with school functioning'],
-                ['code' => 'excessive_anxiety', 'label' => 'Excessive anxiety', 'description' => 'Marked nervousness, panic, or worry in class or school activities'],
-                ['code' => 'persistent_sadness', 'label' => 'Persistent sadness', 'description' => 'Ongoing tearfulness, low mood, or emotional withdrawal'],
-                ['code' => 'self_harming_tendencies', 'label' => 'Self-harming tendencies/behaviors', 'description' => 'Statements, indicators, or acts of self-injury or hopelessness'],
-                ['code' => 'absenteeism', 'label' => 'Absenteeism', 'description' => 'Repeated or unexcused absences from classes'],
-                ['code' => 'tardiness', 'label' => 'Tardiness', 'description' => 'Frequent late arrival to classes or school activities'],
-                ['code' => 'inattentiveness', 'label' => 'Inattentiveness', 'description' => 'Persistent difficulty sustaining attention or focus in class'],
-                ['code' => 'disruptive_behaviors', 'label' => 'Disruptive behaviors inside the classroom', 'description' => 'Behaviors that repeatedly interrupt teaching or classroom order'],
-                ['code' => 'bullying', 'label' => 'Bullying', 'description' => 'Intimidation, harassment, or aggression toward peers'],
-                ['code' => 'fighting', 'label' => 'Fighting', 'description' => 'Physical altercations or violent confrontations with others'],
-                ['code' => 'stealing', 'label' => 'Stealing', 'description' => 'Taking belongings or property belonging to others'],
-                ['code' => 'cheating', 'label' => 'Cheating', 'description' => 'Academic dishonesty on tests, outputs, or school requirements'],
-                ['code' => 'extreme_behavioral_changes', 'label' => 'Extreme behavioral changes', 'description' => 'Sudden or pronounced shifts in demeanor, habits, or conduct'],
-                ['code' => 'others', 'label' => 'Others (Please specify)', 'description' => 'Other observable reasons specified by the referring personnel'],
-            ],
-        ];
+        return GuidanceIntakePayloadCodec::concernCatalog();
     }
 
     /**
@@ -633,6 +536,8 @@ final class GuidanceIntakeService
             throw new InvalidArgumentException('Intake referral not found.', 404);
         }
 
+        $this->assertNotInternSelfPerson((int) ($referral['subject_person_id'] ?? 0), $actor);
+
         if ($referral['status'] !== 'submitted') {
             throw new RuntimeException("Only submitted referrals can be received. Current status: {$referral['status']}.", 409);
         }
@@ -676,6 +581,8 @@ final class GuidanceIntakeService
         if ($referral === null) {
             throw new InvalidArgumentException('Intake referral not found.', 404);
         }
+
+        $this->assertNotInternSelfPerson((int) ($referral['subject_person_id'] ?? 0), $actor);
 
         if (!in_array($priorityHint, self::PRIORITY_HINTS, true)) {
             throw new InvalidArgumentException("Invalid priority hint '{$priorityHint}'. Must be routine, urgent, or crisis.", 422);
@@ -723,6 +630,8 @@ final class GuidanceIntakeService
         if ($referral === null) {
             throw new InvalidArgumentException('Intake referral not found.', 404);
         }
+
+        $this->assertNotInternSelfPerson((int) ($referral['subject_person_id'] ?? 0), $actor);
 
         if (in_array($referral['status'], ['declined', 'closed', 'withdrawn'], true)) {
             throw new RuntimeException("Cannot accept closed, declined, or withdrawn referral. Current status: {$referral['status']}.", 409);
@@ -774,6 +683,8 @@ final class GuidanceIntakeService
             throw new InvalidArgumentException('Intake referral not found.', 404);
         }
 
+        $this->assertNotInternSelfPerson((int) ($referral['subject_person_id'] ?? 0), $actor);
+
         $cleanReason = trim($reason);
         if ($cleanReason === '') {
             throw new InvalidArgumentException('A decline reason is mandatory.', 422);
@@ -819,6 +730,8 @@ final class GuidanceIntakeService
         if ($referral === null) {
             throw new InvalidArgumentException('Intake referral not found.', 404);
         }
+
+        $this->assertNotInternSelfPerson((int) ($referral['subject_person_id'] ?? 0), $actor);
 
         if (in_array($referral['status'], ['declined', 'withdrawn', 'closed'], true)) {
             throw new RuntimeException("Cannot link closed or inactive referral. Current status: {$referral['status']}.", 409);
@@ -895,6 +808,8 @@ final class GuidanceIntakeService
             throw new InvalidArgumentException('Intake referral not found.', 404);
         }
 
+        $this->assertNotInternSelfPerson((int) ($referral['subject_person_id'] ?? 0), $actor);
+
         return $this->transaction(function () use ($referralId, $tenantId, $notes, $authority): array {
             $now = date('Y-m-d H:i:s');
             $update = [
@@ -931,7 +846,7 @@ final class GuidanceIntakeService
         $tenantId = (int) $authority['tenant_id'];
         $actorId = (int) ($authority['id'] ?? 0);
 
-        return $this->transaction(function () use ($referralId, $tenantId, $actorId, $authority): array {
+        return $this->transaction(function () use ($referralId, $tenantId, $actorId, $authority, $actor): array {
             $allowedStatuses = ['draft', 'submitted', 'received'];
             $table = $this->db->protectIdentifiers($this->db->prefixTable('guidance_intake_referrals'));
             $lockSql = $this->db->DBDriver === 'MySQLi' ? ' FOR UPDATE' : '';
@@ -942,6 +857,7 @@ final class GuidanceIntakeService
             if ($referral === null) {
                 throw new InvalidArgumentException('Intake referral not found.', 404);
             }
+            $this->assertNotInternSelfPerson((int) ($referral['subject_person_id'] ?? 0), $actor);
             if ((int) $referral['referrer_user_id'] !== $actorId) {
                 throw new DomainException('Only the original referrer can withdraw this referral.', 403);
             }
@@ -995,6 +911,8 @@ final class GuidanceIntakeService
             throw new InvalidArgumentException('Intake referral not found.', 404);
         }
 
+        $this->assertNotInternSelfPerson((int) ($referral['subject_person_id'] ?? 0), $actor);
+
         $facilityName = trim($facilityName);
         if ($facilityName === '') {
             throw new InvalidArgumentException('External facility name is required for handoff.', 422);
@@ -1037,18 +955,12 @@ final class GuidanceIntakeService
      */
     public function bridgeClinicReferral(int $clinicReferralId, ?array $actor = null): array
     {
-        $tenantId = (int) ($actor['tenant_id'] ?? CurrentTenant::id());
+        $resolvedActor = $actor !== null ? $this->resolveGuidanceActor($actor) : null;
+        $tenantId = (int) ($resolvedActor['tenant_id'] ?? ($actor['tenant_id'] ?? CurrentTenant::id()));
 
-        // Check if already bridged (idempotent)
-        $existing = $this->referralModel->scoped($tenantId)
-            ->where('clinic_referral_id', $clinicReferralId)
-            ->first();
-
-        if ($existing !== null) {
-            return $this->decryptPayload($existing);
-        }
-
-        // Query clinic referral strictly without modifying clinic table
+        // Resolve and validate the clinic referral and subject BEFORE the idempotent early return
+        // below. Previously an already-bridged referral returned its decrypted payload without
+        // checking intern self-access, target_module, or soft-deleted people rows.
         $clinicRef = $this->db->table('referrals')
             ->where('id', $clinicReferralId)
             ->where('tenant_id', $tenantId)
@@ -1057,6 +969,29 @@ final class GuidanceIntakeService
 
         if ($clinicRef === null) {
             throw new InvalidArgumentException('Clinic referral not found.', 404);
+        }
+
+        if (($clinicRef['target_module'] ?? '') !== 'guidance') {
+            throw new InvalidArgumentException('Clinic referral is not targeted to Guidance.', 422);
+        }
+
+        $subjectPersonId = (int) ($clinicRef['patient_person_id'] ?? 0);
+        $this->assertNotInternSelfPerson($subjectPersonId, $resolvedActor ?? $actor);
+
+        $subjectPerson = $subjectPersonId > 0
+            ? $this->personModel->scoped($tenantId)->find($subjectPersonId)
+            : null;
+        if ($subjectPerson === null) {
+            throw new InvalidArgumentException('Referred student record not found.', 404);
+        }
+
+        // Check if already bridged (idempotent)
+        $existing = $this->referralModel->scoped($tenantId)
+            ->where('clinic_referral_id', $clinicReferralId)
+            ->first();
+
+        if ($existing !== null) {
+            return $this->decryptPayload($existing);
         }
 
         // Issuer snapshot
@@ -1087,6 +1022,11 @@ final class GuidanceIntakeService
         $refNumber = 'GIR-CR' . str_pad((string) $clinicReferralId, 4, '0', STR_PAD_LEFT) . '-' . strtoupper(bin2hex(random_bytes(2)));
         $now = date('Y-m-d H:i:s');
 
+        $auditActor = $resolvedActor ?? [
+            'id' => (int) $clinicRef['issuer_user_id'],
+            'role' => 'clinic_provider',
+        ];
+
         return $this->transaction(function () use (
             $tenantId,
             $refNumber,
@@ -1098,7 +1038,8 @@ final class GuidanceIntakeService
             $priority,
             $encSelections,
             $encNarrative,
-            $now
+            $now,
+            $auditActor
         ): array {
             $data = [
                 'tenant_id' => $tenantId,
@@ -1134,9 +1075,9 @@ final class GuidanceIntakeService
             }
 
             $record = $this->referralModel->scoped($tenantId)->find((int) $id);
-            $this->audit('guidance.intake.clinic_bridged', (int) $id, [
-                'id' => (int) $clinicRef['issuer_user_id'],
-                'role' => 'clinic_provider',
+            $this->audit('guidance.intake.clinic_bridged', (int) $id, $auditActor, [
+                'clinic_referral_id' => $clinicReferralId,
+                'issuer_user_id' => (int) $clinicRef['issuer_user_id'],
             ]);
 
             return $this->decryptPayload($record);
@@ -1151,7 +1092,7 @@ final class GuidanceIntakeService
      * @param bool $decrypt Whether to decrypt payload fields
      * @return array<string, mixed>
      */
-    public function getReferral(int $referralId, ?int $tenantId = null, bool $decrypt = true): array
+    public function getReferral(int $referralId, ?int $tenantId = null, bool $decrypt = true, ?array $actor = null): array
     {
         $tid = $tenantId ?? CurrentTenant::id();
         $record = $this->referralModel->scoped($tid)->find($referralId);
@@ -1159,6 +1100,8 @@ final class GuidanceIntakeService
         if ($record === null) {
             throw new InvalidArgumentException('Intake referral not found.', 404);
         }
+
+        $this->assertNotInternSelfPerson((int) ($record['subject_person_id'] ?? 0), $actor);
 
         return $decrypt ? $this->decryptPayload($record) : $record;
     }
@@ -1189,79 +1132,7 @@ final class GuidanceIntakeService
      */
     public function decryptPayload(array $referral): array
     {
-        $decrypted = $referral;
-
-        // Decrypt selections
-        if (!empty($referral['selections_cipher'])
-            && !empty($referral['selections_nonce'])
-            && !empty($referral['selections_tag'])) {
-            try {
-                $rawSelections = $this->encryptionService->decrypt(
-                    $referral['selections_cipher'],
-                    $referral['selections_nonce'],
-                    $referral['selections_tag'],
-                    (int) ($referral['selections_key_version'] ?? 1)
-                );
-                $decrypted['selections'] = json_decode($rawSelections, true) ?? [];
-            } catch (Throwable) {
-                $decrypted['selections'] = [];
-            }
-        } else {
-            $decrypted['selections'] = [];
-        }
-
-        // Decrypt narrative
-        if (!empty($referral['narrative_cipher'])
-            && !empty($referral['narrative_nonce'])
-            && !empty($referral['narrative_tag'])) {
-            try {
-                $decrypted['narrative'] = $this->encryptionService->decrypt(
-                    $referral['narrative_cipher'],
-                    $referral['narrative_nonce'],
-                    $referral['narrative_tag'],
-                    (int) ($referral['narrative_key_version'] ?? 1)
-                );
-            } catch (Throwable) {
-                $decrypted['narrative'] = '';
-            }
-        } else {
-            $decrypted['narrative'] = '';
-        }
-
-        // Decrypt prior actions
-        if (!empty($referral['prior_actions_cipher'])
-            && !empty($referral['prior_actions_nonce'])
-            && !empty($referral['prior_actions_tag'])) {
-            try {
-                $decrypted['prior_actions'] = $this->encryptionService->decrypt(
-                    $referral['prior_actions_cipher'],
-                    $referral['prior_actions_nonce'],
-                    $referral['prior_actions_tag'],
-                    (int) ($referral['prior_actions_key_version'] ?? 1)
-                );
-            } catch (Throwable) {
-                $decrypted['prior_actions'] = null;
-            }
-        } else {
-            $decrypted['prior_actions'] = null;
-        }
-
-        unset(
-            $decrypted['selections_cipher'],
-            $decrypted['selections_nonce'],
-            $decrypted['selections_tag'],
-            $decrypted['selections_key_version'],
-            $decrypted['narrative_cipher'],
-            $decrypted['narrative_nonce'],
-            $decrypted['narrative_tag'],
-            $decrypted['narrative_key_version'],
-            $decrypted['prior_actions_cipher'],
-            $decrypted['prior_actions_nonce'],
-            $decrypted['prior_actions_tag'],
-            $decrypted['prior_actions_key_version']
-        );
-
-        return $decrypted;
+        return (new GuidanceIntakePayloadCodec($this->encryptionService))->decryptPayload($referral);
     }
 
     /**
@@ -1272,41 +1143,7 @@ final class GuidanceIntakeService
      */
     public function authorizeEmployeeReferrer(array $actor): array
     {
-        $tenantId = (int) ($actor['tenant_id'] ?? 0);
-        $actorId = (int) ($actor['id'] ?? 0);
-        if ($tenantId <= 0 || $actorId <= 0) {
-            throw new DomainException('An active employee account is required to create Guidance referrals.', 403);
-        }
-
-        $row = $this->db->table('users u')
-            ->select('u.id, u.tenant_id, u.person_id, u.username, u.email, u.role, p.first_name, p.last_name, ep.department, ep.position, ep.employment_status')
-            ->join('people p', 'p.id = u.person_id AND p.tenant_id = u.tenant_id AND p.deleted_at IS NULL')
-            ->join('employee_profiles ep', 'ep.person_id = p.id AND ep.tenant_id = p.tenant_id')
-            ->where('u.id', $actorId)
-            ->where('u.tenant_id', $tenantId)
-            ->where('u.status', 'active')
-            ->where('u.deleted_at', null)
-            ->where('p.kind', 'employee')
-            ->where('ep.employment_status', 'active')
-            ->get()
-            ->getRowArray();
-        if ($row === null) {
-            throw new DomainException('Guidance referrals are available only to employees.', 403);
-        }
-
-        $name = trim((string) ($row['first_name'] ?? '') . ' ' . (string) ($row['last_name'] ?? ''));
-        return [
-            'id' => (int) $row['id'],
-            'tenant_id' => (int) $row['tenant_id'],
-            'user_id' => (int) $row['id'],
-            'person_id' => (int) $row['person_id'],
-            'username' => (string) $row['username'],
-            'name' => $name !== '' ? $name : (string) $row['username'],
-            'designation' => (string) ($row['position'] ?: $row['role']),
-            'department' => (string) ($row['department'] ?: 'General'),
-            'contact' => $row['email'] ?? null,
-            'role' => (string) $row['role'],
-        ];
+        return $this->actorResolver()->authorizeEmployeeReferrer($actor);
     }
 
     /**
@@ -1314,93 +1151,38 @@ final class GuidanceIntakeService
      */
     private function resolveReferrerActor(?array $actor): array
     {
-        $tenantId = (int) ($actor['tenant_id'] ?? CurrentTenant::id());
-        $actorId = (int) ($actor['id'] ?? 0);
-
-        if ($actorId > 0) {
-            $user = $this->userModel->scoped($tenantId)->find($actorId);
-            if ($user !== null) {
-                $person = !empty($user['person_id'])
-                    ? $this->personModel->scoped($tenantId)->find((int) $user['person_id'])
-                    : null;
-
-                $name = $actor['referrer_name_snapshot']
-                    ?? ($person !== null ? trim($person['first_name'] . ' ' . $person['last_name']) : (string) $user['username']);
-
-                return [
-                    'id' => (int) $user['id'],
-                    'tenant_id' => $tenantId,
-                    'user_id' => (int) $user['id'],
-                    'person_id' => $person !== null ? (int) $person['id'] : null,
-                    'username' => (string) $user['username'],
-                    'name' => $name,
-                    'designation' => $actor['referrer_designation_snapshot'] ?? ($actor['designation'] ?? (string) $user['role']),
-                    'department' => $actor['referrer_department_snapshot'] ?? ($actor['department'] ?? 'General'),
-                    'contact' => $actor['referrer_contact_snapshot'] ?? ($user['email'] ?? null),
-                    'role' => (string) $user['role'],
-                ];
-            }
-        }
-
-        return [
-            'id' => $actorId > 0 ? $actorId : 1,
-            'tenant_id' => $tenantId,
-            'user_id' => $actorId > 0 ? $actorId : 1,
-            'person_id' => isset($actor['person_id']) ? (int) $actor['person_id'] : null,
-            'username' => (string) ($actor['username'] ?? 'referrer'),
-            'name' => (string) ($actor['referrer_name_snapshot'] ?? $actor['name'] ?? 'Referrer'),
-            'designation' => (string) ($actor['referrer_designation_snapshot'] ?? $actor['designation'] ?? 'Faculty/Staff'),
-            'department' => (string) ($actor['referrer_department_snapshot'] ?? $actor['department'] ?? 'Academic Department'),
-            'contact' => $actor['referrer_contact_snapshot'] ?? $actor['email'] ?? null,
-            'role' => (string) ($actor['role'] ?? 'faculty'),
-        ];
+        return $this->actorResolver()->resolveReferrerActor($actor);
     }
 
     /**
-     * Resolve Guidance staff identity and enforce permissions.
+     * Defense in depth behind WebAccessFilter: a student intern must never act on their own intake
+     * record. resolveGuidanceActor() preserves person_id so both resolved and caller-supplied
+     * actors carry the fields InternRecordGuard needs. When no actor is supplied (CLI/internal
+     * callers) the HTTP boundary guard remains the enforcing control.
      */
+    private function assertNotInternSelfPerson(?int $subjectPersonId, ?array $actor): void
+    {
+        InternRecordGuard::assertNotSelf(
+            $actor,
+            $subjectPersonId,
+            'Student interns cannot process their own intake record.'
+        );
+    }
+
     private function resolveGuidanceActor(?array $actor, ?string $permission = null): array
     {
-        if ($actor !== null && isset($actor['permissions'])) {
-            if ($permission !== null && !in_array($permission, $actor['permissions'], true)
-                && !in_array('guidance.cases.write', $actor['permissions'], true)
-                && !in_array('guidance.cases.manage', $actor['permissions'], true)) {
-                throw new DomainException("Guidance permission forbidden: {$permission}.", 403);
-            }
+        return $this->actorResolver()->resolveGuidanceActor($actor, $permission);
+    }
 
-            return [
-                'id' => (int) ($actor['id'] ?? 1),
-                'tenant_id' => (int) ($actor['tenant_id'] ?? CurrentTenant::id()),
-                'role' => (string) ($actor['role'] ?? 'counsellor'),
-                'permissions' => $actor['permissions'],
-            ];
-        }
-
-        try {
-            return $this->accessPolicy->resolve($actor, $permission);
-        } catch (DomainException $e) {
-            throw $e;
-        } catch (RuntimeException $e) {
-            if ($actor !== null && isset($actor['id'])) {
-                $tenantId = (int) ($actor['tenant_id'] ?? CurrentTenant::id());
-                try {
-                    return $this->accessPolicy->authorize([
-                        'id' => (int) $actor['id'],
-                        'tenant_id' => $tenantId,
-                    ], $permission);
-                } catch (DomainException $de) {
-                    throw $de;
-                }
-            }
-
-            $tenantId = (int) ($actor['tenant_id'] ?? CurrentTenant::id());
-            return [
-                'id' => (int) ($actor['id'] ?? 1),
-                'tenant_id' => $tenantId,
-                'role' => (string) ($actor['role'] ?? 'counsellor'),
-                'permissions' => ['guidance.intake.process', 'guidance.safety.triage', 'guidance.cases.write'],
-            ];
-        }
+    private function actorResolver(): GuidanceIntakeActorResolver
+    {
+        return new GuidanceIntakeActorResolver(
+            $this->db,
+            $this->personModel,
+            $this->studentProfileModel,
+            $this->userModel,
+            $this->accessPolicy
+        );
     }
 
     /**
@@ -1470,8 +1252,10 @@ final class GuidanceIntakeService
                 (int) ($actor['id'] ?? 0),
                 (string) ($actor['role'] ?? 'system')
             );
-        } catch (Throwable) {
-            // Non-critical audit logging failure
+        } catch (Throwable $e) {
+            // A failed audit write must never roll back a committed clinical transaction, but it must
+            // not be silent either: log the class and origin without the message or trace.
+            \App\Services\Logging\SafeExceptionLogger::log($e, 'guidance.audit.intake', [], 'warning');
         }
     }
 }

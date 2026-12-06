@@ -324,10 +324,12 @@ $shiftNow = \App\Services\Scheduling\SchedulingClock::now();
         || '"Nunito Sans", system-ui, sans-serif';
       var reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       var totalStatus = data.status.reduce(function(total, value) { return total + Number(value); }, 0);
-      var escapeHtml = function(value) {
-        return String(value == null ? '' : value)
-          .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-      };
+      var escapeHtml = typeof window.SynapseEscapeHtml === 'function'
+        ? window.SynapseEscapeHtml
+        : function(value) {
+            return String(value == null ? '' : value)
+              .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+          };
       var rawSeries = data.series.map(function(n) { return Number(n || 0); });
       var activityCategories = data.days.slice();
       var avgVal = rawSeries.length

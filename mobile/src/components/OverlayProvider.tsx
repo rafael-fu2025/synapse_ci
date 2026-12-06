@@ -119,7 +119,9 @@ export function OverlayProvider({ children }: { children: React.ReactNode }) {
 
 function OverlayHost({ entry, complete }: { entry: OverlayEntry; complete: OverlayQueue['complete'] }) {
   const latest = useRef(entry);
-  latest.current = entry;
+  useLayoutEffect(() => {
+    latest.current = entry;
+  });
   const { capture, requestRestore, onDismiss: dismissed } = useOverlayFocus(entry.visible, undefined, entry.abandoned);
   const finish = useCallback(() => {
     const request = complete(latest.current.id);
@@ -148,8 +150,8 @@ export function useOverlayHost(visible: boolean, onDismiss: (() => void) | undef
   const upsert = queue?.upsert;
   const abandon = queue?.abandon;
   const latest = useRef({ visible, onDismiss, render, options });
-  latest.current = { visible, onDismiss, render, options };
   useLayoutEffect(() => {
+    latest.current = { visible, onDismiss, render, options };
     upsert?.({ id, ...latest.current });
   });
   useLayoutEffect(() => () => { abandon?.(id); }, [abandon, id]);
@@ -183,7 +185,9 @@ export function useOverlayPresentation(visible: boolean, onDismiss?: () => void,
   const revision = useRef(0);
   const sequence = useRef(0);
   const latest = useRef({ visible, onDismiss });
-  latest.current = { visible, onDismiss };
+  useLayoutEffect(() => {
+    latest.current = { visible, onDismiss };
+  });
   const transition = useCallback((next: PresentationState) => {
     stateRef.current = next;
     setState(next);
@@ -254,7 +258,9 @@ export function useOverlayFocus(visible: boolean, onDismiss?: () => void, abando
   const alive = useRef(true);
   const frame = useRef<ReturnType<typeof requestAnimationFrame> | null>(null);
   const latest = useRef({ visible, onDismiss, abandoned });
-  latest.current = { visible, onDismiss, abandoned };
+  useLayoutEffect(() => {
+    latest.current = { visible, onDismiss, abandoned };
+  });
   const hasPending = queue?.hasPending;
   useLayoutEffect(() => {
     alive.current = true;

@@ -14,10 +14,26 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-MYSQL = Path('C:/Users/udtoh_lmtzs7k/xampp/mysql/bin/mysql.exe')
-if not MYSQL.is_file():
+
+
+def resolve_mysql_client() -> Path:
+    env_bin = os.environ.get('HUMUS_MYSQL_BIN') or os.environ.get('MYSQL_BIN')
+    if env_bin:
+        return Path(env_bin)
     found = shutil.which('mysql')
-    MYSQL = Path(found) if found else MYSQL
+    if found:
+        return Path(found)
+    for candidate in (
+        Path.home() / 'xampp/mysql/bin/mysql.exe',
+        Path('C:/xampp/mysql/bin/mysql.exe'),
+        Path('/usr/bin/mysql'),
+    ):
+        if candidate.is_file():
+            return candidate
+    return Path('mysql')
+
+
+MYSQL = resolve_mysql_client()
 
 
 def client(schema: str | None, query: str) -> subprocess.CompletedProcess:

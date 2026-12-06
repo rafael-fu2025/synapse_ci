@@ -274,7 +274,10 @@ final class GuidanceFormsController extends BaseController
                 $bundle['data'],
                 $bundle['attestation'] ?? [],
                 $actor,
-                ['layout' => $layout]
+                [
+                    'layout' => $layout,
+                    'form_revision_id' => (int) ($bundle['revision']['id'] ?? 0),
+                ]
             );
 
             return $this->response
@@ -378,19 +381,29 @@ final class GuidanceFormsController extends BaseController
                     ? (string) $row['def_revision']
                     : (!empty($row['inst_revision']) ? (string) $row['inst_revision'] : null),
             ];
-        } catch (Throwable) {
+        } catch (Throwable $e) {
+            \App\Services\Logging\SafeExceptionLogger::log($e, 'guidance.forms.verify_metadata', [], 'warning');
             return ['form_code' => null, 'revision' => null];
         }
     }
 
     private function failJson(Throwable $e)
     {
-        $code = $e->getCode();
-        $status = is_int($code) && $code >= 400 && $code <= 599 ? $code : 500;
-        return $this->response->setStatusCode($status)->setJSON([
-            'status' => 'error',
-            'message' => $e->getMessage(),
-        ]);
+        $status = \App\Services\Http\ProblemDetailsResponder::statusFor($e);
+        $detail = $status >= 500
+            ? 'Unable to process the guidance form request right now. Please try again.'
+            : $e->getMessage();
+        if ($status >= 500) {
+            \App\Services\Logging\SafeExceptionLogger::log($e, 'guidance.forms.request');
+        }
+
+        return \App\Services\Http\ProblemDetailsResponder::respond(
+            $this->response,
+            $status,
+            \App\Services\Http\ProblemDetailsResponder::codeFor($status),
+            \App\Services\Http\ProblemDetailsResponder::titleFor($status),
+            $detail
+        );
     }
 }
 

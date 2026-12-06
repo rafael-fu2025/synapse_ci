@@ -49,7 +49,14 @@ final class ReportExportController extends BaseController
     {
         $status = $e instanceof RuntimeException && in_array($e->getCode(), [401, 403, 422], true) ? $e->getCode() : 503;
         // Do not log exception messages/traces: drivers may embed query data or credentials.
-        return $this->response->setStatusCode($status)->setHeader('Cache-Control', 'private, no-store')
-            ->setJSON(['message' => $status === 503 ? 'Export unavailable. No download was produced.' : $e->getMessage()]);
+        $detail = $status === 503 ? 'Export unavailable. No download was produced.' : $e->getMessage();
+
+        return \App\Services\Http\ProblemDetailsResponder::respond(
+            $this->response,
+            $status,
+            \App\Services\Http\ProblemDetailsResponder::codeFor($status),
+            \App\Services\Http\ProblemDetailsResponder::titleFor($status),
+            $detail
+        );
     }
 }

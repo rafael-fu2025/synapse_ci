@@ -233,7 +233,7 @@ test('app layout declares the canonical login and loads auth before CSRF', () =>
 
 test('Chromium: real HTTP auth denials navigate to a canonical login document without POST replay', { timeout: 60000 }, async t => {
   // Loading Playwright inside this test keeps the VM suite dependency-free.
-  const { chromium } = require(path.join(root, 'writable/widget-test-tools/node_modules/playwright'));
+  const { chromium } = require('./resolve-playwright.cjs').loadPlaywright();
   let executablePath = chromium.executablePath();
   if (!fs.existsSync(executablePath)) {
     const cache = path.join(os.homedir(), 'AppData/Local/ms-playwright');

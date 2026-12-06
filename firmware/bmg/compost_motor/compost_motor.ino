@@ -14,6 +14,7 @@
 // Serial Monitor (115200): 'i' status, 'x' local stop (no serial start).
 // =====================================================================
 #include <Arduino.h>
+#include <esp_arduino_version.h>
 #include <Wire.h>
 #include <RTClib.h>
 #include <WiFi.h>
@@ -26,7 +27,16 @@
 #include <mbedtls/sha256.h>
 #include <time.h>
 #include <sys/time.h>
+#include "motor_policy.h"
 #include "device_config.h"  // Private generated header; never commit.
+
+#if ESP_ARDUINO_VERSION_MAJOR != 3 || ESP_ARDUINO_VERSION_MINOR != 3 || ESP_ARDUINO_VERSION_PATCH != 3
+#error "Use Espressif Arduino ESP32 core 3.3.3"
+#endif
+
+#if ARDUINOJSON_VERSION_MAJOR != 7 || ARDUINOJSON_VERSION_MINOR != 4 || ARDUINOJSON_VERSION_REVISION != 2
+#error "Install ArduinoJson 7.4.2"
+#endif
 
 namespace {
 constexpr const char *FIRMWARE_VERSION = "bmg-motor-1.0.0";
@@ -62,6 +72,7 @@ constexpr uint32_t RTC_CHECK_MS      = 30000UL;
 constexpr uint32_t RUN_RETRY_MS      = 15000UL;
 constexpr int32_t  RTC_DRIFT_S       = 5;
 constexpr uint8_t  MAX_PENDING_RUNS  = 8;
+constexpr size_t   MAX_CMD_BATCH     = 20;
 
 enum class MotorState : uint8_t { IDLE, COUNTDOWN, TURNING };
 enum class CmdKind : uint8_t { RUN_NOW, STOP };
@@ -112,6 +123,11 @@ struct AckJournal {
   uint32_t format;
   uint8_t  binding[32];
   uint64_t lastId;
+  uint8_t  pending;
+  uint8_t  pendingAccepted;
+  uint8_t  reserved[6];
+  uint64_t pendingId;
+  char     pendingMsg[96];
 };
 
 // Shared inter-core state
@@ -144,12 +160,15 @@ uint32_t   lastSlotTickMs = 0;
 uint32_t   lastRtcTickMs  = 0;
 
 // Core 0 state
+bool         configured = false;
 Preferences  prefs;
 AckJournal   journal = {};
 bool         journalReady = false;
 RunReportEvt pendingRuns[MAX_PENDING_RUNS] = {};
 bool         pendingRunUsed[MAX_PENDING_RUNS] = {};
 uint32_t     lastRunRetryMs = 0;
+uint8_t      g_httpFailureStreak = 0;
+uint32_t     g_lastHttpFailureMs = 0;
 
 // ---------------------------------------------------------------------
 // Motor helpers (Core 1 only)
@@ -174,10 +193,12 @@ void startMotor(uint8_t pwm) {
 // Clock helpers (UTC epoch + Asia/Manila formatting)
 // ---------------------------------------------------------------------
 void updateServerClock(const char *manilaTimestamp) {
+  // Never trust an unauthenticated cleartext HTTP server_time to seed system time or the DS3231.
+  if (!motor_policy::isHttpsOrigin(API_BASE_URL)) return;
   if (!manilaTimestamp || strlen(manilaTimestamp) != 19) return;
   int Y = 0, M = 0, D = 0, h = 0, m = 0, s = 0;
   if (sscanf(manilaTimestamp, "%d-%d-%d %d:%d:%d", &Y, &M, &D, &h, &m, &s) != 6) return;
-  if (Y < 2024 || M < 1 || M > 12 || D < 1 || D > 31) return;
+  if (!motor_policy::validDateTimeParts(Y, M, D, h, m, s)) return;
   DateTime dt(Y, M, D, h, m, s);
   uint32_t utc = dt.unixtime() - MANILA_OFFSET_S;
   if (utc < MIN_VALID_EPOCH) return;
@@ -224,14 +245,15 @@ void rtcTick() {
   if (!rtcFound) { g_rtcValid = false; return; }
   uint32_t sys = static_cast<uint32_t>(time(nullptr));
   bool sysOk = sys >= MIN_VALID_EPOCH;
+  bool trustedSys = g_ntpSynced || motor_policy::isHttpsOrigin(API_BASE_URL);
   bool lost = rtc.lostPower();
   uint32_t r = rtc.now().unixtime();
-  if (sysOk) {
+  if (sysOk && trustedSys) {
     int32_t drift = static_cast<int32_t>(r - sys);
     if (lost || drift > RTC_DRIFT_S || drift < -RTC_DRIFT_S) {
       rtc.adjust(DateTime(sys));
       Serial.printf("RTC: adjusted from %s (drift %ld s)\n",
-                    g_ntpSynced ? "NTP" : "server", static_cast<long>(drift));
+                    g_ntpSynced ? "NTP" : "HTTPS server", static_cast<long>(drift));
       lost = rtc.lostPower();
       r = rtc.now().unixtime();
     }
@@ -471,27 +493,47 @@ class BoundedBody : public Stream {
   void flush() override {}
 };
 
+bool configValid() {
+#ifdef BMG_ROOT_CA_PEM
+  const bool hasRootCa = strlen(BMG_ROOT_CA_PEM) > 0;
+#else
+  const bool hasRootCa = false;
+#endif
+#ifdef BMG_ALLOW_HTTP
+  const bool allowHttp = (BMG_ALLOW_HTTP == true);
+#else
+  const bool allowHttp = false;
+#endif
+  return motor_policy::validConfig(WIFI_SSID, DEVICE_TOKEN, API_BASE_URL, hasRootCa, allowHttp);
+}
+
+bool saveJournal() {
+  if (!journalReady) return false;
+  if (prefs.putBytes("ack", &journal, sizeof(journal)) == sizeof(journal)) return true;
+  journalReady = false;
+  Serial.println("NVS failure: command journal disabled");
+  return false;
+}
+
 bool loadJournal() {
   uint8_t binding[32];
   String identity = String(API_BASE_URL) + "\n" + DEVICE_TOKEN;
   if (mbedtls_sha256(reinterpret_cast<const unsigned char *>(identity.c_str()),
                      identity.length(), binding, 0) != 0) return false;
   if (!prefs.begin("bmgmotor", false)) return false;
-  if (prefs.getBytesLength("ack") == sizeof(journal)
+  const size_t length = prefs.getBytesLength("ack");
+  if (length == sizeof(journal)
       && prefs.getBytes("ack", &journal, sizeof(journal)) == sizeof(journal)
-      && journal.format == 1
+      && journal.format == 2
+      && journal.pending <= 1
+      && journal.pendingAccepted <= 1
       && memcmp(binding, journal.binding, sizeof(binding)) == 0) {
     return true;
   }
   journal = {};
-  journal.format = 1;
+  journal.format = 2;
   memcpy(journal.binding, binding, sizeof(binding));
   return prefs.putBytes("ack", &journal, sizeof(journal)) == sizeof(journal);
-}
-
-void saveJournal() {
-  if (!journalReady) return;
-  prefs.putBytes("ack", &journal, sizeof(journal));
 }
 
 bool apiRequest(const char *path, const String *payload, JsonDocument &doc, int *outStatus = nullptr) {
@@ -530,40 +572,71 @@ bool apiRequest(const char *path, const String *payload, JsonDocument &doc, int 
     if (ok) ok = !deserializeJson(doc, body.text, DeserializationOption::NestingLimit(12)) && doc.is<JsonObject>();
   }
   http.end();
-  if (ok && doc["server_time"].is<const char *>()) {
-    updateServerClock(doc["server_time"].as<const char *>());
-  }
-  if (!ok) {
-    Serial.printf("API %s HTTP %d failed\n", path, status);
+  if (ok) {
+    g_httpFailureStreak = 0;
+    if (doc["server_time"].is<const char *>()) {
+      updateServerClock(doc["server_time"].as<const char *>());
+    }
+  } else {
+    if (g_httpFailureStreak < 16) ++g_httpFailureStreak;
+    g_lastHttpFailureMs = millis();
+    Serial.printf("API %s HTTP %d failed (streak %u)\n", path, status, g_httpFailureStreak);
   }
   return ok;
 }
 
-uint64_t parseU64(JsonVariantConst v) {
-  if (v.is<const char *>()) {
-    const char *s = v.as<const char *>();
-    if (!s || !*s) return 0;
-    char *end = nullptr;
-    unsigned long long val = strtoull(s, &end, 10);
-    return (end && *end == '\0') ? static_cast<uint64_t>(val) : 0;
+uint64_t parseCommandId(JsonVariantConst v) {
+  if (v.is<const char *>()) return motor_policy::decimalId(v.as<const char *>());
+  if (!v.is<uint64_t>()) return 0;
+  const uint64_t id = v.as<uint64_t>();
+  return id <= static_cast<uint64_t>(INT64_MAX) ? id : 0;
+}
+
+uint32_t parseBoundedU32(JsonVariantConst v, uint32_t maxAllowed) {
+  if (v.is<const char *>()) return motor_policy::boundedDecimal(v.as<const char *>(), maxAllowed);
+  if (v.is<uint64_t>()) {
+    const uint64_t n = v.as<uint64_t>();
+    return n <= static_cast<uint64_t>(maxAllowed) ? static_cast<uint32_t>(n) : 0;
   }
-  if (v.is<uint64_t>()) return v.as<uint64_t>();
   return 0;
 }
 
-void sendAck(const CmdAckEvt &ev) {
+bool acknowledgePending() {
+  if (!journalReady || !journal.pending) return true;
   JsonDocument body, resp;
-  body["command_id"] = ev.id;
-  body["status"] = ev.accepted ? "completed" : "rejected";
-  body["message"] = ev.message;
+  body["command_id"] = journal.pendingId;
+  body["status"] = journal.pendingAccepted ? "completed" : "rejected";
+  body["message"] = journal.pendingMsg;
   String payload;
   serializeJson(body, payload);
   int status = 0;
-  if (apiRequest("/commands/ack", &payload, resp, &status)) {
-    Serial.printf("ACK #%llu (%s) accepted\n",
-                  static_cast<unsigned long long>(ev.id),
-                  ev.accepted ? "completed" : "rejected");
+  if (!apiRequest("/commands/ack", &payload, resp, &status)) {
+    if (status != 404 && status != 409) return false;
+    journal.pending = 0;
+    Serial.printf("ACK #%llu retired by server (HTTP %d)\n",
+                  static_cast<unsigned long long>(journal.pendingId), status);
+    saveJournal();
+    return false;
   }
+  if (strcmp(resp["status"] | "", "acknowledged") != 0
+      || parseCommandId(resp["command_id"]) != journal.pendingId) {
+    return false;
+  }
+  Serial.printf("ACK #%llu (%s) acknowledged\n",
+                static_cast<unsigned long long>(journal.pendingId),
+                journal.pendingAccepted ? "completed" : "rejected");
+  journal.pending = 0;
+  return saveJournal();
+}
+
+void queuePendingAck(const CmdAckEvt &ev) {
+  if (!journalReady || ev.id == 0) return;
+  journal.pending = 1;
+  journal.pendingId = ev.id;
+  journal.pendingAccepted = ev.accepted ? 1 : 0;
+  snprintf(journal.pendingMsg, sizeof(journal.pendingMsg), "%s", ev.message);
+  saveJournal();
+  acknowledgePending();
 }
 
 bool sendRunReport(const RunReportEvt &ev) {
@@ -606,13 +679,15 @@ bool pollSchedule() {
   JsonDocument resp;
   if (!apiRequest("/schedule", nullptr, resp)) return false;
   if (!resp["version"].is<uint32_t>() || !resp["enabled"].is<bool>()) return false;
+  const uint32_t version = resp["version"].as<uint32_t>();
+  if (version > 2147483647UL) return false;
 
   ScheduleCfg next = {};
-  next.version = resp["version"].as<uint32_t>();
+  next.version = version;
   next.enabled = resp["enabled"].as<bool>();
-  uint32_t rots = static_cast<uint32_t>(parseU64(resp["rotations"]));
+  uint32_t rots = parseBoundedU32(resp["rotations"], 100);
   next.rotations = (rots >= 1 && rots <= 100) ? static_cast<uint16_t>(rots) : DEFAULT_ROTATIONS;
-  uint32_t pwm = static_cast<uint32_t>(parseU64(resp["pwm"]));
+  uint32_t pwm = parseBoundedU32(resp["pwm"], 255);
   next.pwm = (pwm >= 1 && pwm <= 255) ? static_cast<uint8_t>(pwm) : DEFAULT_PWM;
 
   if (resp["times"].is<JsonArray>()) {
@@ -651,36 +726,56 @@ void pollHeartbeat(bool &needScheduleNow) {
 }
 
 void pollCommands() {
+  if (!journalReady || !acknowledgePending()) return;
   JsonDocument resp;
   if (!apiRequest("/commands", nullptr, resp) || !resp["commands"].is<JsonArray>()) return;
-  for (JsonVariant entry : resp["commands"].as<JsonArray>()) {
-    if (!entry.is<JsonObject>() || !entry["command"].is<const char *>()) continue;
-    uint64_t id = parseU64(entry["command_id"]);
-    if (id == 0 || id <= journal.lastId) continue;
+  JsonArray commands = resp["commands"].as<JsonArray>();
+  if (commands.size() > MAX_CMD_BATCH) return;
+
+  // Pre-validate the entire ordered batch before queueing or advancing the durable high-water mark.
+  uint64_t previous = 0;
+  for (JsonVariant entry : commands) {
+    if (!entry.is<JsonObject>() || !entry["command"].is<const char *>()) return;
+    const uint64_t id = parseCommandId(entry["command_id"]);
+    if (id == 0 || id > static_cast<uint64_t>(INT64_MAX) || id <= previous) return;
+    previous = id;
+  }
+
+  for (JsonVariant entry : commands) {
+    const uint64_t id = parseCommandId(entry["command_id"]);
+    if (id <= journal.lastId) continue;
 
     const char *name = entry["command"].as<const char *>();
-    journal.lastId = id;
-    saveJournal();
-
     CoreCmd cmd = {};
     cmd.id = id;
     if (strcmp(name, "stop") == 0) {
       cmd.kind = CmdKind::STOP;
     } else if (strcmp(name, "run_now") == 0) {
       cmd.kind = CmdKind::RUN_NOW;
-      cmd.rotations = static_cast<uint16_t>(parseU64(entry["rotations"]));
-      uint32_t p = static_cast<uint32_t>(parseU64(entry["pwm"]));
+      cmd.rotations = static_cast<uint16_t>(parseBoundedU32(entry["rotations"], 100));
+      uint32_t p = parseBoundedU32(entry["pwm"], 255);
       cmd.pwm = (p >= 1 && p <= 255) ? static_cast<uint8_t>(p) : 0;
     } else {
+      journal.lastId = id;
+      saveJournal();
       CmdAckEvt rej = {};
       rej.id = id;
       rej.accepted = false;
       snprintf(rej.message, sizeof(rej.message), "Unsupported command");
-      sendAck(rej);
+      queuePendingAck(rej);
       continue;
     }
+
+    // Queue BEFORE advancing journal.lastId, and verify xQueueSend succeeded so a full queue
+    // never drops a stop/run command by recording it as already processed.
+    if (xQueueSend(g_cmdQueue, &cmd, pdMS_TO_TICKS(50)) != pdTRUE) {
+      Serial.printf("COMMAND #%llu deferred: queue full\n", static_cast<unsigned long long>(id));
+      break;
+    }
+
+    journal.lastId = id;
+    saveJournal();
     Serial.printf("COMMAND #%llu received: %s\n", static_cast<unsigned long long>(id), name);
-    xQueueSend(g_cmdQueue, &cmd, pdMS_TO_TICKS(50));
   }
 }
 
@@ -694,6 +789,11 @@ void networkTask(void *) {
   bool needScheduleNow = false;
 
   for (;;) {
+    if (!configured) {
+      vTaskDelay(pdMS_TO_TICKS(500));
+      continue;
+    }
+
     uint32_t now = millis();
 
     // Wi-Fi state machine
@@ -732,11 +832,18 @@ void networkTask(void *) {
         g_ntpSynced = true;
       }
 
-      // Drain ACKs from Core 1 immediately
+      // Gate HTTPS boot/polling on SNTP epoch sync so mbedTLS certificate date checks do not fail at 1970.
+      if (motor_policy::isHttpsOrigin(API_BASE_URL) && static_cast<uint32_t>(time(nullptr)) < MIN_VALID_EPOCH) {
+        vTaskDelay(pdMS_TO_TICKS(250));
+        continue;
+      }
+
+      // Drain ACKs from Core 1 through the durable NVS journal so Wi-Fi drops never lose an ACK.
       CmdAckEvt ack;
       while (xQueueReceive(g_ackQueue, &ack, 0) == pdTRUE) {
-        sendAck(ack);
+        queuePendingAck(ack);
       }
+      acknowledgePending();
 
       // Drain completed run reports from Core 1
       RunReportEvt rep;
@@ -752,6 +859,13 @@ void networkTask(void *) {
             pendingRunUsed[i] = false;
           }
         }
+      }
+
+      // Exponential failure backoff while idle; while motor is turning, keep stop polling responsive.
+      const uint32_t backoffMs = motor_policy::failureBackoffMs(g_httpFailureStreak);
+      if (!g_isRunning && backoffMs > 0 && !motor_policy::elapsed(now, g_lastHttpFailureMs, backoffMs)) {
+        vTaskDelay(pdMS_TO_TICKS(100));
+        continue;
       }
 
       // Initial schedule + heartbeat right after connecting
@@ -812,19 +926,30 @@ void setup() {
   Serial.println(rtcFound ? "RTC: DS3231 detected" : "RTC: not detected (using NTP/server clock)");
   rtcTick();
 
+  WiFi.persistent(false);
+  WiFi.setAutoReconnect(false);
+  WiFi.mode(WIFI_STA);
+
+  configured = configValid();
+  if (!configured) {
+    Serial.println("CONFIG/TLS policy rejected; networking disabled");
+  }
+
   g_schedMx  = xSemaphoreCreateMutex();
   g_clockMx  = xSemaphoreCreateMutex();
   g_cmdQueue = xQueueCreate(8, sizeof(CoreCmd));
   g_ackQueue = xQueueCreate(8, sizeof(CmdAckEvt));
   g_runQueue = xQueueCreate(8, sizeof(RunReportEvt));
 
-  journalReady = loadJournal();
+  journalReady = configured ? loadJournal() : false;
   Serial.println(journalReady ? "NVS: command journal ready" : "NVS: journal unavailable");
   Serial.printf("MOTOR: IN1=%u IN2=%u EN=%u | 5s countdown | default PWM=%u\n",
                 MOTOR_IN1, MOTOR_IN2, MOTOR_ENABLE, DEFAULT_PWM);
   Serial.println("SERIAL: 'i' status, 'x' local stop");
 
-  xTaskCreatePinnedToCore(networkTask, "bmg_net", 12288, nullptr, 1, nullptr, 0);
+  if (configured) {
+    xTaskCreatePinnedToCore(networkTask, "bmg_net", 12288, nullptr, 1, nullptr, 0);
+  }
 }
 
 void loop() {

@@ -7,9 +7,11 @@ namespace App\Services\Guidance;
 use App\Models\GuidanceEvaluationTokenModel;
 use App\Models\GuidanceServiceEvaluationModel;
 use App\Services\Api\ApiContext;
+use App\Services\Audit\AuditService;
 use App\Services\AuthenticatedUser;
 use App\Services\Crypto\EncryptionService;
 use App\Services\CurrentTenant;
+use App\Services\Logging\SafeExceptionLogger;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
 use DomainException;
@@ -148,8 +150,70 @@ class GuidanceServiceEvaluationService
     /**
      * Compute deterministic eligibility HMAC over tenant, personId, episodeId/sessionId, and evaluationType.
      * Prevents duplicate token issuance without storing raw person_id in evaluation records.
+     *
+     * SEC-05: Derives a domain-separated 32-byte key via HKDF-SHA256 instead of reusing the raw AES master
+     * key or falling back to a hardcoded literal string. Fails closed (503) if no key material is present.
      */
     public function computeEligibilityHmac(
+        int $tenantId,
+        int $personId,
+        string $evaluationType,
+        ?int $episodeId = null,
+        ?int $sessionId = null,
+        ?int $appointmentId = null,
+        ?int $queueEntryId = null
+    ): string {
+        $payload = $this->buildEligibilityHmacPayload(
+            $tenantId,
+            $personId,
+            $evaluationType,
+            $episodeId,
+            $sessionId,
+            $appointmentId,
+            $queueEntryId
+        );
+
+        return hash_hmac('sha256', $payload, $this->eligibilityHmacKey());
+    }
+
+    /**
+     * Verify a stored eligibility HMAC against the HKDF-derived key first, with a 14-day transition
+     * fallback to the legacy raw-master HMAC (never a hardcoded literal).
+     */
+    public function verifyEligibilityHmac(
+        string $storedHmac,
+        int $tenantId,
+        int $personId,
+        string $evaluationType,
+        ?int $episodeId = null,
+        ?int $sessionId = null,
+        ?int $appointmentId = null,
+        ?int $queueEntryId = null
+    ): bool {
+        if ($storedHmac === '') {
+            return false;
+        }
+
+        $payload = $this->buildEligibilityHmacPayload(
+            $tenantId,
+            $personId,
+            $evaluationType,
+            $episodeId,
+            $sessionId,
+            $appointmentId,
+            $queueEntryId
+        );
+
+        $expectedHkdf = hash_hmac('sha256', $payload, $this->eligibilityHmacKey());
+        if (hash_equals($expectedHkdf, $storedHmac)) {
+            return true;
+        }
+
+        $expectedLegacy = hash_hmac('sha256', $payload, $this->eligibilityMasterSecret());
+        return hash_equals($expectedLegacy, $storedHmac);
+    }
+
+    private function buildEligibilityHmacPayload(
         int $tenantId,
         int $personId,
         string $evaluationType,
@@ -176,9 +240,24 @@ class GuidanceServiceEvaluationService
             $payload .= sprintf('|queue=%d', $queueEntryId);
         }
 
-        $secret = (string) (env('COUNSELLING_KEY') ?: env('encryption.key') ?: 'humus-guidance-eval-hmac-key-v1');
+        return $payload;
+    }
 
-        return hash_hmac('sha256', $payload, $secret);
+    private function eligibilityMasterSecret(): string
+    {
+        foreach (['GUIDANCE_EVAL_HMAC_KEY', 'COUNSELLING_KEY', 'encryption.key'] as $var) {
+            $raw = env($var);
+            if (is_string($raw) && trim($raw) !== '') {
+                return $raw;
+            }
+        }
+
+        throw new RuntimeException('Evaluation eligibility HMAC key is not configured.', 503);
+    }
+
+    private function eligibilityHmacKey(): string
+    {
+        return hash_hkdf('sha256', $this->eligibilityMasterSecret(), 32, 'humus:guidance:eval-eligibility:v1');
     }
 
     /**
@@ -217,9 +296,12 @@ class GuidanceServiceEvaluationService
         $appointmentId = !empty($context['appointment_id']) ? (int) $context['appointment_id'] : null;
         $queueEntryId = !empty($context['queue_entry_id']) ? (int) $context['queue_entry_id'] : null;
 
-        $eligibilityHmac = $this->computeEligibilityHmac($tid, $personId, $canonicalType, $episodeId, $sessionId, $appointmentId, $queueEntryId);
+        $payload = $this->buildEligibilityHmacPayload($tid, $personId, $canonicalType, $episodeId, $sessionId, $appointmentId, $queueEntryId);
+        $eligibilityHmac = hash_hmac('sha256', $payload, $this->eligibilityHmacKey());
+        $legacyHmac = hash_hmac('sha256', $payload, $this->eligibilityMasterSecret());
 
-        $existing = $this->tokenModel->findByEligibilityHmac($eligibilityHmac, $tid);
+        $existing = $this->tokenModel->findByEligibilityHmac($eligibilityHmac, $tid)
+            ?? $this->tokenModel->findByEligibilityHmac($legacyHmac, $tid);
         if ($existing !== null) {
             throw new DomainException(
                 'An evaluation token has already been issued for this student and service context.',
@@ -247,16 +329,22 @@ class GuidanceServiceEvaluationService
             'redeemed_at'      => null,
             'expires_at'       => $expiresAt,
         ];
-        if ($this->db->fieldExists('appointment_id', 'guidance_evaluation_tokens')) {
+        if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'appointment_id', 'guidance_evaluation_tokens')) {
             $insertData['appointment_id'] = $appointmentId;
         }
-        if ($this->db->fieldExists('person_id', 'guidance_evaluation_tokens')) {
+        if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'person_id', 'guidance_evaluation_tokens')) {
             $insertData['person_id'] = $personId;
         }
-        if ($this->db->fieldExists('encrypted_token', 'guidance_evaluation_tokens')) {
+        if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'encrypted_token', 'guidance_evaluation_tokens')) {
             try {
                 $insertData['encrypted_token'] = $this->encryptComment($rawToken);
-            } catch (Throwable) {
+            } catch (Throwable $error) {
+                // Degrading to a null ciphertext stores the raw token in plaintext, so this is a
+                // security-relevant fallback and must be loud (CWE-390).
+                \App\Services\Logging\SafeExceptionLogger::log($error, 'guidance.service_evaluation.token.encrypt', [
+                    'appointment_id' => $appointmentId,
+                    'person_id'      => $personId,
+                ]);
                 $insertData['encrypted_token'] = null;
             }
         }
@@ -267,6 +355,20 @@ class GuidanceServiceEvaluationService
         }
 
         $tokenId = (int) $id;
+
+        $issuerActor = $actor ?? (isset($context['actor']) && is_array($context['actor']) ? $context['actor'] : null);
+        $this->auditEvaluationEvent(
+            'guidance.evaluation.token_issued',
+            'guidance_evaluation_tokens',
+            $tokenId,
+            [
+                'evaluation_type'  => $canonicalType,
+                'form_code'        => $formCode,
+                'provider_user_id' => $providerUserId,
+            ],
+            isset($issuerActor['id']) ? (int) $issuerActor['id'] : $providerUserId,
+            isset($issuerActor['role']) ? (string) $issuerActor['role'] : 'system'
+        );
 
         return [
             'id'               => $tokenId,
@@ -313,7 +415,7 @@ class GuidanceServiceEvaluationService
 
         $effectiveActor = $actor ?? (isset($payload['actor']) && is_array($payload['actor']) ? $payload['actor'] : $this->defaultActor);
         if ($effectiveActor !== null) {
-            $this->authorizeActor($effectiveActor, 'guidance.evaluations.submit', $tid);
+            $effectiveActor = $this->authorizeActor($effectiveActor, 'guidance.evaluations.submit', $tid);
         }
 
         $cleanToken = trim($rawToken);
@@ -338,11 +440,32 @@ class GuidanceServiceEvaluationService
 
         if (!empty($tokenRow['expires_at']) && strtotime((string) $tokenRow['expires_at']) < time()) {
             $expireUpdate = ['status' => 'expired'];
-            if ($this->db->fieldExists('encrypted_token', 'guidance_evaluation_tokens')) {
+            if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'encrypted_token', 'guidance_evaluation_tokens')) {
                 $expireUpdate['encrypted_token'] = null;
             }
             $this->tokenModel->update((int) $tokenRow['id'], $expireUpdate);
             throw new DomainException('Evaluation token has expired.', 409);
+        }
+
+        // Subject and provider binding. A provider must never evaluate themselves, and the redeeming
+        // account must be the student the token was issued to. Neither was checked before, so a
+        // counsellor holding guidance.evaluations.submit could mint a token naming themselves as the
+        // provider, redeem it, inflate their own aggregate, and pad the cohort past MIN_COHORT_SIZE to
+        // algebraically de-anonymise a real student's response.
+        // (Requiring a non-null actor here is tracked separately as a Phase 1 fail-closed item; both HTTP
+        // callers already pass one.)
+        if (is_array($effectiveActor)) {
+            if ((int) ($effectiveActor['id'] ?? 0) === (int) $tokenRow['provider_user_id']) {
+                throw new DomainException('Providers cannot submit evaluations for themselves.', 403);
+            }
+
+            $tokenPersonId = isset($tokenRow['person_id']) ? (int) $tokenRow['person_id'] : 0;
+            if ($tokenPersonId > 0) {
+                $actorPersonId = (int) ($effectiveActor['person_id'] ?? 0);
+                if ($actorPersonId <= 0 || $actorPersonId !== $tokenPersonId) {
+                    throw new DomainException('This evaluation token was issued to a different student.', 403);
+                }
+            }
         }
 
         $evaluationType = (string) $tokenRow['evaluation_type'];
@@ -368,58 +491,130 @@ class GuidanceServiceEvaluationService
             ? substr(trim($payload['academic_year']), 0, 32)
             : null;
 
-        // Mark token as redeemed and wipe encrypted token delivery payload
-        $redeemUpdate = [
-            'status'      => 'redeemed',
-            'redeemed_at' => date('Y-m-d H:i:s'),
-        ];
-        if ($this->db->fieldExists('encrypted_token', 'guidance_evaluation_tokens')) {
-            $redeemUpdate['encrypted_token'] = null;
-        }
-        $this->tokenModel->update((int) $tokenRow['id'], $redeemUpdate);
-
-        // Insert unlinkable pseudonymous evaluation row (NO person_id, NO session_id, NO episode_id, NO token_id)
-        $evalInsert = [
-            'tenant_id'                 => $tid,
-            'evaluation_type'           => $evaluationType,
-            'form_code'                 => $formCode,
-            'provider_user_id'          => $providerUserId,
-            'academic_term'             => $academicTerm,
-            'academic_year'             => $academicYear,
-            'visit_type'                => $validated['visit_type'],
-            'ratings_json'              => json_encode($validated['ratings'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
-            'boolean_response'          => $validated['boolean_response'],
-            'comments_cipher'           => $commentsCipher,
-            'comment_moderation_status' => 'pending_review',
-            'moderated_by_user_id'      => null,
-            'moderated_at'              => null,
-            'submitted_date'            => $submittedDate,
-        ];
-
-        $evalId = $this->evaluationModel->insert($evalInsert);
-        if ($evalId === false) {
-            throw new RuntimeException('Failed to store service evaluation.', 500);
-        }
-
-        $evalId = (int) $evalId;
-        if ($this->db->tableExists('guidance_service_evaluation_ratings')) {
-            $ratingRows = [];
-            foreach ($validated['ratings'] as $dim => $score) {
-                $ratingRows[] = [
-                    'tenant_id'      => $tid,
-                    'evaluation_id'  => $evalId,
-                    'dimension_code' => (string) $dim,
-                    'score'          => (int) $score,
-                ];
+        // Redeem atomically. The previous read-then-update ran outside any transaction and never checked
+        // affected rows, so two concurrent requests could both pass the status checks above and each insert
+        // an evaluation row for a single-use token. The conditional UPDATE below is the real guard: only one
+        // caller can move the row from 'issued' to 'redeemed'. The insert shares the transaction so a failed
+        // evaluation write cannot leave the token burned.
+        $ownsTransaction = false;
+        if ($this->db->transDepth === 0) {
+            if (!$this->db->transStatus() || !$this->db->transBegin()) {
+                throw new RuntimeException('Unable to start service evaluation transaction.', 503);
             }
-            if ($ratingRows !== []) {
-                $this->db->table('guidance_service_evaluation_ratings')->insertBatch($ratingRows);
-            }
+            $ownsTransaction = true;
         }
+
+        try {
+            $redeemUpdate = [
+                'status' => 'redeemed',
+                // PRV-01: a second-precision redemption timestamp is a quasi-identifier that joins this row
+                // back to guidance_service_evaluations.created_at. Date-only removes that correlation.
+                'redeemed_at' => date('Y-m-d') . ' 00:00:00',
+                // PRV-01: purge every column linking a redeemed token to a student or clinical visit.
+                // Appointment completion badges are stamped onto `appointments.evaluation_completed`.
+                'episode_id' => null,
+                'session_id' => null,
+            ];
+            if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'person_id', 'guidance_evaluation_tokens')) {
+                $redeemUpdate['person_id'] = null;
+            }
+            if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'encrypted_token', 'guidance_evaluation_tokens')) {
+                $redeemUpdate['encrypted_token'] = null;
+            }
+
+            $claimed = $this->db->table('guidance_evaluation_tokens')
+                ->where('id', (int) $tokenRow['id'])
+                ->where('tenant_id', $tid)
+                ->where('status', 'issued')
+                ->update($redeemUpdate);
+
+            if (! $claimed || $this->db->affectedRows() !== 1) {
+                throw new DomainException('Evaluation token has already been redeemed and cannot be reused.', 409);
+            }
+
+            $appointmentId = ! empty($tokenRow['appointment_id']) ? (int) $tokenRow['appointment_id'] : 0;
+            if ($appointmentId > 0 && \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'evaluation_completed', 'appointments')) {
+                $this->db->table('appointments')
+                    ->where('tenant_id', $tid)
+                    ->where('id', $appointmentId)
+                    ->update(['evaluation_completed' => 1]);
+            }
+
+            // Insert unlinkable pseudonymous evaluation row (NO person_id, NO session_id, NO episode_id, NO token_id)
+            $evalInsert = [
+                'tenant_id'                 => $tid,
+                'evaluation_type'           => $evaluationType,
+                'form_code'                 => $formCode,
+                'provider_user_id'          => $providerUserId,
+                'academic_term'             => $academicTerm,
+                'academic_year'             => $academicYear,
+                'visit_type'                => $validated['visit_type'],
+                'ratings_json'              => json_encode($validated['ratings'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
+                'boolean_response'          => $validated['boolean_response'],
+                'comments_cipher'           => $commentsCipher,
+                'comment_moderation_status' => 'pending_review',
+                'moderated_by_user_id'      => null,
+                'moderated_at'              => null,
+                'submitted_date'            => $submittedDate,
+            ];
+
+            $evalId = $this->evaluationModel->insert($evalInsert);
+            if ($evalId === false) {
+                throw new RuntimeException('Failed to store service evaluation.', 500);
+            }
+
+            $evalId = (int) $evalId;
+            if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_service_evaluation_ratings')) {
+                $ratingRows = [];
+                foreach ($validated['ratings'] as $dim => $score) {
+                    $ratingRows[] = [
+                        'tenant_id'      => $tid,
+                        'evaluation_id'  => $evalId,
+                        'dimension_code' => (string) $dim,
+                        'score'          => (int) $score,
+                    ];
+                }
+                if ($ratingRows !== []) {
+                    $this->db->table('guidance_service_evaluation_ratings')->insertBatch($ratingRows);
+                }
+            }
+
+            if (!$this->db->transStatus() || ($ownsTransaction && !$this->db->transCommit())) {
+                throw new RuntimeException('Unable to commit service evaluation transaction.', 503);
+            }
+        } catch (Throwable $e) {
+            if ($ownsTransaction) {
+                try {
+                    $this->db->transRollback();
+                } finally {
+                    $this->db->resetTransStatus();
+                }
+            }
+            throw $e;
+        }
+
         $record = $this->evaluationModel->scoped($tid)->find($evalId) ?? $evalInsert;
         $record['id'] = $evalId;
         $record['evaluation_id'] = $evalId;
         $record['ratings'] = $validated['ratings'];
+
+        // Strictly pseudonymous audit record: never record the student's user id, person id,
+        // token id, IP address, or qualitative comment text so the audit ledger cannot be used
+        // to de-anonymize a respondent.
+        $this->auditEvaluationEvent(
+            'guidance.evaluation.submitted',
+            'guidance_service_evaluations',
+            $evalId,
+            [
+                'evaluation_type'  => $evaluationType,
+                'form_code'        => $formCode,
+                'provider_user_id' => $providerUserId,
+                'submitted_date'   => $submittedDate,
+            ],
+            null,
+            'anonymous_respondent',
+            '0.0.0.0'
+        );
 
         return $record;
     }
@@ -482,6 +677,15 @@ class GuidanceServiceEvaluationService
         if ($updated !== null) {
             $updated['ratings'] = $this->loadRatingsForEvaluation($tid, $evaluationId, (string) ($updated['ratings_json'] ?? '{}'));
         }
+
+        $this->auditEvaluationEvent(
+            'guidance.evaluation.comment_moderated',
+            'guidance_service_evaluations',
+            $evaluationId,
+            ['moderation_status' => $normalizedStatus],
+            $moderatorUserId,
+            isset($resolvedActor['role']) ? (string) $resolvedActor['role'] : 'guidance_supervisor'
+        );
 
         return $updated ?? [];
     }
@@ -805,7 +1009,8 @@ class GuidanceServiceEvaluationService
                 base64_decode((string) $decoded['t'], true) ?: '',
                 (int) $decoded['v']
             );
-        } catch (Throwable) {
+        } catch (Throwable $error) {
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'guidance.service_evaluation.token.decrypt', [], 'warning');
             return null;
         }
     }
@@ -826,8 +1031,10 @@ class GuidanceServiceEvaluationService
             if (is_array($apiIdentity) && !empty($apiIdentity['id'])) {
                 return $apiIdentity;
             }
-        } catch (Throwable) {
-            // Fall through to AuthenticatedUser / session
+        } catch (Throwable $error) {
+            // Fall through to AuthenticatedUser / session. An absent API context is normal, so this
+            // stays at debug, but a throwing ApiContext must not be invisible (CWE-390).
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'guidance.service_evaluation.actor.api_context', [], 'debug');
         }
 
         try {
@@ -835,8 +1042,9 @@ class GuidanceServiceEvaluationService
             if (is_array($current) && !empty($current['id'])) {
                 return $current;
             }
-        } catch (Throwable) {
+        } catch (Throwable $error) {
             // Fall through
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'guidance.service_evaluation.actor.authenticated_user', [], 'debug');
         }
 
         try {
@@ -844,8 +1052,9 @@ class GuidanceServiceEvaluationService
             if (is_array($sessionUser) && !empty($sessionUser['id'])) {
                 return $sessionUser;
             }
-        } catch (Throwable) {
+        } catch (Throwable $error) {
             // No ambient session
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'guidance.service_evaluation.actor.session', [], 'debug');
         }
 
         return null;
@@ -993,7 +1202,7 @@ class GuidanceServiceEvaluationService
     /** @return array<string, int> */
     private function loadRatingsForEvaluation(int $tenantId, int $evaluationId, string $fallbackJson): array
     {
-        if ($evaluationId > 0 && $this->db->tableExists('guidance_service_evaluation_ratings')) {
+        if ($evaluationId > 0 && \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_service_evaluation_ratings')) {
             $rows = $this->db->table('guidance_service_evaluation_ratings')
                 ->select('dimension_code, score')
                 ->where('tenant_id', $tenantId)
@@ -1017,7 +1226,7 @@ class GuidanceServiceEvaluationService
      */
     private function loadRatingsBatch(int $tenantId, array $evaluationIds): array
     {
-        if ($evaluationIds === [] || !$this->db->tableExists('guidance_service_evaluation_ratings')) {
+        if ($evaluationIds === [] || !\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_service_evaluation_ratings')) {
             return [];
         }
         $rows = $this->db->table('guidance_service_evaluation_ratings')
@@ -1031,6 +1240,41 @@ class GuidanceServiceEvaluationService
         }
 
         return $out;
+    }
+
+    /**
+     * Records a best-effort non-PII audit event without breaking a committed transaction.
+     *
+     * @param array<string, mixed> $changes
+     */
+    private function auditEvaluationEvent(
+        string $eventType,
+        string $entityType,
+        int $entityId,
+        array $changes,
+        ?int $actorUserId,
+        string $actorRole,
+        ?string $actorIp = null
+    ): void {
+        $lastDot = strrpos($eventType, '.');
+        $action = substr($lastDot !== false ? substr($eventType, $lastDot + 1) : $eventType, 0, 32);
+
+        try {
+            (new AuditService(null, $this->db))->log(
+                $eventType,
+                $entityType,
+                (string) $entityId,
+                $action,
+                $changes,
+                $actorUserId,
+                $actorRole,
+                $actorIp
+            );
+        } catch (Throwable $e) {
+            SafeExceptionLogger::log($e, 'guidance.audit.evaluation', [
+                'event_type' => $eventType,
+            ], 'warning');
+        }
     }
 }
 

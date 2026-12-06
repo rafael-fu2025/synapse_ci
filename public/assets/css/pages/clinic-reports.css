@@ -624,8 +624,16 @@ html body section.cr-workspace[data-cr-workspace] .btn.btn-outline-danger {
 }
 
 .cr-viz-bar-group {
-  outline: none;
   transition: opacity 0.14s ease;
+}
+
+.cr-viz-bar-group:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.cr-viz-bar-group:focus-visible {
+  outline: 2px solid var(--accent-color, #7d1527);
+  outline-offset: 2px;
 }
 
 .cr-viz-svg.has-focus .cr-viz-bar-group:not(.is-focused) {

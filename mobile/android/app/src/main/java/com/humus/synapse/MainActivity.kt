@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Window
+import android.view.WindowManager
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.ReactInstanceEventListener
@@ -41,6 +42,7 @@ class MainActivity : ReactActivity() {
   private val extraWindowListener = object : ExtraWindowEventListener {
     override fun onExtraWindowCreate(window: Window) {
       if (observedReactContext?.currentActivity !== this@MainActivity) return
+      applyWindowSecurity(window)
       val policy = refreshPolicies.getOrPut(window) { WindowRefreshRatePolicy(window) }
       updateNavigationBarAppearance()
       if (refreshPolicyActive) policy.update()
@@ -58,6 +60,7 @@ class MainActivity : ReactActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    applyWindowSecurity(window)
     refreshPolicies[window] = WindowRefreshRatePolicy(window)
     updateNavigationBarAppearance()
     val host = (application as MainApplication).reactHost
@@ -130,6 +133,12 @@ class MainActivity : ReactActivity() {
     window.decorView.removeCallbacks(configurationRefresh)
     displayManager.unregisterDisplayListener(displayListener)
     refreshPolicies.values.forEach { it.release() }
+  }
+
+  private fun applyWindowSecurity(target: Window) {
+    if (!BuildConfig.DEBUG) {
+      target.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    }
   }
 
   private fun updateRefreshRatePreferences() {

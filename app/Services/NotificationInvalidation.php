@@ -73,8 +73,12 @@ final class NotificationInvalidation
                 $seen[$id] = true;
                 try {
                     $permitted = ($this->permitted)($tenant, $id, $ids);
-                } catch (Throwable) {
+                } catch (Throwable $error) {
                     // One identity failure need not prevent other authorized recipients.
+                    \App\Services\Logging\SafeExceptionLogger::log($error, 'notification.invalidation.authorization', [
+                        'tenant_id' => $tenant,
+                        'user_id'   => $id,
+                    ], 'warning');
                     continue;
                 }
                 if (!$permitted) continue;
@@ -83,14 +87,21 @@ final class NotificationInvalidation
                 ++$this->attempts;
                 try {
                     if (($this->send)(Channel::user($tenant, $id), 'notifications.changed', []) !== false) continue;
-                } catch (Throwable) {
+                } catch (Throwable $error) {
                     // A transport outage is request-wide, not a reason to retry every recipient.
+                    \App\Services\Logging\SafeExceptionLogger::log($error, 'notification.invalidation.transport', [
+                        'tenant_id' => $tenant,
+                        'user_id'   => $id,
+                    ], 'warning');
                 }
                 $this->transportFailed = true;
                 return;
             }
-        } catch (Throwable) {
+        } catch (Throwable $error) {
             // Reconciliation polling covers unavailable audience storage and transport.
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'notification.invalidation.audience', [
+                'tenant_id' => $tenant,
+            ], 'warning');
         }
     }
 

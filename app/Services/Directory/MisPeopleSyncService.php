@@ -81,9 +81,46 @@ final class MisPeopleSyncService
             $counts = [];
             foreach ($rows as $kind => $profiles) {
                 $counts[$kind] = ['inserted' => 0, 'updated' => 0, 'unchanged' => 0, 'skipped_deleted' => 0];
+                $table = $kind . '_profiles';
+
+                // Preload existing people and profiles in bounded chunks instead of issuing
+                // two SELECTs per imported record inside the loop.
+                $existingPeopleByMisId = [];
+                $existingProfilesByPersonId = [];
+                $misIds = array_values(array_unique(
+                    array_map(static fn (array $mapped): string => (string) $mapped['mis_id'], $profiles),
+                    SORT_STRING
+                ));
+                if ($misIds !== []) {
+                    $activePersonIds = [];
+                    foreach (array_chunk($misIds, 500) as $misChunk) {
+                        $foundPeople = $db->table('people')
+                            ->where('tenant_id', $fresh['tenant_id'])
+                            ->where('kind', $kind)
+                            ->whereIn('mis_id', $misChunk)
+                            ->get()->getResultArray();
+                        foreach ($foundPeople as $foundPerson) {
+                            $existingPeopleByMisId[(string) $foundPerson['mis_id']] = $foundPerson;
+                            if ($foundPerson['deleted_at'] === null) {
+                                $activePersonIds[] = (int) $foundPerson['id'];
+                            }
+                        }
+                    }
+                    $activePersonIds = array_values(array_unique($activePersonIds));
+                    foreach (array_chunk($activePersonIds, 500) as $idChunk) {
+                        $foundProfiles = $db->table($table)
+                            ->where('tenant_id', $fresh['tenant_id'])
+                            ->whereIn('person_id', $idChunk)
+                            ->get()->getResultArray();
+                        foreach ($foundProfiles as $foundProfile) {
+                            $existingProfilesByPersonId[(int) $foundProfile['person_id']] = $foundProfile;
+                        }
+                    }
+                }
+
                 foreach ($profiles as $mapped) {
-                    $person = $db->table('people')->where('tenant_id', $fresh['tenant_id'])->where('kind', $kind)
-                        ->where('mis_id', $mapped['mis_id'])->get()->getRowArray();
+                    $misKey = (string) $mapped['mis_id'];
+                    $person = $existingPeopleByMisId[$misKey] ?? null;
                     if ($person !== null && $person['deleted_at'] !== null) {
                         $counts[$kind]['skipped_deleted']++;
                         continue;
@@ -95,9 +132,7 @@ final class MisPeopleSyncService
                     foreach (['first_name', 'last_name'] as $field) {
                         if (!isset($values[$field]) && empty($person[$field])) { throw new RuntimeException('Required name missing.'); }
                     }
-                    $table = $kind . '_profiles';
-                    $existing = $person === null ? null : $db->table($table)->where('tenant_id', $fresh['tenant_id'])
-                        ->where('person_id', $person['id'])->get()->getRowArray();
+                    $existing = $person === null ? null : ($existingProfilesByPersonId[(int) $person['id']] ?? null);
                     $profile = [];
                     $fields = $kind === 'student'
                         ? ['program', 'year_level', 'section', 'department', 'enrollment_type', 'is_graduating']
@@ -348,6 +383,11 @@ final class MisPeopleSyncService
 
     private function progress(?callable $observer, int $percent, string $message): void
     {
-        try { if ($observer !== null) { $observer(compact('percent', 'message')); } } catch (Throwable) {}
+        try { if ($observer !== null) { $observer(compact('percent', 'message')); } } catch (Throwable $error) {
+            // Best-effort observers must never affect synchronization or expose their errors.
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'mis.people_sync.progress_observer', [
+                'percent' => $percent,
+            ], 'warning');
+        }
     }
 }

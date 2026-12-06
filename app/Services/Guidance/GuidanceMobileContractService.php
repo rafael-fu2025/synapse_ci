@@ -213,19 +213,33 @@ final class GuidanceMobileContractService
                 continue;
             }
 
-            $evalType  = (string) $tokenRow['evaluation_type'];
-            $episodeId = !empty($tokenRow['episode_id']) ? (int) $tokenRow['episode_id'] : null;
-            $sessionId = !empty($tokenRow['session_id']) ? (int) $tokenRow['session_id'] : null;
+            $evalType      = (string) $tokenRow['evaluation_type'];
+            $episodeId     = !empty($tokenRow['episode_id']) ? (int) $tokenRow['episode_id'] : null;
+            $sessionId     = !empty($tokenRow['session_id']) ? (int) $tokenRow['session_id'] : null;
+            $appointmentId = !empty($tokenRow['appointment_id']) ? (int) $tokenRow['appointment_id'] : null;
 
-            $expectedHmac = $this->evaluationService->computeEligibilityHmac(
+            $matches = $this->evaluationService->verifyEligibilityHmac(
+                (string) ($tokenRow['eligibility_hmac'] ?? ''),
                 $tid,
                 $personId,
                 $evalType,
                 $episodeId,
-                $sessionId
+                $sessionId,
+                $appointmentId
             );
+            // Preserve compatibility with pre-appointment_id mobile tokens that omitted appointment_id from the check.
+            if (!$matches && $appointmentId !== null) {
+                $matches = $this->evaluationService->verifyEligibilityHmac(
+                    (string) ($tokenRow['eligibility_hmac'] ?? ''),
+                    $tid,
+                    $personId,
+                    $evalType,
+                    $episodeId,
+                    $sessionId
+                );
+            }
 
-            if (hash_equals($expectedHmac, (string) $tokenRow['eligibility_hmac'])) {
+            if ($matches) {
                 $evaluationTokens[] = [
                     'id'              => (int) $tokenRow['id'],
                     'evaluation_type' => $evalType,

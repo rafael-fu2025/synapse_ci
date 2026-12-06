@@ -5,7 +5,7 @@ $clinic = $unit === 'clinic';
 $options = $clinic ? $encounters : $cases;
 $initials = strtoupper(mb_substr((string) ($patient['first_name'] ?? ''), 0, 1) . mb_substr((string) ($patient['last_name'] ?? ''), 0, 1));
 $handoffTenantId = (int) (session()->get('user')['tenant_id'] ?? 0);
-$handoffPhotoUrl = $handoffTenantId > 0 ? (new \App\Services\ProfilePhotoService())->personPhotoUrl($handoffTenantId, (int) ($patient['id'] ?? 0)) : null;
+$handoffPhotoUrl = synapse_person_photo_url($handoffTenantId, (int) ($patient['id'] ?? 0));
 ?>
 <div class="rw-modal-form">
   <div class="rw-modal-intro rw-handoff-banner">
@@ -47,7 +47,7 @@ $handoffPhotoUrl = $handoffTenantId > 0 ? (new \App\Services\ProfilePhotoService
             <?= $options === [] ? 'disabled' : '' ?>
             @click="mode = 'link'"
           >
-            <span class="rw-mode-icon" aria-hidden="true"><i class="bi bi-link-45deg"></i></span>
+            <span class="rw-mode-icon" aria-hidden="true"><i class="bi bi-link-45deg" aria-hidden="true"></i></span>
             <span class="rw-mode-body">
               <span class="rw-mode-title">Link existing <?= $clinic ? 'open clinic visit' : 'active guidance case' ?></span>
               <span class="rw-mode-desc"><?= $options === []
@@ -65,7 +65,7 @@ $handoffPhotoUrl = $handoffTenantId > 0 ? (new \App\Services\ProfilePhotoService
             :aria-checked="mode === 'create' ? 'true' : 'false'"
             @click="mode = 'create'"
           >
-            <span class="rw-mode-icon" aria-hidden="true"><i class="bi bi-plus-circle"></i></span>
+            <span class="rw-mode-icon" aria-hidden="true"><i class="bi bi-plus-circle" aria-hidden="true"></i></span>
             <span class="rw-mode-body">
               <span class="rw-mode-title"><?= $clinic ? 'Start a new clinic visit' : 'Open a new guidance case' ?></span>
               <span class="rw-mode-desc"><?= $clinic ? 'Begin a new clinical encounter directly from this handoff.' : 'Create a new counseling case linked to this referral.' ?></span>

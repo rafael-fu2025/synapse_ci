@@ -12,7 +12,7 @@
       <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> Export LaTeX PDF
     </button>
   </form>
-  <button type="button" class="btn btn-outline-secondary btn-sm cr-action-print" onclick="window.print()">
+  <button type="button" class="btn btn-outline-secondary btn-sm cr-action-print" data-print-page>
     <i class="bi bi-printer" aria-hidden="true"></i> Print
   </button>
 </div>

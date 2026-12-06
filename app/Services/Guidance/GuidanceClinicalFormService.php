@@ -879,7 +879,7 @@ class GuidanceClinicalFormService
         // Fetch controlled form instances linked to this case
         $instancesBuilder = $this->instanceModel->scoped($tid)
             ->where('case_id', $caseId);
-        if ($this->db->fieldExists('deleted_at', 'guidance_form_instances')) {
+        if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'deleted_at', 'guidance_form_instances')) {
             $instancesBuilder->where('deleted_at', null);
         }
         $instances = $instancesBuilder
@@ -935,19 +935,29 @@ class GuidanceClinicalFormService
             }
         }
 
-        // Fetch legacy session notes
+        // Fetch legacy session notes in one batched query across all sessions instead of N+1.
         $sessions = $this->sessionModel->scoped($tid)
             ->where('case_id', $caseId)
             ->orderBy('session_number', 'ASC')
             ->findAll();
 
+        $notesBySession = [];
+        $sessionIds = array_values(array_map(static fn (array $session): int => (int) $session['id'], $sessions));
+        if ($sessionIds !== []) {
+            $allNotes = $this->noteModel->scoped($tid)
+                ->whereIn('session_id', $sessionIds)
+                ->orderBy('session_id', 'ASC')
+                ->orderBy('version', 'ASC')
+                ->findAll();
+            foreach ($allNotes as $note) {
+                $notesBySession[(int) $note['session_id']][] = $note;
+            }
+        }
+
         $legacyNotes = [];
         foreach ($sessions as $session) {
             $sessId = (int) $session['id'];
-            $notes = $this->noteModel->scoped($tid)
-                ->where('session_id', $sessId)
-                ->orderBy('version', 'ASC')
-                ->findAll();
+            $notes = $notesBySession[$sessId] ?? [];
 
             $sessionHasPlaintext = false;
             foreach ($notes as $note) {
@@ -961,7 +971,11 @@ class GuidanceClinicalFormService
                             (int) $note['notes_key_version']
                         );
                         $sessionHasPlaintext = true;
-                    } catch (\Throwable) {
+                    } catch (\Throwable $error) {
+                        \App\Services\Logging\SafeExceptionLogger::log($error, 'guidance.clinical_form.session_note_decrypt', [
+                            'tenant_id'  => $tid,
+                            'session_id' => $sessId,
+                        ], 'warning');
                         $decryptedText = '[Encrypted note unavailable]';
                     }
                 }
@@ -1086,8 +1100,10 @@ class GuidanceClinicalFormService
                             (int) $existingNote['notes_key_version']
                         );
                         $legacyNoteRead = true;
-                    } catch (\Throwable) {
-                        // Fallback to default
+                    } catch (\Throwable $error) {
+                        // Fallback to default. An unreadable legacy clinical note must stay
+                        // distinguishable from an empty one (CWE-390).
+                        \App\Services\Logging\SafeExceptionLogger::log($error, 'guidance.clinical_form.legacy_note_decrypt', [], 'warning');
                     }
                 }
             }

@@ -27,13 +27,18 @@ class GuidanceDocumentService
         ?GuidanceDocumentIssuanceModel $issuanceModel = null,
         ?BaseConnection $db = null
     ) {
-        $this->jobModel = $jobModel ?? new GuidanceDocumentJobModel();
-        $this->issuanceModel = $issuanceModel ?? new GuidanceDocumentIssuanceModel();
+        // Resolve the connection first and build both models on it: the issuance insert and the
+        // supersede UPDATE must run on the SAME connection or the transaction below would not
+        // actually cover them.
         $this->db = $db ?? Database::connect();
+        $this->jobModel = $jobModel ?? new GuidanceDocumentJobModel($this->db);
+        $this->issuanceModel = $issuanceModel ?? new GuidanceDocumentIssuanceModel($this->db);
     }
 
     /**
      * Enqueues a document compilation job.
+     *
+     * @deprecated Retired: official PDFs are compiled on demand by issueDocument().
      */
     public function queueJob(
         int $formInstanceId,
@@ -72,10 +77,15 @@ class GuidanceDocumentService
 
     /**
      * Generates a non-PII verification code for an issued document.
+     *
+     * 128 bits of entropy (16 random bytes). This code is the sole secret protecting the public,
+     * unauthenticated verification endpoint, so it must not be brute-forceable; the previous 4-byte
+     * (32-bit) value was. Requires the VARCHAR(64) column from
+     * 2026-12-06-000001_WidenGuidanceDocumentVerificationCode.
      */
     public static function generateVerificationCode(): string
     {
-        return 'SYN-DOC-' . strtoupper(bin2hex(random_bytes(4)));
+        return 'SYN-DOC-' . strtoupper(bin2hex(random_bytes(16)));
     }
 
     /**
@@ -101,7 +111,7 @@ class GuidanceDocumentService
     ): array {
         $tid = (int) ($actor['tenant_id'] ?? CurrentTenant::id());
         $instanceId = (int) $formInstance['id'];
-        $revisionId = (int) $revision['id'];
+        $revisionId = $this->resolveFormRevisionId($tid, $instanceId, $formInstance, $revision, $attestation, $options);
         $userId = (int) ($actor['id'] ?? 0);
 
         // Generate verification code
@@ -211,36 +221,70 @@ class GuidanceDocumentService
             );
         }
 
-        // Compile PDF via LatexReportCompiler
-        $pdf = '';
-        try {
-            $pdf = LatexReportCompiler::compile($source);
-        } catch (Throwable $e) {
-            if ($key === 'guidance_call_slip' || str_contains($code, 'CSP-007')) {
-                throw new RuntimeException('PDF report compilation is unavailable.', 503);
-            }
-            // In headless/test environments where pdflatex is not present or mock TeX,
-            // produce synthetic PDF content for testing
-            $pdf = "%PDF-1.4\n% SYNAPSE CONTROLLED GUIDANCE FORM\n" . hash('sha256', $source);
-        }
+        // Compile PDF via LatexReportCompiler. Fail closed: the issuance row below is committed with
+        // status='active' and is publicly verifiable, so a compilation failure must never yield a
+        // document. Previously every form except call slips silently fell back to a 108-byte stub
+        // that was then registered as an active, publicly verifiable official issuance.
+        $pdf = $this->compileOrFail($source, (string) $key);
 
         $pdfHash = hash('sha256', $pdf);
 
-        // Register issuance
-        $issuanceId = $this->issuanceModel->insert([
-            'tenant_id' => $tid,
-            'form_instance_id' => $instanceId,
-            'form_revision_id' => $revisionId,
-            'verification_code' => $verificationCode,
-            'pdf_sha256' => $pdfHash,
-            'renderer_version' => '1.0.0',
-            'issued_by_user_id' => $userId,
-            'issued_at' => date('Y-m-d H:i:s'),
-            'status' => 'active',
-        ]);
+        $db = $this->db;
+        $ownsTransaction = $db->transDepth === 0;
+        if ($ownsTransaction) {
+            $db->resetTransStatus();
+            if (! $db->transBegin()) {
+                throw new RuntimeException('Unable to begin guidance document issuance transaction.', 503);
+            }
+        }
 
-        if ($issuanceId === false) {
-            throw new RuntimeException('Failed to register guidance document issuance.', 500);
+        try {
+            // Serialize concurrent issuances for the same form instance under READ COMMITTED:
+            // without locking the parent instance row, two simultaneous download clicks can both
+            // supersede 0 rows and each insert an 'active' verification code.
+            if ($db->DBDriver === 'MySQLi') {
+                $db->query(
+                    'SELECT id FROM guidance_form_instances WHERE tenant_id = ? AND id = ? FOR UPDATE',
+                    [$tid, $instanceId]
+                );
+            }
+
+            // A repeated download must never leave two conflicting publicly verifiable 'active'
+            // verification codes for the same revision: supersede the previous active row in the
+            // same transaction that registers the new one, so exactly one is ever active.
+            $db->table('guidance_document_issuances')
+                ->where('tenant_id', $tid)
+                ->where('form_instance_id', $instanceId)
+                ->where('form_revision_id', $revisionId)
+                ->where('status', 'active')
+                ->update(['status' => 'superseded']);
+
+            // Register issuance
+            $issuanceId = $this->issuanceModel->insert([
+                'tenant_id' => $tid,
+                'form_instance_id' => $instanceId,
+                'form_revision_id' => $revisionId,
+                'verification_code' => $verificationCode,
+                'pdf_sha256' => $pdfHash,
+                'renderer_version' => '1.0.0',
+                'issued_by_user_id' => $userId,
+                'issued_at' => date('Y-m-d H:i:s'),
+                'status' => 'active',
+            ]);
+
+            if ($issuanceId === false) {
+                throw new RuntimeException('Failed to register guidance document issuance.', 500);
+            }
+
+            if ($ownsTransaction && (! $db->transStatus() || ! $db->transCommit())) {
+                throw new RuntimeException('Failed to commit guidance document issuance.', 500);
+            }
+        } catch (Throwable $e) {
+            if ($ownsTransaction) {
+                $db->transRollback();
+                $db->resetTransStatus();
+            }
+            throw $e;
         }
 
         $issuance = $this->issuanceModel->find((int) $issuanceId);
@@ -249,6 +293,57 @@ class GuidanceDocumentService
             'issuance' => $issuance,
             'pdf' => $pdf,
         ];
+    }
+
+    /**
+     * Resolves the guidance_form_revisions.id (satisfying FK fk_gdi_rev) separately from the
+     * guidance_form_definition_revisions metadata array passed in $revision for LaTeX headers.
+     *
+     * @param array<string, mixed> $formInstance
+     * @param array<string, mixed> $revision
+     * @param array<string, mixed> $attestation
+     * @param array<string, mixed> $options
+     */
+    private function resolveFormRevisionId(
+        int $tenantId,
+        int $instanceId,
+        array $formInstance,
+        array $revision,
+        array $attestation,
+        array $options
+    ): int {
+        if (isset($options['form_revision_id']) && (int) $options['form_revision_id'] > 0) {
+            return (int) $options['form_revision_id'];
+        }
+
+        // Callers passing a guidance_form_revisions row directly include form_instance_id.
+        if (array_key_exists('form_instance_id', $revision) && (int) ($revision['id'] ?? 0) > 0) {
+            return (int) $revision['id'];
+        }
+
+        if (isset($attestation['form_revision_id']) && (int) $attestation['form_revision_id'] > 0) {
+            return (int) $attestation['form_revision_id'];
+        }
+
+        $builder = $this->db->table('guidance_form_revisions')
+            ->select('id')
+            ->where('tenant_id', $tenantId)
+            ->where('form_instance_id', $instanceId);
+
+        $currentRevNum = (int) ($formInstance['current_revision_number'] ?? 0);
+        if ($currentRevNum > 0) {
+            $exact = (clone $builder)->where('revision_number', $currentRevNum)->get()->getRowArray();
+            if ($exact !== null && (int) ($exact['id'] ?? 0) > 0) {
+                return (int) $exact['id'];
+            }
+        }
+
+        $latest = $builder->orderBy('revision_number', 'DESC')->orderBy('id', 'DESC')->get(1)->getRowArray();
+        if ($latest !== null && (int) ($latest['id'] ?? 0) > 0) {
+            return (int) $latest['id'];
+        }
+
+        return (int) ($revision['id'] ?? 0);
     }
 
     /**
@@ -385,12 +480,7 @@ class GuidanceDocumentService
     public function renderAppointmentSlipPdf(array $snapshot, array $options = []): array
     {
         $source = GuidanceFormLatex::renderAppointmentSlip($snapshot, $options);
-        $pdf = '';
-        try {
-            $pdf = LatexReportCompiler::compile($source);
-        } catch (Throwable) {
-            $pdf = "%PDF-1.4\n% SYNAPSE APPOINTMENT SLIP\n" . hash('sha256', $source);
-        }
+        $pdf = $this->compileOrFail($source, 'appointment_slip');
 
         return [
             'latex' => $source,
@@ -497,11 +587,7 @@ class GuidanceDocumentService
     public function renderPsychosocialEvaluationPdf(array $snapshot, array $options = []): string
     {
         $source = GuidanceFormLatex::renderPsychosocialEvaluation($snapshot, $options);
-        try {
-            return LatexReportCompiler::compile($source);
-        } catch (Throwable) {
-            return "%PDF-1.4\n% SYNAPSE PSYCHOSOCIAL EVALUATION\n" . hash('sha256', $source);
-        }
+        return $this->compileOrFail($source, 'psychosocial_evaluation');
     }
 
     /**
@@ -514,10 +600,33 @@ class GuidanceDocumentService
     public function renderCounselingEvaluationPdf(array $snapshot, array $options = []): string
     {
         $source = GuidanceFormLatex::renderCounselingEvaluation($snapshot, $options);
+        return $this->compileOrFail($source, 'counseling_evaluation');
+    }
+
+    /**
+     * Compiles LaTeX to PDF, failing closed.
+     *
+     * A stub PDF must never be returned from any render path: these bytes are streamed to the user as
+     * application/pdf, and on the issuance path they are registered as a publicly verifiable 'active'
+     * document. Four call sites previously swallowed compile failures and returned a ~110-byte stub
+     * whose sha256 was then recorded as an official document hash.
+     */
+    private function compileOrFail(string $source, string $formKey): string
+    {
+        // Release the PHP session lock before the (slow) pdflatex compile so a long render never
+        // blocks the user's other tabs. The response is still streamed normally afterwards.
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            @session_write_close();
+        }
+
         try {
             return LatexReportCompiler::compile($source);
-        } catch (Throwable) {
-            return "%PDF-1.4\n% SYNAPSE COUNSELING EVALUATION\n" . hash('sha256', $source);
+        } catch (Throwable $e) {
+            log_message('error', 'Guidance PDF compilation failed for {formKey} ({exception})', [
+                'formKey'   => $formKey,
+                'exception' => $e::class,
+            ]);
+            throw new RuntimeException('PDF report compilation is unavailable.', 503);
         }
     }
 
@@ -530,7 +639,7 @@ class GuidanceDocumentService
     public function verifyCode(string $code): ?array
     {
         $code = trim(strtoupper($code));
-        $issuance = $this->issuanceModel->where('verification_code', $code)->first();
+        $issuance = $this->issuanceModel->withoutTenantScope()->where('verification_code', $code)->first();
         if ($issuance === null) {
             return null;
         }

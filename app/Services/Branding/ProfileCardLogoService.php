@@ -289,7 +289,7 @@ final class ProfileCardLogoService
         $tenantId = max(1, (int) ($actor['tenant_id'] ?? 1));
         $actorUserId = (int) ($actor['id'] ?? 0);
 
-        if (!$this->db->tableExists(self::TABLE)) {
+        if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, self::TABLE)) {
             throw new RuntimeException('Profile card branding storage is not migrated yet.', 503);
         }
 
@@ -392,7 +392,7 @@ final class ProfileCardLogoService
 
         $tenantId = max(1, (int) ($actor['tenant_id'] ?? 1));
         $actorUserId = (int) ($actor['id'] ?? 0);
-        if (!$this->db->tableExists(self::TABLE)) {
+        if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, self::TABLE)) {
             throw new RuntimeException('Profile card branding storage is not migrated yet.', 503);
         }
 
@@ -443,7 +443,7 @@ final class ProfileCardLogoService
         $tenantId = max(1, (int) ($actor['tenant_id'] ?? 1));
         $actorUserId = (int) ($actor['id'] ?? 0);
 
-        if (!$this->db->tableExists(self::TABLE)) {
+        if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, self::TABLE)) {
             return $this->currentMetadata($tenantId);
         }
 
@@ -798,7 +798,7 @@ final class ProfileCardLogoService
     /** @return array<string, mixed>|null */
     private function findRow(int $tenantId): ?array
     {
-        if ($tenantId <= 0 || !$this->db->tableExists(self::TABLE)) {
+        if ($tenantId <= 0 || !\App\Services\Database\SchemaCapabilities::tableExists($this->db, self::TABLE)) {
             return null;
         }
 
@@ -852,7 +852,7 @@ final class ProfileCardLogoService
     /** @param array<string, mixed> $actor @param array<string, mixed> $payload */
     private function recordAudit(array $actor, int $tenantId, string $action, array $payload): void
     {
-        if (!$this->db->tableExists('audit_events')) {
+        if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'audit_events')) {
             return;
         }
         try {

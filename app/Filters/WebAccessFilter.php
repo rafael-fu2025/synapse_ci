@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace App\Filters;
 
+use App\Services\Access\InternRecordGuard;
 use App\Services\AuthenticatedUser;
 use App\Services\DashboardAccess;
 use App\Services\Guidance\GuidanceAccessPolicy;
 use App\Services\PortalContext;
 use App\Services\Scheduling\SchedulingClock;
 use CodeIgniter\Filters\FilterInterface;
+use CodeIgniter\HTTP\IncomingRequest;
 use CodeIgniter\HTTP\RequestInterface;
 use CodeIgniter\HTTP\ResponseInterface;
 use Config\Database;
@@ -179,11 +181,11 @@ final class WebAccessFilter implements FilterInterface
 
     private function assertNotInternSelfRecord(int $subjectPersonId): void
     {
-        if (in_array($this->actor['role'] ?? '', ['clinic_intern', 'guidance_intern', 'bmg_intern'], true)
-            && !empty($this->actor['person_id'])
-            && $subjectPersonId === (int) $this->actor['person_id']) {
-            throw new RuntimeException('Student interns cannot access or modify their own clinical or guidance records on staff workstations. Use My Health Portal instead.', 403);
-        }
+        InternRecordGuard::assertNotSelf(
+            $this->actor,
+            $subjectPersonId,
+            'Student interns cannot access or modify their own clinical or guidance records on staff workstations. Use My Health Portal instead.'
+        );
     }
 
     private function caseAccess(int $id, bool $write = false): array
@@ -272,6 +274,28 @@ final class WebAccessFilter implements FilterInterface
         if (preg_match('~^guidance/followups/(\d+)(?:/|$)~', $path, $m)) {
             $followup = $this->record('guidance_followups', (int) $m[1]);
             $this->caseAccess((int) $followup['case_id'], $write);
+        }
+        // Intake referrals expose decrypted narratives and crisis safety history, so an intern must
+        // never reach their own referral through the staff console. bridge-clinic addresses the
+        // Clinic-side `referrals` row, which carries its own subject column.
+        if (preg_match('~^guidance/intake/bridge-clinic/(\d+)$~', $path, $m)) {
+            $clinicReferral = $this->record('referrals', (int) $m[1], false);
+            $this->record('people', (int) $clinicReferral['patient_person_id'], true);
+            $this->assertNotInternSelfRecord((int) $clinicReferral['patient_person_id']);
+        } elseif (preg_match('~^guidance/intake/(\d+)(?:/|$)~', $path, $m)) {
+            $intake = $this->record('guidance_intake_referrals', (int) $m[1], false);
+            $this->record('people', (int) $intake['subject_person_id'], true);
+            $this->assertNotInternSelfRecord((int) $intake['subject_person_id']);
+        }
+        if (preg_match('~^clinic/clearances/(\d+)/certificate$~', $path, $m)) {
+            $clearance = $this->record('clinic_enrollment_clearances', (int) $m[1], true);
+            $this->record('people', (int) $clearance['person_id'], true);
+            $this->assertNotInternSelfRecord((int) $clearance['person_id']);
+        }
+        if (preg_match('~^clinic/isolation/(\d+)(?:/|$)~', $path, $m)) {
+            $isolation = $this->record('clinic_isolation_cases', (int) $m[1], true);
+            $this->record('people', (int) $isolation['person_id'], true);
+            $this->assertNotInternSelfRecord((int) $isolation['person_id']);
         }
         if (preg_match('~^facilities/(unit|batch)/(\d+)(?:/|$)~', $path, $m)) {
             if ($m[1] === 'unit') $this->record('bmg_units', (int) $m[2]);

@@ -11,7 +11,7 @@ const { once } = require('node:events');
 
 const root = path.resolve(__dirname, '../..');
 const publicRoot = path.join(root, 'public');
-const { chromium } = require(path.join(root, 'writable/widget-test-tools/node_modules/playwright'));
+const { chromium } = require('./resolve-playwright.cjs').loadPlaywright();
 let browser, server, origin;
 const surfaceFailures = new WeakMap();
 const referenceRadii = new WeakMap();

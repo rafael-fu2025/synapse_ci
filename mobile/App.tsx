@@ -13,6 +13,7 @@ import { SystemNavigationBarProvider } from './src/components/SystemNavigationBa
 import { NotificationPermissionLifecycle } from './src/components/NotificationPermissionLifecycle';
 import { WorkspaceUnitPicker } from './src/features/workspace/WorkspaceUnitPicker';
 import { WorkspaceDiscardDialog } from './src/features/workspace/WorkspaceDiscardDialog';
+import { ErrorBoundary } from './src/components/ErrorBoundary';
 
 function ThemedStatusBar() {
   const { theme } = useTheme();
@@ -37,18 +38,20 @@ function SessionScreens() {
 
 export default function App(): React.JSX.Element {
   return (
-    <SafeAreaProvider>
-      <ThemeProvider>
-        <SystemNavigationBarProvider>
-          <NotificationPermissionLifecycle />
-          <ConnectionProvider>
-            <QueryLifecycle />
-            <AuthProvider>
-              <SessionScreens />
-            </AuthProvider>
-          </ConnectionProvider>
-        </SystemNavigationBarProvider>
-      </ThemeProvider>
-    </SafeAreaProvider>
+    <ErrorBoundary scope="application">
+      <SafeAreaProvider>
+        <ThemeProvider>
+          <SystemNavigationBarProvider>
+            <NotificationPermissionLifecycle />
+            <ConnectionProvider>
+              <QueryLifecycle />
+              <AuthProvider>
+                <SessionScreens />
+              </AuthProvider>
+            </ConnectionProvider>
+          </SystemNavigationBarProvider>
+        </ThemeProvider>
+      </SafeAreaProvider>
+    </ErrorBoundary>
   );
 }

@@ -69,8 +69,13 @@ final class QueueInvalidation
                         || ($actor['role'] !== 'superadmin' && !in_array($unit . '.queue.read', $actor['permissions'] ?? [], true))) {
                         continue;
                     }
-                } catch (Throwable) {
+                } catch (Throwable $error) {
                     // One failed identity refresh is not evidence of transport failure.
+                    \App\Services\Logging\SafeExceptionLogger::log($error, 'queue.invalidation.identity', [
+                        'tenant_id' => $tenant,
+                        'unit'      => $unit,
+                        'user_id'   => $id,
+                    ], 'warning');
                     continue;
                 }
                 // Reserve a full transport timeout after audience/authorization work.
@@ -78,8 +83,13 @@ final class QueueInvalidation
                 ++$attempts;
                 if (($this->send)(Channel::user($tenant, $id), 'queue.invalidated', ['unit' => $unit, 'date' => $date]) === false) break;
             }
-        } catch (Throwable) {
+        } catch (Throwable $error) {
             // Stop fanout on transport exceptions. Polling reconciles failures/budget omissions.
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'queue.invalidation.fanout', [
+                'tenant_id' => $tenant,
+                'unit'      => $unit,
+                'date'      => $date,
+            ], 'warning');
         }
     }
 }

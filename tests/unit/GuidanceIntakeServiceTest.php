@@ -693,7 +693,7 @@ final class GuidanceIntakeServiceTest extends FreshDatabaseTestCase
     public function testClinicReferralBridgeImportsWithoutAlteringClinicDomain(): void
     {
         // 1. Create clinic referral in existing `referrals` table
-        $clinicRefId = (int) $this->db->table('referrals')->insert([
+        $this->db->table('referrals')->insert([
             'tenant_id'          => 1,
             'patient_person_id'  => $this->studentPersonId,
             'issuer_user_id'     => $this->referrerUserId,
@@ -707,6 +707,7 @@ final class GuidanceIntakeServiceTest extends FreshDatabaseTestCase
             'created_at'         => date('Y-m-d H:i:s'),
             'updated_at'         => date('Y-m-d H:i:s'),
         ]);
+        $clinicRefId = (int) $this->db->insertID();
 
         $counsellorActor = $this->signInUser($this->counsellorUserId);
 

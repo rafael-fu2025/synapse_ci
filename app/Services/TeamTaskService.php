@@ -320,7 +320,7 @@ final class TeamTaskService
 
     private function hasTaskDeletedAt(): bool
     {
-        return $this->db->fieldExists('deleted_at', 'team_tasks');
+        return \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'deleted_at', 'team_tasks');
     }
 
     private function record(string $unit, int $id, array $actor, bool $lock = false): array
@@ -460,7 +460,7 @@ final class TeamTaskService
     private function idempotencyReady(string $table): void
     {
         foreach (['api_client_nonce', 'api_request_hash'] as $field) {
-            if (!$this->db->fieldExists($field, $table)) {
+            if (!\App\Services\Database\SchemaCapabilities::fieldExists($this->db, $field, $table)) {
                 throw new RuntimeException('Team API idempotency is unavailable; run the Team API migration.', 503);
             }
         }
@@ -504,7 +504,7 @@ final class TeamTaskService
     {
         $this->db->resetDataCache();
         foreach (['team_tasks', 'team_task_comments', 'team_task_activity'] as $table) {
-            if (!$this->db->tableExists($table)) { throw new RuntimeException('Team tasks are unavailable; run the team task migration.', 503); }
+            if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, $table)) { throw new RuntimeException('Team tasks are unavailable; run the team task migration.', 503); }
         }
     }
 
@@ -538,8 +538,12 @@ final class TeamTaskService
                             TeamWorkspaceInvalidation::TASKS
                         );
                     }
-                } catch (Throwable) {
+                } catch (Throwable $error) {
                     // Committed writes are authoritative; clients reconcile missed hints over HTTP.
+                    \App\Services\Logging\SafeExceptionLogger::log($error, 'team.tasks.invalidation', [
+                        'tenant_id' => $this->changedTenant,
+                        'unit'      => $this->changedUnit,
+                    ], 'warning');
                 }
             }
             return $result;

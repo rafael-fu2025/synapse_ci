@@ -74,7 +74,7 @@ final class TeamCalendarService
             $start = $this->date($range['startDate'])->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
             $end = $this->date($range['endDate'])->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
             $events = $this->scope('team_events', $unit, $actor)->where('starts_at <', $end)->where('ends_at >', $start);
-            if ($this->db->fieldExists('deleted_at', 'team_events')) {
+            if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'deleted_at', 'team_events')) {
                 $events->where('deleted_at', null);
             }
             $status = array_key_exists('status', $filters) ? $filters['status'] : 'scheduled';
@@ -88,7 +88,7 @@ final class TeamCalendarService
             }
             $tasks = $this->scope('team_tasks', $unit, $actor)
                 ->where('due_date >=', $range['startDate'])->where('due_date <', $range['endDate']);
-            if ($this->db->fieldExists('deleted_at', 'team_tasks')) {
+            if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'deleted_at', 'team_tasks')) {
                 $tasks->where('deleted_at', null);
             }
             if ($range['mine'] === '1') { $tasks->where('assignee_user_id', $actor['id']); }
@@ -209,7 +209,7 @@ final class TeamCalendarService
     private function event(string $unit, int $id, array $context): array
     {
         $builder = $this->scope('team_events', $unit, $context['actor'])->where('id', $id);
-        if ($this->db->fieldExists('deleted_at', 'team_events')) {
+        if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'deleted_at', 'team_events')) {
             $builder->where('deleted_at', null);
         }
         $row = $builder->get()->getRowArray();
@@ -379,7 +379,7 @@ final class TeamCalendarService
     private function idempotencyReady(): void
     {
         foreach (['api_client_nonce', 'api_request_hash'] as $field) {
-            if (!$this->db->fieldExists($field, 'team_events')) {
+            if (!\App\Services\Database\SchemaCapabilities::fieldExists($this->db, $field, 'team_events')) {
                 throw new RuntimeException('Team API idempotency is unavailable; run the Team API migration.', 503);
             }
         }
@@ -418,7 +418,7 @@ final class TeamCalendarService
         // long-running worker previously cached table metadata.
         $this->db->resetDataCache();
         foreach (array_merge(['team_events', 'team_event_participants'], $tasks ? ['team_tasks'] : []) as $table) {
-            if (!$this->db->tableExists($table)) { throw new RuntimeException('Team calendar is unavailable; run the team migrations.', 503); }
+            if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, $table)) { throw new RuntimeException('Team calendar is unavailable; run the team migrations.', 503); }
         }
     }
 
@@ -462,8 +462,12 @@ final class TeamCalendarService
                                 TeamWorkspaceInvalidation::CALENDAR
                             );
                         }
-                    } catch (Throwable) {
+                    } catch (Throwable $error) {
                         // Committed writes are authoritative; clients reconcile missed hints over HTTP.
+                        \App\Services\Logging\SafeExceptionLogger::log($error, 'team.calendar.invalidation', [
+                            'tenant_id' => $this->changedTenant,
+                            'unit'      => $this->changedUnit,
+                        ], 'warning');
                     }
                 }
                 return $result;

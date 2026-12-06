@@ -27,8 +27,16 @@ import { WorkspaceNotice } from '../features/workspace/WorkspaceNotice';
 import { queueNavigationIntent, takePendingNavigationIntent } from '../features/workspace/navigationIntent';
 import { RootStackParamList } from './types';
 import { useNativeStackMotionOptions } from './useNativeStackMotionOptions';
+import { ErrorBoundary, withErrorBoundary } from '../components/ErrorBoundary';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
+const GuardedContextTabs = withErrorBoundary(ContextTabs, 'workspace');
+const GuardedAnnouncementsScreen = withErrorBoundary(AnnouncementsScreen, 'announcements');
+const GuardedAnnouncementDetailScreen = withErrorBoundary(AnnouncementDetailScreen, 'announcement');
+const GuardedSurveysScreen = withErrorBoundary(SurveysScreen, 'surveys');
+const GuardedSurveyFormScreen = withErrorBoundary(SurveyFormScreen, 'survey');
+const GuardedNotificationsScreen = withErrorBoundary(NotificationsScreen, 'notifications');
+const GuardedAccountStack = withErrorBoundary(AccountStack, 'account settings');
 
 /** Root gate: splash while restoring, sign-in when unauthenticated, the app when signed in. */
 export function RootNavigator() {
@@ -66,13 +74,13 @@ export function RootNavigator() {
       if (pending) { queueNavigationIntent(pending); }
     }}>
       {status === 'restoring' ? (
-        <SplashScreen />
+        <ErrorBoundary scope="startup"><SplashScreen /></ErrorBoundary>
       ) : status === 'bootstrapError' ? (
-        <BootstrapErrorScreen />
+        <ErrorBoundary scope="startup"><BootstrapErrorScreen /></ErrorBoundary>
       ) : status === 'signedOut' ? (
-        <SignInScreen />
+        <ErrorBoundary scope="sign-in"><SignInScreen /></ErrorBoundary>
       ) : status === 'expired' ? (
-        <SessionExpiredScreen />
+        <ErrorBoundary scope="session"><SessionExpiredScreen /></ErrorBoundary>
       ) : (
         <View style={styles.flex}>
           <UserRealtimeGate />
@@ -81,20 +89,20 @@ export function RootNavigator() {
           <PushBanner />
           <WorkspaceNotice />
           <Stack.Navigator screenOptions={motion}>
-            <Stack.Screen name="AppTabs" component={ContextTabs} />
+            <Stack.Screen name="AppTabs" component={GuardedContextTabs} />
             {personalEnabled ? (
               <Stack.Group navigationKey="personal">
-                <Stack.Screen name="Announcements" component={AnnouncementsScreen} />
-                <Stack.Screen name="AnnouncementDetail" component={AnnouncementDetailScreen} />
-                <Stack.Screen name="Surveys" component={SurveysScreen} />
-                <Stack.Screen name="SurveyForm" component={SurveyFormScreen} options={{ gestureEnabled: false }} />
+                <Stack.Screen name="Announcements" component={GuardedAnnouncementsScreen} />
+                <Stack.Screen name="AnnouncementDetail" component={GuardedAnnouncementDetailScreen} />
+                <Stack.Screen name="Surveys" component={GuardedSurveysScreen} />
+                <Stack.Screen name="SurveyForm" component={GuardedSurveyFormScreen} options={{ gestureEnabled: false }} />
               </Stack.Group>
             ) : null}
             <Stack.Screen
               name="Notifications"
-              component={NotificationsScreen}
+              component={GuardedNotificationsScreen}
             />
-            <Stack.Screen name="AccountSettings" component={AccountStack} />
+            <Stack.Screen name="AccountSettings" component={GuardedAccountStack} />
           </Stack.Navigator>
         </View>
       )}

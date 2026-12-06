@@ -3,7 +3,7 @@
 <?= $this->section('page_actions') ?>
 <a href="<?= site_url('/admin/carousel/create') ?>"
    class="btn btn-primary btn-sm" data-app-modal-open>
-  <i class="bi bi-plus-circle me-1"></i> Add Carousel Slide
+  <i class="bi bi-plus-circle me-1" aria-hidden="true"></i> Add Carousel Slide
 </a>
 <?= $this->endSection() ?>
 
@@ -45,7 +45,7 @@ foreach ($slides as $s) {
       <?php if (empty($slides)): ?>
         <div class="adm-carousel-empty">
           <div class="adm-carousel-empty-icon" aria-hidden="true">
-            <i class="bi bi-images"></i>
+            <i class="bi bi-images" aria-hidden="true"></i>
           </div>
           <p class="adm-carousel-empty-title">No slides configured yet</p>
           <p class="adm-carousel-empty-desc">No slides configured yet. The login screen will use default imagery.</p>

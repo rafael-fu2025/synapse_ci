@@ -11,7 +11,7 @@ const http = require('node:http');
 const { once } = require('node:events');
 const { spawnSync } = require('node:child_process');
 const root = path.resolve(__dirname, '../..');
-const { chromium } = require(path.join(root, 'writable/widget-test-tools/node_modules/playwright'));
+const { chromium } = require('./resolve-playwright.cjs').loadPlaywright();
 const people = [
   { id: 11, first_name: 'Ada', last_name: 'Student', mis_id: 'S001', kind: 'student' },
   { id: 22, first_name: 'Grace', last_name: 'Employee', mis_id: 'E002', kind: 'employee' }

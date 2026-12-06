@@ -30,6 +30,14 @@ final class RequestContextFilterTest extends CIUnitTestCase
         } else {
             putenv('SYNAPSE_TENANT_ID=' . $this->tenantEnvironment);
         }
+
+        // withRoutes() replaces the shared routes service; reset it so later classes in the same
+        // process do not dispatch against this class's synthetic routes.
+        foreach (['routes', 'router', 'filters', 'request', 'uri', 'response', 'redirectresponse', 'renderer', 'security', 'session'] as $name) {
+            \Config\Services::resetSingle($name);
+        }
+        $_SESSION = [];
+
         parent::tearDown();
     }
 
@@ -47,9 +55,11 @@ final class RequestContextFilterTest extends CIUnitTestCase
         putenv('SYNAPSE_TENANT_ID=7');
         CurrentTenant::set(99);
 
+        // Uses the real public path so the probe exercises the production RouteAccessPolicy allowlist
+        // instead of an unlisted synthetic path, which DenyByDefaultAuthFilter correctly rejects.
         $response = $this->withRoutes([
-            ['GET', 'context/public', static fn () => service('response')->setBody((string) CurrentTenant::id())],
-        ])->get('context/public');
+            ['GET', 'auth/login', static fn () => service('response')->setBody((string) CurrentTenant::id())],
+        ])->get('auth/login');
 
         $response->assertStatus(200);
         $this->assertStringContainsString('7', $response->getBody());

@@ -63,7 +63,7 @@ $statusDot = static fn (string $status): string => match ($status) {
       <input type="hidden" name="incoming_page" value="<?= (int) $incomingPagination['page'] ?>">
       <div>
         <label for="intakeStatusFilter" class="visually-hidden">Filter by status</label>
-        <select id="intakeStatusFilter" name="status" class="form-select form-select-sm w-100" aria-label="Filter by status" onchange="this.form.elements.intake_page.value='1'">
+        <select id="intakeStatusFilter" name="status" class="form-select form-select-sm w-100" aria-label="Filter by status" data-reset-page-fields="intake_page">
           <option value="">All Statuses</option>
           <?php foreach ($statuses as $st): ?>
             <option value="<?= esc($st, 'attr') ?>" <?= $statusFilter === $st ? 'selected' : '' ?>>
@@ -74,7 +74,7 @@ $statusDot = static fn (string $status): string => match ($status) {
       </div>
       <div>
         <label for="intakePriorityFilter" class="visually-hidden">Filter by referrer priority hint</label>
-        <select id="intakePriorityFilter" name="priority_hint" class="form-select form-select-sm w-100" aria-label="Filter by referrer priority hint" onchange="this.form.elements.intake_page.value='1'">
+        <select id="intakePriorityFilter" name="priority_hint" class="form-select form-select-sm w-100" aria-label="Filter by referrer priority hint" data-reset-page-fields="intake_page">
           <option value="">All Priority Hints</option>
           <?php foreach ($priorityHints as $hint): ?>
             <option value="<?= esc($hint, 'attr') ?>" <?= $priorityFilter === $hint ? 'selected' : '' ?>>
@@ -85,7 +85,7 @@ $statusDot = static fn (string $status): string => match ($status) {
       </div>
       <div>
         <label for="intakePerPage" class="visually-hidden">Rows per page</label>
-        <select id="intakePerPage" name="per_page" class="form-select form-select-sm w-100" aria-label="Rows per page" onchange="this.form.elements.intake_page.value='1';this.form.elements.incoming_page.value='1'">
+        <select id="intakePerPage" name="per_page" class="form-select form-select-sm w-100" aria-label="Rows per page" data-reset-page-fields="intake_page,incoming_page">
           <?php foreach ([20, 25, 50, 100] as $size): ?>
             <option value="<?= $size ?>" <?= $perPage === $size ? 'selected' : '' ?>><?= $size ?> rows per page</option>
           <?php endforeach; ?>

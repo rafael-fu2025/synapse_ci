@@ -9,7 +9,7 @@ const http = require('node:http');
 const { once } = require('node:events');
 const { spawnSync } = require('node:child_process');
 const root = path.resolve(__dirname, '../..');
-const { chromium } = require(path.join(root, 'writable/widget-test-tools/node_modules/playwright'));
+const { chromium } = require('./resolve-playwright.cjs').loadPlaywright();
 const roles = ['superadmin', 'clinic_admin', 'clinic_staff', 'guidance_admin', 'guidance_supervisor', 'counsellor', 'bmg_admin', 'facilities_op', 'audit_reader', 'report_viewer', 'student', 'employee'];
 const hosts = { 'synapse.localhost': 'main', 'clinic.localhost': 'clinic', 'guidance.localhost': 'guidance', 'bmg.localhost': 'bmg' };
 const permitted = (role, portal) => role === 'superadmin' || ({ clinic: ['clinic_admin', 'clinic_staff'], guidance: ['guidance_admin', 'guidance_supervisor', 'counsellor'], bmg: ['bmg_admin', 'facilities_op'] }[portal] || []).includes(role);

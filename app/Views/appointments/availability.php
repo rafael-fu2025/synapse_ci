@@ -324,12 +324,11 @@ $days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Satu
           <?php else: ?>
             <?php
               $avPhotoTenantId = (int) (session()->get('user')['tenant_id'] ?? 0);
-              $avPhotoService = $avPhotoTenantId > 0 ? new \App\Services\ProfilePhotoService() : null;
             ?>
             <?php foreach ($staffGroups as $group): ?>
               <?php
                 $groupIdJs = str_replace("'", "\\'", $group['id']);
-                $groupPhotoUrl = $avPhotoService?->personPhotoUrl($avPhotoTenantId, (int) ($group['person_id'] ?? 0));
+                $groupPhotoUrl = synapse_person_photo_url($avPhotoTenantId, (int) ($group['person_id'] ?? 0));
               ?>
               <article class="av-staff-group" data-staff-group="<?= esc($group['id'], 'attr') ?>" x-show="isGroupVisible('<?= esc($groupIdJs, 'attr') ?>')" :class="{ 'is-open': isOpen('<?= esc($groupIdJs, 'attr') ?>') }">
                 <button type="button" class="av-staff-summary" @click="toggle('<?= esc($groupIdJs, 'attr') ?>')" :aria-expanded="isOpen('<?= esc($groupIdJs, 'attr') ?>') ? 'true' : 'false'">

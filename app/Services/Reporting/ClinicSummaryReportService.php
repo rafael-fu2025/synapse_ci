@@ -100,7 +100,7 @@ final class ClinicSummaryReportService
     {
         $tenantId ??= CurrentTenant::id();
         $period = $this->resolvePeriod($input);
-        $hasVisitedAt = $this->db->fieldExists('visited_at', 'clinic_encounters');
+        $hasVisitedAt = \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'visited_at', 'clinic_encounters');
         $timeExpr = $hasVisitedAt ? 'COALESCE(e.visited_at, e.started_at)' : 'e.started_at';
 
         $rows = $this->db->table('clinic_encounters e')
@@ -200,19 +200,27 @@ final class ClinicSummaryReportService
 
         $isolationSummary = [];
         $isolationTotal = 0;
-        if ($this->db->tableExists('clinic_isolation_cases')) {
-            foreach ($this->db->table('clinic_isolation_cases')
-                ->select('condition_code, COUNT(*) AS cnt')
+        if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'clinic_isolation_cases')) {
+            $hasHmac = \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'condition_code_hmac', 'clinic_isolation_cases');
+            $isoBuilder = $this->db->table('clinic_isolation_cases')
+                ->select($hasHmac ? 'condition_code, condition_code_hmac, COUNT(*) AS cnt' : 'condition_code, COUNT(*) AS cnt')
                 ->where('tenant_id', $tenantId)->where('deleted_at', null)
                 ->where('isolation_start_date >=', $period['from'])
                 ->where('isolation_start_date <=', $period['to'])
-                ->groupBy('condition_code')->orderBy('cnt', 'DESC')
-                ->get()->getResultArray() as $ir) {
+                ->groupBy($hasHmac ? ['condition_code', 'condition_code_hmac'] : 'condition_code');
+
+            $mergedCounts = [];
+            foreach ($isoBuilder->get()->getResultArray() as $ir) {
+                $code = IsolationTrackingService::resolveConditionCode($ir, $tenantId);
                 $cnt = (int) $ir['cnt'];
                 $isolationTotal += $cnt;
+                $mergedCounts[$code] = ($mergedCounts[$code] ?? 0) + $cnt;
+            }
+            arsort($mergedCounts);
+            foreach ($mergedCounts as $code => $cnt) {
                 $isolationSummary[] = [
-                    'code'  => $ir['condition_code'],
-                    'label' => IsolationTrackingService::CONDITIONS[$ir['condition_code']] ?? ucfirst((string) $ir['condition_code']),
+                    'code'  => $code,
+                    'label' => IsolationTrackingService::CONDITIONS[$code] ?? ucfirst($code),
                     'count' => $cnt,
                 ];
             }
@@ -220,7 +228,7 @@ final class ClinicSummaryReportService
 
         $clearanceSummary = ['pending' => 0, 'cleared' => 0, 'hold_followup' => 0];
         $currentSy = PatientHistoryService::currentSchoolYear();
-        if ($this->db->tableExists('clinic_enrollment_clearances')) {
+        if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'clinic_enrollment_clearances')) {
             foreach ($this->db->table('clinic_enrollment_clearances')
                 ->select('clearance_status, COUNT(*) AS cnt')
                 ->where('tenant_id', $tenantId)->where('deleted_at', null)

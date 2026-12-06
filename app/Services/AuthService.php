@@ -168,7 +168,7 @@ final class AuthService
         }
 
         $db = \Config\Database::connect();
-        if (!$db->tableExists('student_intern_placements')) {
+        if (!\App\Services\Database\SchemaCapabilities::tableExists($db, 'student_intern_placements')) {
             return false;
         }
 
@@ -557,8 +557,18 @@ final class AuthService
                 'reason' => (string) ($meta['reason'] ?? 'contract_error'),
                 'keys'   => $keys === [] ? 'none' : implode(',', $keys),
             ]);
-        } catch (\Throwable) {
-            // Logging must never mask or alter authentication failure behavior.
+        } catch (\Throwable $error) {
+            // Logging must never mask or alter authentication failure behavior, so SafeExceptionLogger is
+            // deliberately NOT used here: it routes through log_message(), which is the very thing that
+            // just failed, and would risk re-throwing on an authentication path. error_log() is the
+            // last-resort sink — it cannot throw — and records only class/file/line, never the message
+            // or trace, because this path handles credential provisioning (CWE-390, CWE-532).
+            @error_log(sprintf(
+                'MIS auth provisioning failed and the logger itself failed: %s at %s:%d',
+                $error::class,
+                $error->getFile(),
+                $error->getLine()
+            ));
         }
     }
 

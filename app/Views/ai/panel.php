@@ -312,9 +312,9 @@ $renderJob = static function (array $job, bool $inHistory = false) use ($analysi
             <p class="mb-0">Generate a draft if you have permission. Only unexpired drafts are shown; historical policies cannot be accepted or approved.</p>
             <div class="ai-insights__empty-flow" aria-hidden="true">
               <span>1. Select analysis</span>
-              <i class="bi bi-arrow-right"></i>
+              <i class="bi bi-arrow-right" aria-hidden="true"></i>
               <span>2. Preview or generate</span>
-              <i class="bi bi-arrow-right"></i>
+              <i class="bi bi-arrow-right" aria-hidden="true"></i>
               <span>3. Open &amp; decide</span>
             </div>
           </div>
@@ -409,21 +409,21 @@ $renderJob = static function (array $job, bool $inHistory = false) use ($analysi
 
               <ol class="ai-insights__gov-stepper" aria-label="Human review progression">
                 <li class="ai-insights__gov-step is-complete">
-                  <span class="ai-insights__gov-badge" aria-hidden="true"><i class="bi bi-check-lg"></i></span>
+                  <span class="ai-insights__gov-badge" aria-hidden="true"><i class="bi bi-check-lg" aria-hidden="true"></i></span>
                   <div class="ai-insights__gov-copy">
                     <strong>1. Draft generated</strong>
                     <span>Bound to fixed approved totals</span>
                   </div>
                 </li>
                 <li class="ai-insights__gov-step is-<?= esc($step2State, 'attr') ?>">
-                  <span class="ai-insights__gov-badge" aria-hidden="true"><?php if ($step2State === 'complete'): ?><i class="bi bi-check-lg"></i><?php elseif ($step2State === 'stopped'): ?><i class="bi bi-x-lg"></i><?php else: ?>2<?php endif; ?></span>
+                  <span class="ai-insights__gov-badge" aria-hidden="true"><?php if ($step2State === 'complete'): ?><i class="bi bi-check-lg" aria-hidden="true"></i><?php elseif ($step2State === 'stopped'): ?><i class="bi bi-x-lg" aria-hidden="true"></i><?php else: ?>2<?php endif; ?></span>
                   <div class="ai-insights__gov-copy">
                     <strong>2. Staff review</strong>
                     <span><?= esc($step2Copy) ?></span>
                   </div>
                 </li>
                 <li class="ai-insights__gov-step is-<?= esc($step3State, 'attr') ?>">
-                  <span class="ai-insights__gov-badge" aria-hidden="true"><?php if ($step3State === 'complete'): ?><i class="bi bi-check-lg"></i><?php elseif ($step3State === 'stopped'): ?><i class="bi bi-dash"></i><?php else: ?>3<?php endif; ?></span>
+                  <span class="ai-insights__gov-badge" aria-hidden="true"><?php if ($step3State === 'complete'): ?><i class="bi bi-check-lg" aria-hidden="true"></i><?php elseif ($step3State === 'stopped'): ?><i class="bi bi-dash" aria-hidden="true"></i><?php else: ?>3<?php endif; ?></span>
                   <div class="ai-insights__gov-copy">
                     <strong>3. Program draft approval</strong>
                     <span><?= esc($step3Copy) ?></span>
@@ -593,7 +593,7 @@ $renderJob = static function (array $job, bool $inHistory = false) use ($analysi
                 data-ai-analysis-choice="<?= esc($code, 'attr') ?>"
                 data-ai-key="choice-<?= esc($code, 'attr') ?>"
               >
-                <span class="ai-insights__choice-icon" aria-hidden="true"><i class="bi <?= esc($icon, 'attr') ?>"></i></span>
+                <span class="ai-insights__choice-icon" aria-hidden="true"><i class="bi <?= esc($icon, 'attr') ?>" aria-hidden="true"></i></span>
                 <span class="ai-insights__choice-body">
                   <span class="ai-insights__choice-title"><?= esc($analysis['title']) ?></span>
                   <span class="ai-insights__choice-desc"><?= esc($desc) ?></span>
@@ -653,7 +653,7 @@ $renderJob = static function (array $job, bool $inHistory = false) use ($analysi
                 $desc = $analysisDescriptions[$code] ?? 'Compare approved monthly totals.';
             ?>
             <li class="ai-insights__scope-item">
-              <span class="ai-insights__choice-icon" aria-hidden="true"><i class="bi <?= esc($icon, 'attr') ?>"></i></span>
+              <span class="ai-insights__choice-icon" aria-hidden="true"><i class="bi <?= esc($icon, 'attr') ?>" aria-hidden="true"></i></span>
               <span class="ai-insights__choice-body">
                 <span class="ai-insights__choice-title"><?= esc($analysis['title']) ?></span>
                 <span class="ai-insights__choice-desc"><?= esc($desc) ?></span>

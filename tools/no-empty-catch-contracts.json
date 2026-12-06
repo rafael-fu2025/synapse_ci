@@ -1,0 +1,227 @@
+{
+  "note": "Contract for the empty-catch remediation (CWE-390). 'remediated' maps each file to the distinct SafeExceptionLogger contexts its guards must emit; one context per guard, so an operator can tell which path failed. 'fullyBound' lists files where every catch binds its exception - a stricter invariant than 'no empty catch', tracked separately because 130 unbound catches remain elsewhere in app/. 'lastResortSinks' counts guards that deliberately use error_log() instead of SafeExceptionLogger because they wrap a log_message() call and must not re-enter it.",
+  "remediated": {
+    "app/Config/ContentSecurityPolicy.php": ["csp.realtime.assert_valid"],
+    "app/Controllers/GuidanceController.php": [
+      "guidance.dashboard.pending_intakes",
+      "guidance.dashboard.pending_cosigns",
+      "guidance.dashboard.appointments_today",
+      "guidance.dashboard.queue_preview",
+      "guidance.dashboard.session_trajectory",
+      "guidance.cases.practitioner_directory"
+    ],
+    "app/Controllers/GuidanceEvaluationController.php": [
+      "guidance.evaluation.open.decrypt_token",
+      "guidance.evaluation.portal_summary",
+      "guidance.evaluation.request"
+    ],
+    "app/Controllers/GuidanceFormsController.php": [
+      "guidance.forms.verify_metadata",
+      "guidance.forms.request"
+    ],
+    "app/Controllers/MisSyncController.php": ["mis.sync.progress_publish", "mis.sync.realtime_setup"],
+    "app/Controllers/PortalController.php": [
+      "portal.dashboard.guidance_self_service",
+      "portal.dashboard.announcements",
+      "portal.dashboard.surveys",
+      "portal.dashboard.evaluations",
+      "portal.dashboard.branding",
+      "portal.call_slips.listing"
+    ],
+    "app/Controllers/SurveyController.php": [
+      "survey.editor.ai_status",
+      "survey.ai_prefill.clarifications_json"
+    ],
+    "app/Filters/VerifyThrottleFilter.php": ["guidance.verify.throttle"],
+    "app/Integrations/Mis/HttpMisClient.php": [
+      "mis.request.transport",
+      "mis.batch.order",
+      "mis.batch.page",
+      "mis.service_token.cache_invalidation",
+      "mis.reference.fetch"
+    ],
+    "app/Services/Ai/AiGrantStore.php": [
+      "ai.grant_store.ready_probe",
+      "ai.grant_store.merge",
+      "ai.grant_store.summary",
+      "ai.grant_store.rollback",
+      "ai.grant_store.audit_ready"
+    ],
+    "app/Services/Ai/InsightApplication.php": ["ai.insight.authorize_probe"],
+    "app/Services/Ai/InsightStore.php": ["ai.insight.notify"],
+    "app/Services/Ai/PayloadCipher.php": ["ai.payload_cipher.key_load"],
+    "app/Services/AnnouncementService.php": ["announcement.post_commit_notifications"],
+    "app/Services/AuthService.php": [],
+    "app/Services/Carousel/CarouselService.php": ["carousel.publish_changed", "carousel.asset_reference_check"],
+    "app/Services/Clinic/IsolationTrackingService.php": ["clinic.isolation.decrypt"],
+    "app/Services/DashboardCache.php": [
+      "dashboard.cache.read",
+      "dashboard.cache.write",
+      "dashboard.cache.forget",
+      "dashboard.cache.forget_group",
+      "dashboard.cache.lock",
+      "dashboard.cache.gen_read"
+    ],
+    "app/Services/Directory/MisPeopleSyncService.php": ["mis.people_sync.progress_observer"],
+    "app/Services/Directory/MisSyncService.php": ["mis.sync.progress_observer"],
+    "app/Services/Facilities/BmgBuildService.php": [
+      "bmg.build.status.commissioning",
+      "bmg.build.status.motor",
+      "bmg.build.source_verification",
+      "bmg.build.envelope_verify"
+    ],
+    "app/Services/Guidance/GuidanceActivationGateService.php": ["guidance.activation_gate.actor_session"],
+    "app/Services/Guidance/GuidanceAppointmentService.php": [
+      "guidance.appointment.decrypt_notes",
+      "guidance.audit.appointment"
+    ],
+    "app/Services/Guidance/GuidanceCallSlipService.php": ["guidance.audit.call_slip"],
+    "app/Services/Guidance/GuidanceCaseService.php": ["guidance.case.evaluation_dispatch"],
+    "app/Services/Guidance/GuidanceCaseViewAssembler.php": [
+      "guidance.case.clinical_history",
+      "guidance.case.episode",
+      "guidance.case.assignments_transfers",
+      "guidance.case.safety_history",
+      "guidance.case.practitioner_profile",
+      "guidance.case.counselor_directory",
+      "guidance.case.practitioner_directory",
+      "guidance.case.consultation_partner"
+    ],
+    "app/Services/Guidance/GuidanceClinicalFormService.php": [
+      "guidance.clinical_form.session_note_decrypt",
+      "guidance.clinical_form.legacy_note_decrypt"
+    ],
+    "app/Services/Guidance/GuidanceEpisodeService.php": ["guidance.episode.decrypt_closure_notes", "guidance.audit.episode"],
+    "app/Services/Guidance/GuidanceIntakePayloadCodec.php": [
+      "guidance.intake.decrypt_selections",
+      "guidance.intake.decrypt_narrative",
+      "guidance.intake.decrypt_prior_actions"
+    ],
+    "app/Services/Guidance/GuidanceIntakeService.php": [
+      "guidance.audit.intake"
+    ],
+    "app/Services/Guidance/GuidanceSafetyService.php": [
+      "guidance.safety.decrypt_indicators",
+      "guidance.safety.decrypt_safety_plan",
+      "guidance.audit.safety"
+    ],
+    "app/Services/Guidance/GuidanceServiceEvaluationService.php": [
+      "guidance.service_evaluation.token.encrypt",
+      "guidance.service_evaluation.token.decrypt",
+      "guidance.service_evaluation.actor.api_context",
+      "guidance.service_evaluation.actor.authenticated_user",
+      "guidance.service_evaluation.actor.session",
+      "guidance.audit.evaluation"
+    ],
+    "app/Services/Guidance/GuidanceTransferService.php": ["guidance.audit.transfer"],
+    "app/Services/Guidance/SurveyDraftAiExtractor.php": ["survey.draft_ai.audit"],
+    "app/Services/Guidance/SurveyService.php": [
+      "survey.response.decrypt_answers",
+      "survey.analytics.date_parse",
+      "survey.submit.realtime_invalidation",
+      "survey.submit.push"
+    ],
+    "app/Services/LocalTestAccounts.php": ["local_test_accounts.rollback", "local_test_accounts.connection_close"],
+    "app/Services/NotificationInvalidation.php": [
+      "notification.invalidation.authorization",
+      "notification.invalidation.transport",
+      "notification.invalidation.audience"
+    ],
+    "app/Services/NotificationService.php": [
+      "notification.mark_all_read.hint_collection",
+      "notification.mark_all_read.realtime",
+      "notification.actor.api_context"
+    ],
+    "app/Services/Push/FcmClient.php": [
+      "push.fcm.access_token",
+      "push.fcm.encode_payload"
+    ],
+    "app/Services/Push/PushPublisher.php": [
+      "push.publisher.authorization",
+      "push.publisher.team_capability",
+      "push.publisher.transport",
+      "push.publisher.audience"
+    ],
+    "app/Services/Queue/BackgroundJobQueue.php": [
+      "queue.worker.job_failed",
+      "queue.worker.dlq_write"
+    ],
+    "app/Services/Realtime/AiInsightInvalidation.php": ["ai.insight.invalidation"],
+    "app/Services/Realtime/AiInsightTopics.php": ["ai.insight.topics_authority"],
+    "app/Services/Realtime/Hub.php": ["realtime.hub.message", "realtime.hub.send"],
+    "app/Services/Realtime/Publisher.php": ["realtime.publisher.publish"],
+    "app/Services/Referrals/ReferralService.php": ["referral.post_commit_notifications"],
+    "app/Services/Reporting/LatexReportCompiler.php": ["latex.workspace.remove_subdirectory"],
+    "app/Services/Scheduling/AppointmentService.php": [
+      "appointment.workflow.dispatch",
+      "appointment.invalidation.personal",
+      "appointment.transaction.post_commit_notifications"
+    ],
+    "app/Services/Scheduling/PersonalQueueInvalidation.php": [
+      "queue.personal_invalidation.identity",
+      "queue.personal_invalidation.fanout"
+    ],
+    "app/Services/Scheduling/QueueInvalidation.php": ["queue.invalidation.identity", "queue.invalidation.fanout"],
+    "app/Services/Scheduling/QueueService.php": [
+      "queue.complete.evaluation_dispatch",
+      "queue.invalidation.hint_sink",
+      "queue.invalidation.personal",
+      "queue.invalidation.staff_fanout"
+    ],
+    "app/Services/TeamCalendarService.php": ["team.calendar.invalidation"],
+    "app/Services/TeamChatInvalidation.php": ["team.chat.invalidation.identity", "team.chat.invalidation.fanout"],
+    "app/Services/TeamChatMentionNotifications.php": ["team.chat.mention_notifications"],
+    "app/Services/TeamChatService.php": ["team.chat.changed"],
+    "app/Services/TeamTaskService.php": ["team.tasks.invalidation"],
+    "app/Services/TeamWorkspaceInvalidation.php": [
+      "team.workspace.invalidation.identity",
+      "team.workspace.invalidation.fanout"
+    ],
+    "app/Services/TeamsNotifications.php": ["teams.notifications.post_commit"],
+    "app/Services/WorkflowNotifications.php": ["workflow.notifications.deliver"],
+    "app/Views/partials/intern_supervision_banner.php": ["portal.intern_supervision_banner.ends_at"]
+  },
+  "fullyBound": [
+    "app/Config/ContentSecurityPolicy.php",
+    "app/Controllers/GuidanceController.php",
+    "app/Controllers/MisSyncController.php",
+    "app/Controllers/PortalController.php",
+    "app/Integrations/Mis/HttpMisClient.php",
+    "app/Services/Ai/AiGrantStore.php",
+    "app/Services/AnnouncementService.php",
+    "app/Services/Carousel/CarouselService.php",
+    "app/Services/DashboardCache.php",
+    "app/Services/Facilities/BmgBuildService.php",
+    "app/Services/Guidance/GuidanceActivationGateService.php",
+    "app/Services/Guidance/GuidanceCaseService.php",
+    "app/Services/Guidance/GuidanceCaseViewAssembler.php",
+    "app/Services/Guidance/GuidanceEpisodeService.php",
+    "app/Services/Guidance/GuidanceIntakePayloadCodec.php",
+    "app/Services/Guidance/GuidanceServiceEvaluationService.php",
+    "app/Services/Guidance/GuidanceTransferService.php",
+    "app/Services/Guidance/SurveyService.php",
+    "app/Services/LocalTestAccounts.php",
+    "app/Services/NotificationInvalidation.php",
+    "app/Services/NotificationService.php",
+    "app/Services/Push/PushPublisher.php",
+    "app/Services/Realtime/AiInsightInvalidation.php",
+    "app/Services/Realtime/AiInsightTopics.php",
+    "app/Services/Realtime/Hub.php",
+    "app/Services/Realtime/Publisher.php",
+    "app/Services/Referrals/ReferralService.php",
+    "app/Services/Scheduling/AppointmentService.php",
+    "app/Services/Scheduling/PersonalQueueInvalidation.php",
+    "app/Services/Scheduling/QueueInvalidation.php",
+    "app/Services/Scheduling/QueueService.php",
+    "app/Services/TeamChatInvalidation.php",
+    "app/Services/TeamChatService.php",
+    "app/Services/TeamWorkspaceInvalidation.php",
+    "app/Services/TeamsNotifications.php",
+    "app/Views/partials/intern_supervision_banner.php"
+  ],
+  "lastResortSinks": {
+    "app/Integrations/Mis/HttpMisClient.php": 1,
+    "app/Services/AuthService.php": 1,
+    "app/Services/Realtime/Publisher.php": 1
+  }
+}

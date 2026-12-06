@@ -39,7 +39,7 @@ final class SurveyService
         $db = Database::connect();
         $archived = ($query['view'] ?? '') === 'archived' || ($query['archived'] ?? '') === '1';
         $builder = $db->table('surveys s')->where('s.tenant_id', $actor['tenant_id']);
-        if ($db->fieldExists('deleted_at', 'surveys')) {
+        if (\App\Services\Database\SchemaCapabilities::fieldExists($db, 'deleted_at', 'surveys')) {
             if ($archived) {
                 $builder->where('s.deleted_at !=', null);
             } else {
@@ -173,7 +173,7 @@ final class SurveyService
         $builder = EngagementAudience::apply($db->table('surveys s')
             ->where('s.tenant_id', $actor['tenant_id'])->whereIn('s.status', ['published', 'closed'])
             ->where('s.published_at IS NOT NULL', null, false), $actor, 's');
-        if ($db->fieldExists('deleted_at', 'surveys')) {
+        if (\App\Services\Database\SchemaCapabilities::fieldExists($db, 'deleted_at', 'surveys')) {
             $builder->where('s.deleted_at', null);
         }
         // Closed history still obeys today's profile targeting; drafts and future starts stay private.
@@ -228,7 +228,13 @@ final class SurveyService
                 if (is_array($decoded) && array_is_list($decoded)) {
                     $row['submitted_answers'] = $decoded;
                 }
-            } catch (Throwable) {
+            } catch (Throwable $error) {
+                // The row already carries a null placeholder, so the assignment below is a no-op;
+                // without this log an undecryptable response is indistinguishable from an
+                // unsubmitted one (CWE-390).
+                \App\Services\Logging\SafeExceptionLogger::log($error, 'survey.response.decrypt_answers', [
+                    'response_id' => $responseRow['id'] ?? null,
+                ], 'warning');
                 $row['submitted_answers'] = null;
             }
         }
@@ -362,7 +368,11 @@ final class SurveyService
                     ->setTimezone(new \DateTimeZone('Asia/Manila'))->format('M j');
                 $dailyTrend[$day] = ($dailyTrend[$day] ?? 0) + 1;
             } catch (\Throwable $e) {
-                // Ignore date parsing fallback
+                // Ignore date parsing fallback, but record it: an unparseable submitted_at is a
+                // data-integrity fault, not a normal state (CWE-390).
+                \App\Services\Logging\SafeExceptionLogger::log($e, 'survey.analytics.date_parse', [
+                    'submitted_at' => $row['submitted_at'] ?? null,
+                ], 'warning');
             }
 
             try {
@@ -496,7 +506,7 @@ final class SurveyService
             )->getRowArray() !== null;
         }
 
-        return $db->fieldExists('interviewed_by_user_id', 'survey_responses');
+        return \App\Services\Database\SchemaCapabilities::fieldExists($db, 'interviewed_by_user_id', 'survey_responses');
     }
 
     public static function hasExternalUrlColumn(?\CodeIgniter\Database\BaseConnection $db = null): bool
@@ -509,7 +519,7 @@ final class SurveyService
             )->getRowArray() !== null;
         }
 
-        return $db->fieldExists('external_url', 'surveys');
+        return \App\Services\Database\SchemaCapabilities::fieldExists($db, 'external_url', 'surveys');
     }
 
     /**
@@ -682,7 +692,7 @@ final class SurveyService
     {
         $db = Database::connect();
         $table = $db->protectIdentifiers($db->prefixTable('surveys'));
-        $deletedClause = $db->fieldExists('deleted_at', 'surveys') ? ' AND deleted_at IS NULL' : '';
+        $deletedClause = \App\Services\Database\SchemaCapabilities::fieldExists($db, 'deleted_at', 'surveys') ? ' AND deleted_at IS NULL' : '';
         $row = $db->query("SELECT * FROM {$table} WHERE tenant_id=? AND id=?{$deletedClause}" . ($lock && $db->DBDriver === 'MySQLi' ? ' FOR UPDATE' : ''),
             [$actor['tenant_id'], $id])->getRowArray();
         if ($row === null) { throw new RuntimeException('Survey not found.', 404); }
@@ -984,8 +994,11 @@ final class SurveyService
                 $invalidation ??= new NotificationInvalidation($db);
                 foreach ($notifications as $tenant => $ids) $invalidation->publishCommitted((int) $tenant, $ids);
             }
-        } catch (Throwable) {
+        } catch (Throwable $error) {
             // Optional realtime setup cannot fail or roll back a committed write.
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'survey.submit.realtime_invalidation', [
+                'tenant_count' => count($notifications),
+            ], 'warning');
         }
         // Push is independently best effort, even if realtime setup or publication failed.
         try {
@@ -993,8 +1006,11 @@ final class SurveyService
                 $push ??= new PushPublisher($db);
                 foreach ($notifications as $tenant => $ids) $push->publishCommitted((int) $tenant, $ids);
             }
-        } catch (Throwable) {
+        } catch (Throwable $error) {
             // A missed push cannot fail or roll back the committed survey and inbox rows.
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'survey.submit.push', [
+                'tenant_count' => count($notifications),
+            ], 'warning');
         }
         return $result;
     }

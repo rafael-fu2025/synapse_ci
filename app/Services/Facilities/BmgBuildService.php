@@ -6,6 +6,7 @@ namespace App\Services\Facilities;
 
 use App\Services\AuthenticatedUser;
 use App\Services\PortalContext;
+use App\Services\System\SafeProcessEnv;
 use CodeIgniter\Database\BaseConnection;
 use Config\BmgBuild;
 use Config\BmgFirmware;
@@ -39,9 +40,16 @@ final class BmgBuildService
         $this->unit($unit, $actor);
         $available = false;
         $motorAvailable = false;
-        try { $this->ready('commissioning'); $available = true; } catch (Throwable) { /* Fixed public diagnostic only. */ }
+        try { $this->ready('commissioning'); $available = true; } catch (Throwable $error) {
+            /* Fixed public diagnostic only. A missing toolchain is a legitimate "unavailable"
+               answer, so this stays at debug, but a genuine build fault must not be invisible. */
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'bmg.build.status.commissioning', [], 'debug');
+        }
         if ($available && in_array('facilities.hardware.manage', $actor['permissions'], true)) {
-            try { $this->ready('motor'); $motorAvailable = true; } catch (Throwable) { /* Optional motor profile unavailable. */ }
+            try { $this->ready('motor'); $motorAvailable = true; } catch (Throwable $error) {
+                /* Optional motor profile unavailable. */
+                \App\Services\Logging\SafeExceptionLogger::log($error, 'bmg.build.status.motor', [], 'debug');
+            }
         }
         return ['available' => $available,
             'message' => $available ? 'Network commissioning compiler ready. Motor outputs are disabled; physical isolation is required.'
@@ -81,6 +89,10 @@ final class BmgBuildService
             foreach (['compost', 'out', 'work', 'tmp'] as $dir) { $this->directory($job . '/' . $dir); }
             foreach ($sources as $name => $bytes) { $this->write($job . '/compost/' . $name, $bytes); }
             $this->write($job . '/compost/device_config.h', $this->header($input));
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                // Release the session lock before the up-to-180s firmware compilation so other tabs stay responsive.
+                @session_write_close();
+            }
             $result = $this->run([$this->executable(), 'compile', '--fqbn', BmgBuild::FQBN,
                 '--output-dir', $job . '/out', '--build-path', $job . '/work', '--clean', '--export-binaries',
                 '--jobs', (string) $this->config->jobs, $job . '/compost', '--json'], $job, $this->config->timeoutSeconds);
@@ -165,7 +177,13 @@ final class BmgBuildService
         if (!$this->validTime($payload) || ($payload['source_hash'] ?? null) !== $this->sourceHash($profile)) {
             throw new RuntimeException('Private firmware expired or changed. Rebuild required.', 409);
         }
-        try { $this->sources($profile); } catch (Throwable) { throw new RuntimeException('Commissioning source changed. Rebuild required.', 409); }
+        try { $this->sources($profile); } catch (Throwable $error) {
+            // The 409 is the controlled response, but the underlying fault must stay diagnosable.
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'bmg.build.source_verification', [
+                'profile' => $profile,
+            ], 'warning');
+            throw new RuntimeException('Commissioning source changed. Rebuild required.', 409);
+        }
         $binding = $this->binding($unit, $actor, $payload['schedule_version'] ?? null, $payload['token_hash'] ?? null);
         if ($binding['device'] !== ($payload['device'] ?? null)) { throw new RuntimeException('Device binding changed. Rebuild required.', 409); }
         return $payload['release'];
@@ -538,8 +556,23 @@ final class BmgBuildService
             return $result;
         }
         if (!function_exists('proc_open')) { $this->fail(); }
-        $env = getenv();
-        if (is_dir($cwd . '/tmp')) { foreach (['TMP', 'TEMP', 'TMPDIR'] as $key) { $env[$key] = $cwd . '/tmp'; } }
+        $overrides = [];
+        if (is_dir($cwd . '/tmp')) {
+            foreach (['TMP', 'TEMP', 'TMPDIR'] as $key) { $overrides[$key] = $cwd . '/tmp'; }
+        }
+        foreach ([
+            'ARDUINO_DIRECTORIES_DATA',
+            'ARDUINO_DIRECTORIES_DOWNLOADS',
+            'ARDUINO_DIRECTORIES_USER',
+            'ARDUINO_BOARD_MANAGER_ADDITIONAL_URLS',
+            'ARDUINO_CONFIG_FILE',
+        ] as $arduinoVar) {
+            $value = getenv($arduinoVar);
+            if (is_string($value) && $value !== '') {
+                $overrides[$arduinoVar] = $value;
+            }
+        }
+        $env = SafeProcessEnv::minimal($overrides);
         // Windows anonymous pipes cannot reliably be made nonblocking. Never fread a
         // compiler pipe: it can bypass the deadline. Compiler output goes straight to
         // the null device; only dependency/property metadata uses a bounded file.
@@ -605,7 +638,7 @@ final class BmgBuildService
             $taskkill = is_string($system) ? realpath($system . '/System32/taskkill.exe') : false;
             if ($taskkill !== false && $pid > 0) {
                 $killer = @proc_open([$taskkill, '/PID', (string) $pid, '/T', '/F'],
-                    [0 => ['file', 'NUL', 'r'], 1 => ['file', 'NUL', 'w'], 2 => ['file', 'NUL', 'w']], $pipes, null, null, ['bypass_shell' => true]);
+                    [0 => ['file', 'NUL', 'r'], 1 => ['file', 'NUL', 'w'], 2 => ['file', 'NUL', 'w']], $pipes, null, SafeProcessEnv::minimal(), ['bypass_shell' => true]);
                 if (is_resource($killer)) {
                     $deadline = microtime(true) + 3;
                     while (proc_get_status($killer)['running'] && microtime(true) < $deadline) { usleep(10000); }
@@ -629,7 +662,12 @@ final class BmgBuildService
                 || !hash_equals(hash_hmac('sha256', $envelope['payload'], $this->config->signingKey), $envelope['signature'])) { return null; }
             $payload = json_decode($envelope['payload'], true, 32, JSON_THROW_ON_ERROR);
             return is_array($payload) ? $payload : null;
-        } catch (Throwable) { return null; }
+        } catch (Throwable $error) {
+            // A rejected HMAC signature or malformed envelope is a security signal, not a normal
+            // state, so it must not vanish into a bare null (CWE-390).
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'bmg.build.envelope_verify', [], 'warning');
+            return null;
+        }
     }
 
     private function validTime(array $payload): bool

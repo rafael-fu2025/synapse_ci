@@ -10,7 +10,7 @@ const http = require('node:http');
 const { once } = require('node:events');
 const { spawnSync } = require('node:child_process');
 const root = path.resolve(__dirname, '../..');
-const { chromium } = require(path.join(root, 'writable/widget-test-tools/node_modules/playwright'));
+const { chromium } = require('./resolve-playwright.cjs').loadPlaywright();
 const screenshotDir = path.join(root, 'writable/resource-history-preview');
 const reads = [], posts = [], blocked = [];
 let browser, server, origin, refreshRevision = 0;

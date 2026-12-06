@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Ai;
 
 use App\Libraries\TablePage;
+use App\Services\Database\SchemaCapabilities;
 use App\Services\Realtime\AiInsightInvalidation;
 use Closure;
 use CodeIgniter\Database\BaseBuilder;
@@ -77,35 +78,29 @@ final class InsightStore
                 return false;
             }
             foreach (self::COLUMNS as $table => $columns) {
-                if (!$this->db->tableExists($table)
-                    || array_diff(explode(' ', $columns), $this->db->getFieldNames($table)) !== []) {
+                $fieldNames = SchemaCapabilities::fieldNames($this->db, $table);
+                if (!SchemaCapabilities::tableExists($this->db, $table)
+                    || array_diff(explode(' ', $columns), $fieldNames) !== []) {
                     return false;
                 }
-                $indexes = $this->db->getIndexData($table);
+                $indexes = SchemaCapabilities::indexData($this->db, $table);
                 $keys = self::UNIQUE_KEYS[$table];
                 if ($table === 'ai_snapshots') {
-                    $hasColumn = in_array('analysis_code', $this->db->getFieldNames($table), true);
+                    $hasColumn = in_array('analysis_code', $fieldNames, true);
                     if ($hasColumn ? !$this->supportsAnalysisScope() : !$this->hasUnique($indexes, ['tenant_id', 'unit', 'period'])) {
                         return false;
                     }
                     $keys = [['id']];
                 }
                 foreach ($keys as $key) {
-                    $found = false;
-                    foreach ($indexes as $index) {
-                        if (in_array(strtoupper($index->type), ['PRIMARY', 'UNIQUE'], true)
-                            && $index->fields === $key) {
-                            $found = true;
-                        }
-                    }
-                    if (!$found) {
+                    if (!$this->hasUnique($indexes, $key)) {
                         return false;
                     }
                 }
             }
-            $recoveryStarted = in_array('materialization_generation', $this->db->getFieldNames('ai_snapshots'), true)
-                || array_intersect(['snapshot_generation', 'pipeline_digest', 'retry_of_id', 'root_job_id'], $this->db->getFieldNames('ai_jobs')) !== []
-                || $this->db->tableExists('ai_storage_audit');
+            $recoveryStarted = SchemaCapabilities::fieldExists($this->db, 'materialization_generation', 'ai_snapshots')
+                || array_intersect(['snapshot_generation', 'pipeline_digest', 'retry_of_id', 'root_job_id'], SchemaCapabilities::fieldNames($this->db, 'ai_jobs')) !== []
+                || SchemaCapabilities::tableExists($this->db, 'ai_storage_audit');
             return !$recoveryStarted || $this->supportsRecovery();
         } catch (Throwable) {
             return false;
@@ -118,11 +113,11 @@ final class InsightStore
         try {
             $this->db ??= db_connect();
             if (!in_array($this->db->DBDriver, ['MySQLi', 'SQLite3'], true)
-                || !$this->db->tableExists('ai_snapshots')
-                || !in_array('analysis_code', $this->db->getFieldNames('ai_snapshots'), true)) {
+                || !SchemaCapabilities::tableExists($this->db, 'ai_snapshots')
+                || !SchemaCapabilities::fieldExists($this->db, 'analysis_code', 'ai_snapshots')) {
                 return false;
             }
-            $indexes = $this->db->getIndexData('ai_snapshots');
+            $indexes = SchemaCapabilities::indexData($this->db, 'ai_snapshots');
             return $this->hasUnique($indexes, ['tenant_id', 'unit', 'analysis_code', 'period'])
                 && !$this->hasUnique($indexes, ['tenant_id', 'unit', 'period']);
         } catch (Throwable) {
@@ -135,21 +130,20 @@ final class InsightStore
     {
         try {
             $this->db ??= db_connect();
-            return in_array('materialization_generation', $this->db->getFieldNames('ai_snapshots'), true)
-                && array_diff(['snapshot_generation', 'pipeline_digest', 'retry_of_id', 'root_job_id'], $this->db->getFieldNames('ai_jobs')) === []
-                && $this->hasUnique($this->db->getIndexData('ai_jobs'), ['retry_of_id'])
-                && $this->db->tableExists('ai_storage_audit')
-                && array_diff(explode(' ', 'id tenant_id unit actor_id action entity_type entity_id generation created_at'),
-                    $this->db->getFieldNames('ai_storage_audit')) === [];
+            return SchemaCapabilities::fieldExists($this->db, 'materialization_generation', 'ai_snapshots')
+                && SchemaCapabilities::hasColumns($this->db, 'ai_jobs', ['snapshot_generation', 'pipeline_digest', 'retry_of_id', 'root_job_id'])
+                && $this->hasUnique(SchemaCapabilities::indexData($this->db, 'ai_jobs'), ['retry_of_id'])
+                && SchemaCapabilities::hasColumns($this->db, 'ai_storage_audit', explode(' ', 'id tenant_id unit actor_id action entity_type entity_id generation created_at'));
         } catch (Throwable) {
             return false;
         }
     }
 
+    /** @param array<string, array{type: string, fields: list<string>}> $indexes */
     private function hasUnique(array $indexes, array $fields): bool
     {
         foreach ($indexes as $index) {
-            if (in_array(strtoupper($index->type), ['PRIMARY', 'UNIQUE'], true) && $index->fields === $fields) {
+            if (in_array(strtoupper($index['type']), ['PRIMARY', 'UNIQUE'], true) && $index['fields'] === $fields) {
                 return true;
             }
         }
@@ -916,7 +910,7 @@ final class InsightStore
     private function generationMatches(array $job, array $snapshot): bool
     {
         // A partial upgrade must fail closed too: never treat a provenance column as legacy.
-        if (!in_array('pipeline_digest', $this->db->getFieldNames('ai_jobs'), true)) { return true; }
+        if (!SchemaCapabilities::fieldExists($this->db, 'pipeline_digest', 'ai_jobs')) { return true; }
         return $this->supportsRecovery() && PipelineProvenance::matches($job['pipeline_digest'] ?? null)
             && (int) ($job['snapshot_generation'] ?? 0) === (int) $snapshot['materialization_generation'];
     }
@@ -1063,7 +1057,13 @@ final class InsightStore
                 $this->invalidations = [];
                 foreach ($hints as [$tenantId, $unit]) {
                     try { ($this->notify)($tenantId, $unit); }
-                    catch (Throwable) { /* Committed mutations must survive transport failures. */ }
+                    catch (Throwable $error) {
+                        /* Committed mutations must survive transport failures. */
+                        \App\Services\Logging\SafeExceptionLogger::log($error, 'ai.insight.notify', [
+                            'tenant_id' => $tenantId,
+                            'unit'      => $unit,
+                        ], 'warning');
+                    }
                 }
                 return $result;
             } catch (Throwable $e) {

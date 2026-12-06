@@ -260,10 +260,12 @@ final class GuidanceMiAndEvalWebWorkflowTest extends FreshDatabaseTestCase
             $tokens[] = $issued['raw_token'];
         }
 
-        // Redeem token #1 via portal GET and submit first 2 evaluations (cohort < 5)
-        $redeemPage = $this->withSession($this->sessionFor($students[0]))
-            ->get('portal/evaluations/redeem?token=' . urlencode($tokens[0]));
+        // Open token #1 via POST /portal/evaluations/open and submit first 2 evaluations (cohort < 5)
+        $redeemPage = $this->postAs($students[0], 'portal/evaluations/open', [
+            'raw_token' => $tokens[0],
+        ], false);
         $redeemPage->assertStatus(200);
+        $redeemPage->assertSee('Submit Pseudonymous Evaluation');
 
         $suppressedComment = 'SecretEarlyComment_' . $this->suffix;
         for ($idx = 0; $idx < 2; $idx++) {
@@ -422,13 +424,20 @@ final class GuidanceMiAndEvalWebWorkflowTest extends FreshDatabaseTestCase
         $emptyRedeem->assertSee('No Service Evaluations Pending');
         $emptyRedeem->assertDontSee('Evaluation Token Not Recognized');
 
-        // 2. Submitting an unrecognized token reports invalid state and preserves the typed value
+        // 2. Query-string ?token=... is NEVER accepted on GET (neutral empty prompt; no token reflection)
         $badCode = 'invalid-sample-' . $this->suffix;
         $badRedeem = $this->withSession($this->sessionFor($this->studentUser))
             ->get('portal/evaluations/redeem?token=' . urlencode($badCode));
         $badRedeem->assertStatus(200);
-        $badRedeem->assertSee('Evaluation Token Not Recognized');
-        $badRedeem->assertSee($badCode);
+        $badRedeem->assertDontSee('Evaluation Token Not Recognized');
+        $badRedeem->assertDontSee($badCode);
+
+        // 2b. Unrecognized token submitted via POST /portal/evaluations/open reports invalid state cleanly
+        $badPost = $this->postAs($this->studentUser, 'portal/evaluations/open', [
+            'raw_token' => $badCode,
+        ], false);
+        $badPost->assertStatus(200);
+        $badPost->assertSee('Evaluation Token Not Recognized');
 
         // 3. Students are forbidden from issuing evaluation tokens (403)
         $forbidden = $this->postAs($this->studentUser, 'guidance/evaluations/issue', [
@@ -444,7 +453,7 @@ final class GuidanceMiAndEvalWebWorkflowTest extends FreshDatabaseTestCase
         $epPage->assertStatus(200);
         $epPage->assertSee('Issue Evaluation Token');
 
-        // 5. Counselor issues a one-time token for the student + episode (201)
+        // 5. Counselor issues an invitation for the student + episode (201) — raw_token & redeem_url MUST NOT be leaked to staff
         $issued = $this->postAs($this->counselorUser, 'guidance/evaluations/issue', [
             'person_id'       => (int) $this->studentUser['person_id'],
             'episode_id'      => (int) $episode['id'],
@@ -453,10 +462,11 @@ final class GuidanceMiAndEvalWebWorkflowTest extends FreshDatabaseTestCase
         $issued->assertStatus(201);
         $issuedJson = json_decode((string) $issued->getJSON(), true);
         $this->assertTrue((bool) ($issuedJson['success'] ?? false));
-        $rawToken = (string) ($issuedJson['raw_token'] ?? '');
-        $redeemUrl = (string) ($issuedJson['redeem_url'] ?? '');
-        $this->assertNotEmpty($rawToken);
-        $this->assertStringContainsString('/portal/evaluations/redeem/' . $rawToken, $redeemUrl);
+        $this->assertArrayNotHasKey('raw_token', $issuedJson);
+        $this->assertArrayNotHasKey('redeem_url', $issuedJson);
+        $this->assertTrue((bool) ($issuedJson['portal_dispatched'] ?? false));
+        $tokenId = (int) ($issuedJson['token_id'] ?? 0);
+        $this->assertGreaterThan(0, $tokenId);
         $this->assertSame(GuidanceServiceEvaluationService::FORM_CODE_PSYCHOSOCIAL, $issuedJson['form_code'] ?? null);
 
         // 6. Duplicate issuance for the same student + episode + type returns 409
@@ -467,18 +477,53 @@ final class GuidanceMiAndEvalWebWorkflowTest extends FreshDatabaseTestCase
         ], true);
         $this->assertSame(409, $dup->response()->getStatusCode());
 
-        // 7. Student can redeem via segment route OR by pasting the full link into ?token=...
-        $directPage = $this->withSession($this->sessionFor($this->studentUser))
-            ->get('portal/evaluations/redeem/' . urlencode($rawToken));
-        $directPage->assertStatus(200);
-        $directPage->assertSee('Submit Pseudonymous Evaluation');
+        // Resolve the encrypted token strictly as the student's portal summary does (not exposed to counselor)
+        $portalSummary = (new \App\Services\Guidance\GuidanceEvaluationDispatchService())
+            ->portalSummaryForPerson((int) $this->studentUser['person_id'], 1);
+        $this->assertNotEmpty($portalSummary['pending']);
+        $fragmentUrl = (string) ($portalSummary['pending'][0]['redeem_url'] ?? '');
+        $this->assertStringContainsString('/portal/evaluations/redeem#token=', $fragmentUrl);
+        parse_str((string) parse_url($fragmentUrl, PHP_URL_FRAGMENT), $fragParams);
+        $rawToken = (string) ($fragParams['token'] ?? '');
+        $this->assertNotEmpty($rawToken);
 
-        $pastedUrlPage = $this->withSession($this->sessionFor($this->studentUser))
-            ->get('portal/evaluations/redeem?token=' . urlencode($redeemUrl));
+        // 7a. Counselor cannot inspect or open the student's token (403)
+        $counselorProbe = $this->postAs($this->counselorUser, 'portal/evaluations/open', [
+            'token_id' => $tokenId,
+        ], false);
+        $this->assertSame(403, $counselorProbe->response()->getStatusCode());
+
+        // 7b. Old GET segment path route is removed (404 / PageNotFoundException) and GET ?token=... does not load the form
+        $routeRemoved = false;
+        try {
+            $getSeg = $this->withSession($this->sessionFor($this->studentUser))
+                ->get('portal/evaluations/redeem/' . urlencode($rawToken));
+            $this->assertSame(404, $getSeg->response()->getStatusCode());
+            $routeRemoved = true;
+        } catch (\CodeIgniter\Exceptions\PageNotFoundException) {
+            $routeRemoved = true;
+        }
+        $this->assertTrue($routeRemoved, 'GET portal/evaluations/redeem/<token> must not be routed.');
+
+        $getQs = $this->withSession($this->sessionFor($this->studentUser))
+            ->get('portal/evaluations/redeem?token=' . urlencode($rawToken));
+        $getQs->assertStatus(200);
+        $getQs->assertDontSee('Submit Pseudonymous Evaluation');
+
+        // 7c. Student can open via POST token_id OR by posting the #token= URL / raw token
+        $openById = $this->postAs($this->studentUser, 'portal/evaluations/open', [
+            'token_id' => $tokenId,
+        ], false);
+        $openById->assertStatus(200);
+        $openById->assertSee('Submit Pseudonymous Evaluation');
+
+        $pastedUrlPage = $this->postAs($this->studentUser, 'portal/evaluations/open', [
+            'raw_token' => $fragmentUrl,
+        ], false);
         $pastedUrlPage->assertStatus(200);
         $pastedUrlPage->assertSee('Submit Pseudonymous Evaluation');
 
-        // 8. Submitting consumes the token and subsequent visits report it already redeemed
+        // 8. Submitting consumes the token and subsequent POST checks report it already redeemed
         $submitted = $this->postAs($this->studentUser, 'portal/evaluations/submit', [
             'raw_token'                => $rawToken,
             'visit_type'               => 'walk_in',
@@ -492,8 +537,9 @@ final class GuidanceMiAndEvalWebWorkflowTest extends FreshDatabaseTestCase
         ], true);
         $submitted->assertStatus(201);
 
-        $usedPage = $this->withSession($this->sessionFor($this->studentUser))
-            ->get('portal/evaluations/redeem/' . urlencode($rawToken));
+        $usedPage = $this->postAs($this->studentUser, 'portal/evaluations/open', [
+            'raw_token' => $rawToken,
+        ], false);
         $usedPage->assertStatus(200);
         $usedPage->assertSee('Evaluation Token Already Redeemed');
     }

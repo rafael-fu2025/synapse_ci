@@ -661,8 +661,12 @@ final class SurveyDraftAiExtractor
                 (int) ($actor['id'] ?? 0),
                 (string) ($actor['role'] ?? '')
             );
-        } catch (Throwable) {
-            // Best-effort audit when no DB audit table exists in isolated unit harnesses.
+        } catch (Throwable $error) {
+            // Best-effort audit when no DB audit table exists in isolated unit harnesses. A dropped
+            // audit record in production is a compliance gap, so it must stay visible (CWE-390).
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'survey.draft_ai.audit', [
+                'source_kind' => $sourceKind,
+            ], 'warning');
         }
     }
 }

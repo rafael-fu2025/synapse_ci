@@ -65,7 +65,8 @@ final class FcmClient
         }
         try {
             $accessToken = $this->accessToken();
-        } catch (RuntimeException) {
+        } catch (RuntimeException $e) {
+            \App\Services\Logging\SafeExceptionLogger::log($e, 'push.fcm.access_token', [], 'warning');
             return self::TRANSIENT;
         }
         $payload = [
@@ -79,7 +80,8 @@ final class FcmClient
         ];
         try {
             $body = json_encode($payload, JSON_THROW_ON_ERROR);
-        } catch (JsonException) {
+        } catch (JsonException $e) {
+            \App\Services\Logging\SafeExceptionLogger::log($e, 'push.fcm.encode_payload', [], 'warning');
             return self::FAILED;
         }
         $url = sprintf('https://fcm.googleapis.com/v1/projects/%s/messages:send', rawurlencode($this->config()->projectId));

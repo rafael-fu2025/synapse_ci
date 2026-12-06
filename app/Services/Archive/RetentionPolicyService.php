@@ -35,7 +35,7 @@ final class RetentionPolicyService
     /** List tenant retention policies visible to the actor's allowed modules. */
     public function listPolicies(array $actor): array
     {
-        if (!$this->db->tableExists('archive_retention_policies')) {
+        if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'archive_retention_policies')) {
             return [];
         }
 
@@ -56,7 +56,7 @@ final class RetentionPolicyService
     /** Resolve the most specific active retention policy for (module, entityType). */
     public function resolvePolicy(int $tenantId, string $module, string $entityType): ?array
     {
-        if (!$this->db->tableExists('archive_retention_policies')) {
+        if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'archive_retention_policies')) {
             return null;
         }
 

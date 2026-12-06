@@ -84,7 +84,7 @@ $initials = strtoupper(
         <div class="ce-patient-identity">
           <?php
             $irTenantId = (int) (session()->get('user')['tenant_id'] ?? 0);
-            $irPhotoUrl = $irTenantId > 0 ? (new \App\Services\ProfilePhotoService())->personPhotoUrl($irTenantId, (int) ($subjectPerson['id'] ?? 0)) : null;
+            $irPhotoUrl = synapse_person_photo_url($irTenantId, (int) ($subjectPerson['id'] ?? 0));
             $irInitials = $initials !== '' ? $initials : 'IR';
           ?>
           <div class="ce-avatar" aria-hidden="true"><?= \App\Services\ProfileAvatar::contentHtml($irPhotoUrl, $irInitials, is_array($subjectPerson ?? null) ? $subjectPerson : ['avatar_initials' => $irInitials]) ?></div>
@@ -589,7 +589,7 @@ $initials = strtoupper(
                         <form action="<?= esc(site_url('/guidance/safety/escalations/' . (int) $ev['id'] . '/ack'), 'attr') ?>" method="POST" data-background-submit class="mt-2 d-flex flex-wrap gap-2">
                           <?= csrf_field() ?>
                           <input type="hidden" name="intake_referral_id" value="<?= $refId ?>">
-                          <input type="text" name="acknowledged_by" class="form-control form-control-sm" style="flex: 1 1 11rem; min-width: 0;" value="<?= esc($actor['name'] ?? '', 'attr') ?>" placeholder="Acknowledging official" required>
+                          <input type="text" name="acknowledged_by" class="form-control form-control-sm" style="flex: 1 1 11rem; min-width: 0;" value="<?= esc($actor['name'] ?? '', 'attr') ?>" placeholder="Acknowledging official" aria-label="Acknowledging official" required>
                           <button type="submit" class="btn btn-success btn-sm flex-shrink-0">Acknowledge</button>
                         </form>
                       <?php endif; ?>

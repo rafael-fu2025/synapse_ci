@@ -327,7 +327,7 @@ $statusDotClass = match ($caseStatus) {
                     <p class="small mb-2"><?= esc($pt['reason']) ?></p>
                     <form action="<?= site_url('/guidance/clinical/transfers/' . (int) $pt['id'] . '/respond') ?>" method="POST" data-background-submit>
                       <?= csrf_field() ?>
-                      <input type="text" name="response_notes" class="form-control form-control-sm mb-2" maxlength="500" placeholder="Optional response notes">
+                      <input type="text" name="response_notes" class="form-control form-control-sm mb-2" maxlength="500" placeholder="Optional response notes" aria-label="Optional response notes">
                       <div class="d-flex flex-wrap gap-2">
                         <button type="submit" name="decision" value="accept" class="btn btn-success btn-sm">Accept</button>
                         <button type="submit" name="decision" value="decline" class="btn btn-outline-danger btn-sm">Decline</button>

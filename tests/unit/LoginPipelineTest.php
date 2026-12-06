@@ -17,6 +17,13 @@ final class LoginPipelineTest extends CIUnitTestCase
 
     protected function tearDown(): void
     {
+        // withRoutes() replaces the shared routes service; reset it so later classes in the same
+        // process do not dispatch against this class's synthetic login probe.
+        foreach (['routes', 'router', 'filters', 'request', 'uri', 'response', 'redirectresponse', 'renderer', 'security', 'session'] as $name) {
+            Services::resetSingle($name);
+        }
+        $_SESSION = [];
+
         service('superglobals')->setCookieArray([]);
         Services::resetSingle('security');
         parent::tearDown();
@@ -25,8 +32,11 @@ final class LoginPipelineTest extends CIUnitTestCase
     private function route(LoginAttemptStore $store): void
     {
         Services::injectMock('loginRateLimiter', new LoginRateLimiter($store, new \Config\LoginSecurity()));
+        // Uses the real public login path so the probe exercises the production
+        // App\Config\RouteAccessPolicy allowlist instead of an unlisted synthetic path,
+        // which App\Filters\DenyByDefaultAuthFilter correctly rejects with 403.
         $this->withRoutes([
-            ['POST', '__login_probe', static fn () => 'credential handler reached', ['filter' => ['web_csrf', 'login_throttle']]],
+            ['POST', 'auth/login', static fn () => 'credential handler reached', ['filter' => ['web_csrf', 'login_throttle']]],
         ]);
     }
 
@@ -44,7 +54,7 @@ final class LoginPipelineTest extends CIUnitTestCase
         $store = $this->createMock(LoginAttemptStore::class);
         $store->expects($this->never())->method('consume');
         $this->route($store);
-        $response = $this->withHeaders(['Accept' => 'application/json'])->post('__login_probe', ['identifier' => 'synthetic']);
+        $response = $this->withHeaders(['Accept' => 'application/json'])->post('auth/login', ['identifier' => 'synthetic']);
         $response->assertStatus(403);
         $response->assertDontSee('credential handler reached');
         $this->assertSame('nosniff', $response->response()->getHeaderLine('X-Content-Type-Options'));
@@ -55,7 +65,7 @@ final class LoginPipelineTest extends CIUnitTestCase
         $store = $this->createMock(LoginAttemptStore::class);
         $store->expects($this->once())->method('consume')->willReturn(45);
         $this->route($store);
-        $response = $this->withHeaders(['Accept' => 'application/json'])->post('__login_probe',
+        $response = $this->withHeaders(['Accept' => 'application/json'])->post('auth/login',
             $this->validToken() + ['identifier' => 'synthetic', 'password' => 'synthetic-password']);
         $response->assertStatus(429);
         $response->assertDontSee('credential handler reached');
@@ -70,7 +80,7 @@ final class LoginPipelineTest extends CIUnitTestCase
         $store = $this->createMock(LoginAttemptStore::class);
         $store->expects($this->once())->method('consume')->willReturn(0);
         $this->route($store);
-        $response = $this->withHeaders(['Accept' => 'application/json'])->post('__login_probe',
+        $response = $this->withHeaders(['Accept' => 'application/json'])->post('auth/login',
             $this->validToken() + ['identifier' => 'synthetic', 'password' => 'synthetic-password']);
         $response->assertStatus(200);
         $response->assertSee('credential handler reached');

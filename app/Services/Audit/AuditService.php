@@ -99,13 +99,57 @@ final class AuditService
     /**
      * Verify legacy and v2 history without modifying rows. No external head/count is assumed.
      *
+     * Events are streamed in keyset-paginated chunks instead of being loaded whole. AuditHash::verify()
+     * accepts any iterable and carries the expected-hash state across the loop, so a generator
+     * preserves the verification semantics exactly while keeping memory O(chunk) rather than
+     * O(entire tenant ledger). A long-lived tenant's ledger is unbounded, so the previous findAll()
+     * was a memory-exhaustion risk on an admin-reachable endpoint.
+     *
+     * Paging uses `id > lastId` with the same `ORDER BY id ASC`, which preserves the strictly
+     * increasing id invariant that AuditHash::verify() asserts. The cursor stays a decimal string
+     * because audit ids are BIGINT UNSIGNED and may exceed PHP_INT_MAX.
+     *
      * @return array{valid: bool, verified_count: int, broken_id: int|string|null}
      */
     public function verifyChain(?int $tenantId = null): array
     {
         $tenantId ??= CurrentTenant::id();
-        $events = $this->auditModel->scoped($tenantId)->orderBy('id', 'ASC')->findAll();
-        return AuditHash::verify($events, $tenantId);
+
+        return AuditHash::verify($this->streamTenantEvents($tenantId), $tenantId);
+    }
+
+    /**
+     * Lazily yield a tenant's audit events in ascending id order.
+     *
+     * @return \Generator<int, array<string, mixed>>
+     */
+    private function streamTenantEvents(int $tenantId): \Generator
+    {
+        $chunkSize = 1000;
+        $lastId = '0';
+
+        while (true) {
+            $rows = $this->db->table('audit_events')
+                ->where('tenant_id', $tenantId)
+                ->where('id >', $lastId)
+                ->orderBy('id', 'ASC')
+                ->limit($chunkSize)
+                ->get()
+                ->getResultArray();
+
+            if ($rows === []) {
+                return;
+            }
+
+            foreach ($rows as $row) {
+                yield $row;
+            }
+
+            $lastId = (string) $rows[array_key_last($rows)]['id'];
+            if (count($rows) < $chunkSize) {
+                return;
+            }
+        }
     }
 
     /**

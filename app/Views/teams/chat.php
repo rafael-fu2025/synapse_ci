@@ -20,7 +20,7 @@ $stamp = static fn(string $utc): string => (new DateTimeImmutable($utc, new Date
 $currentUser = session('user') ?? [];
 $actorTenantId = (int) ($actor['tenant_id'] ?? $currentUser['tenant_id'] ?? 0);
 $actorPersonId = (int) ($actor['person_id'] ?? $currentUser['person_id'] ?? 0);
-$actorHasPhoto = $actorTenantId > 0 && $actorPersonId > 0 && (new \App\Services\ProfilePhotoService())->exists($actorTenantId, $actorPersonId);
+$actorHasPhoto = synapse_person_photo_exists($actorTenantId, $actorPersonId);
 $memberAvatar = static function (array $member) use ($actor, $actorHasPhoto, $memberPhotos): string {
     $memberId = (int) ($member['id'] ?? 0);
     if ($memberId > 0 && isset($memberPhotos[$memberId])) {

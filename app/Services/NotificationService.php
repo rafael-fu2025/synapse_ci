@@ -338,8 +338,9 @@ final class NotificationService
                 $ids = array_map(static fn (array $row): int => (int) $row['id'],
                     $this->inbox($scope)->select('id')->where('read_at', null)->get()->getResultArray());
             }
-        } catch (\Throwable) {
+        } catch (\Throwable $error) {
             // Hint collection is optional; preserve the original read-state write.
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'notification.mark_all_read.hint_collection', [], 'warning');
         }
         if (!$this->inbox($scope)->where('read_at', null)->update(['read_at' => gmdate('Y-m-d H:i:s')])) {
             throw new RuntimeException('Unable to mark notifications read.');
@@ -353,8 +354,12 @@ final class NotificationService
     {
         try {
             (new NotificationInvalidation())->publishCommitted($scope['tenant_id'], $ids);
-        } catch (\Throwable) {
+        } catch (\Throwable $error) {
             // Optional realtime setup must not change the outcome of a committed write.
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'notification.mark_all_read.realtime', [
+                'tenant_id' => $scope['tenant_id'] ?? 0,
+                'id_count'  => count($ids),
+            ], 'warning');
         }
     }
 
@@ -373,7 +378,10 @@ final class NotificationService
         // The mobile API supplies an already-validated bearer identity instead of a session.
         try {
             $actor = Api\ApiContext::identity();
-        } catch (RuntimeException) {
+        } catch (RuntimeException $error) {
+            // Expected on web requests: no API context, so fall back to the session identity. Debug
+            // level keeps this per-request path out of the production log while staying diagnosable.
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'notification.actor.api_context', [], 'debug');
             $actor = (new AuthenticatedUser())->current();
         }
         if ($actor === null) {
@@ -392,11 +400,11 @@ final class NotificationService
     {
         $db = Database::connect();
         if (array_diff(['team_unit', 'team_event_id', 'team_task_id', 'team_version', 'team_comment_id'],
-            $db->getFieldNames('notifications')) !== []) return false;
+            \App\Services\Database\SchemaCapabilities::fieldNames($db, 'notifications')) !== []) return false;
         foreach (['team_events' => ['id', 'tenant_id', 'unit', 'version'],
             'team_tasks' => ['id', 'tenant_id', 'unit', 'version'],
             'team_task_comments' => ['id', 'tenant_id', 'unit', 'task_id']] as $table => $fields) {
-            if (!$db->tableExists($table) || array_diff($fields, $db->getFieldNames($table)) !== []) return false;
+            if (!\App\Services\Database\SchemaCapabilities::tableExists($db, $table) || array_diff($fields, \App\Services\Database\SchemaCapabilities::fieldNames($db, $table)) !== []) return false;
         }
         return true;
     }
@@ -405,15 +413,15 @@ final class NotificationService
     private function chatAvailable(): bool
     {
         $db = Database::connect();
-        return array_diff(['chat_unit', 'chat_message_id'], $db->getFieldNames('notifications')) === []
-            && $db->tableExists('team_chat_messages')
-            && array_diff(['id', 'tenant_id', 'unit'], $db->getFieldNames('team_chat_messages')) === [];
+        return array_diff(['chat_unit', 'chat_message_id'], \App\Services\Database\SchemaCapabilities::fieldNames($db, 'notifications')) === []
+            && \App\Services\Database\SchemaCapabilities::tableExists($db, 'team_chat_messages')
+            && array_diff(['id', 'tenant_id', 'unit'], \App\Services\Database\SchemaCapabilities::fieldNames($db, 'team_chat_messages')) === [];
     }
 
     /** Only reference optional columns that this deployment actually has. */
     private function nullReferences(BaseBuilder $query, array $fields): void
     {
-        $present = Database::connect()->getFieldNames('notifications');
+        $present = \App\Services\Database\SchemaCapabilities::fieldNames(Database::connect(), 'notifications');
         foreach (array_intersect($fields, $present) as $field) $query->where($field, null);
     }
 
@@ -425,7 +433,7 @@ final class NotificationService
      */
     private function targetColumns(): array
     {
-        $present = Database::connect()->getFieldNames('notifications');
+        $present = \App\Services\Database\SchemaCapabilities::fieldNames(Database::connect(), 'notifications');
         return array_values(array_intersect([
             'appointment_id', 'announcement_id', 'survey_id',
             'team_unit', 'team_event_id', 'team_task_id', 'team_comment_id',
@@ -474,7 +482,7 @@ final class NotificationService
         $notifications = $db->protectIdentifiers($db->prefixTable('notifications'));
         $query = $db->table('notifications')->where('tenant_id', $scope['tenant_id']);
         // Chat references must never be smuggled into another notification type.
-        if (array_intersect(['chat_unit', 'chat_message_id'], $db->getFieldNames('notifications')) !== []) {
+        if (array_intersect(['chat_unit', 'chat_message_id'], \App\Services\Database\SchemaCapabilities::fieldNames($db, 'notifications')) !== []) {
             $query->groupStart()->where('type', 'team_chat_mentioned')->orGroupStart();
             $this->nullReferences($query, ['chat_unit', 'chat_message_id']);
             $query->groupEnd()->groupEnd();

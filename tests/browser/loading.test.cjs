@@ -10,7 +10,7 @@ const http = require('node:http');
 const { once } = require('node:events');
 
 const root = path.resolve(__dirname, '../..');
-const { chromium } = require(path.join(root, 'writable/widget-test-tools/node_modules/playwright'));
+const { chromium } = require('./resolve-playwright.cjs').loadPlaywright();
 const asset = name => path.join(root, 'public/assets/js', name);
 let browser, server, origin;
 const posts = [];

@@ -682,7 +682,7 @@ final class BmgRotationService
     /** @return list<string> */
     private function scheduleTimes(array $row): array
     {
-        if ($this->db->tableExists('bmg_rotation_schedule_slots') && isset($row['id'], $row['tenant_id'])) {
+        if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'bmg_rotation_schedule_slots') && isset($row['id'], $row['tenant_id'])) {
             $slots = $this->db->table('bmg_rotation_schedule_slots')
                 ->select('run_time')
                 ->where('tenant_id', (int) $row['tenant_id'])
@@ -732,7 +732,7 @@ final class BmgRotationService
         $values = ['enabled' => $enabled, 'rotations' => $rotations,
             'pwm' => $pwm, 'version' => $old === null ? 1 : (int) $old['version'] + 1,
             'updated_by_user_id' => $actor, 'updated_at' => $this->now()];
-        if ($this->db->fieldExists('times_json', 'bmg_rotation_schedules')) {
+        if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'times_json', 'bmg_rotation_schedules')) {
             $values['times_json'] = json_encode($times, JSON_THROW_ON_ERROR);
         }
         if ($old === null) {
@@ -742,7 +742,7 @@ final class BmgRotationService
             $this->db->table('bmg_rotation_schedules')->where('tenant_id', $tenant)->where('id', $old['id'])->update($values);
             $scheduleId = (int) $old['id'];
         }
-        if ($this->db->tableExists('bmg_rotation_schedule_slots')) {
+        if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'bmg_rotation_schedule_slots')) {
             $this->db->table('bmg_rotation_schedule_slots')
                 ->where('tenant_id', $tenant)
                 ->where('schedule_id', $scheduleId)

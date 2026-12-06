@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Guidance;
 
+use App\Services\Access\InternRecordGuard;
 use App\Services\Api\ApiContext;
 use App\Services\AuthenticatedUser;
 use App\Services\CurrentTenant;
@@ -107,7 +108,7 @@ final class GuidanceAccessPolicy
             throw new DomainException('An active same-tenant guidance account is required.', 403);
         }
 
-        if (($user['role'] ?? '') === 'guidance_intern' && $this->db->tableExists('student_intern_placements')) {
+        if (($user['role'] ?? '') === 'guidance_intern' && \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'student_intern_placements')) {
             if (!$lock) {
                 (new \App\Services\StudentInternService($this->db))->reconcileForUser((int) $user['id'], $tenantId);
                 $user = $this->first("SELECT * FROM {$users} WHERE id = ? AND tenant_id = ? AND status = 'active' AND deleted_at IS NULL",
@@ -180,11 +181,12 @@ final class GuidanceAccessPolicy
     public function assertCanReadCase(array $case, array $actor): void
     {
         $this->assertCaseTenant($case, $actor);
+        InternRecordGuard::assertNotSelf(
+            $actor,
+            (int) ($case['person_id'] ?? 0),
+            'Student interns cannot access their own guidance records on staff workstations.'
+        );
         if (($actor['role'] ?? '') === 'guidance_intern') {
-            $actorPersonId = (int) ($actor['person_id'] ?? 0);
-            if ($actorPersonId > 0 && (int) ($case['person_id'] ?? 0) === $actorPersonId) {
-                throw new DomainException('Student interns cannot access their own guidance records on staff workstations.', 403);
-            }
             $placement = (new \App\Services\StudentInternService($this->db))->activePlacementForUser((int) ($actor['id'] ?? 0), (int) ($actor['tenant_id'] ?? 0));
             $supervisorId = (int) ($placement['supervisor_user_id'] ?? 0);
             if ($supervisorId > 0 && (int) ($case['counsellor_user_id'] ?? 0) === $supervisorId) {
@@ -220,7 +222,7 @@ final class GuidanceAccessPolicy
 
     private function hasAcceptedConsultationAccess(int $tenantId, int $caseId, int $userId): bool
     {
-        if ($tenantId <= 0 || $caseId <= 0 || $userId <= 0 || !$this->db->tableExists('guidance_case_transfers')) {
+        if ($tenantId <= 0 || $caseId <= 0 || $userId <= 0 || !\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_case_transfers')) {
             return false;
         }
 
@@ -261,7 +263,7 @@ final class GuidanceAccessPolicy
         if ($counsellorId !== $actorId) {
             $tenantId = (int) ($actor['tenant_id'] ?? 0);
             $supTable = $this->tableName('guidance_supervision_assignments');
-            $supervision = ($counsellorId > 0 && $this->db->tableExists('guidance_supervision_assignments')) ? $this->first(
+            $supervision = ($counsellorId > 0 && \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_supervision_assignments')) ? $this->first(
                 "SELECT * FROM {$supTable} WHERE tenant_id = ? AND associate_user_id = ? AND supervisor_user_id = ? AND status = 'active'",
                 [$tenantId, $counsellorId, $actorId],
                 false
@@ -288,7 +290,7 @@ final class GuidanceAccessPolicy
         if (($userRow['role'] ?? '') === 'guidance_intern') {
             return false;
         }
-        if (!$this->db->tableExists('guidance_practitioner_profiles')) {
+        if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_practitioner_profiles')) {
             return false;
         }
         $table = $this->tableName('guidance_practitioner_profiles');
@@ -345,7 +347,7 @@ final class GuidanceAccessPolicy
         }
 
         $scopes = [];
-        if ($this->db->tableExists('guidance_practitioner_scopes') && ! empty($profile['id'])) {
+        if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_practitioner_scopes') && ! empty($profile['id'])) {
             $scopeRows = $this->db->table('guidance_practitioner_scopes')
                 ->select('scope_code')
                 ->where('tenant_id', $tenantId)

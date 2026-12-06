@@ -3,12 +3,14 @@
 declare(strict_types=1);
 
 /**
- * Tenant-scope lint.
+ * Tenant-scope lint (predicate-aware, covering builder calls and raw `->query()` SQL).
  *
  * MariaDB has no row-level security, so a `tenant_id` predicate is the *only*
  * isolation mechanism. A forgotten predicate is invisible in review because the
  * defect is the absence of a line, so this lint fails when a statement touches a
- * tenant-scoped table through `table()` or `join()` without naming `tenant_id`.
+ * tenant-scoped table through `->table()`, `->join()`, or `->query()` without a
+ * real `tenant_id` predicate (comments and `SELECT tenant_id` projections do NOT
+ * satisfy the gate).
  *
  * Existing, reviewed occurrences are recorded in tenant-scope-allowlist.json so
  * the gate is precise rather than heuristic: it lands green and only blocks new
@@ -37,68 +39,49 @@ const NON_TENANT_TABLES = [
     'tenants',
 ];
 
-/** Tables whose rows are tenant-scoped, derived from the migrations that give them a tenant_id. */
-const TENANT_SCOPED_TABLES = [
-    'ai_dispatch_attempts',
-    'ai_insights',
-    'ai_jobs',
-    'ai_releases',
-    'ai_reviews',
-    'ai_snapshots',
-    'announcements',
-    'announcements_reads',
-    'appointments',
-    'audit_events',
-    'availability_exceptions',
-    'bmg_batches',
-    'bmg_devices',
-    'bmg_rotation_commands',
-    'bmg_rotation_runs',
-    'bmg_rotation_schedules',
-    'bmg_units',
-    'carousel_slides',
-    'clinic_dispensations',
-    'clinic_encounters',
-    'clinic_medicine_batches',
-    'clinic_medicines',
-    'clinic_treatments',
-    'counselling_cases',
-    'counselling_notes',
-    'counselling_sessions',
-    'department_staff',
-    'employee_profiles',
-    'health_profiles',
-    'inventory_operations',
-    'notifications',
-    'people',
-    'push_tokens',
-    'queue_entries',
-    'referrals',
-    'stock_movements',
-    'student_profiles',
-    'survey_question_bank',
-    'survey_question_bank_revisions',
-    'survey_responses',
-    'surveys',
-    'team_chat_messages',
-    'team_chat_reads',
-    'team_event_participants',
-    'team_events',
-    'team_task_activity',
-    'team_task_comments',
-    'team_tasks',
-    'users',
-    'workflow_alert_states',
-    'workflow_events',
+/**
+ * Tables that were dropped by a later migration but are still probed behind tableExists() guards.
+ * They are classified as non-tenant so the unclassified-table rule does not flag them.
+ */
+const RETIRED_TABLES = [
+    // Dropped by 2026-11-27-000004_ConsolidateLegacyGovernanceTables; still read by LegalHoldService
+    // behind a tableExists() guard for pre-consolidation databases.
+    'guidance_legal_holds',
 ];
 
 /** Directories whose queries are schema/backfill work rather than request paths. */
-const SKIPPED_DIRECTORIES = ['/app/Database/'];
+const TENANT_SKIPPED_DIRECTORIES = ['/app/Database/'];
+
+/**
+ * Authoritative tenant-scoped table list, generated from information_schema.COLUMNS on a fully
+ * migrated schema. Regenerate after adding a migration that introduces a tenant_id column.
+ *
+ * @return list<string>
+ */
+function tenantScopedTables(): array
+{
+    $path = __DIR__ . '/tenant-scope-tables.json';
+    if (! is_file($path)) {
+        fwrite(STDERR, 'Tenant-scope lint failed: tools/tenant-scope-tables.json is missing.' . PHP_EOL);
+        exit(1);
+    }
+
+    $decoded = json_decode((string) file_get_contents($path), true);
+    $tables  = is_array($decoded) ? ($decoded['tables'] ?? []) : [];
+    $tables  = array_values(array_filter(array_map('strval', (array) $tables)));
+
+    if ($tables === []) {
+        fwrite(STDERR, 'Tenant-scope lint failed: tools/tenant-scope-tables.json contains no tables.' . PHP_EOL);
+        exit(1);
+    }
+
+    return $tables;
+}
 
 /**
  * @return list<string> absolute paths of every scanned PHP file
  */
-function scannedFiles(string $root): array
+function tenantLintScannedFiles(string $root): array
 {
     $files = [];
     $iterator = new RecursiveIteratorIterator(
@@ -109,7 +92,7 @@ function scannedFiles(string $root): array
             continue;
         }
         $path = $file->getPathname();
-        foreach (SKIPPED_DIRECTORIES as $skipped) {
+        foreach (TENANT_SKIPPED_DIRECTORIES as $skipped) {
             if (str_contains(str_replace('\\', '/', $path), $skipped)) {
                 continue 2;
             }
@@ -122,16 +105,83 @@ function scannedFiles(string $root): array
 }
 
 /**
- * Every `->table('<name>')` / `->join('<name>', ...)` in a file, paired with the
- * source text of the statement it belongs to.
+ * Collects tokens of the current PHP statement up to the next top-level `;`, stripping
+ * PHP comments so a comment mentioning `tenant_id` can never bypass the lint.
  *
- * @return list<array{line: int, table: string, statement: string}>
+ * @param list<array{0: int, 1: string, 2: int}|string> $tokens
  */
-function tableReferences(string $source): array
+function collectStatementCode(array $tokens, int $startIndex): string
+{
+    $count = count($tokens);
+    $statement = '';
+    for ($cursor = $startIndex; $cursor < $count; $cursor++) {
+        $piece = $tokens[$cursor];
+        if (is_array($piece)) {
+            if ($piece[0] === T_COMMENT || $piece[0] === T_DOC_COMMENT) {
+                continue;
+            }
+            $text = $piece[1];
+        } else {
+            $text = $piece;
+        }
+        if ($text === ';') {
+            break;
+        }
+        $statement .= $text . ' ';
+    }
+
+    return $statement;
+}
+
+/**
+ * Predicate-aware check replacing naive `str_contains($statement, 'tenant_id')`.
+ *
+ * - Strips SQL line/block comments inside string literals.
+ * - Rejects statements that only mention `tenant_id` in `->select('... tenant_id ...')`
+ *   or `SELECT ... tenant_id ... FROM` without a real predicate (`WHERE`/`ON`/`AND`/
+ *   `where*()`/`join()`/`insert*()`/`set()`/`VALUES`).
+ */
+function statementHasTenantPredicate(string $statement, bool $isRawQuery = false): bool
+{
+    // Remove SQL comments inside SQL strings (`-- ...` and `/* ... */`).
+    $clean = preg_replace('~/\*.*?\*/~s', ' ', $statement) ?? $statement;
+    $clean = preg_replace('/--[^\r\n]*/', ' ', $clean) ?? $clean;
+
+    if (! str_contains(strtolower($clean), TENANT_COLUMN)) {
+        return false;
+    }
+
+    if ($isRawQuery) {
+        // Require `tenant_id` in a SQL predicate/write clause, never solely in a SELECT projection.
+        return preg_match(
+            '/\b(?:WHERE|AND|OR|ON|SET)\b[^;]*\btenant_id\b|\bINSERT\s+(?:IGNORE\s+)?INTO\b[^;]*\([^)]*\btenant_id\b/is',
+            $clean
+        ) === 1;
+    }
+
+    // Builder statement: strip `->select(...)` argument bodies so projecting `tenant_id` alone
+    // never satisfies the predicate requirement.
+    $withoutSelect = preg_replace('/->\s*select\s*\([^)]*\)/is', '->select()', $clean) ?? $clean;
+
+    return preg_match(
+        '/->\s*(?:where|orWhere|whereIn|orWhereIn|join|set|insert|insertBatch|update|upsert|upsertBatch)\s*\([^;]*\btenant_id\b|\b(?:WHERE|AND|OR|ON)\b[^;]*\btenant_id\b|\[\s*[^;]*[\'"]tenant_id[\'"]\s*=>/is',
+        $withoutSelect
+    ) === 1;
+}
+
+/**
+ * Every `->table('<name>')`, `->join('<name>', ...)`, and raw `->query(...)` touching
+ * known tables in a file, paired with its comment-stripped statement text.
+ *
+ * @param list<string> $knownTables
+ * @return list<array{line: int, table: string, statement: string, is_raw_query: bool}>
+ */
+function tableReferences(string $source, array $knownTables = []): array
 {
     $tokens = token_get_all($source);
     $references = [];
     $count = count($tokens);
+    $knownLookup = array_fill_keys($knownTables, true);
 
     for ($index = 0; $index < $count; $index++) {
         $token = $tokens[$index];
@@ -139,105 +189,159 @@ function tableReferences(string $source): array
             continue;
         }
         $name = $tokens[$index + 1] ?? null;
-        if (! is_array($name) || $name[0] !== T_STRING || ! in_array($name[1], ['table', 'join'], true)) {
+        if (! is_array($name) || $name[0] !== T_STRING) {
             continue;
         }
-        $open = $tokens[$index + 2] ?? null;
-        $argument = $tokens[$index + 3] ?? null;
-        if ($open !== '(' || ! is_array($argument) || $argument[0] !== T_CONSTANT_ENCAPSED_STRING) {
-            continue; // dynamic or non-literal table name: not statically decidable here
-        }
 
-        // The statement runs to the next top-level ';'.
-        $statement = '';
-        for ($cursor = $index; $cursor < $count; $cursor++) {
-            $piece = $tokens[$cursor];
-            $text = is_array($piece) ? $piece[1] : $piece;
-            if ($text === ';') {
+        $method = $name[1];
+
+        // 1. Query-builder table()/join() calls
+        if (in_array($method, ['table', 'join'], true)) {
+            $open = $tokens[$index + 2] ?? null;
+            $argument = $tokens[$index + 3] ?? null;
+            if ($open !== '(' || ! is_array($argument) || $argument[0] !== T_CONSTANT_ENCAPSED_STRING) {
+                continue; // dynamic or non-literal table name
+            }
+
+            // Skip dynamic concatenated table prefixes (`->table('bmg_rotation_' . $kind)`).
+            for ($look = $index + 4; $look < $count; $look++) {
+                $next = $tokens[$look];
+                $text = is_array($next) ? $next[1] : $next;
+                if (trim((string) $text) === '') {
+                    continue;
+                }
+                if ($text === '.') {
+                    continue 2;
+                }
                 break;
             }
-            $statement .= $text . ' ';
+
+            $statement = collectStatementCode($tokens, $index);
+            $table = strtolower(preg_replace('/\s+.*$/', '', trim($argument[1], "'\"")) ?? $argument[1]);
+            $references[] = [
+                'line'         => $token[2],
+                'table'        => $table,
+                'statement'    => $statement,
+                'is_raw_query' => false,
+            ];
+            continue;
         }
 
-        $table = strtolower(preg_replace('/\s+.*$/', '', trim($argument[1], "'\"")) ?? $argument[1]);
-        $references[] = [
-            'line'      => $token[2],
-            'table'     => $table,
-            'statement' => $statement,
-        ];
+        // 2. Raw SQL ->query(...) calls
+        if ($method === 'query' && $knownLookup !== []) {
+            $open = $tokens[$index + 2] ?? null;
+            if ($open !== '(') {
+                continue;
+            }
+            $statement = collectStatementCode($tokens, $index);
+            if (preg_match_all('/\b(?:FROM|JOIN|UPDATE|INTO)\s+[`"\']?([a-z_][a-z0-9_]*)[`"\']?/i', $statement, $matches)) {
+                $seen = [];
+                foreach ($matches[1] as $rawTable) {
+                    $tbl = strtolower($rawTable);
+                    if (! isset($knownLookup[$tbl]) || isset($seen[$tbl])) {
+                        continue;
+                    }
+                    $seen[$tbl] = true;
+                    $references[] = [
+                        'line'         => $token[2],
+                        'table'        => $tbl,
+                        'statement'    => $statement,
+                        'is_raw_query' => true,
+                    ];
+                }
+            }
+        }
     }
 
     return $references;
 }
 
-function isTenantScoped(string $table): bool
-{
-    return in_array($table, TENANT_SCOPED_TABLES, true) && ! in_array($table, NON_TENANT_TABLES, true);
-}
+if (realpath((string) ($_SERVER['SCRIPT_FILENAME'] ?? '')) === __FILE__) {
+    $root = dirname(__DIR__);
+    $arguments = $argv ?? [];
+    $listTables = in_array('--list-tables', $arguments, true);
+    $writeAllowList = in_array('--write-allow-list', $arguments, true);
 
-$root = dirname(__DIR__);
-$arguments = $argv ?? [];
-$listTables = in_array('--list-tables', $arguments, true);
-$writeAllowList = in_array('--write-allow-list', $arguments, true);
+    $tenantScoped = tenantScopedTables();
+    $nonTenant    = array_values(array_unique(array_merge(NON_TENANT_TABLES, RETIRED_TABLES)));
 
-/** @var array<string, array{table: string, line: int, statement: string}> $violations */
-$violations = [];
-$discovered = [];
-foreach (scannedFiles($root) as $path) {
-    $relative = str_replace('\\', '/', substr($path, strlen($root) + 1));
-    $ordinals = [];
-    foreach (tableReferences((string) file_get_contents($path)) as $reference) {
-        $table = $reference['table'];
-        $discovered[$table] = true;
-        if (! isTenantScoped($table)) {
-            continue;
+    /** @var array<string, array{table: string, line: int}> $violations */
+    $violations = [];
+    $discovered = [];
+    /** @var array<string, string> $unclassified table => first relative path that referenced it */
+    $unclassified = [];
+    foreach (tenantLintScannedFiles($root) as $path) {
+        $relative = str_replace('\\', '/', substr($path, strlen($root) + 1));
+        $ordinals = [];
+        foreach (tableReferences((string) file_get_contents($path), $tenantScoped) as $reference) {
+            $table = $reference['table'];
+            $discovered[$table] = true;
+
+            if (in_array($table, $nonTenant, true)) {
+                continue;
+            }
+            if (! in_array($table, $tenantScoped, true)) {
+                $unclassified[$table] ??= $relative;
+                continue;
+            }
+
+            if (statementHasTenantPredicate($reference['statement'], $reference['is_raw_query'])) {
+                continue;
+            }
+            $ordinals[$table] = ($ordinals[$table] ?? 0) + 1;
+            $key = $relative . '#' . $table . '#' . $ordinals[$table];
+            $violations[$key] = ['table' => $table, 'line' => $reference['line']];
         }
-        if (str_contains($reference['statement'], TENANT_COLUMN)) {
-            continue;
-        }
-        $ordinals[$table] = ($ordinals[$table] ?? 0) + 1;
-        $key = $relative . '#' . $table . '#' . $ordinals[$table];
-        $violations[$key] = ['table' => $table, 'line' => $reference['line']];
     }
-}
-ksort($violations);
+    ksort($violations);
+    ksort($unclassified);
 
-if ($listTables) {
-    ksort($discovered);
-    echo implode(PHP_EOL, array_keys($discovered)), PHP_EOL;
+    if ($listTables) {
+        ksort($discovered);
+        echo implode(PHP_EOL, array_keys($discovered)), PHP_EOL;
+        exit(0);
+    }
+
+    if ($unclassified !== []) {
+        fwrite(STDERR, 'Tenant-scope lint failed: tables referenced in app/ are not classified.' . PHP_EOL);
+        fwrite(STDERR, 'Add each to tools/tenant-scope-tables.json (has tenant_id) or NON_TENANT_TABLES/RETIRED_TABLES (has not).' . PHP_EOL);
+        foreach ($unclassified as $table => $where) {
+            fwrite(STDERR, sprintf('  %s  (first seen in %s)', $table, $where) . PHP_EOL);
+        }
+        exit(1);
+    }
+
+    $allowPath = __DIR__ . '/tenant-scope-allowlist.json';
+    if ($writeAllowList) {
+        file_put_contents($allowPath, json_encode(array_keys($violations), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . PHP_EOL);
+        echo sprintf('Recorded %d reviewed exception(s) in tools/tenant-scope-allowlist.json.', count($violations)), PHP_EOL;
+        exit(0);
+    }
+
+    $allowList = is_file($allowPath)
+        ? array_values(array_filter((array) json_decode((string) file_get_contents($allowPath), true), 'is_string'))
+        : [];
+
+    $new = array_values(array_diff(array_keys($violations), $allowList));
+    $stale = array_values(array_diff($allowList, array_keys($violations)));
+
+    if ($new !== []) {
+        fwrite(STDERR, 'Tenant-scope lint failed: a statement touches a tenant-scoped table without a tenant_id predicate.' . PHP_EOL);
+        foreach ($new as $key) {
+            fwrite(STDERR, sprintf('  %s  (line %d)', $key, $violations[$key]['line']) . PHP_EOL);
+        }
+        fwrite(STDERR, PHP_EOL . 'Add the tenant predicate, or record a reviewed exception with --write-allow-list.' . PHP_EOL);
+        exit(1);
+    }
+
+    if ($stale !== []) {
+        fwrite(STDERR, 'Tenant-scope lint: allow-list entries no longer match a violation (remove them):' . PHP_EOL);
+        foreach ($stale as $key) {
+            fwrite(STDERR, '  ' . $key . PHP_EOL);
+        }
+        exit(1);
+    }
+
+    echo sprintf('Tenant-scope lint passed (%d reviewed exception%s).', count($allowList), count($allowList) === 1 ? '' : 's'), PHP_EOL;
     exit(0);
 }
-
-$allowPath = __DIR__ . '/tenant-scope-allowlist.json';
-if ($writeAllowList) {
-    file_put_contents($allowPath, json_encode(array_keys($violations), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . PHP_EOL);
-    echo sprintf('Recorded %d reviewed exception(s) in tools/tenant-scope-allowlist.json.', count($violations)), PHP_EOL;
-    exit(0);
-}
-
-$allowList = is_file($allowPath)
-    ? array_values(array_filter((array) json_decode((string) file_get_contents($allowPath), true), 'is_string'))
-    : [];
-
-$new = array_values(array_diff(array_keys($violations), $allowList));
-$stale = array_values(array_diff($allowList, array_keys($violations)));
-
-if ($new !== []) {
-    fwrite(STDERR, 'Tenant-scope lint failed: a statement touches a tenant-scoped table without a tenant_id predicate.' . PHP_EOL);
-    foreach ($new as $key) {
-        fwrite(STDERR, sprintf('  %s  (line %d)', $key, $violations[$key]['line']) . PHP_EOL);
-    }
-    fwrite(STDERR, PHP_EOL . 'Add the tenant predicate, or record a reviewed exception with --write-allow-list.' . PHP_EOL);
-    exit(1);
-}
-
-if ($stale !== []) {
-    fwrite(STDERR, 'Tenant-scope lint: allow-list entries no longer match a violation (remove them):' . PHP_EOL);
-    foreach ($stale as $key) {
-        fwrite(STDERR, '  ' . $key . PHP_EOL);
-    }
-    exit(1);
-}
-
-echo sprintf('Tenant-scope lint passed (%d reviewed exception%s).', count($allowList), count($allowList) === 1 ? '' : 's'), PHP_EOL;
-exit(0);

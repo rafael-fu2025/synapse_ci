@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Services\Api\ApiContext;
+use App\Services\Database\SchemaCapabilities;
 use Closure;
 use CodeIgniter\Database\BaseBuilder;
 use CodeIgniter\Database\BaseConnection;
@@ -77,9 +78,8 @@ final class TeamAccess
         $builder = $this->db->table('users u')->select('u.id,u.username,u.role')
             ->where('u.tenant_id', $tenantId)->where('u.status', 'active')->where('u.deleted_at', null)
             ->whereIn('u.role', $roles);
-        $names = $this->db->tableExists('people')
-            && array_diff(['id', 'tenant_id', 'first_name', 'last_name', 'deleted_at'], $this->db->getFieldNames('people')) === []
-            && $this->db->fieldExists('person_id', 'users');
+        $names = SchemaCapabilities::hasColumns($this->db, 'people', ['id', 'tenant_id', 'first_name', 'last_name', 'deleted_at'])
+            && SchemaCapabilities::fieldExists($this->db, 'person_id', 'users');
         if ($names) {
             $builder->select('p.first_name,p.last_name')->join('people p',
                 'p.id = u.person_id AND p.tenant_id = u.tenant_id AND p.deleted_at IS NULL', 'left');
@@ -100,7 +100,7 @@ final class TeamAccess
     public function memberPhotos(string $unit, array $actor, array $extraUserIds = []): array
     {
         $tenantId = self::positiveId($actor['tenant_id'] ?? null);
-        if ($tenantId === null || !$this->db->fieldExists('person_id', 'users')) {
+        if ($tenantId === null || !SchemaCapabilities::fieldExists($this->db, 'person_id', 'users')) {
             return [];
         }
         $ids = [];
@@ -140,7 +140,7 @@ final class TeamAccess
     {
         $roles = self::rolesFor($unit);
         $tenantId = self::positiveId($actor['tenant_id'] ?? null);
-        if ($tenantId === null || $userId <= 0 || !$this->db->fieldExists('person_id', 'users')) {
+        if ($tenantId === null || $userId <= 0 || !SchemaCapabilities::fieldExists($this->db, 'person_id', 'users')) {
             return null;
         }
         $builder = $this->db->table('users u')
@@ -149,8 +149,7 @@ final class TeamAccess
             ->where('u.id', $userId)
             ->where('u.deleted_at', null)
             ->whereIn('u.role', $roles);
-        if ($this->db->tableExists('people')
-            && array_diff(['id', 'tenant_id', 'first_name', 'last_name', 'deleted_at'], $this->db->getFieldNames('people')) === []) {
+        if (SchemaCapabilities::hasColumns($this->db, 'people', ['id', 'tenant_id', 'first_name', 'last_name', 'deleted_at'])) {
             $builder->select('p.first_name, p.last_name')
                 ->join('people p', 'p.id = u.person_id AND p.tenant_id = u.tenant_id AND p.deleted_at IS NULL', 'left');
         }

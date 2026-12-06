@@ -328,7 +328,7 @@ class GuidanceMultipleIntelligenceService
             throw new DomainException('An identified person profile is required to access assessments.', 403);
         }
         $counts = array_fill_keys(['all', 'available', 'submitted', 'closed'], 0);
-        if (!$this->db->tableExists('guidance_mi_assignments') || !$this->db->tableExists('guidance_mi_submissions')) {
+        if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_mi_assignments') || !\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_mi_submissions')) {
             return ['assignments' => [], 'counts' => $counts, 'pagination' => $page?->metadata(0, 0)];
         }
 
@@ -714,7 +714,10 @@ class GuidanceMultipleIntelligenceService
             'attested_at' => $now,
             'attestation_statement_hash' => $statementHash,
             'snapshot_hash' => $snapshotHash,
-            'form_instance_id' => !empty($options['form_instance_id']) ? (int) $options['form_instance_id'] : null,
+            // No caller supplies a form instance for a finalized MI submission, so this stays NULL.
+            // Previously this read an undefined $options variable, which silently evaluated to NULL
+            // while emitting a PHP warning (caught by PHPStan level 1).
+            'form_instance_id' => null,
         ];
 
         $existingSub = $this->submissionModel->scoped($tid)->where('assignment_id', $assignmentId)->first();

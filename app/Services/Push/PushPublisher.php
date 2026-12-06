@@ -60,6 +60,8 @@ final class PushPublisher
     private ?float $deadline = null;
     private int $attempts = 0;
     private bool $transportFailed = false;
+    /** @var list<int> Notification ids the attempt budget never reached. */
+    private array $skipped = [];
 
     public function __construct(
         private readonly ?BaseConnection $db = null,
@@ -74,7 +76,7 @@ final class PushPublisher
         $this->enabled = $enabled ?? config(Push::class)->isConfigured();
         $this->recipients = \Closure::fromCallable($recipients ?? function (int $tenant, array $ids): array {
             $db = $this->db ?? Database::connect();
-            $present = $db->getFieldNames('notifications');
+            $present = \App\Services\Database\SchemaCapabilities::fieldNames($db, 'notifications');
             $optional = array_values(array_intersect([
                 'appointment_id', 'announcement_id', 'survey_id',
                 'team_unit', 'team_event_id', 'team_task_id', 'chat_unit', 'chat_message_id',
@@ -114,11 +116,17 @@ final class PushPublisher
                 return;
             }
             $this->deadline ??= ($this->clock)() + self::BUDGET_SECONDS;
+
+            $audience = ($this->recipients)($tenant, $ids);
+            $audience = is_array($audience) ? $audience : iterator_to_array($audience);
+
             if (!$this->hasBudget()) {
+                $this->recordSkipped($audience, 0);
                 return;
             }
-            foreach (($this->recipients)($tenant, $ids) as $recipient) {
+            foreach ($audience as $index => $recipient) {
                 if (!$this->hasBudget()) {
+                    $this->recordSkipped($audience, $index);
                     return;
                 }
                 $user = (int) ($recipient['recipient_user_id'] ?? 0);
@@ -132,7 +140,13 @@ final class PushPublisher
                 }
                 try {
                     $permitted = ($this->permitted)($tenant, $user, [$recipient['id']]);
-                } catch (Throwable) {
+                } catch (Throwable $error) {
+                    // Silently dropping a recipient because authorization threw is indistinguishable
+                    // from an unauthorized recipient, so the failure must be recorded (CWE-390).
+                    \App\Services\Logging\SafeExceptionLogger::log($error, 'push.publisher.authorization', [
+                        'tenant_id'    => $tenant,
+                        'recipient_id' => $recipient['id'] ?? 0,
+                    ], 'warning');
                     continue;
                 }
                 if (!$permitted) {
@@ -144,11 +158,16 @@ final class PushPublisher
                         if (!(bool) ($this->teamCapable)($tenant, $user)) {
                             continue;
                         }
-                    } catch (Throwable) {
+                    } catch (Throwable $error) {
+                        \App\Services\Logging\SafeExceptionLogger::log($error, 'push.publisher.team_capability', [
+                            'tenant_id'    => $tenant,
+                            'recipient_id' => $recipient['id'] ?? 0,
+                        ], 'warning');
                         continue;
                     }
                 }
                 if (!$this->hasBudget()) {
+                    $this->recordSkipped($audience, $index);
                     return;
                 }
                 ++$this->attempts;
@@ -157,14 +176,21 @@ final class PushPublisher
                     if ($sender($tenant, $user, $message) !== false) {
                         continue;
                     }
-                } catch (Throwable) {
+                } catch (Throwable $error) {
                     // A transport outage is request-wide, not a reason to retry every recipient.
+                    \App\Services\Logging\SafeExceptionLogger::log($error, 'push.publisher.transport', [
+                        'tenant_id'    => $tenant,
+                        'recipient_id' => $recipient['id'] ?? 0,
+                    ], 'warning');
                 }
                 $this->transportFailed = true;
                 return;
             }
-        } catch (Throwable) {
+        } catch (Throwable $error) {
             // The durable inbox row remains available through reconciliation polling.
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'push.publisher.audience', [
+                'tenant_id' => $tenant,
+            ], 'warning');
         }
     }
 
@@ -229,5 +255,65 @@ final class PushPublisher
     {
         return $this->attempts < self::MAX_ATTEMPTS
             && ($this->clock)() + self::PUBLISH_TIMEOUT <= $this->deadline;
+    }
+
+    /**
+     * Records the recipients the attempt budget never reached.
+     *
+     * The shared attempt budget is deliberate (see testAttemptBudgetIsSharedAcrossBatches): it bounds the
+     * latency a business write can inherit. What was missing is that the resulting loss was silent — a
+     * campus-wide announcement could drop every recipient past the budget with no trace. This makes the
+     * loss observable and hands the ids to a caller (or the Phase 2 queue) that can retry them.
+     *
+     * @param array<int, array<string, mixed>> $audience
+     */
+    private function recordSkipped(array $audience, int $fromIndex): void
+    {
+        foreach (array_slice($audience, $fromIndex, null, true) as $recipient) {
+            $id = (int) ($recipient['id'] ?? 0);
+            if ($id > 0) {
+                $this->skipped[] = $id;
+            }
+        }
+
+        if ($this->skipped !== []) {
+            log_message(
+                'warning',
+                'Push attempt budget exhausted after {attempts} attempt(s); {skipped} notification(s) were not delivered.',
+                ['attempts' => $this->attempts, 'skipped' => count($this->skipped)]
+            );
+        }
+    }
+
+    /**
+     * Notification ids the attempt budget never reached, for retry or queueing.
+     *
+     * @return list<int>
+     */
+    public function skippedNotificationIds(): array
+    {
+        return array_values(array_unique($this->skipped));
+    }
+
+    /**
+     * Enqueues any notification IDs skipped due to the synchronous 8-attempt cap into the
+     * persistent background job queue so a worker can deliver the full audience in chunks.
+     */
+    public function drainSkippedToQueue(\App\Services\Queue\BackgroundJobQueue $queue, int $tenantId): ?int
+    {
+        $skipped = $this->skippedNotificationIds();
+        if ($skipped === [] || $tenantId < 1 || ! $queue->isReady()) {
+            return null;
+        }
+
+        $jobId = $queue->enqueue(
+            $tenantId,
+            \App\Services\Queue\Jobs\PushFanoutJob::class,
+            ['notification_ids' => $skipped],
+            \App\Services\Queue\Jobs\PushFanoutJob::QUEUE
+        );
+        $this->skipped = [];
+
+        return $jobId;
     }
 }

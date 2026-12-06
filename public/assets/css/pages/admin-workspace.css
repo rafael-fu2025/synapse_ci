@@ -228,7 +228,6 @@
 .adm-workspace .adm-table tbody tr {
   border-bottom: 1px solid var(--adm-border-subtle);
   transition: background-color 0.12s ease;
-  outline: none !important;
 }
 
 .adm-workspace .adm-table tbody tr:last-child {
@@ -237,7 +236,6 @@
 
 .adm-workspace .adm-table tbody tr:hover {
   background: var(--adm-surface-subtle);
-  outline: none !important;
 }
 
 .adm-workspace .adm-table tbody td {

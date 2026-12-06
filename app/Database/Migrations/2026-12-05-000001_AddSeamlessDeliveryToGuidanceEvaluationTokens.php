@@ -57,6 +57,7 @@ final class AddSeamlessDeliveryToGuidanceEvaluationTokens extends Migration
 
         if ($fields !== []) {
             $this->forge->addColumn('guidance_evaluation_tokens', $fields);
+            $this->db->resetDataCache();
         }
 
         $driver = strtolower((string) $this->db->DBDriver);

@@ -247,7 +247,14 @@ final class ReferralController extends BaseController
         $message = $status === 503 ? 'Referral operation could not be completed. Please retry or contact support.' : $e->getMessage();
         $this->response->setStatusCode($status)->setHeader('Cache-Control', 'no-store, private');
         if ($this->request->isAJAX() || str_contains(strtolower($this->request->getHeaderLine('Accept')), 'json')) {
-            return $this->response->setJSON(['success' => false, 'message' => $message, 'csrf' => ['name' => csrf_token(), 'hash' => csrf_hash()]]);
+            return $this->response->setJSON(\App\Services\Http\ProblemDetailsResponder::payload(
+                $status,
+                \App\Services\Http\ProblemDetailsResponder::codeFor($status),
+                \App\Services\Http\ProblemDetailsResponder::titleFor($status),
+                $message,
+                null,
+                ['csrf' => ['name' => csrf_token(), 'hash' => csrf_hash()]]
+            ));
         }
         if (\App\Services\ErrorPageRenderer::wantsHtml($this->request)) {
             return \App\Services\ErrorPageRenderer::htmlResponse($this->response, $status, $message);

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Models\UserModel;
+use App\Services\Database\SchemaCapabilities;
 use CodeIgniter\HTTP\RequestInterface;
 use CodeIgniter\HTTP\ResponseInterface;
 use Config\Database;
@@ -101,9 +102,11 @@ final class AuthenticatedUser
             if ($person === null) {
                 return null;
             }
-            $employee = $db->table('employee_profiles')->where('person_id', $person['id'])
-                ->where('tenant_id', $tenantId)->get()->getRowArray();
-            $isTeaching = !empty($employee['is_teaching']);
+            if (($person['kind'] ?? null) !== 'student') {
+                $employee = $db->table('employee_profiles')->where('person_id', $person['id'])
+                    ->where('tenant_id', $tenantId)->get()->getRowArray();
+                $isTeaching = !empty($employee['is_teaching']);
+            }
         } elseif ($user['role'] !== 'superadmin') {
             // The local superadmin is the only supported person-less break-glass identity.
             return null;
@@ -112,9 +115,9 @@ final class AuthenticatedUser
         $internPlacement = null;
         if ($person !== null
             && ($person['kind'] ?? null) === 'student'
-            && $db->tableExists('student_intern_placements')
+            && SchemaCapabilities::tableExists($db, 'student_intern_placements')
             && ($user['role'] === 'student' || in_array($user['role'], StudentInternService::INTERN_ROLES, true))) {
-            $reconciled = (new StudentInternService($db))->reconcileForUser((int) $user['id'], $tenantId);
+            $reconciled = (new StudentInternService($db))->reconcileForUser((int) $user['id'], $tenantId, $user, $person);
             $internPlacement = $reconciled['placement'];
             if ($reconciled['changed']) {
                 $user = $db->table('users')->where('id', $id)->where('tenant_id', $tenantId)

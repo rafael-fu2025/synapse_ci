@@ -32,7 +32,7 @@ $canOpenGuidanceSession = is_array($queueActor) && (($queueActor['role'] ?? '') 
         <div class="card-body">
           <div class="queue-metric-head">
             <span class="queue-metric-label"><?= esc($label) ?></span>
-            <span class="queue-metric-icon" aria-hidden="true"><i class="bi <?= $icon ?>"></i></span>
+            <span class="queue-metric-icon" aria-hidden="true"><i class="bi <?= $icon ?>" aria-hidden="true"></i></span>
           </div>
           <div class="queue-metric-value"><?= (int) $counts[$key] ?></div>
         </div>

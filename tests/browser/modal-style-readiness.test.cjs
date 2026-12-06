@@ -10,7 +10,7 @@ const os = require('node:os');
 const { once } = require('node:events');
 const { spawnSync } = require('node:child_process');
 const root = path.resolve(__dirname, '../..');
-const { chromium } = require(path.join(root, 'writable/widget-test-tools/node_modules/playwright'));
+const { chromium } = require('./resolve-playwright.cjs').loadPlaywright();
 const assets = new Set(['/assets/vendor/bootstrap/css/bootstrap.min.css',
   '/assets/vendor/bootstrap/js/bootstrap.bundle.min.js', '/assets/js/page-styles.js', '/assets/js/form-modal.js']);
 const evidence = [], requests = [], rejected = [];

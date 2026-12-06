@@ -52,6 +52,42 @@
                  notifications endpoint. -->
             <file>tests/unit/NotificationInboxProjectionTest.php</file>
         </testsuite>
+        <testsuite name="Audit remediation guard regressions">
+            <!-- These are the revert-proof tests for the audit remediation: each one fails when its
+                 fix is reverted, so they MUST gate CI. They are database-free by construction.
+
+                 tests/unit/EvaluationAtomicConcurrencyTest.php is deliberately excluded: it skips
+                 unless the 3-process InnoDB race harness is driving it, and this suite sets
+                 failOnSkipped="true". It is exercised by tests/_support/run-eval-race-test.py. -->
+            <file>tests/unit/EvaluationTokenIntegrityTest.php</file>
+            <file>tests/unit/GuidanceDocumentVerificationCodeTest.php</file>
+            <file>tests/unit/GuidancePdfFailClosedTest.php</file>
+            <file>tests/unit/GuidanceRegressionGuardTest.php</file>
+            <file>tests/unit/PushTokenCrossTenantTest.php</file>
+            <file>tests/unit/SafeProcessEnvTest.php</file>
+            <file>tests/unit/DenyByDefaultAuthTest.php</file>
+            <file>tests/unit/TenantScopeTableListTest.php</file>
+            <file>tests/unit/SafeExceptionLoggerTest.php</file>
+            <file>tests/unit/ProblemDetailsResponderTest.php</file>
+            <file>tests/unit/PortalDegradedPanelLoggingTest.php</file>
+            <file>tests/unit/EmptyCatchRemediationTest.php</file>
+            <file>tests/unit/MisPeopleSyncTest.php</file>
+            <file>tests/unit/SchemaCapabilitiesTest.php</file>
+            <file>tests/unit/InventorySummaryTest.php</file>
+            <file>tests/unit/AccessibilityViewContractTest.php</file>
+            <file>tests/unit/GuidanceDocumentJobRetirementTest.php</file>
+            <file>tests/unit/VerifyThrottleFilterTest.php</file>
+            <file>tests/unit/TenantModelAutoScopeTest.php</file>
+            <file>tests/unit/ServicesContainerTest.php</file>
+            <file>tests/unit/ViteAssetHelperTest.php</file>
+            <file>tests/unit/GuidanceEvaluationDispatchTest.php</file>
+            <file>tests/unit/GuidanceSlipPdfTest.php</file>
+            <file>tests/unit/GuidanceClinicalPdfTest.php</file>
+            <file>tests/unit/GuidanceServiceEvaluationPdfTest.php</file>
+            <file>tests/unit/FacilitiesAuditTest.php</file>
+            <file>tests/feature/EvaluationControllerSecurityTest.php</file>
+            <file>tests/feature/StudentInternGovernanceTest.php</file>
+        </testsuite>
     </testsuites>
     <php>
         <server name="app.baseURL" value="http://example.com/"/>

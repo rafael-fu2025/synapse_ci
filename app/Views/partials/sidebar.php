@@ -63,7 +63,7 @@ $sidebarGroup = static function (string $label, string $icon, array $items) use 
         . '<button type="button" class="nav-link" aria-expanded="' . ($isOpen ? 'true' : 'false') . '">'
         . '<span class="nav-icon"><i class="' . esc($icon) . '" aria-hidden="true"></i></span>'
         . '<span class="nav-text">' . esc($label) . '</span>'
-        . '<span class="nav-arrow" aria-hidden="true"><i class="bi bi-chevron-right"></i></span>'
+        . '<span class="nav-arrow" aria-hidden="true"><i class="bi bi-chevron-right" aria-hidden="true"></i></span>'
         . '</button>'
         . '<ul class="nav-submenu">'
         . implode("\n", $renderedItems)
@@ -161,7 +161,7 @@ $canMisNavigation = $canMain && in_array($role, ['superadmin', 'clinic_admin', '
           <li class="nav-heading mt-3 mb-1 px-3 text-uppercase small text-muted">Facilities (BMG)</li>
           <?= $sidebarLink('bmg', 'facilities/dashboard', 'Facilities Dashboard', 'bi bi-grid-1x2', ['facilities.read']) ?>
           <?php if ($canContent('facilities.read')): ?>
-          <li class="nav-item"><a class="nav-link <?= $isActive('facilities') && !$isActive('facilities/dashboard') && !$isActive('facilities/teams') && !$isActive('facilities/insights') ? 'active' : '' ?>" href="<?= esc(PortalContext::urlFor('bmg', 'facilities')) ?>"><span class="nav-icon"><i class="ph-light ph-recycle"></i></span><span class="nav-text">Drum Rotation</span></a></li>
+          <li class="nav-item"><a class="nav-link <?= $isActive('facilities') && !$isActive('facilities/dashboard') && !$isActive('facilities/teams') && !$isActive('facilities/insights') ? 'active' : '' ?>" href="<?= esc(PortalContext::urlFor('bmg', 'facilities')) ?>"><span class="nav-icon"><i class="bi bi-recycle" aria-hidden="true"></i></span><span class="nav-text">Drum Rotation</span></a></li>
           <?php endif; ?>
           <?= $sidebarLink('bmg', 'facilities/teams', 'Facilities Teams', 'bi bi-people') ?>
           <?php if ($canAiInsights('bmg')): ?>
@@ -183,11 +183,11 @@ $canMisNavigation = $canMain && in_array($role, ['superadmin', 'clinic_admin', '
         <?php if (!empty($currentUser['person_id'])): ?>
           <li class="nav-item"><a class="nav-link <?= $isActive('portal/call-slips') ? 'active' : '' ?>" href="<?= esc(PortalContext::urlFor('main', 'portal/call-slips')) ?>"><span class="nav-icon"><i class="bi bi-ticket-perforated" aria-hidden="true"></i></span><span class="nav-text">Call Slips</span></a></li>
         <?php endif; ?>
-        <li class="nav-item"><a class="nav-link <?= $isActive('portal/announcements') ? 'active' : '' ?>" href="<?= esc(PortalContext::urlFor('main', 'portal/announcements')) ?>"><span class="nav-icon"><i class="bi bi-megaphone"></i></span><span class="nav-text">Announcements</span></a></li>
+        <li class="nav-item"><a class="nav-link <?= $isActive('portal/announcements') ? 'active' : '' ?>" href="<?= esc(PortalContext::urlFor('main', 'portal/announcements')) ?>"><span class="nav-icon"><i class="bi bi-megaphone" aria-hidden="true"></i></span><span class="nav-text">Announcements</span></a></li>
         <?php if (!empty($currentUser['person_id'])): ?>
-          <li class="nav-item"><a class="nav-link <?= $isActive('portal/surveys') || $isActive('portal/assessments/mi') ? 'active' : '' ?>" href="<?= esc(PortalContext::urlFor('main', 'portal/surveys')) ?>"><span class="nav-icon"><i class="bi bi-clipboard-check"></i></span><span class="nav-text">Surveys &amp; Assessments</span></a></li>
+          <li class="nav-item"><a class="nav-link <?= $isActive('portal/surveys') || $isActive('portal/assessments/mi') ? 'active' : '' ?>" href="<?= esc(PortalContext::urlFor('main', 'portal/surveys')) ?>"><span class="nav-icon"><i class="bi bi-clipboard-check" aria-hidden="true"></i></span><span class="nav-text">Surveys &amp; Assessments</span></a></li>
           <?php if ($role !== 'guest' && in_array(($currentUser['person_kind'] ?? ($role === 'employee' ? 'employee' : null)), ['employee'], true)): ?>
-            <li class="nav-item"><a class="nav-link <?= $isActive('portal/referrals') ? 'active' : '' ?>" href="<?= esc(PortalContext::urlFor('main', 'portal/referrals/create')) ?>"><span class="nav-icon"><i class="bi bi-envelope-paper"></i></span><span class="nav-text">Guidance Referral</span></a></li>
+            <li class="nav-item"><a class="nav-link <?= $isActive('portal/referrals') ? 'active' : '' ?>" href="<?= esc(PortalContext::urlFor('main', 'portal/referrals/create')) ?>"><span class="nav-icon"><i class="bi bi-envelope-paper" aria-hidden="true"></i></span><span class="nav-text">Guidance Referral</span></a></li>
           <?php endif; ?>
         <?php endif; ?>
         <?php if (!empty($currentUser['person_id']) && $role !== 'guest'): ?>
@@ -198,7 +198,7 @@ $canMisNavigation = $canMain && in_array($role, ['superadmin', 'clinic_admin', '
           <li class="nav-heading mt-3 mb-1 px-3 text-uppercase small text-muted">Governance</li>
           <?php if ($canAuditNavigation): ?>
             <?= $sidebarLink('main', 'admin', 'Admin Dashboard', 'bi bi-grid-1x2', ['audit.read'], true) ?>
-            <?= $sidebarLink('main', 'admin/audit', 'Audit Chain Ledger', 'ph-light ph-fingerprint', ['audit.read']) ?>
+            <?= $sidebarLink('main', 'admin/audit', 'Audit Chain Ledger', 'bi bi-fingerprint', ['audit.read']) ?>
           <?php elseif ($canReportsDashboard): ?>
             <?= $sidebarLink('main', 'dashboard', 'Reports Dashboard', 'bi bi-grid-1x2', ['reports.read']) ?>
           <?php endif; ?>
@@ -230,7 +230,7 @@ $canMisNavigation = $canMain && in_array($role, ['superadmin', 'clinic_admin', '
 
         <?php if ($canMain && ($canContent('rbac.manage') || $role === 'superadmin')): ?>
           <li class="nav-heading mt-3 mb-1 px-3 text-uppercase small text-muted">Appearance</li>
-          <?= $sidebarLink('main', 'admin/carousel', 'Login Carousel', 'ph-light ph-images', ['rbac.manage']) ?>
+          <?= $sidebarLink('main', 'admin/carousel', 'Login Carousel', 'bi bi-images', ['rbac.manage']) ?>
           <?php if ($role === 'superadmin'): ?>
             <?= $sidebarLink('main', 'admin/branding/profile-card', 'Profile Card Logo', 'bi bi-person-vcard') ?>
           <?php endif; ?>

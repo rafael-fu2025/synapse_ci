@@ -66,7 +66,7 @@ final class TokenService
         $familyId = bin2hex(random_bytes(16));
         $createdAt = $this->dateTime($now);
         $db = $this->tokens->db;
-        if ($db->tableExists('api_token_families')) {
+        if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'api_token_families')) {
             $db->table('api_token_families')->insert([
                 'tenant_id' => $tenantId,
                 'family_id' => $familyId,
@@ -171,7 +171,7 @@ final class TokenService
                 || strtotime((string) $row['refresh_expires_at']) < $now) {
                 // The row lock serializes replay detection with successor creation. A losing
                 // concurrent request therefore revokes the successor before returning failure.
-                $this->revokeFamily((string) $row['family_id'], $now);
+                $this->revokeFamily((string) $row['family_id'], $now, (int) $row['tenant_id']);
                 if (!$db->transCommit()) {
                     throw new RuntimeException('Refresh compromise revocation could not be committed.');
                 }
@@ -235,7 +235,7 @@ final class TokenService
         if ($row === null || $row['revoked_at'] !== null) {
             return false;
         }
-        $this->revokeFamily((string) $row['family_id'], $this->now());
+        $this->revokeFamily((string) $row['family_id'], $this->now(), (int) $row['tenant_id']);
         return true;
     }
 
@@ -244,19 +244,19 @@ final class TokenService
         $ts = $this->dateTime($now ?? $this->now());
         $this->tokens->builder()->where('user_id', $userId)->where('tenant_id', $tenantId)->where('revoked_at', null)
             ->update(['revoked_at' => $ts]);
-        if ($this->tokens->db->tableExists('api_token_families')) {
+        if (\App\Services\Database\SchemaCapabilities::tableExists($this->tokens->db, 'api_token_families')) {
             $this->tokens->db->table('api_token_families')->where('tenant_id', $tenantId)->where('user_id', $userId)->where('revoked_at', null)
                 ->update(['revoked_at' => $ts, 'updated_at' => $ts]);
         }
     }
 
-    private function revokeFamily(string $familyId, int $now): void
+    private function revokeFamily(string $familyId, int $now, int $tenantId): void
     {
         $ts = $this->dateTime($now);
-        $this->tokens->builder()->where('family_id', $familyId)->where('revoked_at', null)
+        $this->tokens->builder()->where('family_id', $familyId)->where('tenant_id', $tenantId)->where('revoked_at', null)
             ->update(['revoked_at' => $ts]);
-        if ($this->tokens->db->tableExists('api_token_families')) {
-            $this->tokens->db->table('api_token_families')->where('family_id', $familyId)->where('revoked_at', null)
+        if (\App\Services\Database\SchemaCapabilities::tableExists($this->tokens->db, 'api_token_families')) {
+            $this->tokens->db->table('api_token_families')->where('family_id', $familyId)->where('tenant_id', $tenantId)->where('revoked_at', null)
                 ->update(['revoked_at' => $ts, 'updated_at' => $ts]);
         }
     }
@@ -271,7 +271,7 @@ final class TokenService
             return;
         }
         foreach (array_slice($active, 0, $surplus) as $row) {
-            $this->revokeFamily((string) $row['family_id'], $now);
+            $this->revokeFamily((string) $row['family_id'], $now, $tenantId);
         }
     }
 

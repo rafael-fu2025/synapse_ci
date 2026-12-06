@@ -57,6 +57,7 @@ Vagrantfile
 # The development scripts the team keeps under writable/ stay visible through
 # the negations below. Add a new negation line here when a new script family
 # is introduced under writable/, otherwise `git add writable/` will skip it.
+# Runtime writable directories stay clean; only tracked placeholder index files remain visible.
 /writable/*
 !/writable/.htaccess
 !/writable/index.html
@@ -65,30 +66,6 @@ Vagrantfile
 !/writable/logs/
 !/writable/session/
 !/writable/uploads/
-!/writable/*-development-*.php
-!/writable/*-development-*.py
-
-# These development scripts do not own any DDL: each one preflights, backs up,
-# and then runs the already-versioned migrations under app/Database/Migrations/,
-# capturing evidence. The migrations own the schema, so the scripts are no longer
-# added to source control (they stay on the local working copy for attended
-# deployments). `php spark migrate --all` is the supported path.
-/writable/ai-development-migrate.php
-/writable/audience-development-migrate.php
-/writable/bmg-development-migrate.php
-/writable/chat-development-migrate.php
-/writable/engagement-development-migrate.php
-/writable/notification-development-migrate.php
-/writable/referral-development-migrate.php
-/writable/staff-assignment-development-migrate.php
-/writable/teams-development-migrate.php
-/writable/workflow-development-migrate.php
-!/writable/*-validation*.php
-!/writable/*-validation*.py
-!/writable/directory-import-*
-!/writable/isolated-inventory-*
-!/writable/ai-analysis-scope-upgrade.php
-!/writable/bmg-permissions-offline-test.php
 
 /writable/cache/*
 !/writable/cache/index.html
@@ -165,6 +142,13 @@ php_errors.log
 #-------------------------
 /tests/coverage*
 /tests/browser/.bak.cjs
+/tests/_support/guidance-read-runtime/
+/tests/_support/acceptance/
+
+# Local-only private API notes and capacity-audit archives.
+/docs/mis-api/
+/docs/CAPACITY_AUDIT_*
+/docs/MOBILE_PUSH_OPTIONS.md
 
 # Generated Python bytecode.
 __pycache__/
@@ -176,180 +160,8 @@ __pycache__/
 #-------------------------
 # Local-Only Directories
 #-------------------------
-# Local documentation stays private unless it is required to build/test shipped changes.
-# Already tracked files retain their history; allowlist only named delivery guides.
-/docs/*
-!/docs/MOBILE_TEAM_WORKSPACE_IMPLEMENTATION.md
-!/docs/MOBILE_LAN_TEST.md
-!/docs/guidance/
-!/docs/guidance/**
-/tests/
-# AI CI fixtures must be available to clean checkouts; keep unrelated local tests ignored.
-!/tests/
-/tests/*
-!/tests/unit/
-/tests/unit/*
-!/tests/unit/MisPeopleSyncTest.php
-!/tests/unit/AiEnabledTestConfirmationTest.php
-!/tests/unit/AiPipelineProvenanceTest.php
-!/tests/unit/AiRecoveryAttemptsTest.php
-!/tests/unit/AiRecoveryMariaDbTest.php
-!/tests/unit/TeamWorkspaceConfigTest.php
-!/tests/unit/TeamWorkspaceInvalidationTest.php
-!/tests/unit/TeamWorkspaceResponseTest.php
-!/tests/unit/NotificationTargetTest.php
-!/tests/unit/PushPublisherTest.php
-!/tests/unit/TeamPushRecipientTest.php
-!/tests/unit/PushInstallationCapabilityTest.php
-!/tests/unit/RequestContextFilterTest.php
-!/tests/unit/ApiTokenConcurrencyTest.php
-# Shipped mobile LAN notification and post-commit correctness suites.
-!/tests/unit/PushConfigTest.php
-!/tests/unit/PushTokenServiceTest.php
-!/tests/unit/FcmClientTest.php
-!/tests/unit/PushLanRegistrationTest.php
-!/tests/unit/PushLanControllerTest.php
-!/tests/unit/PushLanScopeMigrationTest.php
-!/tests/unit/PushLanTransportTest.php
-!/tests/unit/QueueAppointmentInvalidationTest.php
-# Named-region rollout contracts ship with their implementation.
-!/tests/unit/RefreshRegionsConfigTest.php
-!/tests/unit/RefreshRegionDescriptorTest.php
-!/tests/unit/ClinicalRefreshRegionsTest.php
-!/tests/unit/ClinicTranscriptEnhancementsTest.php
-# Guidance paperless transformation authorization and controlled forms foundations.
-!/tests/unit/GuidanceWriteAuthorizationTest.php
-!/tests/unit/GuidanceFormCipherTest.php
-!/tests/unit/GuidanceFormServiceTest.php
-!/tests/unit/GuidanceFormsControllerTest.php
-!/tests/unit/GuidancePractitionerEligibilityTest.php
-!/tests/unit/GuidanceCaseTransferTest.php
-!/tests/unit/GuidanceIntakeServiceTest.php
-!/tests/unit/GuidanceSafetyTriageTest.php
-!/tests/unit/GuidanceIntakeAndSafetyMigrationTest.php
-!/tests/unit/GuidanceEpisodesAppointmentsAndCallSlipsMigrationTest.php
-!/tests/unit/GuidanceEpisodeServiceTest.php
-!/tests/unit/GuidanceEpisodeSummaryTest.php
-!/tests/unit/GuidanceEpisodeDetailsAuthorizationTest.php
-!/tests/unit/GuidanceFormContextPolicyTest.php
-!/tests/unit/GuidanceClientDirectoryTest.php
-!/tests/unit/GuidanceClientRecordTest.php
-!/tests/unit/GuidanceTranscriptEnhancementsTest.php
-!/tests/unit/GuidanceAppointmentCallSlipTest.php
-!/tests/unit/GuidanceSlipPdfTest.php
-!/tests/unit/GuidanceClinicalFormServiceTest.php
-!/tests/unit/GuidanceClinicalPdfTest.php
-!/tests/unit/GuidanceMultipleIntelligenceTest.php
-!/tests/unit/GuidanceMultipleIntelligencePdfTest.php
-!/tests/unit/GuidanceServiceEvaluationTest.php
-!/tests/unit/GuidanceServiceEvaluationPdfTest.php
-!/tests/unit/GuidanceRolloutAcceptanceTest.php
-!/tests/unit/GuidanceGovernanceIntakeControllerTest.php
-!/tests/unit/GuidanceClinicalWebWorkflowTest.php
-!/tests/unit/GuidanceCallSlipFunctionalTest.php
-!/tests/unit/GuidanceMiAndEvalWebWorkflowTest.php
-!/tests/unit/GuidanceMobileApiV1Test.php
-!/tests/unit/SurveyDraftAiExtractorTest.php
-!/tests/unit/SurveyExternalUrlTest.php
-!/tests/unit/SurveyOtherOptionTest.php
-!/tests/unit/HybridOperationalAggregateReaderTest.php
-!/tests/unit/ClinicSummaryReportLatexTest.php
-# Scoped, isolated pagination regression delivery.
-!/tests/unit/GuidanceRegistryPaginationTest.php
-!/tests/unit/GuidanceRegistryPaginationViewTest.php
-!/tests/unit/DetailFormsPaginationTest.php
-!/tests/unit/DetailFormsPaginationViewTest.php
-!/tests/unit/ClinicPortalPaginationTest.php
-!/tests/unit/ClinicPortalPaginationViewTest.php
-!/tests/unit/AiPanelPaginationTest.php
-!/tests/unit/ResourceHistoryPaginationTest.php
-!/tests/unit/ResourceHistoryPaginationViewTest.php
-!/tests/unit/StudentInternPolicyTest.php
-!/tests/unit/DatabaseTier1IntegrityTest.php
-!/tests/unit/DatabaseTier2NormalizationTest.php
-!/tests/_support/
-/tests/_support/*
-!/tests/_support/api-token-race-worker.php
-!/tests/_support/guidance-read-bootstrap.php
-!/tests/_support/fresh-framework-bootstrap.php
-!/tests/_support/FreshDatabaseTestCase.php
-!/tests/_support/fresh-database-bootstrap.php
-!/tests/_support/run-fresh-database-tests.py
-!/tests/_support/render-guidance-clients-fixture.php
-!/tests/_support/render-guidance-announcements-fixture.php
-!/tests/_support/guidance-announcements-browser-harness.cjs
-!/tests/_support/render-guidance-rollout-gates-fixture.php
-!/tests/_support/guidance-rollout-gates-browser-harness.cjs
-!/tests/_support/render-teams-workspace-fixture.php
-!/tests/_support/teams-workspace-browser-harness.cjs
-!/tests/_support/team-workspace-response-bootstrap.php
-!/tests/_support/render-portal-workspace-fixture.php
-!/tests/_support/guidance-clients-fixture-server.cjs
-!/tests/_support/render-guidance-callslips-fixture.php
-!/tests/_support/check-guidance-callslip-pdf.php
-!/tests/_support/guidance-callslips-browser-harness.cjs
-!/tests/_support/render-guidance-practitioners-fixture.php
-!/tests/_support/guidance-practitioners-browser-harness.cjs
-!/tests/_support/render-clinic-dashboard-fixture.php
-!/tests/_support/render-bmg-workstation-fixture.php
-!/tests/_support/bmg-workstation-browser-harness.cjs
-!/tests/_support/render-guidance-service-evaluations-fixture.php
-!/tests/_support/guidance-service-evaluations-browser-harness.cjs
-!/tests/_support/render-guidance-mi-registry-fixture.php
-!/tests/_support/guidance-mi-registry-browser-harness.cjs
-!/tests/_support/queue-invalidation-phpunit.xml
-!/tests/_support/push-lan-phpunit.xml
-!/tests/_support/pagination-isolated-bootstrap.php
-!/tests/_support/pagination-isolated-phpunit.xml
-!/tests/_support/render-pagination-modal-fixture.php
-!/tests/_support/render-clinic-portal-pagination-fixture.php
-!/tests/_support/render-resource-history-fixture.php
-!/tests/_support/render-pagination-theme-fixture.php
-!/tests/_support/render-modal-style-readiness-fixture.php
-!/tests/_support/render-guidance-registry-ui-fixture.php
-!/tests/database/
-/tests/database/*
-!/tests/database/TeamAccessTest.php
-!/tests/database/MobileTokenUserReferenceMigrationTest.php
-!/tests/database/HybridOperationalAggregateReaderMariaDbTest.php
-!/tests/feature/
-/tests/feature/*
-!/tests/feature/TeamApiHttpTest.php
-!/tests/feature/StudentInternGovernanceTest.php
-!/tests/browser/
-/tests/browser/*
-!/tests/browser/package.json
-!/tests/browser/package-lock.json
-!/tests/browser/date-range-picker.test.cjs
-!/tests/browser/survey-date-range-picker.test.cjs
-!/tests/browser/guidance-announcements.test.cjs
-!/tests/browser/guidance-rollout-gates.test.cjs
-!/tests/browser/teams-workspace.test.cjs
-!/tests/browser/refresh-regions.test.cjs
-!/tests/browser/announcement-refresh-regions.test.cjs
-!/tests/browser/clinical-refresh-regions.test.cjs
-!/tests/browser/guidance-clients-presentation.test.cjs
-!/tests/browser/guidance-callslips.test.cjs
-!/tests/browser/guidance-practitioners.test.cjs
-!/tests/browser/clinic-dashboard-chart.test.cjs
-!/tests/browser/bmg-workstation.test.cjs
-!/tests/browser/guidance-service-evaluations.test.cjs
-!/tests/browser/guidance-mi-registry.test.cjs
-!/tests/browser/pagination-modal.test.cjs
-!/tests/browser/ai-panel-pagination.test.cjs
-!/tests/browser/clinic-portal-paging.test.cjs
-!/tests/browser/resource-history-paging.test.cjs
-!/tests/browser/guidance-registry-paging.test.cjs
-!/tests/browser/guidance-registry-ui.test.cjs
-!/tests/browser/pagination-theme.test.cjs
-!/tests/browser/navigation-style-readiness.test.cjs
-!/tests/browser/modal-style-readiness.test.cjs
-!/tests/browser/portal-workspace.test.cjs
-!/tests/browser/clinic-e2e-live.test.cjs
-!/tests/browser/guidance-e2e-live.test.cjs
 # Versioned black-box specifications and sanitized result summaries. Raw evidence
 # and regenerable root DOCX/PDF exports remain local-only.
-!/papers/
 /papers/*
 !/papers/blackbox/
 !/papers/blackbox/**
@@ -360,6 +172,7 @@ __pycache__/
 /papers/blackbox/SYNAPSE-BlackBox-Testing-Defense.pdf
 /fwdforguidancecumulative/
 /scratch/
+/public/assets/build/
 
 #-------------------------
 # Composer
@@ -391,17 +204,6 @@ vendor/
 !/public/assets/vendor/apexcharts/LICENSE
 !/public/assets/vendor/apexcharts/README.md
 # Existing application shell icons and enhancements used by shared browser fixtures.
-!/public/assets/vendor/phosphor/
-/public/assets/vendor/phosphor/*
-!/public/assets/vendor/phosphor/style.css
-!/public/assets/vendor/phosphor/Phosphor.woff
-!/public/assets/vendor/phosphor/Phosphor.woff2
-!/public/assets/vendor/phosphor/Phosphor-Light.woff
-!/public/assets/vendor/phosphor/Phosphor-Light.woff2
-!/public/assets/vendor/phosphor/Phosphor-Duotone.woff
-!/public/assets/vendor/phosphor/Phosphor-Duotone.woff2
-!/public/assets/vendor/phosphor/LICENSE
-!/public/assets/vendor/phosphor/README.md
 !/public/assets/vendor/bootstrap-icons/
 /public/assets/vendor/bootstrap-icons/*
 !/public/assets/vendor/bootstrap-icons/bootstrap-icons.css
@@ -469,6 +271,9 @@ _modules/*
 # Tool caches
 .phpunit.result.cache
 .php-cs-fixer.cache
+**/__pycache__/
+*.pyc
+*.bak.cjs
 node_modules/
 *.log
 

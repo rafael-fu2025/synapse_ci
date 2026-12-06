@@ -26,7 +26,22 @@ final class EncryptionService
     }
 
     /**
-     * Encrypts plaintext using AES-256-GCM with CSPRNG nonce and authentication tag.
+     * Builds a canonical Additional Authenticated Data (AAD) string binding ciphertext to its
+     * tenant, table, column, and optional immutable record/subject identifier so cross-tenant
+     * or cross-column ciphertext substitution is rejected by AES-GCM tag verification.
+     */
+    public static function contextAad(int $tenantId, string $table, string $column, ?int $recordId = null): string
+    {
+        $aad = "synapse:v1|t={$tenantId}|tbl={$table}|col={$column}";
+        if ($recordId !== null) {
+            $aad .= "|id={$recordId}";
+        }
+
+        return $aad;
+    }
+
+    /**
+     * Encrypts plaintext using AES-256-GCM with CSPRNG nonce, authentication tag, and optional AAD.
      *
      * @return array{
      *     cipher: string,
@@ -35,7 +50,7 @@ final class EncryptionService
      *     key_version: int
      * }
      */
-    public function encrypt(string $plaintext, ?int $version = null): array
+    public function encrypt(string $plaintext, ?int $version = null, string $aad = ''): array
     {
         $keyVersion = $version ?? $this->defaultVersion;
         $rawKey = $this->resolveKeyBinary($keyVersion);
@@ -51,7 +66,7 @@ final class EncryptionService
             OPENSSL_RAW_DATA,
             $nonce,
             $tag,
-            '',
+            $aad,
             16
         );
 
@@ -68,11 +83,11 @@ final class EncryptionService
     }
 
     /**
-     * Decrypts AES-256-GCM ciphertext, verifying authentication tag.
+     * Decrypts AES-256-GCM ciphertext, verifying authentication tag and AAD.
      *
-     * @throws SecurityException If authentication tag fails (tampered or forged ciphertext).
+     * @throws SecurityException If authentication tag fails (tampered, forged, or mismatched AAD).
      */
-    public function decrypt(string $cipher, string $nonce, string $tag, int $keyVersion): string
+    public function decrypt(string $cipher, string $nonce, string $tag, int $keyVersion, string $aad = ''): string
     {
         $rawKey = $this->resolveKeyBinary($keyVersion);
         if (strlen($nonce) !== 12 || strlen($tag) !== 16) {
@@ -85,7 +100,8 @@ final class EncryptionService
             $rawKey,
             OPENSSL_RAW_DATA,
             $nonce,
-            $tag
+            $tag,
+            $aad
         );
 
         if ($plaintext === false) {
@@ -93,6 +109,64 @@ final class EncryptionService
         }
 
         return $plaintext;
+    }
+
+    /**
+     * Decrypts with contextual AAD first, falling back to empty AAD only for pre-AAD legacy rows.
+     * Ciphertext encrypted under a *different* non-empty AAD is still rejected.
+     *
+     * @throws SecurityException If neither the expected AAD nor legacy empty AAD authenticates.
+     */
+    public function decryptWithLegacyFallback(string $cipher, string $nonce, string $tag, int $keyVersion, string $aad): string
+    {
+        try {
+            return $this->decrypt($cipher, $nonce, $tag, $keyVersion, $aad);
+        } catch (SecurityException $primaryError) {
+            if ($aad === '') {
+                throw $primaryError;
+            }
+
+            return $this->decrypt($cipher, $nonce, $tag, $keyVersion, '');
+        }
+    }
+
+    /**
+     * Encrypts plaintext into a self-contained ASCII envelope (`v1:<ver>:<b64_nonce>:<b64_tag>:<b64_cipher>`)
+     * suitable for single-column TEXT storage with full AES-256-GCM AAD authentication.
+     */
+    public function encryptEnvelope(string $plaintext, string $aad = '', ?int $version = null): string
+    {
+        $packed = $this->encrypt($plaintext, $version, $aad);
+
+        return implode(':', [
+            'v1',
+            (string) $packed['key_version'],
+            base64_encode($packed['nonce']),
+            base64_encode($packed['tag']),
+            base64_encode($packed['cipher']),
+        ]);
+    }
+
+    /**
+     * Decrypts a `v1:` AES-256-GCM envelope produced by `encryptEnvelope()`, enforcing exact AAD match.
+     *
+     * @throws SecurityException If the envelope is malformed or tag/AAD verification fails.
+     */
+    public function decryptEnvelope(string $envelope, string $aad = ''): string
+    {
+        $parts = explode(':', $envelope, 5);
+        if (count($parts) !== 5 || $parts[0] !== 'v1' || ! ctype_digit($parts[1])) {
+            throw new SecurityException('Decryption failed: malformed ciphertext envelope.');
+        }
+
+        $nonce = base64_decode($parts[2], true);
+        $tag = base64_decode($parts[3], true);
+        $cipher = base64_decode($parts[4], true);
+        if (! is_string($nonce) || ! is_string($tag) || ! is_string($cipher)) {
+            throw new SecurityException('Decryption failed: invalid base64 envelope payload.');
+        }
+
+        return $this->decrypt($cipher, $nonce, $tag, (int) $parts[1], $aad);
     }
 
     private function resolveKeyBinary(int $version): string

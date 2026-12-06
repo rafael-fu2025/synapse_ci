@@ -103,16 +103,20 @@ final class DashboardStatusContractTest extends TestCase
         $this->assertNotFalse($source);
         $this->assertStringNotContainsString("\$triageCounts['priority']", $source);
         $this->assertStringNotContainsString('<span>Priority</span>', $source);
-        $this->assertStringContainsString("labels: ['Emergency', 'Urgent', 'Routine']", $source);
-        $this->assertStringContainsString("colors: ChartTheme.themedSlices(t, ChartTheme.statusPalette(t).slice(0, 3))", $source);
-        $this->assertStringContainsString('if (totalTriage === 0) triageData = [0, 0, 1];', $source);
-        $matched = preg_match('/var triageData = \\[(.*?)\\];/s', $source, $matches);
+        $this->assertStringContainsString("donutLabels: ['Emergency', 'Urgent', 'Routine']", $source);
+        $this->assertStringContainsString('ChartTheme.themedSlices(t, ChartTheme.statusPalette(t).slice(0, 3))', $source);
+        $this->assertStringContainsString('donutEmptyFallback: [0, 0, 1]', $source);
+        $matched = preg_match('/donutData:\s*\\[(.*?)\\],/s', $source, $matches);
         $this->assertSame(1, $matched);
         preg_match_all('/\\$triageCounts\\[\'([^\']+)\'\\]/', $matches[1], $keys);
         $this->assertSame(['emergency', 'urgent', 'routine'], $keys[1]);
         foreach ($keys[1] as $key) {
             $this->assertSame(2, substr_count($source, "\$triageCounts['{$key}']"));
         }
+
+        $sharedJs = file_get_contents(__DIR__ . '/../../public/assets/js/unit-dashboard-charts.js');
+        $this->assertNotFalse($sharedJs);
+        $this->assertStringContainsString('if (totalDonut === 0 && Array.isArray(config.donutEmptyFallback))', $sharedJs);
     }
 
     public function testEncounterAndSessionSeriesUseScopedTenantAndBoundedDayRanges(): void
@@ -172,6 +176,74 @@ final class DashboardStatusContractTest extends TestCase
         $this->assertStringContainsString('SchedulingClock::businessDayRanges(7)', $facilities);
         $this->assertStringContainsString('SchedulingClock::businessDayIndex(', $facilities);
         $this->assertStringNotContainsString('DATE(created_at)', $facilities);
+    }
+
+    /**
+     * Soft-deleted clinical records must not inflate the volume KPIs.
+     *
+     * clinic_encounters, counselling_sessions, counselling_cases and appointments all set
+     * $useSoftDeletes, yet these aggregates previously counted archived rows alongside live ones —
+     * inconsistent with the people/users counts in the same method, which already filtered them.
+     *
+     * Each query is bounded to its own statement (the nearer of ->get() / ->countAllResults()) so a
+     * neighbouring query's filter cannot produce a false pass.
+     */
+    public function testVolumeKpisExcludeSoftDeletedRecords(): void
+    {
+        $dashboard = (string) file_get_contents(__DIR__ . '/../../app/Controllers/DashboardController.php');
+        $this->assertNotSame('', $dashboard);
+
+        foreach (['clinic_encounters', 'counselling_sessions'] as $table) {
+            $offset = 0;
+            $occurrences = 0;
+            while (($pos = strpos($dashboard, "->table('" . $table, $offset)) !== false) {
+                $occurrences++;
+                $ends = array_filter([
+                    strpos($dashboard, '->get()', $pos),
+                    strpos($dashboard, '->countAllResults()', $pos),
+                ], static fn ($value): bool => $value !== false);
+                $end = $ends === [] ? $pos + 400 : min($ends);
+                $this->assertStringContainsString(
+                    'deleted_at',
+                    substr($dashboard, $pos, $end - $pos),
+                    'Aggregate over ' . $table . ' must exclude soft-deleted rows.'
+                );
+                $offset = $pos + 1;
+            }
+            $this->assertGreaterThan(0, $occurrences, 'Expected at least one query over ' . $table . '.');
+        }
+
+        // The joined case must be filtered too, otherwise sessions of archived cases still count.
+        $normalized = (string) preg_replace('/\s+/', ' ', $dashboard);
+        $this->assertStringContainsString("->where('s.deleted_at', null)->where('c.deleted_at', null)", $normalized);
+
+        // bmg_rotation_runs has no deleted_at column and must stay unfiltered.
+        $runPos = strpos($dashboard, "->table('bmg_rotation_runs'");
+        $this->assertNotFalse($runPos, 'Expected a bmg_rotation_runs aggregate.');
+        $this->assertStringNotContainsString('deleted_at', substr($dashboard, $runPos, 300));
+
+        $this->assertStringContainsString(
+            "->where('deleted_at', null)",
+            $this->assignment('ClinicController', 'encountersCount')
+        );
+        $this->assertStringContainsString(
+            "->where('deleted_at', null)",
+            $this->assignment('ClinicController', 'appointmentsToday')
+        );
+    }
+
+    /**
+     * ClinicController previously called listMedicines('', 'all') and read $medRows['counts']['low']
+     * — a key listMedicines() never returns, so low_stock was always 0 while still loading all rows.
+     */
+    public function testClinicDashboardLowStockUsesScalarSqlAggregateNotListMedicines(): void
+    {
+        $clinic = (string) file_get_contents(__DIR__ . '/../../app/Controllers/ClinicController.php');
+        $this->assertNotSame('', $clinic);
+
+        $this->assertStringContainsString('->countLowStock()', $clinic);
+        $this->assertStringNotContainsString("listMedicines('', 'all')", $clinic);
+        $this->assertStringNotContainsString("\$medRows['counts']['low']", $clinic);
     }
 
     private function assignment(string $controller, string $variable): string

@@ -966,4 +966,90 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
 
         $this->clinicalService->finalizeDirectly($instanceId, 'Attestation second attempt', 1, $actor);
     }
+
+    public function testGetClinicalHistoryForCaseBatchesLegacySessionNotes(): void
+    {
+        $actor = ['id' => $this->licensedCounselorUserId, 'tenant_id' => 1];
+
+        $caseId = (int) $this->caseModel->insert([
+            'tenant_id'          => 1,
+            'person_id'          => $this->studentPersonId,
+            'counsellor_user_id' => $this->licensedCounselorUserId,
+            'case_number'        => 'GC-CLIN-' . uniqid(),
+            'title'              => 'Batched History Case',
+            'category'           => 'academic',
+            'status'             => 'active',
+            'opened_at'          => date('Y-m-d H:i:s'),
+        ]);
+        $this->assertGreaterThan(0, $caseId);
+
+        $sessionIds = [];
+        for ($s = 1; $s <= 5; $s++) {
+            $sid = (int) $this->sessionModel->insert([
+                'tenant_id'          => 1,
+                'case_id'            => $caseId,
+                'session_number'     => $s,
+                'session_type'       => 'regular',
+                'counsellor_user_id' => $this->licensedCounselorUserId,
+                'status'             => 'completed',
+                'started_at'         => date('Y-m-d H:i:s', strtotime("-{$s} days")),
+            ]);
+            $this->assertGreaterThan(0, $sid);
+            $sessionIds[] = $sid;
+
+            $versions = $s === 1 ? [1, 2] : [1];
+            foreach ($versions as $ver) {
+                $enc = $this->encryptionService->encrypt("Session {$s} v{$ver}");
+                $this->noteModel->insert([
+                    'tenant_id'          => 1,
+                    'session_id'         => $sid,
+                    'version'            => $ver,
+                    'is_draft'           => 0,
+                    'notes_cipher'       => $enc['cipher'],
+                    'notes_nonce'        => $enc['nonce'],
+                    'notes_tag'          => $enc['tag'],
+                    'notes_key_version'  => $enc['key_version'],
+                    'created_by_user_id' => $this->licensedCounselorUserId,
+                    'created_at'         => date('Y-m-d H:i:s'),
+                ]);
+            }
+        }
+
+        $noteQueries = [];
+        $listener = static function ($query) use (&$noteQueries): void {
+            $sql = $query->getQuery();
+            if (str_contains($sql, 'counselling_notes') && str_contains($sql, 'SELECT')) {
+                $noteQueries[] = $sql;
+            }
+        };
+        \CodeIgniter\Events\Events::on('DBQuery', $listener);
+        try {
+            $history = $this->clinicalService->getClinicalHistoryForCase($caseId, 1, $actor);
+        } finally {
+            \CodeIgniter\Events\Events::removeListener('DBQuery', $listener);
+        }
+
+        // Exact decrypted text & order: 5 sessions, session 1 has v1 & v2, sessions 2-5 have v1 = 6 notes.
+        $this->assertSame(
+            ['Session 1 v1', 'Session 1 v2', 'Session 2 v1', 'Session 3 v1', 'Session 4 v1', 'Session 5 v1'],
+            array_column($history['legacy_session_notes'], 'decrypted_text')
+        );
+
+        // Must execute 1 batched IN query across all 5 sessions rather than 5 separate N+1 SELECTs.
+        $this->assertCount(
+            1,
+            $noteQueries,
+            'Expected 1 batched counselling_notes query across 5 sessions, got ' . count($noteQueries) . ': ' . implode(' | ', $noteQueries)
+        );
+        $this->assertStringContainsString('IN (', $noteQueries[0]);
+
+        // Per-session read audit events must still be recorded for all 5 sessions with plaintext notes.
+        $auditCount = $this->db->table('audit_events')
+            ->where('tenant_id', 1)
+            ->where('event_type', 'guidance.session.note_history_read')
+            ->where('entity_type', 'counselling_sessions')
+            ->whereIn('entity_id', array_map('strval', $sessionIds))
+            ->countAllResults();
+        $this->assertSame(5, $auditCount);
+    }
 }

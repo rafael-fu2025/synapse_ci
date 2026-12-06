@@ -252,7 +252,7 @@ if (($s['token_field'] ?? 'max_tokens') !== 'max_tokens') { ++$advancedCustomCou
           data-ai-tab="provider"
           aria-controls="ai-panel-provider"
           aria-selected="true">
-          <span class="ai-workspace-tab-icon" aria-hidden="true"><i class="bi bi-plug"></i></span>
+          <span class="ai-workspace-tab-icon" aria-hidden="true"><i class="bi bi-plug" aria-hidden="true"></i></span>
           <span class="ai-workspace-tab-copy">
             <strong>Provider <span class="ai-tab-dirty-dot" data-ai-tab-dirty-dot hidden aria-hidden="true"></span></strong>
             <span data-ai-tab-provider-meta>Draft · save to apply</span>
@@ -267,7 +267,7 @@ if (($s['token_field'] ?? 'max_tokens') !== 'max_tokens') { ++$advancedCustomCou
           aria-controls="ai-panel-access"
           aria-selected="false"
           tabindex="-1">
-          <span class="ai-workspace-tab-icon" aria-hidden="true"><i class="bi bi-people"></i></span>
+          <span class="ai-workspace-tab-icon" aria-hidden="true"><i class="bi bi-people" aria-hidden="true"></i></span>
           <span class="ai-workspace-tab-copy">
             <strong>Access</strong>
             <span data-ai-tab-grants-meta>Applies instantly · <?= esc((string) $grantCount) ?> <?= $grantCount === 1 ? 'grant' : 'grants' ?></span>
@@ -284,7 +284,7 @@ if (($s['token_field'] ?? 'max_tokens') !== 'max_tokens') { ++$advancedCustomCou
           <section class="card ai-settings-section mb-3" id="ai-section-connection" data-ai-step="connection" aria-labelledby="ai-connection-title">
             <div class="card-header ai-settings-section-header">
               <div class="ai-settings-section-title">
-                <span class="ai-settings-card-icon" aria-hidden="true"><i class="bi bi-hdd-network"></i></span>
+                <span class="ai-settings-card-icon" aria-hidden="true"><i class="bi bi-hdd-network" aria-hidden="true"></i></span>
                 <div>
                   <h2 class="h6 mb-0" id="ai-connection-title">Endpoint &amp; credentials</h2>
                   <p class="ai-settings-card-sub mb-0">Where SYNAPSE sends requests and how it authenticates. Discovery and tests never send patient records.</p>
@@ -330,7 +330,7 @@ if (($s['token_field'] ?? 'max_tokens') !== 'max_tokens') { ++$advancedCustomCou
 
                   <div class="ai-key-card" data-ai-key-card data-has-key="<?= $s['has_api_key'] ? '1' : '0' ?>">
                     <div class="ai-key-card-head">
-                      <span class="ai-key-card-icon" aria-hidden="true"><i class="bi bi-key-fill"></i></span>
+                      <span class="ai-key-card-icon" aria-hidden="true"><i class="bi bi-key-fill" aria-hidden="true"></i></span>
                       <div class="ai-key-card-meta">
                         <div class="ai-key-card-title">
                           <span data-ai-key-title><?= $s['has_api_key'] ? 'API key on file' : 'Provider API key' ?></span>
@@ -361,7 +361,7 @@ if (($s['token_field'] ?? 'max_tokens') !== 'max_tokens') { ++$advancedCustomCou
           <section class="card ai-settings-section mb-3" aria-labelledby="ai-model-card-title">
             <div class="card-header ai-settings-section-header">
               <div class="ai-settings-section-title">
-                <span class="ai-settings-card-icon" aria-hidden="true"><i class="bi bi-cpu"></i></span>
+                <span class="ai-settings-card-icon" aria-hidden="true"><i class="bi bi-cpu" aria-hidden="true"></i></span>
                 <div>
                   <h2 class="h6 mb-0" id="ai-model-card-title">Model</h2>
                   <p class="ai-settings-card-sub mb-0">Exact and case-sensitive, including namespaces and local tags. Pick from your imported catalog or enter an ID manually.</p>
@@ -424,7 +424,7 @@ if (($s['token_field'] ?? 'max_tokens') !== 'max_tokens') { ++$advancedCustomCou
           <section class="card ai-settings-section mb-3" id="ai-data-scope" aria-labelledby="ai-scope-title">
             <div class="card-header ai-settings-section-header">
               <div class="ai-settings-section-title">
-                <span class="ai-settings-card-icon" aria-hidden="true"><i class="bi bi-diagram-3"></i></span>
+                <span class="ai-settings-card-icon" aria-hidden="true"><i class="bi bi-diagram-3" aria-hidden="true"></i></span>
                 <div>
                   <h2 class="h6 mb-0" id="ai-scope-title">Data scope</h2>
                   <p class="ai-settings-card-sub mb-0">
@@ -470,7 +470,7 @@ if (($s['token_field'] ?? 'max_tokens') !== 'max_tokens') { ++$advancedCustomCou
             <details class="ai-settings-advanced">
               <summary>
                 <span class="ai-advanced-summary-left">
-                  <span class="ai-settings-card-icon" aria-hidden="true"><i class="bi bi-sliders2"></i></span>
+                  <span class="ai-settings-card-icon" aria-hidden="true"><i class="bi bi-sliders2" aria-hidden="true"></i></span>
                   <span>
                     <strong class="d-block">Advanced options</strong>
                     <small class="text-muted fw-normal">Model behavior and token budgets</small>
@@ -552,7 +552,7 @@ if (($s['token_field'] ?? 'max_tokens') !== 'max_tokens') { ++$advancedCustomCou
           <!-- Sticky Unsaved Changes Bar / Save Footer -->
           <div class="ai-save-bar" data-ai-save-bar data-dirty="false">
             <div class="ai-save-bar-icon" aria-hidden="true">
-              <i class="bi bi-floppy"></i>
+              <i class="bi bi-floppy" aria-hidden="true"></i>
             </div>
             <div class="ai-save-bar-copy">
               <strong data-ai-save-bar-title>Saved configuration</strong>
@@ -571,7 +571,7 @@ if (($s['token_field'] ?? 'max_tokens') !== 'max_tokens') { ++$advancedCustomCou
         <section class="card ai-settings-section" id="ai-section-access" data-ai-step="access" aria-labelledby="ai-access-title">
           <div class="card-header ai-settings-section-header ai-access-card-header">
             <div class="ai-settings-section-title">
-              <span class="ai-settings-card-icon" aria-hidden="true"><i class="bi bi-people"></i></span>
+              <span class="ai-settings-card-icon" aria-hidden="true"><i class="bi bi-people" aria-hidden="true"></i></span>
               <div>
                 <h2 class="h6 mb-0" id="ai-access-title">Department AI access</h2>
                 <p class="ai-settings-card-sub mb-0">Grant each role only the AI actions it needs. Generate, Review, and Approve also require Read.</p>
@@ -733,7 +733,7 @@ if (($s['token_field'] ?? 'max_tokens') !== 'max_tokens') { ++$advancedCustomCou
       <div class="modal-content">
         <div class="modal-header">
           <div class="d-flex align-items-start gap-3">
-            <span class="ai-consent-icon" aria-hidden="true"><i class="bi bi-power"></i></span>
+            <span class="ai-consent-icon" aria-hidden="true"><i class="bi bi-power" aria-hidden="true"></i></span>
             <div>
               <h2 class="modal-title fs-6 fw-bold mb-1" id="aiConsentModalTitle">Enable protected aggregate analytics?</h2>
               <p class="small text-muted mb-0">Review exactly what goes live for this tenant.</p>

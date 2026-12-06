@@ -97,8 +97,13 @@ final class HttpMisClient implements MisClientInterface
             );
         } catch (MisUnavailableException $e) {
             throw $e;
-        } catch (\Throwable) {
-            // Do not chain transport errors: they can contain credentials or URLs.
+        } catch (\Throwable $error) {
+            // Do not chain transport errors: they can contain credentials or URLs. SafeExceptionLogger
+            // records only class/file/line, never the message or trace, so it satisfies that constraint
+            // while keeping the transport fault diagnosable (CWE-390, CWE-532).
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'mis.request.transport', [
+                'path' => $path,
+            ], 'warning');
             $this->logLoginFailure($path, 'transport', 0);
             throw new MisUnavailableException();
         }
@@ -226,8 +231,19 @@ final class HttpMisClient implements MisClientInterface
                 'keys'      => $keys === [] ? 'none' : implode(',', $keys),
                 'detail'    => $this->upstreamDetail($decoded, $secret),
             ]);
-        } catch (\Throwable) {
-            // Logging must never prevent fail-closed exception handling.
+        } catch (\Throwable $error) {
+            // Logging must never prevent fail-closed exception handling, so SafeExceptionLogger is
+            // deliberately NOT used here: it routes through log_message(), which is the very thing
+            // that just failed, and would risk re-throwing inside this guard. error_log() is the
+            // last-resort sink — it cannot throw, so the fail-closed path is preserved while the
+            // double failure stays visible (CWE-390). Only class/file/line are recorded, never the
+            // message or trace, because this path handles an upstream auth failure (CWE-532).
+            @error_log(sprintf(
+                'MIS login unavailable and the logger itself failed: %s at %s:%d',
+                $error::class,
+                $error->getFile(),
+                $error->getLine()
+            ));
         }
     }
 
@@ -462,8 +478,9 @@ final class HttpMisClient implements MisClientInterface
                 $ordered[$page] = $results[$page];
             }
             return $ordered;
-        } catch (\Throwable) {
+        } catch (\Throwable $error) {
             // Never expose upstream response bodies, token/cache errors, or transport details.
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'mis.batch.order', [], 'warning');
             throw new MisUnavailableException();
         }
     }
@@ -495,7 +512,10 @@ final class HttpMisClient implements MisClientInterface
                     } else {
                         $out[$page] = ['status' => 0, 'body' => null, 'errno' => 0];
                     }
-                } catch (\Throwable) {
+                } catch (\Throwable $error) {
+                    \App\Services\Logging\SafeExceptionLogger::log($error, 'mis.batch.page', [
+                        'page' => $page,
+                    ], 'warning');
                     $out[$page] = ['status' => 0, 'body' => null, 'errno' => 28];
                 }
             }
@@ -688,8 +708,9 @@ final class HttpMisClient implements MisClientInterface
     {
         try {
             \Config\Services::cache()->delete('fumis_service_access_token');
-        } catch (\Throwable) {
+        } catch (\Throwable $error) {
             // Best-effort cache invalidation before generating a fresh token.
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'mis.service_token.cache_invalidation', [], 'warning');
         }
         return $this->getServiceAccessToken(true);
     }
@@ -739,8 +760,9 @@ final class HttpMisClient implements MisClientInterface
             }
             $decoded = json_decode($response['body'], true, 512, JSON_THROW_ON_ERROR);
             return is_array($decoded) ? $decoded : null;
-        } catch (\Throwable) {
+        } catch (\Throwable $error) {
             // Upstream bodies and transport errors may contain credentials.
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'mis.reference.fetch', [], 'warning');
             return null;
         }
     }

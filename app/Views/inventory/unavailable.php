@@ -3,7 +3,7 @@
 <section class="inv-unavailable">
   <div class="inv-unavailable-card">
     <div class="inv-unavailable-head">
-      <span class="inv-unavailable-icon" aria-hidden="true"><i class="bi bi-tools"></i></span>
+      <span class="inv-unavailable-icon" aria-hidden="true"><i class="bi bi-tools" aria-hidden="true"></i></span>
       <h2 class="inv-unavailable-title">Inventory setup pending</h2>
     </div>
     <p class="inv-unavailable-msg"><?= esc($message) ?></p>

@@ -8,6 +8,7 @@ use App\Libraries\LikePattern;
 use App\Libraries\TablePage;
 use App\Services\Api\TokenService;
 use App\Services\Audit\AuditService;
+use App\Services\Database\SchemaCapabilities;
 use App\Services\Scheduling\SchedulingClock;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
@@ -151,7 +152,7 @@ final class StudentInternService
                 ->where('sip.tenant_id', $tenantId)
                 ->whereIn('sip.unit', $unitFilter === 'all' ? $allowedUnits : [$unitFilter]);
 
-            if ($this->db->tableExists('student_profiles')) {
+            if (SchemaCapabilities::tableExists($this->db, 'student_profiles')) {
                 $b->join('student_profiles stp', 'stp.person_id = ip.id AND stp.tenant_id = ip.tenant_id', 'left');
             }
             return $b;
@@ -201,7 +202,7 @@ final class StudentInternService
         $select = self::PLACEMENT_COLUMNS . ', iu.username AS student_username, iu.role AS current_user_role, iu.status AS account_status, '
             . 'ip.first_name AS student_first_name, ip.last_name AS student_last_name, ip.mis_id AS student_mis_id, '
             . 'su.username AS supervisor_username, sp.first_name AS supervisor_first_name, sp.last_name AS supervisor_last_name';
-        if ($this->db->tableExists('student_profiles')) {
+        if (SchemaCapabilities::tableExists($this->db, 'student_profiles')) {
             $select .= ', stp.program AS student_program, stp.year_level AS student_year_level, stp.department AS student_department';
         }
 
@@ -285,12 +286,12 @@ final class StudentInternService
             ->where('p.kind', 'student')
             ->where('p.deleted_at', null);
 
-        if ($this->db->tableExists('student_profiles')) {
+        if (SchemaCapabilities::tableExists($this->db, 'student_profiles')) {
             $builder->join('student_profiles sp', 'sp.person_id = p.id AND sp.tenant_id = p.tenant_id', 'left')
                 ->select('sp.program, sp.year_level, sp.department');
         }
 
-        if ($this->db->tableExists('student_intern_placements')) {
+        if (SchemaCapabilities::tableExists($this->db, 'student_intern_placements')) {
             $table = $this->db->protectIdentifiers($this->db->prefixTable('student_intern_placements'));
             $builder->where(
                 "NOT EXISTS (SELECT 1 FROM {$table} sip WHERE sip.tenant_id = u.tenant_id AND sip.user_id = u.id AND sip.status IN ('scheduled', 'active'))",
@@ -620,23 +621,47 @@ final class StudentInternService
      *
      * @return array{changed: bool, placement: ?array<string, mixed>}
      */
-    public function reconcileForUser(int $userId, int $tenantId): array
-    {
-        if ($userId <= 0 || $tenantId <= 0 || !$this->db->tableExists('student_intern_placements')) {
+    /**
+     * @param array<string, mixed>|null $preloadedUser
+     * @param array<string, mixed>|null $preloadedPerson
+     * @return array{changed: bool, placement: ?array<string, mixed>}
+     */
+    public function reconcileForUser(
+        int $userId,
+        int $tenantId,
+        ?array $preloadedUser = null,
+        ?array $preloadedPerson = null
+    ): array {
+        if ($userId <= 0 || $tenantId <= 0 || !SchemaCapabilities::tableExists($this->db, 'student_intern_placements')) {
             return ['changed' => false, 'placement' => null];
         }
 
-        $user = $this->db->table('users')->where('id', $userId)->where('tenant_id', $tenantId)
+        $user = $preloadedUser ?? $this->db->table('users')->where('id', $userId)->where('tenant_id', $tenantId)
             ->where('deleted_at', null)->get()->getRowArray();
         if ($user === null) {
             return ['changed' => false, 'placement' => null];
         }
 
-        $person = !empty($user['person_id'])
+        $person = $preloadedPerson ?? (!empty($user['person_id'])
             ? $this->db->table('people')->where('id', $user['person_id'])->where('tenant_id', $tenantId)
                 ->where('deleted_at', null)->get()->getRowArray()
-            : null;
+            : null);
         if ($person === null || ($person['kind'] ?? null) !== 'student') {
+            return ['changed' => false, 'placement' => null];
+        }
+
+        // Fast-path for ordinary students with no scheduled/active placement: one read-only check
+        // avoids running an UPDATE + multiple SELECTs on every single student page load.
+        // Intern roles still proceed so step 5 always fails closed when no placement is active.
+        $hasRelevantPlacement = $this->db->table('student_intern_placements')
+            ->select('id')
+            ->where('tenant_id', $tenantId)
+            ->where('user_id', $userId)
+            ->whereIn('status', ['scheduled', 'active'])
+            ->limit(1)
+            ->get()
+            ->getRowArray();
+        if ($hasRelevantPlacement === null && !in_array((string) ($user['role'] ?? ''), self::INTERN_ROLES, true)) {
             return ['changed' => false, 'placement' => null];
         }
 
@@ -721,7 +746,7 @@ final class StudentInternService
     /** Batch-reconcile due activations and overdue expirations across a tenant (used by listing & Spark CLI). */
     public function reconcileTenant(int $tenantId): array
     {
-        if ($tenantId <= 0 || !$this->db->tableExists('student_intern_placements')) {
+        if ($tenantId <= 0 || !SchemaCapabilities::tableExists($this->db, 'student_intern_placements')) {
             return ['activated' => 0, 'expired' => 0];
         }
 
@@ -779,7 +804,7 @@ final class StudentInternService
     /** Lightweight active-placement lookup with supervisor details (read-only). */
     public function activePlacementForUser(int $userId, int $tenantId): ?array
     {
-        if ($userId <= 0 || $tenantId <= 0 || !$this->db->tableExists('student_intern_placements')) {
+        if ($userId <= 0 || $tenantId <= 0 || !SchemaCapabilities::tableExists($this->db, 'student_intern_placements')) {
             return null;
         }
         $nowStr = SchedulingClock::now()->format('Y-m-d H:i:s');
@@ -790,7 +815,7 @@ final class StudentInternService
     /** Live database permissions granted to the 3 intern roles (for modal review). */
     public function internRolePermissionsCatalogue(): array
     {
-        if (!$this->db->tableExists('role_permissions') || !$this->db->tableExists('permissions')) {
+        if (!SchemaCapabilities::tableExists($this->db, 'role_permissions') || !SchemaCapabilities::tableExists($this->db, 'permissions')) {
             return [];
         }
 
@@ -967,7 +992,7 @@ final class StudentInternService
                 'updated_at'   => $nowStr,
             ]);
 
-        if ($this->db->tableExists('api_tokens')) {
+        if (SchemaCapabilities::tableExists($this->db, 'api_tokens')) {
             (new TokenService(db: $this->db))->revokeAllForUser($userId, $tenantId);
         }
     }
@@ -977,7 +1002,7 @@ final class StudentInternService
         $nowUtc = gmdate('Y-m-d H:i:s');
         $expiryDate = substr($endsAt, 0, 10);
 
-        if ($this->db->tableExists('guidance_practitioner_profiles')) {
+        if (SchemaCapabilities::tableExists($this->db, 'guidance_practitioner_profiles')) {
             $user = $this->db->table('users')->select('person_id, role')->where('id', $userId)->where('tenant_id', $tenantId)->get()->getRowArray();
             $personId = !empty($user['person_id']) ? (int) $user['person_id'] : null;
             $scopeList = ['intake', 'psychosocial', 'counseling'];
@@ -1047,7 +1072,7 @@ final class StudentInternService
             }
         }
 
-        if ($this->db->tableExists('guidance_supervision_assignments')) {
+        if (SchemaCapabilities::tableExists($this->db, 'guidance_supervision_assignments')) {
             $activeRow = $this->db->table('guidance_supervision_assignments')
                 ->where('tenant_id', $tenantId)
                 ->where('associate_user_id', $userId)
@@ -1087,7 +1112,7 @@ final class StudentInternService
     {
         $nowUtc = gmdate('Y-m-d H:i:s');
 
-        if ($this->db->tableExists('guidance_practitioner_profiles')) {
+        if (SchemaCapabilities::tableExists($this->db, 'guidance_practitioner_profiles')) {
             $this->db->table('guidance_practitioner_profiles')
                 ->where('tenant_id', $tenantId)
                 ->where('user_id', $userId)
@@ -1098,7 +1123,7 @@ final class StudentInternService
                 ]);
         }
 
-        if ($this->db->tableExists('guidance_supervision_assignments')) {
+        if (SchemaCapabilities::tableExists($this->db, 'guidance_supervision_assignments')) {
             $this->db->table('guidance_supervision_assignments')
                 ->where('tenant_id', $tenantId)
                 ->where('associate_user_id', $userId)
@@ -1133,7 +1158,7 @@ final class StudentInternService
                 ->where('p.deleted_at', null)
                 ->whereIn('u.role', $roles);
 
-            if ($this->db->tableExists('employee_profiles')) {
+            if (SchemaCapabilities::tableExists($this->db, 'employee_profiles')) {
                 $builder->join('employee_profiles ep', 'ep.person_id = p.id AND ep.tenant_id = p.tenant_id', 'left')
                     ->where('(ep.employment_status IS NULL OR LOWER(TRIM(ep.employment_status)) = \'active\')', null, false);
             }
@@ -1163,7 +1188,7 @@ final class StudentInternService
             ->where('p.deleted_at', null)
             ->whereIn('u.role', $roles);
 
-        if ($this->db->tableExists('employee_profiles')) {
+        if (SchemaCapabilities::tableExists($this->db, 'employee_profiles')) {
             $builder->join('employee_profiles ep', 'ep.person_id = p.id AND ep.tenant_id = p.tenant_id', 'left')
                 ->where('(ep.employment_status IS NULL OR LOWER(TRIM(ep.employment_status)) = \'active\')', null, false);
         }
@@ -1190,7 +1215,7 @@ final class StudentInternService
             ->where('sip.id', $id)
             ->where('sip.tenant_id', $tenantId);
 
-        if ($this->db->tableExists('student_profiles')) {
+        if (SchemaCapabilities::tableExists($this->db, 'student_profiles')) {
             $builder->join('student_profiles stp', 'stp.person_id = ip.id AND stp.tenant_id = ip.tenant_id', 'left');
             $select .= ', stp.program AS student_program, stp.year_level AS student_year_level, stp.department AS student_department';
         }
@@ -1323,7 +1348,7 @@ final class StudentInternService
         string $action,
         array $payload
     ): void {
-        if (!$this->db->tableExists('audit_events')) {
+        if (!SchemaCapabilities::tableExists($this->db, 'audit_events')) {
             return;
         }
         $prevTenant = CurrentTenant::id();
@@ -1348,7 +1373,7 @@ final class StudentInternService
     /** @param list<string> $scopes */
     private function syncPractitionerScopes(int $tenantId, int $profileId, array $scopes): void
     {
-        if ($profileId <= 0 || !$this->db->tableExists('guidance_practitioner_scopes')) {
+        if ($profileId <= 0 || !SchemaCapabilities::tableExists($this->db, 'guidance_practitioner_scopes')) {
             return;
         }
         $this->db->table('guidance_practitioner_scopes')

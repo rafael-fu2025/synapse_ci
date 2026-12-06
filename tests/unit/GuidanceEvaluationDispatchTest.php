@@ -107,7 +107,10 @@ final class GuidanceEvaluationDispatchTest extends CIUnitTestCase
         $this->assertTrue($result['email_sent']);
         $this->assertSame('maria.santos@foundationu.com', $result['recipient']);
         $this->assertCount(1, $sentEmails);
-        $this->assertStringContainsString('/portal/evaluations/redeem/', $sentEmails[0]['url']);
+        // CWE-598 / PRV-01: raw token must travel in the URL fragment (#token=...), never the HTTP GET path or query.
+        $this->assertStringContainsString('/portal/evaluations/redeem#token=', $sentEmails[0]['url']);
+        $this->assertStringNotContainsString('?token=', $sentEmails[0]['url']);
+        $this->assertSame('/index.php/portal/evaluations/redeem', (string) parse_url($sentEmails[0]['url'], PHP_URL_PATH));
         $this->assertStringContainsString('Psychosocial Support Evaluation Form', $sentEmails[0]['html']);
 
         // 2. Duplicate dispatch for the same completed appointment is idempotent
@@ -129,8 +132,11 @@ final class GuidanceEvaluationDispatchTest extends CIUnitTestCase
         $this->assertSame($sentEmails[0]['url'], $summary['by_appointment'][55]['redeem_url']);
         $this->assertEmpty($summary['evaluated_appointments']);
 
-        // Extract raw token from the 1-click URL and submit the evaluation
-        $rawToken = rawurldecode((string) basename((string) parse_url($summary['by_appointment'][55]['redeem_url'], PHP_URL_PATH)));
+        // Extract raw token from the URL fragment (#token=...) and submit the evaluation
+        $fragment = (string) parse_url($summary['by_appointment'][55]['redeem_url'], PHP_URL_FRAGMENT);
+        parse_str($fragment, $fragParams);
+        $rawToken = trim((string) ($fragParams['token'] ?? ''));
+        $this->assertNotEmpty($rawToken);
         $saved = $evalService->submitEvaluation($rawToken, [
             'visit_type'              => 'walk_in',
             'rating_clarity'          => 5,
@@ -145,9 +151,10 @@ final class GuidanceEvaluationDispatchTest extends CIUnitTestCase
         $this->assertSame(GuidanceServiceEvaluationService::TYPE_PSYCHOSOCIAL, $saved['evaluation_type']);
         $this->assertArrayNotHasKey('person_id', $saved);
 
-        // 4. Token row is redeemed and encrypted_token is wiped to NULL; appointment marked evaluated
+        // 4. Token row is redeemed, person_id + encrypted_token are wiped to NULL; appointment marked evaluated
         $tokenRow = $this->conn->table('guidance_evaluation_tokens')->where('tenant_id', 1)->where('id', $result['token_id'])->get()->getRowArray();
         $this->assertSame('redeemed', $tokenRow['status']);
+        $this->assertNull($tokenRow['person_id']);
         $this->assertNull($tokenRow['encrypted_token']);
 
         $afterSummary = $dispatch->portalSummaryForPerson(101, 1);

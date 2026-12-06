@@ -25,8 +25,8 @@ $routes->get('auth/logout', static function () {
 });
 $routes->get('privacy-policy', 'AuthController::privacyPolicy');
 
-// Public non-PII controlled document verification
-$routes->get('guidance/verify/(:segment)', 'GuidanceFormsController::verify/$1');
+// Public non-PII controlled document verification (rate-limited per client IP)
+$routes->get('guidance/verify/(:segment)', 'GuidanceFormsController::verify/$1', ['filter' => 'verify_throttle']);
 
 // Managed login carousel artwork. The files live outside the web root in the
 // private store, so this controller is the only way to publish them.
@@ -511,7 +511,7 @@ $routes->group('', ['filter' => ['auth', 'web_csrf', 'portal_host', 'web_access'
     $routes->get('portal/assessments/mi/results/(:num)/pdf', 'GuidanceMultipleIntelligenceController::portalPdf/$1');
 
     $routes->get('portal/evaluations/redeem', 'GuidanceEvaluationController::redeem');
-    $routes->get('portal/evaluations/redeem/(:segment)', 'GuidanceEvaluationController::redeem/$1');
+    $routes->post('portal/evaluations/open', 'GuidanceEvaluationController::open');
     $routes->post('portal/evaluations/submit', 'GuidanceEvaluationController::submit');
 
     foreach (['clinic', 'guidance'] as $unit) {

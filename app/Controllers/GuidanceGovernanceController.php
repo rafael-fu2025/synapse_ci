@@ -155,7 +155,7 @@ final class GuidanceGovernanceController extends BaseController
                 ->getResultArray();
 
             $scopesByProfile = [];
-            if ($profiles !== [] && $this->db->tableExists('guidance_practitioner_scopes')) {
+            if ($profiles !== [] && \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_practitioner_scopes')) {
                 $profileIds = array_map(static fn (array $r): int => (int) $r['id'], $profiles);
                 foreach ($this->db->table('guidance_practitioner_scopes')
                     ->select('profile_id, scope_code')

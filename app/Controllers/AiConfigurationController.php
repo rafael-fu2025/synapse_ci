@@ -312,6 +312,13 @@ class AiConfigurationController extends BaseController
             default => 'AI settings could not be saved or tested. No secret values are included in this response. Check server storage permissions and try again.',
         };
         return $this->response->setStatusCode($status)->setHeader('Cache-Control', 'private, no-store')
-            ->setJSON(['success' => false, 'reason' => $reason, 'message' => $message, 'csrf' => ['name' => csrf_token(), 'hash' => csrf_hash()]]);
+            ->setJSON(\App\Services\Http\ProblemDetailsResponder::payload(
+                $status,
+                $reason,
+                \App\Services\Http\ProblemDetailsResponder::titleFor($status),
+                $message,
+                null,
+                ['reason' => $reason, 'csrf' => ['name' => csrf_token(), 'hash' => csrf_hash()]]
+            ));
     }
 }

@@ -30,8 +30,13 @@ final class AiInsightTopics
                 if (in_array($permission, $authorized['permissions'], true)) {
                     $channels[] = self::department((int) $authorized['tenant_id'], $unit);
                 }
-            } catch (Throwable) {
-                // Missing or unavailable authority never expands a ticket.
+            } catch (Throwable $error) {
+                // Missing or unavailable authority never expands a ticket. Denial is the expected
+                // outcome for units the actor lacks, so this stays at debug; the class is logged so a
+                // genuine fault in the authority check stays visible (CWE-390).
+                \App\Services\Logging\SafeExceptionLogger::log($error, 'ai.insight.topics_authority', [
+                    'unit' => $unit,
+                ], 'debug');
             }
         }
         return $channels;

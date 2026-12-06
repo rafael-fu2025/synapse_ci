@@ -27,8 +27,8 @@
       <!-- Theme toggle with tooltip placeholder -->
       <div class="header-action-wrap" data-bs-title="Toggle Theme (Light / Dark mode)" data-bs-toggle="tooltip" data-bs-placement="bottom">
         <button class="header-action theme-toggle" type="button" aria-label="Toggle dark mode">
-          <i class="bi bi-moon-stars theme-icon-dark"></i>
-          <i class="bi bi-sun theme-icon-light"></i>
+          <i class="bi bi-moon-stars theme-icon-dark" aria-hidden="true"></i>
+          <i class="bi bi-sun theme-icon-light" aria-hidden="true"></i>
         </button>
       </div>
 
@@ -44,7 +44,7 @@
         $profilePhotoUrl = $profileDefaultAvatar;
         $profileTenantId = (int) ($currentUser['tenant_id'] ?? 0);
         $profilePersonId = (int) ($currentUser['person_id'] ?? 0);
-        if ((new \App\Services\ProfilePhotoService())->exists($profileTenantId, $profilePersonId)) {
+        if (synapse_person_photo_exists($profileTenantId, $profilePersonId)) {
             $profilePhotoUrl = site_url('account/photo');
         }
       ?>
@@ -71,12 +71,12 @@
           </div>
           <div class="user-menu-body">
             <a class="user-menu-item" href="<?= \App\Services\PortalContext::urlFor('main', 'portal') ?>">
-              <span class="user-menu-icon" aria-hidden="true"><i class="bi bi-person"></i></span>
+              <span class="user-menu-icon" aria-hidden="true"><i class="bi bi-person" aria-hidden="true"></i></span>
               <span>My Health Portal</span>
             </a>
             <?php if ($profilePersonId > 0 && $role !== 'guest'): ?>
               <a class="user-menu-item" data-navigation href="<?= esc(\App\Services\PortalContext::urlFor('main', 'portal/settings')) ?>">
-                <span class="user-menu-icon" aria-hidden="true"><i class="bi bi-person-gear"></i></span>
+                <span class="user-menu-icon" aria-hidden="true"><i class="bi bi-person-gear" aria-hidden="true"></i></span>
                 <span>Profile &amp; Settings</span>
               </a>
             <?php endif; ?>
@@ -105,13 +105,13 @@
               <?php endif; ?>
               <?php if (in_array($role, ['bmg_admin', 'facilities_op', 'bmg_intern', 'superadmin'], true)): ?>
                 <a class="user-menu-item" href="<?= \App\Services\PortalContext::urlFor('bmg', 'facilities/dashboard') ?>">
-                  <span class="user-menu-icon" aria-hidden="true"><i class="bi bi-recycle"></i></span>
+                  <span class="user-menu-icon" aria-hidden="true"><i class="bi bi-recycle" aria-hidden="true"></i></span>
                   <span>Facilities Console</span>
                 </a>
               <?php endif; ?>
               <?php if (in_array($role, ['superadmin', 'audit_reader'], true)): ?>
                 <a class="user-menu-item" href="<?= \App\Services\PortalContext::urlFor('main', 'admin/audit') ?>">
-                  <span class="user-menu-icon" aria-hidden="true"><i class="bi bi-fingerprint"></i></span>
+                  <span class="user-menu-icon" aria-hidden="true"><i class="bi bi-fingerprint" aria-hidden="true"></i></span>
                   <span>Audit Ledger</span>
                 </a>
               <?php endif; ?>

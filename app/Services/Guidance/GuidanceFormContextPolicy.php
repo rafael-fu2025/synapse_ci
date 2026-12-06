@@ -154,7 +154,7 @@ final class GuidanceFormContextPolicy
         // These reverse links therefore validate the stored graph, not creation inputs.
         if ($instanceId !== null) {
             foreach (['guidance_appointments', 'guidance_call_slips'] as $table) {
-                if (!$this->db->tableExists($table)) continue;
+                if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, $table)) continue;
                 $fields = $table === 'guidance_appointments'
                     ? self::TABLES['appointment'][1]
                     : ['id', 'tenant_id', 'person_id', 'episode_id', 'form_instance_id', 'deleted_at'];
@@ -248,7 +248,7 @@ final class GuidanceFormContextPolicy
     /** Return only the current, not an expired/revoked/replaced snapshot assignment. */
     private function currentSupervision(int $authorId, int $tenantId): ?array
     {
-        if (!$this->db->tableExists('guidance_supervision_assignments')) return null;
+        if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_supervision_assignments')) return null;
         $supervision = $this->practitionerService->getActiveSupervision($authorId, $tenantId);
         if ($supervision === null) return null;
         $now = time();
@@ -303,7 +303,7 @@ final class GuidanceFormContextPolicy
     /** @return array<string,mixed> */
     private function row(string $table, int $id, int $tenantId, array $fields, bool $active = true): array
     {
-        if (!$this->db->tableExists($table)) {
+        if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, $table)) {
             throw new InvalidArgumentException('Linked form context not found.', 404);
         }
         $row = $this->db->table($table)->select($this->columns($table, $fields))
@@ -320,7 +320,7 @@ final class GuidanceFormContextPolicy
     {
         // Optional edges were added over successive schema versions; never SELECT * from
         // clinical tables just to discover which edges are present.
-        return array_values(array_intersect($fields, $this->db->getFieldNames($table)));
+        return array_values(array_intersect($fields, \App\Services\Database\SchemaCapabilities::fieldNames($this->db, $table)));
     }
 
     private function assertRow(array $row, int $tenantId, bool $active = true): void

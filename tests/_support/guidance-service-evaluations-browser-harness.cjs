@@ -176,7 +176,7 @@ async function startServer({ port = 0, preview = false } = {}) {
   return { origin, createScenario, totals, close: async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); } };
 }
 function localPlaywright() {
-  const installed = [path.join(root, 'tests/browser/node_modules/playwright'), path.join(root, 'writable/widget-test-tools/node_modules/playwright')].find(file => fs.existsSync(path.join(file, 'package.json')));
+  const installed = [path.join(root, 'tests/browser/node_modules/playwright'), require('../browser/resolve-playwright.cjs').resolvePlaywrightPath()].find(file => fs.existsSync(path.join(file, 'package.json')));
   if (!installed) throw new Error('Existing local Playwright is required; no packages are installed.');
   return require(installed);
 }

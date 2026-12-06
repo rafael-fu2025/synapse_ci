@@ -13,7 +13,7 @@ const { execFileSync } = require('node:child_process');
 const { once } = require('node:events');
 
 const root = path.resolve(__dirname, '../..');
-const tools = path.join(root, 'writable/widget-test-tools/node_modules/playwright');
+const tools = require('./resolve-playwright.cjs').resolvePlaywrightPath();
 let playwright;
 try { playwright = require(tools); }
 catch (error) {

@@ -180,6 +180,22 @@ final class GuidanceCaseService
             || !in_array($ticket['status'], ['called', 'in_consultation'], true)) {
             throw new RuntimeException('Only called or active tickets today may open a session.', 409);
         }
+        // WebAccessFilter additionally applies the case-read policy to the subject's open case before
+        // this picker is shown. Repeating it here keeps the rule in the domain layer so it does not
+        // depend on a path regex: without it, dropping the route would let a counsellor inspect the
+        // open case of a person whose ticket they can see but whose case they may not read.
+        // readCase() re-resolves with 'guidance.cases.read', which is what the filter already requires
+        // on this route, so no client-visible behaviour changes.
+        $openCase = $this->db->table('counselling_cases')
+            ->where('tenant_id', $authority['tenant_id'])
+            ->where('person_id', $ticket['person_id'])
+            ->where('deleted_at', null)
+            ->whereIn('status', ['open', 'active', 'monitoring'])
+            ->get()
+            ->getRowArray();
+        if ($openCase !== null) {
+            $this->accessPolicy->readCase($openCase, $authority);
+        }
         return $ticket;
     }
 
@@ -197,6 +213,13 @@ final class GuidanceCaseService
             $authority = $this->mutationActor($actor, 'guidance.cases.create', $counsellorUserId);
             $counsellorUserId = (int) $authority['id'];
             $ticket = $this->lockTicket($queueEntryId);
+            // WebAccessFilter already rejects a stale ticket for `guidance/cases/start-for-ticket/{id}`;
+            // repeating it here keeps the rule in the domain layer so it does not depend on a path
+            // regex. lockTicket() itself must stay date-agnostic because closeSession() legitimately
+            // locks a ticket from an earlier day.
+            if ($ticket['queue_date'] !== \App\Services\Scheduling\SchedulingClock::today()) {
+                throw new RuntimeException('The queue ticket is not active today.', 409);
+            }
             if (!in_array($ticket['status'], ['called', 'in_consultation'], true)) {
                 throw new RuntimeException('Only called or active queue tickets may open a session.', 409);
             }
@@ -237,6 +260,7 @@ final class GuidanceCaseService
             $case = $this->caseRow((int) $candidate['case_id'], true);
             $this->accessPolicy->writeCase($authority, $case, 'guidance.cases.write', $userId, true);
             $session = $this->lockedSession($sessionId, $candidate);
+            $this->assertSessionOpenForNotes($session);
             $userId = (int) $authority['id'];
             $payload = $this->notePayload($sessionId, $plaintext, $userId) + ['version' => 0, 'is_draft' => 1];
             $draft = $this->current('counselling_notes', 'session_id = ? AND is_draft = 1', [$sessionId]);
@@ -271,6 +295,7 @@ final class GuidanceCaseService
                 }
             }
             $session = $this->lockedSession($sessionId, $candidate);
+            $this->assertSessionOpenForNotes($session);
             $userId = (int) $authority['id'];
             $table = $this->table('counselling_notes');
             $latest = $this->db->query("SELECT * FROM {$table} WHERE tenant_id = ? AND session_id = ? AND is_draft = 0
@@ -361,10 +386,17 @@ final class GuidanceCaseService
                     $dispatchMeta['case'],
                     $dispatchMeta['actor_id']
                 );
-            } catch (\Throwable) {
-                // Never fail session closure if evaluation invitation or SMTP fails.
+            } catch (\Throwable $error) {
+                // Never fail session closure if evaluation invitation or SMTP fails. The closure is
+                // already committed, but a silently dropped follow-up invitation is a real clinical
+                // workflow loss and must stay visible (CWE-390).
+                \App\Services\Logging\SafeExceptionLogger::log($error, 'guidance.case.evaluation_dispatch', [
+                    'actor_id' => $dispatchMeta['actor_id'] ?? 0,
+                ]);
             }
         }
+
+        \App\Services\DashboardCache::forgetGuidance();
 
         return $closed;
     }
@@ -712,6 +744,21 @@ final class GuidanceCaseService
             throw new RuntimeException('Cancelled sessions cannot be modified.', 409);
         }
         return $session;
+    }
+
+    /**
+     * Notes may only be written while the session is open.
+     *
+     * This duplicates what WebAccessFilter already enforces for `guidance/sessions/{id}/notes`, so no
+     * client-visible behaviour changes; it exists so the protection survives a route change rather
+     * than depending on a path regex. It is deliberately NOT folded into lockedSession(): closeSession()
+     * must still reach an already-completed session in order to return idempotently.
+     */
+    private function assertSessionOpenForNotes(array $session): void
+    {
+        if ($session['status'] !== 'in_progress') {
+            throw new RuntimeException('Counseling session is no longer open.', 409);
+        }
     }
 
     /** The appointment must be locked before its existing ticket, matching QueueService. */

@@ -192,7 +192,7 @@ Supply a directory containing the pinned `node_modules/three` and
 `node_modules/esbuild`. This command uses the existing local source dependencies:
 
 ```sh
-node public/assets/vendor/bmg-gear/build.cjs C:/Users/udtoh_lmtzs7k/zynapse/frontend
+node public/assets/vendor/bmg-gear/build.cjs /path/to/zynapse/frontend
 ```
 
 It only writes the humus bundle and its provenance hash. No source checkout is

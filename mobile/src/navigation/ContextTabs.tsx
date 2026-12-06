@@ -12,6 +12,7 @@ import { PersonalTabs } from './PersonalTabs';
 import { WorkspaceTabs } from './WorkspaceTabs';
 import { useTabMotionOptions } from './useTabMotionOptions';
 import { ContextTabBarHost, ContextTabBarProvider } from './ContextTabBarBinding';
+import { ErrorBoundary } from '../components/ErrorBoundary';
 
 const Tab = createBottomTabNavigator<ContextTabsParamList>();
 
@@ -47,7 +48,11 @@ function WorkspaceContextScreen() {
     });
     return () => subscription.remove();
   }, [enterPersonal, navigation, personalEnabled]));
-  return <WorkspaceTabs />;
+  return (
+    <ErrorBoundary scope="work">
+      <WorkspaceTabs />
+    </ErrorBoundary>
+  );
 }
 
 /** Both contexts retain their same-unit history; only accepted transitions change focus. */
@@ -78,5 +83,9 @@ export function ContextTabs() {
 }
 
 function PersonalContextScreen() {
-  return <PersonalTabs />;
+  return (
+    <ErrorBoundary scope="personal">
+      <PersonalTabs />
+    </ErrorBoundary>
+  );
 }

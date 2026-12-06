@@ -76,8 +76,11 @@ final class Hub
                 $connection->send('{"type":"pong"}');
                 return;
             }
-        } catch (Throwable) {
-            // Never expose ticket contents or parsing details to the peer.
+        } catch (Throwable $error) {
+            // Never expose ticket contents or parsing details to the peer. SafeExceptionLogger records
+            // only class/file/line, so it satisfies that constraint while keeping a rejected or
+            // malformed handshake diagnosable (CWE-390, CWE-532).
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'realtime.hub.message', [], 'warning');
         }
         $this->disconnect($connection);
     }
@@ -94,7 +97,8 @@ final class Hub
             if ($client['authenticated'] && in_array($channel, $client['channels'], true)) {
                 try {
                     $client['connection']->send($json);
-                } catch (Throwable) {
+                } catch (Throwable $error) {
+                    \App\Services\Logging\SafeExceptionLogger::log($error, 'realtime.hub.send', [], 'warning');
                     $this->disconnect($client['connection']);
                 }
             }

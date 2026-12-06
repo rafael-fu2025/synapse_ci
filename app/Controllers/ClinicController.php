@@ -75,11 +75,11 @@ final class ClinicController extends BaseController
                 ->where('status', 'done')->countAllResults();
 
             $encountersCount = $db->table('clinic_encounters')
-                ->where('tenant_id', $tenantId)->where('status', 'completed')->countAllResults();
+                ->where('tenant_id', $tenantId)->where('deleted_at', null)->where('status', 'completed')->countAllResults();
 
             $appointmentsToday = $db->table('appointments')
                 ->where('tenant_id', $tenantId)->where('unit', 'clinic')
-                ->where('local_date', $today)->countAllResults();
+                ->where('deleted_at', null)->where('local_date', $today)->countAllResults();
 
             $inventoryInstalled = (new InventoryService($db))->isInstalled();
             $medicinesCount = $inventoryInstalled ? $db->table('clinic_medicines')
@@ -87,8 +87,10 @@ final class ClinicController extends BaseController
 
             $inventoryAlerts = ['low_stock' => 0, 'expired_batches' => 0, 'near_expiry_batches' => 0];
             if ($inventoryInstalled) {
-                $medRows = (new InventoryService($db))->listMedicines('', 'all', 1, 1);
-                $inventoryAlerts['low_stock'] = (int) ($medRows['counts']['low'] ?? 0);
+                // listMedicines() returns raw medicine rows with no 'counts' key (so low_stock
+                // previously always read 0 while still loading the full catalog into PHP). Compute
+                // the scalar alert count directly in SQL.
+                $inventoryAlerts['low_stock'] = (new InventoryService($db))->countLowStock();
                 $nearLimit = date('Y-m-d', strtotime($today . ' +90 days'));
                 $inventoryAlerts['expired_batches'] = (int) $db->table('clinic_medicine_batches')
                     ->where('tenant_id', $tenantId)->where('remaining_quantity >', 0)
@@ -100,7 +102,7 @@ final class ClinicController extends BaseController
 
             $activeIsolationCount = 0;
             $isolationAlerts = [];
-            if ($db->tableExists('clinic_isolation_cases')) {
+            if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'clinic_isolation_cases')) {
                 $activeIsolationCount = (int) $db->table('clinic_isolation_cases')
                     ->where('tenant_id', $tenantId)->where('deleted_at', null)
                     ->where('clearance_status', 'active_isolation')->countAllResults();
@@ -119,7 +121,7 @@ final class ClinicController extends BaseController
                 }
             }
 
-            $hasVisitedAt = $db->fieldExists('visited_at', 'clinic_encounters');
+            $hasVisitedAt = \App\Services\Database\SchemaCapabilities::fieldExists($db, 'visited_at', 'clinic_encounters');
             $timeCol = $hasVisitedAt ? 'COALESCE(e.visited_at, e.started_at)' : 'e.started_at';
 
             $recentEncounters = $db->table('clinic_encounters e')
@@ -246,7 +248,7 @@ final class ClinicController extends BaseController
             $db = Database::connect();
 
             $payload = DashboardCache::remember('clinic.dashboard.intake.' . $rangeKey, DashboardCache::TTL, static function () use ($db, $tenantId, $rangeKey): array {
-                $hasVisitedAt = $db->fieldExists('visited_at', 'clinic_encounters');
+                $hasVisitedAt = \App\Services\Database\SchemaCapabilities::fieldExists($db, 'visited_at', 'clinic_encounters');
                 $timeCol = $hasVisitedAt ? 'COALESCE(e.visited_at, e.started_at)' : 'e.started_at';
                 $schoolYear = PatientHistoryService::currentSchoolYear();
 
@@ -471,7 +473,7 @@ final class ClinicController extends BaseController
         $guidanceReferralReasons = $referralService->reasonOptions('guidance');
         $linkedGuidanceReferral = null;
         $db = Database::connect();
-        if ($db->tableExists('referrals')) {
+        if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'referrals')) {
             $linkedGuidanceReferral = $db->table('referrals')
                 ->select('id, referral_code, status, priority, reason_code, created_at')
                 ->where('tenant_id', CurrentTenant::id())
@@ -605,7 +607,7 @@ final class ClinicController extends BaseController
             $referralActor = null;
             $db = Database::connect();
 
-            if ($disposition === 'referred_to_guidance' && $db->tableExists('referrals')) {
+            if ($disposition === 'referred_to_guidance' && \App\Services\Database\SchemaCapabilities::tableExists($db, 'referrals')) {
                 $existingReferral = $db->table('referrals')
                     ->select('id, referral_code')
                     ->where('tenant_id', CurrentTenant::id())
@@ -744,26 +746,16 @@ final class ClinicController extends BaseController
         $this->response->setHeader('Cache-Control', 'private, no-store')->setHeader('Vary', 'X-Requested-With');
         $fragment = $this->request->getGet('fragment') === '1';
         try {
-            $directory = new \App\Services\Clinic\PatientDirectoryService();
-            $canStartVisit = $directory->assertAccess($this->inventoryActorId());
-            $page = \App\Libraries\TablePage::fromQuery($this->request->getGet());
-            $directoryData = $directory->paginatePatients($page);
-            $patientIds = array_column($directoryData['patients'], 'id');
-            $openVisits = $patientIds === [] ? [] : $this->encounterModel->scoped()->select('id, person_id')
-                ->whereIn('person_id', $patientIds)->where('status', 'in_progress')->orderBy('id')->findAll();
-            $data = $directoryData + [
-                'openVisits' => array_column($openVisits, 'id', 'person_id'),
-                'title' => 'Patient Directory', 'pageTitle' => 'Patient Registry',
-                'searchQuery' => $page->q, 'canStartVisit' => $canStartVisit,
-                'baseUrl' => site_url('/clinic/patients'),
-                'breadcrumbs' => [
-                    ['label' => 'Clinic', 'url' => site_url('/clinic/encounters')],
-                    ['label' => 'Patients', 'url' => ''],
-                ],
-            ];
-            $body = $page->fragment
-                ? '<div data-table-content>' . view('clinic/patients/_results', $data) . '</div>'
-                : view('clinic/patients/index', $data);
+            $assembler = new \App\Services\Clinic\ClinicPatientViewAssembler($this->encounterModel, $this->historyService);
+            $result = $assembler->assembleDirectory(
+                $this->inventoryActorId(),
+                $this->request->getGet(),
+                site_url('/clinic/patients'),
+                site_url('/clinic/encounters')
+            );
+            $body = $result['page']->fragment
+                ? '<div data-table-content>' . view('clinic/patients/_results', $result['data']) . '</div>'
+                : view('clinic/patients/index', $result['data']);
             return $this->response->setBody($body);
         } catch (\Throwable $e) {
             $status = $e instanceof \InvalidArgumentException ? 422 : ($e->getCode() === 403 ? 403 : 503);
@@ -785,54 +777,25 @@ final class ClinicController extends BaseController
     {
         $this->authorizeEncounter();
         $this->response->setHeader('Cache-Control', 'private, no-store');
-        $query = $this->request->getGet();
-        $printChart = ($query['print'] ?? null) === '1';
-        $chartTab = $query['tab'] ?? 'tab-visits';
-        if (!is_string($chartTab) || !in_array($chartTab, ['tab-visits', 'tab-vitals', 'tab-labs', 'tab-clearances', 'tab-edit-health'], true)) {
-            $chartTab = 'tab-visits';
-        }
         try {
-            // Printing uses the same authorized route and the legacy complete-history read.
-            $chart = $printChart
-                ? $this->historyService->getPatientChart($personId, includeAppointments: false)
-                : $this->historyService->getPatientChart($personId, includeAppointments: false, historyQuery: $query);
+            $assembler = new \App\Services\Clinic\ClinicPatientViewAssembler($this->encounterModel, $this->historyService);
+            $viewData = $assembler->assembleChart(
+                $personId,
+                $this->inventoryActorId(),
+                $this->request->getGet(),
+                session()->get('user') ?? [],
+                site_url('/clinic/patients/' . $personId),
+                site_url('/clinic/encounters'),
+                site_url('/clinic/patients')
+            );
         } catch (\InvalidArgumentException $error) {
             if ($error->getCode() !== 422) {
                 throw $error;
             }
             return $this->response->setStatusCode(422)->setBody(esc($error->getMessage()));
         }
-        $sessionUser = session()->get('user') ?? [];
-        $perms = is_array($sessionUser['permissions'] ?? null) ? $sessionUser['permissions'] : [];
-        $isSuperadmin = ($sessionUser['role'] ?? '') === 'superadmin';
-        $currentSy = PatientHistoryService::currentSchoolYear();
-        $startYear = (int) substr($currentSy, 0, 4);
-        $syOptions = [
-            ($startYear - 2) . '-' . ($startYear - 1),
-            ($startYear - 1) . '-' . $startYear,
-            $currentSy,
-            ($startYear + 1) . '-' . ($startYear + 2),
-        ];
 
-        return view('clinic/patients/chart', [
-            'title'             => 'Patient Chart: ' . $chart['person']['last_name'],
-            'pageTitle'         => 'Patient Medical Record',
-            'chart'             => $chart,
-            'chartTab'          => $chartTab,
-            'printChart'        => $printChart,
-            'chartBaseUrl'      => site_url('/clinic/patients/' . $personId),
-            'canStartVisit'     => (new \App\Services\Clinic\PatientDirectoryService())->assertAccess($this->inventoryActorId()),
-            'canWriteHealth'    => $isSuperadmin || in_array('clinic.patients.write', $perms, true),
-            'canWriteClearance' => $isSuperadmin || in_array('clinic.clearances.write', $perms, true),
-            'canWriteLabs'      => $isSuperadmin || in_array('clinic.encounters.addendum', $perms, true) || in_array('clinic.patients.write', $perms, true),
-            'currentSchoolYear' => $currentSy,
-            'schoolYearOptions' => $syOptions,
-            'breadcrumbs'       => [
-                ['label' => 'Clinic', 'url' => site_url('/clinic/encounters')],
-                ['label' => 'Patients', 'url' => site_url('/clinic/patients')],
-                ['label' => $chart['person']['last_name'] . ', ' . $chart['person']['first_name'], 'url' => ''],
-            ],
-        ]);
+        return view('clinic/patients/chart', $viewData);
     }
 
     /**
@@ -912,11 +875,13 @@ final class ClinicController extends BaseController
             }
 
             // The service revalidates the ticket and resolves retries under patient/ticket locks.
-            $encounter = $this->encounterService->startEncounter(
+            // startEncounterForTicket() additionally requires the ticket to belong to today, so the
+            // rule lives in the domain layer rather than only in WebAccessFilter's path regex.
+            $encounter = $this->encounterService->startEncounterForTicket(
                 (int) $ticket['person_id'],
                 $userId,
-                queueEntryId: $queueEntryId,
-                appointmentId: !empty($ticket['appointment_id']) ? (int) $ticket['appointment_id'] : null
+                $queueEntryId,
+                !empty($ticket['appointment_id']) ? (int) $ticket['appointment_id'] : null
             );
 
             return $this->inventoryFormResponse(true, 'Encounter opened.', '/clinic/encounters/' . $encounter['encounter']['id'], 200, [],
@@ -1119,31 +1084,22 @@ final class ClinicController extends BaseController
             $input = strtolower($this->request->getMethod()) === 'post'
                 ? (array) $this->request->getPost()
                 : (array) $this->request->getGet();
-            $format = $input['format'] ?? 'pdf';
-            if (!is_string($format) || $format !== 'pdf') {
-                throw new \InvalidArgumentException('Choose PDF format.', 422);
-            }
-            $service = new ClinicSummaryReportService();
-            $summary = $service->buildSummary($input);
-            $tex = ClinicSummaryReportLatex::source($summary);
-            $pdf = LatexReportCompiler::compile($tex);
-            $presetSlug = preg_replace('/[^a-z0-9_-]/', '', strtolower((string) $summary['period']['preset'])) ?: 'report';
-            $fromSlug = preg_replace('/[^0-9-]/', '', (string) $summary['period']['from']);
-            $toSlug = preg_replace('/[^0-9-]/', '', (string) $summary['period']['to']);
-            $slug = 'clinic-summary-' . $presetSlug
-                . ($fromSlug !== '' && $toSlug !== '' ? '_' . $fromSlug . '_' . $toSlug : '')
-                . '.pdf';
+            $compiled = (new \App\Services\Clinic\ClinicCertificateService())->compileSummaryReportPdf($input);
             $this->response->setHeader('X-Content-Type-Options', 'nosniff');
-            return ExportPdf::response($this->response, $pdf, $slug);
+            return ExportPdf::response($this->response, $compiled['pdf'], $compiled['filename']);
         } catch (\Throwable $e) {
             $code = (int) $e->getCode();
             $status = in_array($code, [401, 403, 422], true) ? $code
                 : ($e instanceof \InvalidArgumentException ? 422 : 503);
             $message = $status === 503 ? 'Export unavailable. No download was produced.' : $e->getMessage();
             if ($isPostOrAjax) {
-                return $this->response->setStatusCode($status)
-                    ->setHeader('Cache-Control', 'private, no-store')
-                    ->setJSON(['message' => $message]);
+                return \App\Services\Http\ProblemDetailsResponder::respond(
+                    $this->response,
+                    $status,
+                    \App\Services\Http\ProblemDetailsResponder::codeFor($status),
+                    \App\Services\Http\ProblemDetailsResponder::titleFor($status),
+                    $message
+                );
             }
             if (\App\Services\ErrorPageRenderer::wantsHtml($this->request)) {
                 return \App\Services\ErrorPageRenderer::htmlResponse($this->response, $status, $message);
@@ -1156,11 +1112,13 @@ final class ClinicController extends BaseController
     {
         try {
             $this->authorizeEncounter();
-            $details = $this->encounterService->getEncounterDetails($id);
             $user = session()->get('user') ?? [];
-            $tex = ClinicMedicalCertificateLatex::forEncounter($details, (string) ($user['name'] ?? $user['username'] ?? 'University Clinic'));
-            $pdf = LatexReportCompiler::compile($tex);
-            return ExportPdf::response($this->response, $pdf, 'clinic-certificate-enc-' . $id . '.pdf');
+            $compiled = (new \App\Services\Clinic\ClinicCertificateService())->compileEncounterCertificate(
+                $this->encounterService,
+                $id,
+                (string) ($user['name'] ?? $user['username'] ?? 'University Clinic')
+            );
+            return ExportPdf::response($this->response, $compiled['pdf'], $compiled['filename']);
         } catch (\Throwable $e) {
             $status = in_array($e->getCode(), [403, 404, 422], true) ? $e->getCode() : 503;
             if (\App\Services\ErrorPageRenderer::wantsHtml($this->request)) {
@@ -1174,23 +1132,12 @@ final class ClinicController extends BaseController
     {
         try {
             $this->authorizeClinicPermission('clinic.clearances.read');
-            $db = Database::connect();
-            $clearance = $db->table('clinic_enrollment_clearances c')
-                ->select('c.*, u.username AS cleared_by_name')
-                ->join('users u', 'u.id = c.cleared_by_user_id AND u.tenant_id = c.tenant_id', 'left')
-                ->where('c.tenant_id', CurrentTenant::id())->where('c.id', $clearanceId)->where('c.deleted_at', null)
-                ->get()->getRowArray();
-            if ($clearance === null) {
-                throw new \InvalidArgumentException('Clearance record not found.', 404);
-            }
-            $person = $this->personModel->scoped()->find((int) $clearance['person_id']);
-            if ($person === null) {
-                throw new \InvalidArgumentException('Patient not found.', 404);
-            }
             $user = session()->get('user') ?? [];
-            $tex = ClinicMedicalCertificateLatex::forClearance($person, $clearance, (string) ($user['name'] ?? $user['username'] ?? 'University Clinic'));
-            $pdf = LatexReportCompiler::compile($tex);
-            return ExportPdf::response($this->response, $pdf, 'clinic-clearance-' . $clearanceId . '.pdf');
+            $compiled = (new \App\Services\Clinic\ClinicCertificateService(personModel: $this->personModel))->compileClearanceCertificate(
+                $clearanceId,
+                (string) ($user['name'] ?? $user['username'] ?? 'University Clinic')
+            );
+            return ExportPdf::response($this->response, $compiled['pdf'], $compiled['filename']);
         } catch (\Throwable $e) {
             $status = in_array($e->getCode(), [403, 404, 422], true) ? $e->getCode() : 503;
             if (\App\Services\ErrorPageRenderer::wantsHtml($this->request)) {

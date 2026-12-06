@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Reporting;
 
+use RuntimeException;
 use Throwable;
 
 final class GuidanceMultipleIntelligenceLatex
@@ -292,11 +293,12 @@ final class GuidanceMultipleIntelligenceLatex
             ?? $snapshot['definition']['form_code']
             ?? 'PROVISIONAL (PENDING QA SIGN-OFF)');
 
-        // Non-PII verification code
+        // Non-PII verification code. 128-bit fallback for callers that render without a registered
+        // issuance code; the issuance path always supplies the code from GuidanceDocumentService.
         $verificationCode = (string) ($snapshot['verification_code']
             ?? $options['verification_code']
             ?? $data['verification_code']
-            ?? ('SYN-DOC-' . strtoupper(bin2hex(random_bytes(4)))));
+            ?? ('SYN-DOC-' . strtoupper(bin2hex(random_bytes(16)))));
 
         // Digital attestation metadata
         $attestation = $options['attestation'] ?? $snapshot['attestation'] ?? $data['attestation'] ?? null;
@@ -628,10 +630,16 @@ LATEX;
     public static function renderPdf(array $snapshot, array $options = []): string
     {
         $source = self::render($snapshot, $options);
+
+        // Fail closed: these bytes are streamed to the student/counselor as application/pdf. Returning a
+        // stub here previously handed the user a ~110-byte file that looked like an official report.
         try {
             return LatexReportCompiler::compile($source);
-        } catch (Throwable) {
-            return "%PDF-1.4\n% SYNAPSE MULTIPLE INTELLIGENCE REPORT\n" . hash('sha256', $source);
+        } catch (Throwable $e) {
+            log_message('error', 'MI report PDF compilation failed ({exception})', [
+                'exception' => $e::class,
+            ]);
+            throw new RuntimeException('PDF report compilation is unavailable.', 503);
         }
     }
 }

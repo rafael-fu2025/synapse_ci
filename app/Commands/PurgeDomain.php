@@ -6,7 +6,7 @@ namespace App\Commands;
 
 use CodeIgniter\CLI\BaseCommand;
 use CodeIgniter\CLI\CLI;
-use CodeIgniter\Database\ConnectionInterface;
+use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\Database\Exceptions\DatabaseException;
 use DomainException;
 use InvalidArgumentException;
@@ -180,7 +180,7 @@ final class PurgeDomain extends BaseCommand
         return $tables;
     }
 
-    private function purgeTable(ConnectionInterface $db, string $table, ?string $selfPredicate, ?int $tenant): int
+    private function purgeTable(BaseConnection $db, string $table, ?string $selfPredicate, ?int $tenant): int
     {
         $deleted = 0;
         if ($selfPredicate !== null) {
@@ -204,7 +204,7 @@ final class PurgeDomain extends BaseCommand
      * With DBDebug off a failed DELETE returns false instead of throwing;
      * surface it, otherwise the purge would half-commit silently.
      */
-    private function executeDelete(ConnectionInterface $db, string $table, object $builder): int
+    private function executeDelete(BaseConnection $db, string $table, object $builder): int
     {
         $result = $builder->delete();
         if ($result === false) {
@@ -219,7 +219,7 @@ final class PurgeDomain extends BaseCommand
      * Append-only ledger/audit triggers (BEFORE DELETE ... SIGNAL) make some
      * tables impossible to purge; fail up front instead of no-op-ing.
      */
-    private function assertNoBlockingTriggers(ConnectionInterface $db, array $tables): void
+    private function assertNoBlockingTriggers(BaseConnection $db, array $tables): void
     {
         $blockers = [];
         foreach (array_unique($tables) as $table) {
@@ -234,7 +234,7 @@ final class PurgeDomain extends BaseCommand
         }
     }
 
-    private function countTable(ConnectionInterface $db, string $table, ?int $tenant): int
+    private function countTable(BaseConnection $db, string $table, ?int $tenant): int
     {
         $builder = $db->table($table);
         if ($tenant !== null) {

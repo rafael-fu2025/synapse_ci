@@ -8,13 +8,14 @@ const http = require('node:http');
 const { once } = require('node:events');
 const { execFileSync } = require('node:child_process');
 const root = path.resolve(__dirname, '../..');
-const { chromium } = require(path.join(root, 'writable/widget-test-tools/node_modules/playwright'));
+const { chromium } = require('./resolve-playwright.cjs').loadPlaywright();
 let browser, server, origin;
 const boards = {};
 const histories = {};
 before(async () => {
+  const phpBin = process.env.PHP_BINARY || 'php';
   for (const unit of ['clinic', 'guidance']) {
-    boards[unit] = execFileSync('C:/Users/udtoh_lmtzs7k/php83/php.exe', ['tests/_support/render-queue-board-fixture.php', unit], { cwd: root, encoding: 'utf8' });
+    boards[unit] = execFileSync(phpBin, ['tests/_support/render-queue-board-fixture.php', unit], { cwd: root, encoding: 'utf8' });
   }
   for (const unit of ['clinic', 'guidance']) {
     boards[`${unit}-no-show`] = execFileSync('php', ['tests/_support/render-queue-board-fixture.php', unit, 'no-show-action'], { cwd: root, encoding: 'utf8' });

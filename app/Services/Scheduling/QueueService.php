@@ -303,8 +303,15 @@ final class QueueService
                     (new \App\Services\Guidance\GuidanceEvaluationDispatchService($this->db))
                         ->onGuidanceTicketCompleted($completed, $actorId);
                 }
-            } catch (\Throwable) {
-                // Never fail consultation completion if evaluation invitation or SMTP fails.
+            } catch (\Throwable $error) {
+                // Never fail consultation completion if evaluation invitation or SMTP fails. The
+                // completion itself is already committed, but a silently dropped follow-up
+                // invitation is a real clinical workflow loss and must stay visible (CWE-390).
+                \App\Services\Logging\SafeExceptionLogger::log($error, 'queue.complete.evaluation_dispatch', [
+                    'tenant_id' => $completed['tenant_id'] ?? 0,
+                    'ticket_id' => $completed['id'] ?? 0,
+                    'unit'      => $completed['unit'] ?? '',
+                ]);
             }
         }
 
@@ -567,16 +574,28 @@ final class QueueService
                     $hint[] = $event;
                 }
                 ($this->invalidate)(...$hint);
-            } catch (\Throwable) {
+            } catch (\Throwable $error) {
                 // Preserve the injectable hint sink's legacy four-value queue contract.
+                \App\Services\Logging\SafeExceptionLogger::log($error, 'queue.invalidation.hint_sink', [
+                    'tenant_id' => $tenant,
+                    'unit'      => $unit,
+                    'date'      => $date,
+                    'person_id' => $person,
+                    'event'     => $event,
+                ], 'warning');
             }
             return;
         }
         try {
             $this->personalInvalidation ??= new PersonalQueueInvalidation();
             $this->personalInvalidation->publish($tenant, $person, $event ?? PersonalQueueInvalidation::QUEUE_EVENT);
-        } catch (\Throwable) {
+        } catch (\Throwable $error) {
             // Personal delivery is independent of optional staff fanout, including setup failures.
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'queue.invalidation.personal', [
+                'tenant_id' => $tenant,
+                'person_id' => $person,
+                'event'     => $event,
+            ], 'warning');
         }
         if ($event !== null && $event !== PersonalQueueInvalidation::QUEUE_EVENT) {
             return;
@@ -584,8 +603,13 @@ final class QueueService
         try {
             $this->queueInvalidation ??= new QueueInvalidation();
             $this->queueInvalidation->publish($tenant, $unit, $date);
-        } catch (\Throwable) {
+        } catch (\Throwable $error) {
             // This runs after commit: even construction/configuration failures are best-effort.
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'queue.invalidation.staff_fanout', [
+                'tenant_id' => $tenant,
+                'unit'      => $unit,
+                'date'      => $date,
+            ], 'warning');
         }
     }
 

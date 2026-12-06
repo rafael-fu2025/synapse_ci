@@ -33,7 +33,7 @@ function renderFixture(options) {
   return result;
 }
 function localPlaywright() {
-  const candidates = [path.join(root, 'tests/browser/node_modules/playwright'), path.join(root, 'writable/widget-test-tools/node_modules/playwright')];
+  const candidates = [path.join(root, 'tests/browser/node_modules/playwright'), require('../browser/resolve-playwright.cjs').resolvePlaywrightPath()];
   const installed = candidates.find(candidate => fs.existsSync(path.join(candidate, 'package.json')));
   assert.ok(installed, 'Installed local Playwright is required; no packages are installed');
   return require(installed);

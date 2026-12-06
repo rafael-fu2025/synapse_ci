@@ -124,7 +124,7 @@ class GuidancePractitionerService
             ]);
         }
 
-        if ($this->db->tableExists('guidance_practitioner_scopes')) {
+        if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_practitioner_scopes')) {
             $this->db->table('guidance_practitioner_scopes')
                 ->where('tenant_id', $tenantId)
                 ->where('profile_id', $profileId)
@@ -228,7 +228,7 @@ class GuidancePractitionerService
     /** @return list<string> */
     private function loadProfileScopes(int $tenantId, int $profileId, string $fallbackJson): array
     {
-        if ($profileId > 0 && $this->db->tableExists('guidance_practitioner_scopes')) {
+        if ($profileId > 0 && \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_practitioner_scopes')) {
             $rows = $this->db->table('guidance_practitioner_scopes')
                 ->select('scope_code')
                 ->where('tenant_id', $tenantId)
@@ -431,7 +431,10 @@ class GuidancePractitionerService
                     'updated_at' => date('Y-m-d H:i:s'),
                 ]);
 
-            return $this->db->table('guidance_form_instances')->where('id', $recordId)->get()->getRowArray() ?? [];
+            return $this->db->table('guidance_form_instances')
+                ->where('id', $recordId)
+                ->where('tenant_id', $tenantId)
+                ->get()->getRowArray() ?? [];
         }
 
         throw new InvalidArgumentException("Unsupported record type: {$recordType}");
@@ -479,7 +482,10 @@ class GuidancePractitionerService
                     'updated_at' => $now,
                 ]);
 
-            return $this->db->table('guidance_form_instances')->where('id', $recordId)->get()->getRowArray() ?? [];
+            return $this->db->table('guidance_form_instances')
+                ->where('id', $recordId)
+                ->where('tenant_id', $tenantId)
+                ->get()->getRowArray() ?? [];
         }
 
         throw new InvalidArgumentException("Unsupported record type: {$recordType}");
@@ -529,7 +535,7 @@ class GuidancePractitionerService
      */
     public function getPractitionerDirectory(int $tenantId): array
     {
-        $hasProfiles = $this->db->tableExists('guidance_practitioner_profiles');
+        $hasProfiles = \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_practitioner_profiles');
         $builder = $this->db->table('users u')
             ->select('u.id, u.username, u.role, p.first_name, p.last_name' . ($hasProfiles ? ', gp.credential_tier' : ''))
             ->join('people p', 'p.id = u.person_id AND p.tenant_id = u.tenant_id AND p.deleted_at IS NULL', 'left');

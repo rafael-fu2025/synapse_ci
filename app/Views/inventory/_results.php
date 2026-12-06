@@ -49,7 +49,7 @@ $nearIso = date('Y-m-d', strtotime('+90 days'));
         <div class="inv-kpi-card" data-tone="<?= esc($meta['tone']) ?>" data-active="<?= $metricValue > 0 ? 'true' : 'false' ?>">
           <div class="inv-kpi-head">
             <div class="inv-kpi-label"><?= esc($meta['label']) ?></div>
-            <span class="inv-kpi-icon" aria-hidden="true"><i class="bi <?= esc($meta['icon']) ?>"></i></span>
+            <span class="inv-kpi-icon" aria-hidden="true"><i class="bi <?= esc($meta['icon']) ?>" aria-hidden="true"></i></span>
           </div>
           <div class="inv-kpi-metric-row">
             <div class="inv-kpi-value fs-3"><?= number_format($metricValue) ?></div>

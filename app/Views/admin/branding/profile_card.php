@@ -26,7 +26,7 @@ $formatLabel = match ($mimeType) {
 <form action="<?= site_url('/admin/branding/profile-card/reset') ?>"
       method="POST"
       class="d-inline"
-      onsubmit="return confirm('Revert the portal profile card logo back to the built-in Levin7 default across web and mobile?');">
+      data-confirm-submit="Revert the portal profile card logo back to the built-in Levin7 default across web and mobile?">
   <?= csrf_field() ?>
   <button type="submit" class="btn btn-outline-danger adm-btn">
     <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>
@@ -205,7 +205,7 @@ $formatLabel = match ($mimeType) {
               <span class="bcs-field-hint">SVG, PNG, WebP, or JPEG</span>
             </div>
 
-            <div class="bcs-dropzone" id="logoDropzone" role="button" tabindex="0" aria-label="Drop logo file here or click to browse">
+            <div class="bcs-dropzone" id="logoDropzone">
               <input type="file"
                      id="logo_file"
                      name="logo_file"
@@ -683,10 +683,13 @@ $formatLabel = match ($mimeType) {
   }
 
   .bcs-dropzone:hover,
-  .bcs-dropzone:focus-visible,
+  .bcs-dropzone:focus-within,
   .bcs-dropzone.is-dragover {
     border-color: var(--adm-accent);
-    outline: none;
+  }
+  .bcs-dropzone:has(.bcs-file-input:focus-visible) {
+    outline: 2px solid var(--adm-accent);
+    outline-offset: 2px;
   }
 
   .bcs-file-input {
@@ -947,12 +950,6 @@ $formatLabel = match ($mimeType) {
           // Older browser fallback still previews.
         }
         applyFile(files[0]);
-      }
-    });
-    dropzone.addEventListener('keydown', function (e) {
-      if ((e.key === 'Enter' || e.key === ' ') && e.target === dropzone) {
-        e.preventDefault();
-        input.click();
       }
     });
   }

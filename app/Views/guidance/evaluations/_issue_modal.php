@@ -96,31 +96,14 @@ $evalIssueCanSelectProvider = !empty($evalIssueCanSelectProvider) && $evalIssueP
           </div>
 
           <div class="d-none" data-eval-issue-result>
-            <div class="alert alert-success py-2 px-3 small mb-3" role="status">
+            <div class="alert alert-success py-2 px-3 small mb-3" role="status" data-eval-result-status>
               <i class="bi bi-check-circle-fill me-1" aria-hidden="true"></i>
-              One-time evaluation token issued. Share either the direct link or the token code with the student/employee.
+              Evaluation invitation queued for the client's My Health Portal.
             </div>
 
-            <div class="mb-3">
-              <label for="evalIssuedLink" class="form-label small fw-semibold mb-1">Direct Evaluation Link</label>
-              <div class="input-group input-group-sm">
-                <input id="evalIssuedLink" type="text" class="form-control" readonly data-eval-result-url>
-                <button type="button" class="btn btn-outline-secondary" data-eval-copy="#evalIssuedLink">
-                  <i class="bi bi-clipboard" aria-hidden="true"></i> Copy Link
-                </button>
-              </div>
-            </div>
-
-            <div class="mb-3">
-              <label for="evalIssuedRawToken" class="form-label small fw-semibold mb-1">One-Time Token Code</label>
-              <div class="input-group input-group-sm">
-                <input id="evalIssuedRawToken" type="text" class="form-control" readonly data-eval-result-token>
-                <button type="button" class="btn btn-outline-secondary" data-eval-copy="#evalIssuedRawToken">
-                  <i class="bi bi-clipboard" aria-hidden="true"></i> Copy Token
-                </button>
-              </div>
-            </div>
-
+            <p class="small text-muted mb-2">
+              To preserve RA 10173 pseudonymity, one-time evaluation links and tokens are delivered directly to the client's portal and university email — never disclosed to guidance providers.
+            </p>
             <p class="small text-muted mb-0" data-eval-result-meta></p>
           </div>
         </div>
@@ -129,7 +112,7 @@ $evalIssueCanSelectProvider = !empty($evalIssueCanSelectProvider) && $evalIssueP
           <button type="button" class="btn btn-outline-secondary btn-sm d-none" data-eval-issue-another>Issue Another</button>
           <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Close</button>
           <button type="submit" class="btn btn-primary btn-sm" data-eval-issue-submit>
-            <i class="bi bi-ticket-perforated me-1" aria-hidden="true"></i>Generate One-Time Token
+            <i class="bi bi-ticket-perforated me-1" aria-hidden="true"></i>Dispatch Evaluation Invite
           </button>
         </div>
       </form>
@@ -150,8 +133,7 @@ $evalIssueCanSelectProvider = !empty($evalIssueCanSelectProvider) && $evalIssueP
   const resultWrap = modalRoot.querySelector('[data-eval-issue-result]');
   const submitBtn = modalRoot.querySelector('[data-eval-issue-submit]');
   const anotherBtn = modalRoot.querySelector('[data-eval-issue-another]');
-  const urlInput = modalRoot.querySelector('[data-eval-result-url]');
-  const tokenInput = modalRoot.querySelector('[data-eval-result-token]');
+  const statusEl = modalRoot.querySelector('[data-eval-result-status]');
   const metaEl = modalRoot.querySelector('[data-eval-result-meta]');
 
   const personHidden = modalRoot.querySelector('[data-eval-person-id]');
@@ -254,10 +236,12 @@ $evalIssueCanSelectProvider = !empty($evalIssueCanSelectProvider) && $evalIssueP
         return;
       }
 
-      if (urlInput) urlInput.value = data.redeem_url || '';
-      if (tokenInput) tokenInput.value = data.raw_token || '';
+      if (statusEl && data.message) {
+        statusEl.textContent = data.message;
+      }
       if (metaEl) {
-        metaEl.textContent = `Form ${data.form_code || ''} · Valid until ${data.expires_at || '14 days'}. Shown once only — raw tokens are never stored in plain text.`;
+        const delivery = data.email_sent ? 'Portal + email dispatched' : 'Portal invitation active';
+        metaEl.textContent = `Form ${data.form_code || ''} · ${delivery} · Valid until ${data.expires_at || '14 days'}.`;
       }
       fieldsWrap?.classList.add('d-none');
       resultWrap?.classList.remove('d-none');
@@ -276,23 +260,6 @@ $evalIssueCanSelectProvider = !empty($evalIssueCanSelectProvider) && $evalIssueP
     fieldsWrap?.classList.remove('d-none');
     submitBtn?.classList.remove('d-none');
     anotherBtn?.classList.add('d-none');
-    if (urlInput) urlInput.value = '';
-    if (tokenInput) tokenInput.value = '';
-  });
-
-  modalRoot.querySelectorAll('[data-eval-copy]').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      const target = modalRoot.querySelector(btn.getAttribute('data-eval-copy'));
-      if (!target || !target.value) return;
-      try {
-        await navigator.clipboard.writeText(target.value);
-        const orig = btn.innerHTML;
-        btn.innerHTML = '<i class="bi bi-check2" aria-hidden="true"></i> Copied';
-        setTimeout(() => { btn.innerHTML = orig; }, 1600);
-      } catch (_) {
-        target.select();
-      }
-    });
   });
 })();
 </script>

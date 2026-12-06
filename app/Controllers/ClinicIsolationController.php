@@ -40,7 +40,7 @@ final class ClinicIsolationController extends BaseController
             $canArchive = ($actor['role'] ?? '') === 'superadmin'
                 || in_array('archive.manage', $actor['permissions'] ?? [], true);
             $service = new IsolationTrackingService();
-            $data = $service->listing($this->request->getGet());
+            $data = $service->listing($this->request->getGet(), null, $actor);
             $viewData = $data + [
                 'title'      => 'Communicable Disease & Isolation Calendar',
                 'pageTitle'  => 'Isolation & Outbreak Monitoring',

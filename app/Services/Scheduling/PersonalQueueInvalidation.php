@@ -62,14 +62,24 @@ final class PersonalQueueInvalidation
                         || !PortalContext::isRolePermitted($actor['role'] ?? '', PortalContext::PORTAL_MAIN)
                         || !in_array('portal.appointments.read', $actor['permissions'] ?? [], true)
                         || !in_array('portal.records.read', $actor['permissions'] ?? [], true)) continue;
-                } catch (Throwable) {
+                } catch (Throwable $error) {
+                    \App\Services\Logging\SafeExceptionLogger::log($error, 'queue.personal_invalidation.identity', [
+                        'tenant_id' => $tenant,
+                        'person_id' => $person,
+                        'user_id'   => $id,
+                    ], 'warning');
                     continue;
                 }
                 if (($this->clock)() + 0.25 > $deadline) break;
                 if (($this->send)(Channel::user($tenant, $id), $event, []) === false) break;
             }
-        } catch (Throwable) {
+        } catch (Throwable $error) {
             // Reconciliation covers failures; committed queue writes must still succeed.
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'queue.personal_invalidation.fanout', [
+                'tenant_id' => $tenant,
+                'person_id' => $person,
+                'event'     => $event,
+            ], 'warning');
         }
     }
 }

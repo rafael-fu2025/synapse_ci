@@ -12,7 +12,7 @@ const http = require('node:http');
 const { once } = require('node:events');
 const { spawnSync } = require('node:child_process');
 const root = path.resolve(__dirname, '../..');
-const { chromium } = require(path.join(root, 'writable/widget-test-tools/node_modules/playwright'));
+const { chromium } = require('./resolve-playwright.cjs').loadPlaywright();
 const base = '/clinic/inventory';
 const encounterUrl = '/clinic/encounters/21';
 const literal = '\\"><img src=x onerror="window.inventoryXss=1"><script>window.inventoryXss=1</script>&';

@@ -1,10 +1,6 @@
 <?php
 $internUser = $user ?? (session()->get('user') ?? []);
-$placement = is_array($internUser['intern_placement'] ?? null) ? $internUser['intern_placement'] : null;
-$internRole = (string) ($internUser['role'] ?? '');
-if ($placement === null && in_array($internRole, \App\Services\StudentInternService::INTERN_ROLES, true) && !empty($internUser['id']) && !empty($internUser['tenant_id'])) {
-    $placement = (new \App\Services\StudentInternService())->activePlacementForUser((int) $internUser['id'], (int) $internUser['tenant_id']);
-}
+$placement = is_array($internUser) ? synapse_active_intern_placement($internUser) : null;
 if ($placement === null) {
     return;
 }
@@ -12,7 +8,10 @@ $endsLabel = (string) ($placement['ends_at'] ?? '');
 try {
     $dt = new \DateTimeImmutable($endsLabel, new \DateTimeZone('Asia/Manila'));
     $endsLabel = $dt->format('M j, Y g:i A') . ' PHT';
-} catch (\Throwable) {
+} catch (\Throwable $error) {
+    // The unparsed label is still rendered, but a malformed placement end date is a data fault
+    // rather than a normal state, and must not be invisible (CWE-390).
+    \App\Services\Logging\SafeExceptionLogger::log($error, 'portal.intern_supervision_banner.ends_at', [], 'warning');
 }
 ?>
 <div class="intern-supervision-banner" role="status" aria-label="Active student internship supervision">

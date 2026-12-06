@@ -91,7 +91,7 @@ final class PortalController extends BaseController
         $tenantId = (int) ($user['tenant_id'] ?? \App\Services\CurrentTenant::id());
         $db = \Config\Database::connect();
         try {
-            if ($db->tableExists('guidance_call_slips')) {
+            if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'guidance_call_slips')) {
                 $pendingCallSlips = $db->table('guidance_call_slips')
                     ->where('tenant_id', $tenantId)
                     ->where('person_id', $personId)
@@ -103,7 +103,7 @@ final class PortalController extends BaseController
                     ->get()
                     ->getResultArray();
             }
-            if ($db->tableExists('guidance_mi_assignments')
+            if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'guidance_mi_assignments')
                 && (($user['role'] ?? '') === 'superadmin'
                     || in_array('guidance.assessments.take', $user['permissions'] ?? [], true))) {
                 $activeMiAssignments = $db->table('guidance_mi_assignments')
@@ -116,8 +116,14 @@ final class PortalController extends BaseController
                     ->get()
                     ->getResultArray();
             }
-        } catch (\Throwable) {
-            // Optional Guidance self-service tables may be absent in minimal schema runs.
+        } catch (\Throwable $error) {
+            // Optional Guidance self-service tables may be absent in minimal schema runs. The
+            // dashboard still renders without them, but a schema or query fault must not be
+            // indistinguishable from "this person has no call slips" (CWE-390).
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'portal.dashboard.guidance_self_service', [
+                'tenant_id' => $tenantId,
+                'person_id' => $personId,
+            ]);
         }
 
         $pinnedAdvisories = [];
@@ -131,31 +137,46 @@ final class PortalController extends BaseController
                 ? $announcementSummary['announcements']
                 : [];
             $unreadAnnouncementsCount = (int) ($announcementSummary['counts']['unread'] ?? 0);
-        } catch (\Throwable) {
+        } catch (\Throwable $error) {
             // Optional announcements schema guard.
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'portal.dashboard.announcements', [
+                'tenant_id' => $tenantId,
+                'person_id' => $personId,
+            ]);
         }
 
         $availableSurveysCount = 0;
         try {
             $surveySummary = (new \App\Services\Guidance\SurveyService())->available(['per_page' => 1]);
             $availableSurveysCount = (int) ($surveySummary['counts']['available'] ?? 0);
-        } catch (\Throwable) {
+        } catch (\Throwable $error) {
             // Optional survey schema guard.
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'portal.dashboard.surveys', [
+                'tenant_id' => $tenantId,
+                'person_id' => $personId,
+            ]);
         }
 
         $evaluationSummary = ['pending' => [], 'by_appointment' => [], 'evaluated_appointments' => []];
         try {
             $evaluationSummary = (new \App\Services\Guidance\GuidanceEvaluationDispatchService($db))
                 ->portalSummaryForPerson($personId, $tenantId);
-        } catch (\Throwable) {
+        } catch (\Throwable $error) {
             // Optional evaluations schema guard.
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'portal.dashboard.evaluations', [
+                'tenant_id' => $tenantId,
+                'person_id' => $personId,
+            ]);
         }
 
         $profileCardLogoUrl = base_url(\App\Services\Branding\ProfileCardLogoService::DEFAULT_PUBLIC_ASSET);
         try {
             $profileCardLogoUrl = (new \App\Services\Branding\ProfileCardLogoService($db))->webLogoUrl($tenantId);
-        } catch (\Throwable) {
+        } catch (\Throwable $error) {
             // Fall back to the built-in asset if branding storage is unavailable.
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'portal.dashboard.branding', [
+                'tenant_id' => $tenantId,
+            ]);
         }
 
         return view('portal/index', [
@@ -265,14 +286,19 @@ final class PortalController extends BaseController
         $pagedCallSlips = [];
         $pagination = $page->metadata(0, 0);
         try {
-            if ($db->tableExists('guidance_call_slips')) {
+            if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'guidance_call_slips')) {
                 $result = $this->portalCallSlipPage($db, $tenantId, $personId, $filter, $page);
                 $counts = $result['counts'];
                 $pagedCallSlips = $result['callSlips'];
                 $pagination = $result['pagination'];
             }
-        } catch (\Throwable) {
+        } catch (\Throwable $error) {
             // Optional Guidance self-service schema guard.
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'portal.call_slips.listing', [
+                'tenant_id' => $tenantId,
+                'person_id' => $personId,
+                'filter'    => $filter,
+            ]);
         }
         $perPage = $pagination['per_page'];
 

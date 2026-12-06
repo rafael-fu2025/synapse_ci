@@ -142,7 +142,7 @@ final class GuidanceCumulativeService
                 ->select('r.id AS response_id, r.survey_id, r.submitted_at, s.title, s.audience'
                     . ($hasInterview ? ', r.interviewed_by_user_id, r.interviewed_at' : ''))
                 ->join('surveys s', 's.id = r.survey_id AND s.tenant_id = r.tenant_id');
-            if ($this->db->fieldExists('deleted_at', 'surveys')) {
+            if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'deleted_at', 'surveys')) {
                 $builders['surveys']->where('s.deleted_at', null);
             }
         }
@@ -182,11 +182,11 @@ final class GuidanceCumulativeService
         }
         if ($can['forms'] && $this->hasTable('guidance_form_definitions')) {
             $builders['forms'] = $this->personHistory('guidance_form_instances', 'f', $tenantId, $personId,
-                softDelete: $this->hasTable('guidance_form_instances') && $this->db->fieldExists('deleted_at', 'guidance_form_instances'))
+                softDelete: $this->hasTable('guidance_form_instances') && \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'deleted_at', 'guidance_form_instances'))
                 ?->select('f.id, f.instance_number, f.case_id, f.session_id, f.status, f.privacy_notice_id, f.created_by_user_id, f.finalized_at, f.created_at, d.internal_key, d.form_code, d.canonical_title')
                 ->join('guidance_form_definitions d', 'd.id = f.form_definition_id AND d.tenant_id = f.tenant_id');
             $this->allowLinkedContext($builders['forms'], 'f.case_id', $caseIds);
-            if ($this->hasTable('guidance_form_instances') && $this->db->fieldExists('episode_id', 'guidance_form_instances')) {
+            if ($this->hasTable('guidance_form_instances') && \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'episode_id', 'guidance_form_instances')) {
                 $this->allowLinkedContext($builders['forms'], 'f.episode_id', $episodeIds);
             }
             $this->allowSessionContext($builders['forms'], 'f', $tenantId, $caseIds);
@@ -197,7 +197,7 @@ final class GuidanceCumulativeService
                     $builders['forms']->whereIn('f.id', $formIds);
                 }
             }
-            if ($builders['forms'] !== null && $this->db->fieldExists('assigned_supervisor_user_id', 'guidance_form_instances')) {
+            if ($builders['forms'] !== null && \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'assigned_supervisor_user_id', 'guidance_form_instances')) {
                 $builders['forms']->select('f.assigned_supervisor_user_id, f.submitted_for_cosign_at');
             }
         }
@@ -324,7 +324,7 @@ final class GuidanceCumulativeService
 
     private function hasTable(string $table): bool
     {
-        return $this->tables[$table] ??= $this->db->tableExists($table);
+        return $this->tables[$table] ??= \App\Services\Database\SchemaCapabilities::tableExists($this->db, $table);
     }
 
     /** Authorize minimal form context before any titles, counts, or preview links are selected. */
@@ -336,10 +336,10 @@ final class GuidanceCumulativeService
         $fields = array_intersect([
             'id', 'tenant_id', 'person_id', 'created_by_user_id', 'form_definition_id', 'definition_revision_id',
             'case_id', 'session_id', 'episode_id', 'appointment_id', 'referral_id', 'intake_id',
-        ], $this->db->getFieldNames('guidance_form_instances'));
+        ], \App\Services\Database\SchemaCapabilities::fieldNames($this->db, 'guidance_form_instances'));
         $instancesQuery = $this->db->table('guidance_form_instances')->select($fields)
             ->where('tenant_id', $tenantId)->where('person_id', $personId);
-        if ($this->db->fieldExists('deleted_at', 'guidance_form_instances')) {
+        if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'deleted_at', 'guidance_form_instances')) {
             $instancesQuery->where('deleted_at', null);
         }
         $instances = $instancesQuery->get()->getResultArray();
@@ -440,7 +440,7 @@ final class GuidanceCumulativeService
         $builder->groupStart()->where($alias . '.form_instance_id', null)
             ->orGroupStart()->where($documentAlias . '.tenant_id', $tenantId)->where($documentAlias . '.person_id', $personId)->groupEnd()->groupEnd();
         $this->allowLinkedContext($builder, $documentAlias . '.case_id', $caseIds);
-        if ($this->db->fieldExists('episode_id', 'guidance_form_instances')) {
+        if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'episode_id', 'guidance_form_instances')) {
             $this->allowLinkedContext($builder, $documentAlias . '.episode_id', $episodeIds);
         }
         $this->allowSessionContext($builder, $documentAlias, $tenantId, $caseIds);

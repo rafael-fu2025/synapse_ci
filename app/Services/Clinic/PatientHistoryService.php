@@ -210,7 +210,7 @@ final class PatientHistoryService
         ];
 
         $labResults = [];
-        if ($db->tableExists('clinic_lab_results')) {
+        if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'clinic_lab_results')) {
             $labPage = $this->chartHistoryPage($db->table('clinic_lab_results l')
                 ->select('l.*, u.username AS recorded_by_name')
                 ->join('users u', 'u.id = l.recorded_by_user_id AND u.tenant_id = l.tenant_id', 'left')
@@ -223,7 +223,7 @@ final class PatientHistoryService
             }
         }
         $enrollmentClearances = [];
-        if ($db->tableExists('clinic_enrollment_clearances')) {
+        if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'clinic_enrollment_clearances')) {
             $clearancePage = $this->chartHistoryPage($db->table('clinic_enrollment_clearances c')
                 ->select('c.*, u.username AS cleared_by_name')
                 ->join('users u', 'u.id = c.cleared_by_user_id AND u.tenant_id = c.tenant_id', 'left')
@@ -235,14 +235,17 @@ final class PatientHistoryService
             }
         }
         $isolationCases = [];
-        if ($db->tableExists('clinic_isolation_cases')) {
+        if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'clinic_isolation_cases')) {
             $isolationPage = $this->chartHistoryPage($db->table('clinic_isolation_cases i')
                 ->select('i.*, rep.username AS reported_by_name, clr.username AS cleared_by_name')
                 ->join('users rep', 'rep.id = i.reported_by_user_id AND rep.tenant_id = i.tenant_id', 'left')
                 ->join('users clr', 'clr.id = i.cleared_by_user_id AND clr.tenant_id = i.tenant_id', 'left')
                 ->where('i.tenant_id', $tenant)->where('i.person_id', $personId)->where('i.deleted_at', null)
                 ->orderBy('i.isolation_start_date', 'DESC')->orderBy('i.id', 'DESC'), $historyPages['isolation'] ?? null);
-            $isolationCases = $isolationPage['rows'];
+            $isolationCases = array_map(
+                static fn (array $row): array => IsolationTrackingService::decryptRow($row, $tenant),
+                $isolationPage['rows']
+            );
             if ($historyQuery !== null) {
                 $historyPagination['isolation'] = $isolationPage['pagination'];
             }
@@ -401,6 +404,16 @@ final class PatientHistoryService
      */
     public function updateHealthProfile(int $personId, array $data): array
     {
+        // Subject access must be enforced here, not only by the route filter: without this the
+        // method would create or overwrite a health profile for any person_id the caller supplied,
+        // including a person in another tenant or a soft-deleted one, because the only lookup below
+        // scopes `health_profiles` rather than `people`. Matches recordLabResult() and
+        // upsertEnrollmentClearance().
+        $person = $this->personModel->scoped()->find($personId);
+        if ($person === null) {
+            throw new \InvalidArgumentException("Person ID {$personId} not found.", 404);
+        }
+
         $existing = $this->healthModel->findByPersonId($personId);
         $clean = static fn (mixed $v): ?string => is_string($v) && trim($v) !== '' ? trim($v) : null;
         $pick = static fn (string $k) => array_key_exists($k, $data) ? $clean($data[$k]) : ($existing[$k] ?? null);
@@ -577,7 +590,7 @@ final class PatientHistoryService
             'cleared_by_user_id' => $status === 'cleared' ? $actorUserId : ($existing['cleared_by_user_id'] ?? null),
             'cleared_at'         => $status === 'cleared' ? gmdate('Y-m-d H:i:s') : ($existing['cleared_at'] ?? null),
         ];
-        if ($model->db->fieldExists('required_labs_json', 'clinic_enrollment_clearances')) {
+        if (\App\Services\Database\SchemaCapabilities::fieldExists($model->db, 'required_labs_json', 'clinic_enrollment_clearances')) {
             $payload['required_labs_json'] = json_encode($checklist, JSON_THROW_ON_ERROR);
         }
 
@@ -588,7 +601,7 @@ final class PatientHistoryService
             $clearanceId = (int) $model->insert($payload);
         }
 
-        if ($model->db->tableExists('clinic_enrollment_clearance_labs')) {
+        if (\App\Services\Database\SchemaCapabilities::tableExists($model->db, 'clinic_enrollment_clearance_labs')) {
             $model->db->table('clinic_enrollment_clearance_labs')
                 ->where('tenant_id', CurrentTenant::id())
                 ->where('clearance_id', $clearanceId)
@@ -624,7 +637,7 @@ final class PatientHistoryService
             return $rows;
         }
         $labsByClearance = [];
-        if ($db->tableExists('clinic_enrollment_clearance_labs')) {
+        if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'clinic_enrollment_clearance_labs')) {
             $ids = array_map(static fn (array $r): int => (int) $r['id'], $rows);
             $labRows = $db->table('clinic_enrollment_clearance_labs')
                 ->where('tenant_id', $tenantId)

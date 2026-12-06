@@ -242,7 +242,7 @@ class GuidanceEpisodeService
             throw new InvalidArgumentException('Person record not found.', 404);
         }
 
-        if (!$this->db->tableExists('guidance_episodes')) {
+        if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_episodes')) {
             return [];
         }
 
@@ -392,7 +392,7 @@ class GuidanceEpisodeService
             'id', 'tenant_id', 'person_id', 'created_by_user_id', 'form_definition_id', 'definition_revision_id',
             'case_id', 'session_id', 'episode_id', 'appointment_id', 'referral_id', 'intake_id',
             'instance_number', 'status', 'created_at', 'finalized_at',
-        ], $this->db->getFieldNames('guidance_form_instances'));
+        ], \App\Services\Database\SchemaCapabilities::fieldNames($this->db, 'guidance_form_instances'));
         foreach ($this->formInstanceModel->scoped($tenantId)->select($formFields)
             ->where('person_id', $personId)->where('episode_id', $episodeId)
             ->orderBy('id', 'DESC')->findAll() as $instance) {
@@ -444,7 +444,7 @@ class GuidanceEpisodeService
                 $fields = array_intersect([
                     'id', 'tenant_id', 'person_id', 'created_by_user_id', 'form_definition_id', 'definition_revision_id',
                     'case_id', 'session_id', 'episode_id', 'appointment_id', 'referral_id', 'intake_id',
-                ], $this->db->getFieldNames('guidance_form_instances'));
+                ], \App\Services\Database\SchemaCapabilities::fieldNames($this->db, 'guidance_form_instances'));
                 $instance = $this->formInstanceModel->scoped((int) $authority['tenant_id'])->select($fields)
                     ->find((int) $record['form_instance_id']);
                 if ($instance === null || (int) $instance['person_id'] !== (int) $record['person_id']
@@ -689,8 +689,10 @@ class GuidanceEpisodeService
                     (int) $decoded['key_version']
                 );
             }
-        } catch (Throwable) {
-            // Decryption failure falls through to null
+        } catch (Throwable $error) {
+            // Decryption failure falls through to null. An unreadable closure note must stay
+            // distinguishable from an absent one (CWE-390).
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'guidance.episode.decrypt_closure_notes', [], 'warning');
         }
 
         return null;
@@ -717,7 +719,7 @@ class GuidanceEpisodeService
             return;
         }
 
-        if ($primaryCounselorId > 0 && $this->db->tableExists('guidance_supervision_assignments')) {
+        if ($primaryCounselorId > 0 && \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_supervision_assignments')) {
             $supAssignment = $this->db->table('guidance_supervision_assignments')
                 ->where('tenant_id', $tenantId)
                 ->where('associate_user_id', $primaryCounselorId)
@@ -866,8 +868,10 @@ class GuidanceEpisodeService
                 (int) ($actor['id'] ?? 1),
                 (string) ($actor['role'] ?? 'system')
             );
-        } catch (Throwable) {
-            // Non-critical audit logging failure
+        } catch (Throwable $e) {
+            // A failed audit write must never roll back a committed clinical transaction, but it must
+            // not be silent either: log the class and origin without the message or trace.
+            \App\Services\Logging\SafeExceptionLogger::log($e, 'guidance.audit.episode', [], 'warning');
         }
     }
 

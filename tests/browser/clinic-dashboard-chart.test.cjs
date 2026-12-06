@@ -14,7 +14,7 @@ const { execFileSync } = require('node:child_process');
 const root = path.resolve(__dirname, '../..');
 const publicRoot = path.join(root, 'public');
 const renderer = path.join(__dirname, '../_support/render-clinic-dashboard-fixture.php');
-const playground = [path.join(__dirname, 'node_modules/playwright'), path.join(root, 'writable/widget-test-tools/node_modules/playwright')]
+const playground = [path.join(__dirname, 'node_modules/playwright'), require('./resolve-playwright.cjs').resolvePlaywrightPath()]
   .find(candidate => fs.existsSync(path.join(candidate, 'package.json')));
 assert.ok(playground, 'Existing local Playwright is required; this suite never installs packages.');
 const { chromium } = require(playground);

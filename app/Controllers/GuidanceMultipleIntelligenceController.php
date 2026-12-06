@@ -476,6 +476,27 @@ final class GuidanceMultipleIntelligenceController extends BaseController
     }
 
     /**
+     * Student portal MI writes must originate from the assignment's own subject.
+     *
+     * Mirrors the guard already present in portalTake() and the mobile controller's
+     * requireStudentIdentity(). Without it, an account with no linked person_id (staff/superadmin)
+     * can overwrite or attest another student's assessment, because the service only enforces
+     * ownership when the resolved actor's person_id is non-null.
+     */
+    private function assertOwnMiAssignment(int $assignmentId, array $actor, int $tenantId): void
+    {
+        $assignment = $this->assignmentModel->scoped($tenantId)->find($assignmentId);
+        if ($assignment === null) {
+            throw new RuntimeException('Multiple Intelligence assignment not found.', 404);
+        }
+
+        $personId = (int) ($actor['person_id'] ?? 0);
+        if ($personId <= 0 || (int) $assignment['person_id'] !== $personId) {
+            throw new DomainException('You may only access your own Multiple Intelligence assignment.', 403);
+        }
+    }
+
+    /**
      * Student Portal: AJAX save encrypted draft responses.
      */
     public function portalSaveDraft(int $assignmentId)
@@ -493,6 +514,8 @@ final class GuidanceMultipleIntelligenceController extends BaseController
             if (!is_array($rawResponses)) {
                 throw new InvalidArgumentException('Responses payload must be an array.', 422);
             }
+
+            $this->assertOwnMiAssignment($assignmentId, $actor, $tenantId);
 
             $responses = $this->extractFilteredResponses($rawResponses);
             $saved = $this->miService->saveDraft($assignmentId, $responses, $tenantId, $actor);
@@ -524,6 +547,8 @@ final class GuidanceMultipleIntelligenceController extends BaseController
         try {
             // Enforce mi_reproduction_signoff activation gate for live production finalization
             $this->gateService->assertGateEnabled(GuidanceActivationGateService::GATE_MI_REPRODUCTION, $tenantId);
+
+            $this->assertOwnMiAssignment($assignmentId, $actor, $tenantId);
 
             $input = $this->requestInput();
 
@@ -870,20 +895,19 @@ final class GuidanceMultipleIntelligenceController extends BaseController
             : $e->getMessage();
 
         if ($status === 500) {
-            log_message('error', 'MI controller error: {class} {msg}', [
-                'class' => get_class($e),
-                'msg'   => $e->getMessage(),
-            ]);
+            \App\Services\Logging\SafeExceptionLogger::log($e, 'guidance.mi.request');
         }
 
         if ($forceJson || $this->wantsJson()) {
-            return $this->response->setStatusCode($status)
-                ->setHeader('Cache-Control', 'private, no-store')
-                ->setJSON([
-                    'success' => false,
-                    'message' => $message,
-                    'csrf'    => ['name' => csrf_token(), 'hash' => csrf_hash()],
-                ]);
+            return \App\Services\Http\ProblemDetailsResponder::respond(
+                $this->response,
+                $status,
+                \App\Services\Http\ProblemDetailsResponder::codeFor($status),
+                \App\Services\Http\ProblemDetailsResponder::titleFor($status),
+                $message,
+                null,
+                ['csrf' => ['name' => csrf_token(), 'hash' => csrf_hash()]]
+            );
         }
 
         return redirect()->to($redirectUrl)->with('error', $message);

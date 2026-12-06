@@ -465,8 +465,13 @@ details[open] .team-chat-members-chevron {
   outline-offset: 2px;
 }
 
-.team-chat-message:focus {
+.team-chat-message:focus:not(:focus-visible) {
   outline: none;
+}
+
+.team-chat-message:focus-visible {
+  outline: 2px solid var(--accent-color, #7d1527);
+  outline-offset: 2px;
 }
 
 .team-chat-message-header {

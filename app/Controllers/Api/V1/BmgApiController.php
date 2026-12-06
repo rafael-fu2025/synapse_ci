@@ -127,7 +127,7 @@ final class BmgApiController extends ApiV1Controller
                 unset($payload['rotations']);
             }
             $result = BmgRotationService::forBearer($identity)->command($id, $payload);
-            DashboardCache::forget('facilities.dashboard');
+            DashboardCache::forgetFacilities();
 
             return $this->ok([
                 'data' => $result,
@@ -154,7 +154,7 @@ final class BmgApiController extends ApiV1Controller
                 $payload['pwm'] = null;
             }
             $detail = BmgRotationService::forBearer($identity)->saveSchedule($id, $payload);
-            DashboardCache::forget('facilities.dashboard');
+            DashboardCache::forgetFacilities();
 
             return $this->ok([
                 'data' => [
@@ -173,7 +173,7 @@ final class BmgApiController extends ApiV1Controller
             $weight = $this->normalizeWeight($body['input_weight_kg'] ?? null);
             $notes = isset($body['notes']) && is_string($body['notes']) ? $body['notes'] : null;
             $batch = BmgService::forBearer($identity)->createBatch($id, $weight, $notes);
-            DashboardCache::forget('facilities.dashboard');
+            DashboardCache::forgetFacilities();
 
             return $this->ok([
                 'data' => $this->presentBatch($batch),
@@ -193,7 +193,7 @@ final class BmgApiController extends ApiV1Controller
                 : $this->normalizeWeight($rawOutput);
             $notes = isset($body['notes']) && is_string($body['notes']) ? $body['notes'] : null;
             $batch = BmgService::forBearer($identity)->releaseBatch($batchId, $output, 'unclassified', $notes);
-            DashboardCache::forget('facilities.dashboard');
+            DashboardCache::forgetFacilities();
 
             return $this->ok([
                 'data' => $this->presentBatch($batch),
@@ -209,7 +209,7 @@ final class BmgApiController extends ApiV1Controller
             $body = $this->jsonBody();
             $reason = isset($body['reason']) && is_string($body['reason']) ? $body['reason'] : '';
             $batch = BmgService::forBearer($identity)->cancelBatch($batchId, $reason);
-            DashboardCache::forget('facilities.dashboard');
+            DashboardCache::forgetFacilities();
 
             return $this->ok([
                 'data' => $this->presentBatch($batch),

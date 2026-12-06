@@ -78,13 +78,24 @@ final class MisSyncController extends BaseController
                         try {
                             $failed = !$publisher->publish($channel, 'mis.sync.progress', ['progress_id' => $progressId,
                                 'action' => $action, 'percent' => $stage['percent'], 'message' => $stage['message']]);
-                        } catch (Throwable) {
+                        } catch (Throwable $error) {
+                            \App\Services\Logging\SafeExceptionLogger::log($error, 'mis.sync.progress_publish', [
+                                'action' => $action,
+                            ], 'warning');
                             $failed = true;
                         }
                     };
-                } catch (Throwable) {
+                } catch (Throwable $error) {
                     // Realtime availability must not prevent an authorized synchronization.
+                    \App\Services\Logging\SafeExceptionLogger::log($error, 'mis.sync.realtime_setup', [
+                        'action' => $action,
+                    ], 'warning');
                 }
+            }
+            if ($this->json() && session_status() === PHP_SESSION_ACTIVE) {
+                // Release the session lock before the potentially multi-minute MIS HTTP sync so
+                // concurrent tabs and progress polling remain responsive.
+                @session_write_close();
             }
             $result = $service->sync($progress);
             $message = $people ? 'MIS people directory synchronized. No accounts, roles or clinical records were changed.' : 'MIS reference catalogs synchronized.';

@@ -6,7 +6,7 @@
 <?= $this->section('page_actions') ?>
 <div class="d-flex gap-2">
   <a class="btn btn-outline-secondary btn-sm" href="<?= esc(site_url('guidance/surveys')) ?>">
-    <i class="bi bi-arrow-left me-1"></i> Back to Surveys
+    <i class="bi bi-arrow-left me-1" aria-hidden="true"></i> Back to Surveys
   </a>
 </div>
 <?= $this->endSection() ?>
@@ -94,7 +94,7 @@ $refreshOwner = 'survey-responses.' . (int) $survey['id'];
     <div class="tab-pane fade show active" id="tab-visualizations" role="tabpanel" aria-labelledby="survey-visual-tab">
       <?php if ($total === 0): ?>
         <div class="text-center py-5 text-muted">
-          <i class="bi bi-pie-chart fs-1 d-block mb-2 opacity-50"></i>
+          <i class="bi bi-pie-chart fs-1 d-block mb-2 opacity-50" aria-hidden="true"></i>
           <h6>No responses recorded yet</h6>
           <p class="small text-muted mb-0">Visual charts and question distributions will appear here as respondents complete this survey.</p>
         </div>
@@ -223,7 +223,7 @@ $refreshOwner = 'survey-responses.' . (int) $survey['id'];
                         <?php foreach ($qStat['other_samples'] as $sample): ?>
                           <div class="survey-quote-card">
                             <p class="mb-1"><?= esc($sample['text']) ?></p>
-                            <small class="text-muted" style="font-size: 0.7rem;"><i class="bi bi-clock me-1"></i><?= esc($sample['date']) ?></small>
+                            <small class="text-muted" style="font-size: 0.7rem;"><i class="bi bi-clock me-1" aria-hidden="true"></i><?= esc($sample['date']) ?></small>
                           </div>
                         <?php endforeach; ?>
                       </div>
@@ -244,7 +244,7 @@ $refreshOwner = 'survey-responses.' . (int) $survey['id'];
                       <?php foreach ($qStat['text_samples'] as $sample): ?>
                         <div class="survey-quote-card">
                           <p class="mb-1 text-dark"><?= esc($sample['text']) ?></p>
-                          <small class="text-muted" style="font-size: 0.7rem;"><i class="bi bi-clock me-1"></i><?= esc($sample['date']) ?></small>
+                          <small class="text-muted" style="font-size: 0.7rem;"><i class="bi bi-clock me-1" aria-hidden="true"></i><?= esc($sample['date']) ?></small>
                         </div>
                       <?php endforeach; ?>
                     </div>

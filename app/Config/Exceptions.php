@@ -54,9 +54,39 @@ class Exceptions extends BaseConfig
      * In order to specify 2 levels, use "/" to separate.
      * ex. ['server', 'setup/password', 'secret_token']
      *
+     * Populated for the clinical/guidance surfaces: the debug trace renders argument
+     * values, which for these code paths include decrypted narratives, diagnoses and
+     * bearer material (RA 10173 §20; CWE-532).
+     *
      * @var list<string>
      */
-    public array $sensitiveDataInTrace = [];
+    public array $sensitiveDataInTrace = [
+        'password',
+        'password_hash',
+        'token',
+        'raw_token',
+        'token_hash',
+        'refresh_token',
+        'secret',
+        'key',
+        'encryption_key',
+        'counselling_key',
+        'survey_key',
+        'authorization',
+        'x-device-token',
+        'cookie',
+        'email',
+        'narrative',
+        'narrative_cipher',
+        'diagnosis',
+        'comments',
+        'qualitative_comments',
+        'attestation_statement',
+        'triage_notes',
+        'summary_notes',
+        'payload',
+        'body',
+    ];
 
     /**
      * --------------------------------------------------------------------------

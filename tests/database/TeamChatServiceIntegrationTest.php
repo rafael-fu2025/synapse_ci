@@ -781,4 +781,146 @@ final class TeamChatServiceIntegrationTest extends CIUnitTestCase
         }
         $this->assertSame(1, $this->db->table('team_chat_messages')->countAllResults());
     }
+
+    public function testHistoryBatchesAssociationsAndPreservesMetadataCacheAcrossCalls(): void
+    {
+        $first = $this->tasks->create('clinic', ['title' => 'First']);
+        $second = $this->tasks->create('clinic', ['title' => 'Second']);
+        $parent = $this->chat->send('clinic', $this->input('Parent'));
+        for ($i = 0; $i < TeamChatService::PAGE_LIMIT; $i++) {
+            $this->chat->send('clinic', $this->input('@Person 2 message ' . $i) + [
+                'task_ids'    => [$first['id'], $second['id']],
+                'mentions'    => [['user_id' => 2, 'start' => 0, 'length' => 9]],
+                'reply_to_id' => $parent['id'],
+            ]);
+        }
+
+        // Prime metadata cache once; repeated context/history calls must NOT flush it via resetDataCache().
+        $this->chat->context('clinic');
+
+        $queries = [];
+        $listener = static function ($query) use (&$queries): void {
+            $queries[] = $query->getQuery();
+        };
+        \CodeIgniter\Events\Events::on('DBQuery', $listener);
+        try {
+            $page = $this->chat->history('clinic');
+        } finally {
+            \CodeIgniter\Events\Events::removeListener('DBQuery', $listener);
+        }
+
+        $this->assertCount(TeamChatService::PAGE_LIMIT, $page['messages']);
+        foreach ($page['messages'] as $msg) {
+            $this->assertSame([['id' => $first['id'], 'title' => 'First'], ['id' => $second['id'], 'title' => 'Second']], $msg['tasks']);
+            $this->assertSame($first['id'], $msg['task_id']);
+            $this->assertSame('First', $msg['task_title']);
+            $this->assertSame([['user_id' => 2, 'start' => 0, 'length' => 9, 'name' => 'Person 2']], $msg['mentions']);
+            $this->assertSame(['id' => $parent['id'], 'sender_name' => 'Person 1', 'body' => 'Parent'], $msg['reply_to']);
+        }
+
+        $metadataQueries = array_values(array_filter(
+            $queries,
+            static fn (string $sql): bool => stripos($sql, 'sqlite_master') !== false
+                || stripos($sql, 'PRAGMA ') !== false
+                || stripos($sql, 'INFORMATION_SCHEMA') !== false
+        ));
+        $this->assertSame([], $metadataQueries, 'history()/context() must not flush metadata cache between calls.');
+
+        $perMessageHydrationQueries = array_values(array_filter(
+            $queries,
+            static fn (string $sql): bool => str_contains($sql, 'isolated_team_tasks')
+                || (str_contains($sql, 'isolated_team_chat_messages') && str_contains($sql, 'IN ('))
+        ));
+        $this->assertCount(
+            2,
+            $perMessageHydrationQueries,
+            '20 messages with 2 tasks and a reply must hydrate in 2 batched IN queries (tasks + replies), not N+1: '
+            . implode(' | ', $perMessageHydrationQueries)
+        );
+        // 6 chat queries (main + tasks IN + reply IN + 3 summary) + auth/context; constant regardless of page size (was ~100+).
+        $this->assertLessThanOrEqual(21, count($queries), 'Unexpected query budget regression: ' . implode(' | ', $queries));
+    }
+
+    public function testHistoryBatchesNormalizedTaskAndMentionChildTables(): void
+    {
+        $this->db->query('CREATE TABLE isolated_team_chat_message_tasks (
+            tenant_id INTEGER NOT NULL,
+            unit VARCHAR(16) NOT NULL,
+            message_id INTEGER NOT NULL,
+            task_id INTEGER NOT NULL,
+            position INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (tenant_id, unit, message_id, task_id)
+        )');
+        $this->db->query('CREATE TABLE isolated_team_chat_message_mentions (
+            tenant_id INTEGER NOT NULL,
+            unit VARCHAR(16) NOT NULL,
+            message_id INTEGER NOT NULL,
+            user_id INTEGER NOT NULL,
+            start_offset INTEGER NOT NULL,
+            length INTEGER NOT NULL,
+            PRIMARY KEY (tenant_id, unit, message_id, start_offset)
+        )');
+        $this->db->resetDataCache();
+
+        $first = $this->tasks->create('clinic', ['title' => 'First']);
+        $second = $this->tasks->create('clinic', ['title' => 'Second']);
+        $parent = $this->chat->send('clinic', $this->input('Parent'));
+        for ($i = 0; $i < TeamChatService::PAGE_LIMIT; $i++) {
+            $this->chat->send('clinic', $this->input('@Person 2 @Person 3 message ' . $i) + [
+                'task_ids'    => [$second['id'], $first['id']],
+                'mentions'    => [
+                    ['user_id' => 2, 'start' => 0, 'length' => 9],
+                    ['user_id' => 3, 'start' => 10, 'length' => 9],
+                ],
+                'reply_to_id' => $parent['id'],
+            ]);
+        }
+
+        // Prime metadata cache once; repeated context/history calls must NOT flush it.
+        $this->chat->context('clinic');
+
+        $queries = [];
+        $listener = static function ($query) use (&$queries): void {
+            $queries[] = $query->getQuery();
+        };
+        \CodeIgniter\Events\Events::on('DBQuery', $listener);
+        try {
+            $page = $this->chat->history('clinic');
+        } finally {
+            \CodeIgniter\Events\Events::removeListener('DBQuery', $listener);
+        }
+
+        $this->assertCount(TeamChatService::PAGE_LIMIT, $page['messages']);
+        foreach ($page['messages'] as $msg) {
+            // Task order (position ASC) and mention order (start_offset ASC) must be preserved.
+            $this->assertSame([['id' => $second['id'], 'title' => 'Second'], ['id' => $first['id'], 'title' => 'First']], $msg['tasks']);
+            $this->assertSame($second['id'], $msg['task_id']);
+            $this->assertSame('Second', $msg['task_title']);
+            $this->assertSame([
+                ['user_id' => 2, 'start' => 0, 'length' => 9, 'name' => 'Person 2'],
+                ['user_id' => 3, 'start' => 10, 'length' => 9, 'name' => 'Person 3'],
+            ], $msg['mentions']);
+            $this->assertSame(['id' => $parent['id'], 'sender_name' => 'Person 1', 'body' => 'Parent'], $msg['reply_to']);
+        }
+
+        $metadataQueries = array_values(array_filter(
+            $queries,
+            static fn (string $sql): bool => stripos($sql, 'sqlite_master') !== false
+                || stripos($sql, 'PRAGMA ') !== false
+                || stripos($sql, 'INFORMATION_SCHEMA') !== false
+        ));
+        $this->assertSame([], $metadataQueries, 'history()/context() must not flush metadata cache between calls.');
+
+        $childTaskQueries = array_values(array_filter($queries, static fn (string $sql): bool => str_contains($sql, 'isolated_team_chat_message_tasks')));
+        $childMentionQueries = array_values(array_filter($queries, static fn (string $sql): bool => str_contains($sql, 'isolated_team_chat_message_mentions')));
+        $taskTitleQueries = array_values(array_filter($queries, static fn (string $sql): bool => str_contains($sql, 'isolated_team_tasks')));
+        $replyQueries = array_values(array_filter($queries, static fn (string $sql): bool => str_contains($sql, 'isolated_team_chat_messages') && str_contains($sql, 'IN (')));
+
+        $this->assertCount(1, $childTaskQueries, 'Expected 1 batched child-task query, got: ' . implode(' | ', $childTaskQueries));
+        $this->assertCount(1, $childMentionQueries, 'Expected 1 batched child-mention query, got: ' . implode(' | ', $childMentionQueries));
+        $this->assertCount(1, $taskTitleQueries, 'Expected 1 batched task-title query, got: ' . implode(' | ', $taskTitleQueries));
+        $this->assertCount(1, $replyQueries, 'Expected 1 batched reply_to query, got: ' . implode(' | ', $replyQueries));
+        // 8 chat queries (main + child tasks IN + child mentions IN + task titles IN + reply IN + 3 summary) + auth/context; was ~140+.
+        $this->assertLessThanOrEqual(23, count($queries), 'Unexpected total query budget: ' . implode(' | ', $queries));
+    }
 }

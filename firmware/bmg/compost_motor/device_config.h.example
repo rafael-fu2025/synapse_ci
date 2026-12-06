@@ -2,9 +2,16 @@
 // Copy to private device_config.h (never commit) and fill local values.
 static const char WIFI_SSID[]    = "REPLACE_WITH_WIFI_NAME";
 static const char WIFI_PASS[]    = "REPLACE_WITH_WIFI_PASSWORD";
-// Backend origin (no trailing slash or /api path), e.g. "http://192.168.1.x:8080"
-static const char API_BASE_URL[] = "http://192.168.1.x:8080";
+// Origin + optional deployment subdirectory (no trailing slash or /api path).
+static const char API_BASE_URL[] = "https://humus.example.invalid";
 static const char DEVICE_TOKEN[] = "REPLACE_WITH_64_LOWERCASE_HEX_DEVICE_TOKEN";
-#define BMG_ALLOW_HTTP true
-// For HTTPS, remove BMG_ALLOW_HTTP and define BMG_ROOT_CA_PEM.
 
+// TLS requires a reviewed root CA in this private header. No insecure fallback.
+// #define BMG_ROOT_CA_PEM R"PEM(-----BEGIN CERTIFICATE-----
+// ...reviewed CA certificate...
+// -----END CERTIFICATE-----
+// )PEM"
+
+// Define ONLY for an http:// URL after explicit trusted-local-network consent.
+// Never enable automatically, and never use for production/public networks.
+// #define BMG_ALLOW_HTTP true

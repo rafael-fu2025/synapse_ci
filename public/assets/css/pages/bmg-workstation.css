@@ -716,7 +716,6 @@
 #main .bmg-workstation .bmg-history-table tbody tr {
   border-color: var(--ce-hairline) !important;
   box-shadow: none !important;
-  outline: none !important;
 }
 
 #main .bmg-workstation .bmg-history-table tbody tr:first-child,

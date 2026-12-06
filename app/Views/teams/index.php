@@ -106,7 +106,7 @@ foreach ($tasks as $t) {
       <div class="tws-filter-grid">
         <div class="tws-search-field">
           <label class="form-label visually-hidden" for="teamSearch">Search tasks</label>
-          <span class="tws-input-icon" aria-hidden="true"><i class="bi bi-search"></i></span>
+          <span class="tws-input-icon" aria-hidden="true"><i class="bi bi-search" aria-hidden="true"></i></span>
           <input class="form-control tws-search-input" id="teamSearch" name="q" value="<?= esc($filters['q']) ?>" maxlength="160" placeholder="Search tasks by title or description…">
         </div>
         <div>

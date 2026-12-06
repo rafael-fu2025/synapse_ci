@@ -16,7 +16,7 @@ const os = require('node:os');
 const { execFileSync } = require('node:child_process');
 
 const root = path.resolve(__dirname, '../..');
-const { chromium } = require(path.join(root, 'writable/widget-test-tools/node_modules/playwright'));
+const { chromium } = require('./resolve-playwright.cjs').loadPlaywright();
 
 const BASE_URL = (process.env.SYNAPSE_LIVE_BASE_URL || 'http://localhost:8080/index.php').replace(/\/+$/, '');
 const TEST_PASSWORD = 'password123';

@@ -19,8 +19,11 @@ final class PayloadCipher
             if ($key !== false && strlen($key) === 32 && base64_encode($key) === $encoded) {
                 $this->key = $key;
             }
-        } catch (Throwable) {
-            // Missing configuration must fail closed without exposing deployment details.
+        } catch (Throwable $error) {
+            // Missing configuration must fail closed without exposing deployment details. SafeExceptionLogger
+            // records only class/file/line, so it satisfies that constraint while keeping a broken key
+            // configuration diagnosable (CWE-390).
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'ai.payload_cipher.key_load', [], 'warning');
         }
     }
 

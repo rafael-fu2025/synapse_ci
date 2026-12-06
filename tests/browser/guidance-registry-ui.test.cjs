@@ -86,7 +86,7 @@ function render(url, theme) {
 }
 
 function installedPlaywright() {
-  const candidates = [path.join(root, 'tests/browser/node_modules/playwright'), path.join(root, 'writable/widget-test-tools/node_modules/playwright')];
+  const candidates = [path.join(root, 'tests/browser/node_modules/playwright'), require('./resolve-playwright.cjs').resolvePlaywrightPath()];
   const found = candidates.find(candidate => fs.existsSync(path.join(candidate, 'package.json')));
   assert.ok(found, 'An installed local Playwright is required; this suite never installs dependencies');
   return require(found);

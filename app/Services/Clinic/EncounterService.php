@@ -98,6 +98,43 @@ final class EncounterService
     }
 
     /**
+     * Start an encounter from a queue ticket.
+     *
+     * WebAccessFilter already requires the ticket to belong to today for
+     * `clinic/encounters/start-for-ticket/{id}`. Repeating it here keeps the rule in the domain layer
+     * so it does not depend on a path regex.
+     *
+     * This is deliberately a separate method rather than a guard inside startEncounter(): that method
+     * is also the start-direct entry point, where the filter imposes no ticket-date rule, and it is
+     * the retry path for an encounter opened on an earlier day. Adding the check there would impose a
+     * NEW restriction on those flows rather than duplicating an existing one.
+     *
+     * @return array<string, mixed>
+     */
+    public function startEncounterForTicket(
+        int $personId,
+        int $attendingUserId,
+        int $queueEntryId,
+        ?int $appointmentId = null,
+        ?string $chiefComplaint = null
+    ): array {
+        $ticket = $this->db->table('queue_entries')
+            ->where('tenant_id', CurrentTenant::id())
+            ->where('unit', 'clinic')
+            ->where('id', $queueEntryId)
+            ->get()
+            ->getRowArray();
+        if ($ticket === null) {
+            throw new \InvalidArgumentException('Queue ticket not found.', 404);
+        }
+        if ($ticket['queue_date'] !== \App\Services\Scheduling\SchedulingClock::today()) {
+            throw new \RuntimeException('The queue ticket is not active today.', 409);
+        }
+
+        return $this->startEncounter($personId, $attendingUserId, $queueEntryId, $appointmentId, $chiefComplaint);
+    }
+
+    /**
      * Queue-free referral intake; the caller must commit or roll back the whole handoff.
      * No queue mutation or invalidation is permitted on this caller-owned path.
      */
@@ -435,6 +472,7 @@ final class EncounterService
             throw $e;
         }
         $this->queueService->publishCommittedInvalidations($queueHints);
+        \App\Services\DashboardCache::forgetClinic();
         return $this->getEncounterDetails($encounterId);
     }
 

@@ -369,7 +369,10 @@ final class GuidanceCallSlipController extends BaseController
                 $bundle['data'],
                 $bundle['attestation'] ?? [],
                 $actor,
-                ['layout' => $layout]
+                [
+                    'layout' => $layout,
+                    'form_revision_id' => (int) ($bundle['revision']['id'] ?? 0),
+                ]
             );
             return $issued['pdf'];
         }

@@ -132,7 +132,7 @@ async function status(page, url) {
 test('local employee access: real role changes, department scope, stale edits and cross-host sessions', {
   skip: !enabled && 'Set SYNAPSE_LIVE_ACCESS_TEST=1 to authorize synthetic LOCAL role changes', timeout: 180000
 }, async t => {
-  const { chromium } = require(path.join(root, 'writable/widget-test-tools/node_modules/playwright'));
+  const { chromium } = require('./resolve-playwright.cjs').loadPlaywright();
   const browser = await chromium.launch({ headless: true, executablePath: executable(chromium) });
   const contexts = [];
   const errors = [];

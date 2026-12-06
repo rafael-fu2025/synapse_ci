@@ -101,4 +101,87 @@ final class InventorySummaryTest extends CIUnitTestCase
     {
         $this->assertSame([], $this->service([], [])->listMedicines());
     }
+
+    public function testCountLowStockRunsOneScalarSqlAggregateMatchingLowStockFilter(): void
+    {
+        if (!extension_loaded('sqlite3')) {
+            $this->markTestSkipped('SQLite3 extension is required.');
+        }
+
+        $db = \Config\Database::connect([
+            'DBDriver' => 'SQLite3',
+            'database' => ':memory:',
+            'DBPrefix' => 'inv_cnt_',
+            'DBDebug'  => true,
+        ], false);
+
+        try {
+            $db->query('CREATE TABLE inv_cnt_clinic_medicines (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                tenant_id INTEGER NOT NULL,
+                name TEXT NOT NULL,
+                generic_name TEXT NULL,
+                is_active INTEGER NOT NULL DEFAULT 1,
+                minimum_stock_level INTEGER NOT NULL DEFAULT 5
+            )');
+            $db->query('CREATE TABLE inv_cnt_clinic_medicine_batches (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                tenant_id INTEGER NOT NULL,
+                medicine_id INTEGER NOT NULL,
+                batch_number TEXT NOT NULL,
+                expiration_date TEXT NOT NULL,
+                initial_quantity INTEGER NOT NULL DEFAULT 0,
+                remaining_quantity INTEGER NOT NULL DEFAULT 0,
+                status TEXT NOT NULL DEFAULT \'active\'
+            )');
+
+            // Tenant 1:
+            // 1) Active with 10 usable -> NOT low stock (> min 5)
+            // 2) Active with 5 usable -> low stock (<= min 5)
+            // 3) Active with only expired/quarantined batches -> low stock (0 usable <= min 5)
+            // 4) Archived with 20 active batch -> low stock (inactive usable_stock = 0 <= min 5)
+            // Tenant 2:
+            // 5) Foreign tenant medicine with 0 stock -> must NOT be counted
+            $db->table('clinic_medicines')->insertBatch([
+                ['id' => 1, 'tenant_id' => 1, 'name' => 'Healthy Med', 'is_active' => 1, 'minimum_stock_level' => 5],
+                ['id' => 2, 'tenant_id' => 1, 'name' => 'Borderline Med', 'is_active' => 1, 'minimum_stock_level' => 5],
+                ['id' => 3, 'tenant_id' => 1, 'name' => 'Expired Only Med', 'is_active' => 1, 'minimum_stock_level' => 5],
+                ['id' => 4, 'tenant_id' => 1, 'name' => 'Archived Med', 'is_active' => 0, 'minimum_stock_level' => 5],
+                ['id' => 5, 'tenant_id' => 2, 'name' => 'Foreign Med', 'is_active' => 1, 'minimum_stock_level' => 5],
+            ]);
+            $future = date('Y-m-d', strtotime('+60 days'));
+            $past   = date('Y-m-d', strtotime('-5 days'));
+            $db->table('clinic_medicine_batches')->insertBatch([
+                ['tenant_id' => 1, 'medicine_id' => 1, 'batch_number' => 'B1', 'expiration_date' => $future, 'remaining_quantity' => 10, 'status' => 'active'],
+                ['tenant_id' => 1, 'medicine_id' => 2, 'batch_number' => 'B2', 'expiration_date' => $future, 'remaining_quantity' => 5, 'status' => 'active'],
+                ['tenant_id' => 1, 'medicine_id' => 3, 'batch_number' => 'B3E', 'expiration_date' => $past, 'remaining_quantity' => 50, 'status' => 'active'],
+                ['tenant_id' => 1, 'medicine_id' => 3, 'batch_number' => 'B3Q', 'expiration_date' => $future, 'remaining_quantity' => 50, 'status' => 'quarantined'],
+                ['tenant_id' => 1, 'medicine_id' => 4, 'batch_number' => 'B4', 'expiration_date' => $future, 'remaining_quantity' => 20, 'status' => 'active'],
+                ['tenant_id' => 2, 'medicine_id' => 5, 'batch_number' => 'B5', 'expiration_date' => $future, 'remaining_quantity' => 0, 'status' => 'active'],
+            ]);
+
+            CurrentTenant::set(1);
+            $service = new InventoryService($db);
+
+            $queries = [];
+            $listener = static function ($query) use (&$queries): void {
+                $queries[] = $query->getQuery();
+            };
+            \CodeIgniter\Events\Events::on('DBQuery', $listener);
+            try {
+                $count = $service->countLowStock();
+            } finally {
+                \CodeIgniter\Events\Events::removeListener('DBQuery', $listener);
+            }
+
+            $expected = count($service->listMedicines('', 'low_stock'));
+            $this->assertSame(3, $expected);
+            $this->assertSame($expected, $count, 'countLowStock() must match listMedicines("", "low_stock") exactly.');
+            $this->assertCount(1, $queries, 'countLowStock() must execute in 1 scalar SQL query.');
+            $this->assertStringStartsWith('SELECT COUNT(*)', $queries[0]);
+        } finally {
+            CurrentTenant::reset();
+            $db->close();
+        }
+    }
 }

@@ -532,7 +532,8 @@ final class GuidanceClinicalController extends BaseController
                     $defRevision,
                     $bundle['data'],
                     is_array($attestation) ? $attestation : [],
-                    $actor
+                    $actor,
+                    ['form_revision_id' => (int) ($bundle['revision']['id'] ?? 0)]
                 );
                 $pdfBytes = $issued['pdf'];
             } else {
@@ -700,6 +701,7 @@ final class GuidanceClinicalController extends BaseController
         $defRevId = (int) ($instance['definition_revision_id'] ?? $instance['form_definition_revision_id'] ?? 0);
         $defRevision = $db->table('guidance_form_definition_revisions')
             ->where('id', $defRevId)
+            ->where('tenant_id', $tenantId)
             ->get()->getRowArray();
 
         if ($defRevision === null) {

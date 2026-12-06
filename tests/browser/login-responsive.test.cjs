@@ -10,7 +10,7 @@ const http = require('node:http');
 const { spawnSync } = require('node:child_process');
 const { once } = require('node:events');
 const root = path.resolve(__dirname, '../..');
-const { chromium } = require(path.join(root, 'writable/widget-test-tools/node_modules/playwright'));
+const { chromium } = require('./resolve-playwright.cjs').loadPlaywright();
 const publicRoot = path.join(root, 'public');
 const rendered = new Map();
 let browser, server, origin;

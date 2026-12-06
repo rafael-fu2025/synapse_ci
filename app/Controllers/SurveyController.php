@@ -60,7 +60,10 @@ final class SurveyController extends BaseController
         $aiStatus = ['available' => false, 'reason' => 'AI assistance is currently unavailable for Guidance.'];
         try {
             $aiStatus = (new SurveyDraftAiExtractor())->status();
-        } catch (Throwable) {
+        } catch (Throwable $error) {
+            // The form still renders with AI assistance unavailable; a throwing status probe must
+            // stay distinguishable from "AI is genuinely unavailable" (CWE-390).
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'survey.editor.ai_status', [], 'warning');
         }
         return view('surveys/form', ['title' => $survey === null ? 'Create Survey' : 'Edit Draft Survey',
             'survey' => $survey, 'cancelUrl' => site_url('guidance/surveys'), 'formModalPage' => true,
@@ -81,7 +84,8 @@ final class SurveyController extends BaseController
                 if (is_array($decoded)) {
                     $clarifications = $decoded;
                 }
-            } catch (Throwable) {
+            } catch (Throwable $e) {
+                \App\Services\Logging\SafeExceptionLogger::log($e, 'survey.ai_prefill.clarifications_json', [], 'warning');
                 $clarifications = [];
             }
         }
@@ -308,7 +312,14 @@ final class SurveyController extends BaseController
 
     private function failure(Throwable $e)
     {
-        log_message('error', 'SurveyController exception: ' . $e->getMessage() . "\n" . $e->getTraceAsString());
+        // Never log the message or the stack trace here: this path runs after survey responses have
+        // been decrypted, and traces carry argument values (RA 10173 / CWE-532). Exception class and
+        // origin are enough to triage.
+        log_message('error', 'SurveyController exception: {exception} at {file}:{line}', [
+            'exception' => $e::class,
+            'file'      => $e->getFile(),
+            'line'      => $e->getLine(),
+        ]);
         $status = $e instanceof RuntimeException && in_array($e->getCode(), [401, 403, 404, 409, 422, 429, 503], true) ? $e->getCode() : 503;
         $message = $status === 503 ? 'Surveys are temporarily unavailable. Contact the administrator.' : $e->getMessage();
         if (!$this->request->isAJAX()
@@ -317,8 +328,15 @@ final class SurveyController extends BaseController
             return $this->response->setStatusCode($status)->setHeader('Cache-Control', 'private, no-store')
                 ->setBody(view('errors/html/error_400', ['message' => $message]));
         }
-        return $this->response->setStatusCode($status)->setHeader('Cache-Control', 'private, no-store')->setJSON([
-            'success' => false, 'message' => $message, 'csrf' => ['name' => csrf_token(), 'hash' => csrf_hash()],
-        ]);
+        return $this->response->setStatusCode($status)->setHeader('Cache-Control', 'private, no-store')->setJSON(
+            \App\Services\Http\ProblemDetailsResponder::payload(
+                $status,
+                \App\Services\Http\ProblemDetailsResponder::codeFor($status),
+                \App\Services\Http\ProblemDetailsResponder::titleFor($status),
+                $message,
+                null,
+                ['csrf' => ['name' => csrf_token(), 'hash' => csrf_hash()]]
+            )
+        );
     }
 }

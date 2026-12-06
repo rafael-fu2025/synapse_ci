@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Push;
 
+use App\Services\Database\SchemaCapabilities;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
 use Config\Push;
@@ -134,6 +135,12 @@ final class PushTokenService
                 // An old/unscoped request must never strip the privacy envelope from a LAN token.
                 throw new InvalidArgumentException('This device token requires a scoped registration.', 422);
             }
+            if ($existing !== null && (int) $existing['tenant_id'] !== $tenant) {
+                // A device token is globally unique, so it can only ever belong to one tenant. Without this
+                // guard a caller in tenant B could present a token belonging to tenant A and have the row
+                // silently reassigned to tenant B and to their own user.
+                throw new RuntimeException('This device token is registered to another tenant.', 409);
+            }
             if ($scoped) {
                 $query = $db->query("SELECT * FROM {$table} WHERE registration_id = ?{$lock}", [$registrationId]);
                 if ($query === false) {
@@ -147,6 +154,9 @@ final class PushTokenService
                         throw new RuntimeException('A push activation cannot be reused in another context.', 409);
                     }
                 }
+                // Deliberately unscoped by tenant/user: active_lan_installation_id is globally UNIQUE in
+                // AddLanPushRegistrationScope, and PushLanRegistrationTest explicitly requires a LAN-test
+                // device switching accounts/tenants to atomically retire the previous activation.
                 $retire = $db->table('push_tokens')->where('audience', self::LAN_AUDIENCE)
                     ->where('installation_id', $installationId)->where('revoked_at', null);
                 if ($existing !== null) {
@@ -183,7 +193,7 @@ final class PushTokenService
                 ];
             }
             if ($existing !== null) {
-                if (!$db->table('push_tokens')->where('id', (int) $existing['id'])->update($values)) {
+                if (!$db->table('push_tokens')->where('id', (int) $existing['id'])->where('tenant_id', $tenant)->update($values)) {
                     throw new RuntimeException('Unable to save device token.', 503);
                 }
                 $savedId = (int) $existing['id'];
@@ -349,8 +359,10 @@ final class PushTokenService
     private function fields(): array
     {
         $db = $this->db();
-        $db->resetDataCache();
-        return $db->tableExists('push_tokens') ? $db->getFieldNames('push_tokens') : [];
+        if (! SchemaCapabilities::isCacheable($db)) {
+            $db->resetDataCache();
+        }
+        return SchemaCapabilities::fieldNames($db, 'push_tokens');
     }
 
     private function capabilityFields(): bool
@@ -363,9 +375,13 @@ final class PushTokenService
         if (array_diff(array_merge(self::CAPABILITY_FIELDS, self::SCOPE_FIELDS), $fields ?? $this->fields()) !== []) {
             return false;
         }
-        $index = $this->db()->getIndexData('push_tokens')['push_tokens_lan_active_installation'] ?? null;
-        return $index !== null && strtoupper($index->type) === 'UNIQUE'
-            && $index->fields === ['active_lan_installation_id'];
+        return SchemaCapabilities::hasIndex(
+            $this->db(),
+            'push_tokens',
+            ['active_lan_installation_id'],
+            ['UNIQUE'],
+            'push_tokens_lan_active_installation'
+        );
     }
 
     private function hasScopeMetadata(array $row): bool

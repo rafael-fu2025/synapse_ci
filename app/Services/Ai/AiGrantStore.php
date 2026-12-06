@@ -6,6 +6,7 @@ namespace App\Services\Ai;
 
 use App\Services\Audit\AuditService;
 use App\Services\CurrentTenant;
+use App\Services\Database\SchemaCapabilities;
 use CodeIgniter\Database\BaseConnection;
 use Throwable;
 
@@ -28,15 +29,16 @@ final class AiGrantStore
         try {
             $this->db ??= db_connect();
             if (!in_array($this->db->DBDriver, ['MySQLi', 'SQLite3'], true)
-                || !$this->db->tableExists(self::TABLE)
-                || array_diff(['tenant_id', 'unit', 'role', 'permission', 'created_by', 'created_at'], $this->db->getFieldNames(self::TABLE)) !== []) {
+                || !SchemaCapabilities::hasColumns($this->db, self::TABLE, ['tenant_id', 'unit', 'role', 'permission', 'created_by', 'created_at'])) {
                 return false;
             }
-            foreach ($this->db->getIndexData(self::TABLE) as $index) {
-                if (in_array(strtoupper($index->type), ['PRIMARY', 'UNIQUE'], true)
-                    && $index->fields === ['tenant_id', 'unit', 'role', 'permission']) { return true; }
-            }
-        } catch (Throwable) {}
+            return SchemaCapabilities::hasIndex($this->db, self::TABLE, ['tenant_id', 'unit', 'role', 'permission']);
+        } catch (Throwable $error) {
+            // A capability probe: an absent table or an unsupported driver is a legitimate "not
+            // ready" answer, so this stays at debug to avoid a per-request log flood while keeping
+            // a genuine driver fault diagnosable (CWE-390).
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'ai.grant_store.ready_probe', [], 'debug');
+        }
         return false;
     }
 
@@ -72,8 +74,13 @@ final class AiGrantStore
             $added = array_values(array_diff($grants, $permissions));
             if ($added !== []) { $actor[self::MERGED] = $added; }
             $actor['permissions'] = array_values(array_unique([...$permissions, ...$grants]));
-        } catch (Throwable) {
+        } catch (Throwable $error) {
             // Unavailable or missing schema supplies no additional authority.
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'ai.grant_store.merge', [
+                'tenant_id' => $tenant,
+                'unit'      => $unit,
+                'role'      => $actor['role'] ?? '',
+            ], 'warning');
         }
         return $actor;
     }
@@ -89,7 +96,10 @@ final class AiGrantStore
             $grants = array_values(array_filter($result->getResultArray(), static fn (array $row): bool =>
                 in_array($row['role'], self::ROLES[$row['unit']] ?? [], true) && in_array($row['permission'], self::PERMISSIONS, true)));
             return ['ready' => $this->auditReady(), 'grants' => $grants];
-        } catch (Throwable) {
+        } catch (Throwable $error) {
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'ai.grant_store.summary', [
+                'tenant_id' => $tenantId,
+            ], 'warning');
             return ['ready' => false, 'grants' => []];
         }
     }
@@ -146,7 +156,13 @@ final class AiGrantStore
         } catch (Throwable $error) {
             if ($started) {
                 try { $this->db->transRollback(); }
-                catch (Throwable) { /* Report only the controlled storage failure below. */ }
+                catch (Throwable $rollbackError) {
+                    /* Report only the controlled storage failure below, but never lose the fact that
+                       the rollback itself failed: the connection may be left mid-transaction. */
+                    \App\Services\Logging\SafeExceptionLogger::log($rollbackError, 'ai.grant_store.rollback', [
+                        'table' => self::TABLE,
+                    ]);
+                }
                 $this->db->resetTransStatus();
             }
             if ($error instanceof AiFailure && $error->reason === 'independent_transaction_required') { throw $error; }
@@ -160,7 +176,7 @@ final class AiGrantStore
         try {
             foreach (['tenants' => ['id'], 'audit_events' => ['id', 'tenant_id', 'event_type', 'entity_type', 'entity_id',
                 'actor_user_id', 'actor_role', 'actor_ip', 'action', 'payload_json', 'prev_hash', 'curr_hash', 'hash_version', 'occurred_at']] as $table => $columns) {
-                if (!$this->db->tableExists($table) || array_diff($columns, $this->db->getFieldNames($table)) !== []) { return false; }
+                if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, $table) || array_diff($columns, \App\Services\Database\SchemaCapabilities::fieldNames($this->db, $table)) !== []) { return false; }
             }
             if ($this->db->DBDriver === 'MySQLi') {
                 // Rollback cannot protect mixed/nontransactional storage or views.
@@ -172,7 +188,12 @@ final class AiGrantStore
                 }
             }
             return true;
-        } catch (Throwable) { return false; }
+        } catch (Throwable $error) {
+            // A storage-capability probe: a non-InnoDB or view-backed ledger is a legitimate
+            // "not auditable" answer, so this stays at debug (CWE-390).
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'ai.grant_store.audit_ready', [], 'debug');
+            return false;
+        }
     }
 
     private function assertReady(): void

@@ -155,11 +155,21 @@ $previewAnnouncements = array_slice($recentAnnouncements, 0, 3);
               </div>
             </div>
             <div class="pd-list-action">
-              <a href="<?= esc((string) ($ev['redeem_url'] ?? site_url('/portal/evaluations/redeem')), 'attr') ?>"
-                 class="btn btn-primary btn-sm pa-btn pa-btn-sm"
-                 data-portal-pane-target="evaluations">
-                Evaluate Service
-              </a>
+              <?php if (!empty($ev['token_id'])): ?>
+                <form method="POST" action="<?= esc(site_url('/portal/evaluations/open'), 'attr') ?>" class="d-inline" data-navigation-dirty="false">
+                  <?= csrf_field() ?>
+                  <input type="hidden" name="token_id" value="<?= (int) $ev['token_id'] ?>">
+                  <button type="submit" class="btn btn-primary btn-sm pa-btn pa-btn-sm">
+                    Evaluate Service
+                  </button>
+                </form>
+              <?php else: ?>
+                <a href="<?= esc(site_url('/portal/evaluations/redeem'), 'attr') ?>"
+                   class="btn btn-primary btn-sm pa-btn pa-btn-sm"
+                   data-portal-pane-target="evaluations">
+                  Evaluate Service
+                </a>
+              <?php endif; ?>
             </div>
           </div>
         <?php endforeach; ?>

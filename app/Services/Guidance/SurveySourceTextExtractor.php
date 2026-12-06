@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Guidance;
 
+use App\Services\System\SafeProcessEnv;
 use CodeIgniter\HTTP\Files\UploadedFile;
 use Closure;
 use DOMDocument;
@@ -413,7 +414,7 @@ final class SurveySourceTextExtractor
 
         $cmd = PHP_OS_FAMILY === 'Windows' ? ['where.exe', 'pdftotext'] : ['which', 'pdftotext'];
         $spec = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
-        $proc = @proc_open($cmd, $spec, $pipes, null, null, ['bypass_shell' => true]);
+        $proc = @proc_open($cmd, $spec, $pipes, null, SafeProcessEnv::minimal(), ['bypass_shell' => true]);
         if (! is_resource($proc)) {
             return null;
         }
@@ -446,7 +447,7 @@ final class SurveySourceTextExtractor
             $spec,
             $pipes,
             null,
-            null,
+            SafeProcessEnv::minimal(),
             ['bypass_shell' => true]
         );
         if (! is_resource($proc)) {

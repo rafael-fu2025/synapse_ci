@@ -25,8 +25,11 @@ final class TeamsNotifications
                 (new NotificationInvalidation($this->db))->publishCommitted((int) $tenant, $ids);
                 (new \App\Services\Push\PushPublisher($this->db))->publishCommitted((int) $tenant, $ids);
             }
-        } catch (\Throwable) {
+        } catch (\Throwable $error) {
             // Durable inbox rows remain available through reconciliation polling.
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'teams.notifications.post_commit', [
+                'tenant_count' => count($pending),
+            ], 'warning');
         }
     }
 

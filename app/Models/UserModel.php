@@ -23,7 +23,7 @@ final class UserModel extends TenantModel
         'last_login_at',
     ];
 
-    protected $beforeUpdate = ['invalidatePasswordSessions'];
+    protected $beforeUpdate = ['applyTenantScope', 'invalidatePasswordSessions'];
 
     /** Keep replacement and revocation in one SQL UPDATE, including bulk updates. */
     protected function invalidatePasswordSessions(array $event): array

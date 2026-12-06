@@ -69,7 +69,7 @@ $initialVitalsJson = (string) json_encode([
       <div class="ce-patient-identity">
         <?php
           $ceTenantId = (int) (session()->get('user')['tenant_id'] ?? 0);
-          $cePhotoUrl = $ceTenantId > 0 ? (new \App\Services\ProfilePhotoService())->personPhotoUrl($ceTenantId, (int) ($patient['id'] ?? 0)) : null;
+          $cePhotoUrl = synapse_person_photo_url($ceTenantId, (int) ($patient['id'] ?? 0));
           $ceInitials = strtoupper(substr((string) $patient['first_name'], 0, 1) . substr((string) $patient['last_name'], 0, 1));
         ?>
         <div class="ce-avatar" aria-hidden="true">
@@ -600,7 +600,7 @@ $initialVitalsJson = (string) json_encode([
 
             <?php
             $isGuidanceDisposition = ($enc['disposition'] ?? '') === 'referred_to_guidance';
-            $guidanceReferralReasons = $guidanceReferralReasons ?? (new \App\Services\Referrals\ReferralService())->reasonOptions('guidance');
+            $guidanceReferralReasons = $guidanceReferralReasons ?? [];
             ?>
             <div class="mb-4" data-guidance-referral-panel<?= $isGuidanceDisposition ? '' : ' hidden' ?>>
               <?php if (!empty($linkedGuidanceReferral)): ?>

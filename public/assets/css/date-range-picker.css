@@ -433,6 +433,11 @@
   outline: none;
 }
 
+.drp-popup .drp-grid td.drp-cell:focus-visible .drp-day {
+  outline: 2px solid var(--accent-color, #7d1527);
+  outline-offset: 1px;
+}
+
 .drp-popup .drp-day {
   display: inline-grid;
   place-items: center;

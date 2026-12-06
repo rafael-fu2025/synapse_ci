@@ -76,7 +76,7 @@ $kindMeta = [
       <div class="ce-patient-identity">
         <?php
           $epTenantId = (int) (session()->get('user')['tenant_id'] ?? 0);
-          $epPhotoUrl = $epTenantId > 0 ? (new \App\Services\ProfilePhotoService())->personPhotoUrl($epTenantId, (int) ($person['id'] ?? $personId ?? 0)) : null;
+          $epPhotoUrl = synapse_person_photo_url($epTenantId, (int) ($person['id'] ?? $personId ?? 0));
           $epInitials = $initials !== '' ? $initials : 'EP';
         ?>
         <div class="ce-avatar" aria-hidden="true"><?= \App\Services\ProfileAvatar::contentHtml($epPhotoUrl, $epInitials, is_array($person ?? null) ? $person : ['name' => $clientName]) ?></div>
@@ -202,7 +202,7 @@ $kindMeta = [
               <div class="ge-timeline-item">
                 <div class="ge-timeline-main">
                   <span class="ge-timeline-icon" aria-hidden="true">
-                    <i class="bi <?= esc($meta['icon']) ?>"></i>
+                    <i class="bi <?= esc($meta['icon']) ?>" aria-hidden="true"></i>
                   </span>
                   <div class="ge-timeline-content">
                     <div class="d-flex flex-wrap align-items-center gap-2">

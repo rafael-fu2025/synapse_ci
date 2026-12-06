@@ -137,8 +137,11 @@ final class LocalTestAccounts
             if ($transaction) {
                 try {
                     $this->db->transRollback();
-                } catch (Throwable) {
-                    // Never expose driver errors, SQL, connection details or credentials.
+                } catch (Throwable $rollbackError) {
+                    // Never expose driver errors, SQL, connection details or credentials. SafeExceptionLogger
+                    // records only class/file/line, so it satisfies that constraint while keeping a failed
+                    // rollback visible — the connection may be left mid-transaction (CWE-390).
+                    \App\Services\Logging\SafeExceptionLogger::log($rollbackError, 'local_test_accounts.rollback');
                 }
             }
             if ($error instanceof DomainException) {
@@ -149,8 +152,9 @@ final class LocalTestAccounts
             if ($ownsConnection && $this->db !== null) {
                 try {
                     $this->db->close();
-                } catch (Throwable) {
+                } catch (Throwable $closeError) {
                     // Cleanup must not expose driver internals or hide the operation's result.
+                    \App\Services\Logging\SafeExceptionLogger::log($closeError, 'local_test_accounts.connection_close', [], 'warning');
                 }
                 $this->db = null;
             }

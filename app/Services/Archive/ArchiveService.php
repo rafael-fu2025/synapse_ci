@@ -196,7 +196,7 @@ final class ArchiveService
         int $actorUserId,
         string $reason = 'Archived via module workflow'
     ): void {
-        if (!$this->db->tableExists('archive_records')) {
+        if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'archive_records')) {
             return;
         }
         $this->holds->assertNotHeld($tenantId, $entityType, $entityId);
@@ -223,7 +223,7 @@ final class ArchiveService
         int $actorUserId,
         string $reason = 'Restored via module workflow'
     ): void {
-        if (!$this->db->tableExists('archive_records')) {
+        if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'archive_records')) {
             return;
         }
         [$module, $unit] = ArchiveEntityRegistry::resolveModuleAndUnit($entityType, $row);
@@ -270,7 +270,7 @@ final class ArchiveService
         $nowUtc = gmdate('Y-m-d H:i:s');
         $thirtyDaysAgo = gmdate('Y-m-d H:i:s', strtotime('-30 days'));
 
-        if (!$this->db->tableExists('archive_records')) {
+        if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'archive_records')) {
             return [
                 'actor'         => $actor,
                 'scope'         => $scope,
@@ -307,7 +307,7 @@ final class ArchiveService
         }
 
         $activeHoldsCount = 0;
-        if ($this->db->tableExists('archive_legal_holds')) {
+        if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'archive_legal_holds')) {
             $holdsBuilder = $this->db->table('archive_legal_holds')
                 ->where('tenant_id', $tenantId)
                 ->where('is_active', 1);
@@ -347,7 +347,7 @@ final class ArchiveService
             $base->where('r.state', 'archived')
                 ->where('r.retention_due_at IS NOT NULL', null, false)
                 ->where('r.retention_due_at <=', $nowUtc);
-        } elseif ($retentionFilter === 'held' && $this->db->tableExists('archive_legal_holds')) {
+        } elseif ($retentionFilter === 'held' && \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'archive_legal_holds')) {
             $heldRows = $this->db->table('archive_legal_holds')
                 ->select('entity_type, entity_id')
                 ->where('tenant_id', $tenantId)
@@ -451,7 +451,7 @@ final class ArchiveService
 
         $def = ArchiveEntityRegistry::ENTITIES[$selectedType];
         $table = $def['table'];
-        if (!$this->db->tableExists($table)) {
+        if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, $table)) {
             return ['items' => [], 'entityType' => $selectedType, 'allowedTypes' => $allowedTypes, 'q' => $q];
         }
 
@@ -471,7 +471,7 @@ final class ArchiveService
                 $builder->where('is_active', 1);
                 break;
             case 'survey':
-                if ($this->db->fieldExists('deleted_at', 'surveys')) {
+                if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'deleted_at', 'surveys')) {
                     $builder->where('deleted_at', null);
                 }
                 $builder->whereIn('status', ['draft', 'closed']);
@@ -492,7 +492,7 @@ final class ArchiveService
                 $builder->where('deleted_at', null)->whereIn('status', ['closed', 'transferred']);
                 break;
             case 'guidance_form_instance':
-                if ($this->db->fieldExists('deleted_at', 'guidance_form_instances')) {
+                if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'deleted_at', 'guidance_form_instances')) {
                     $builder->where('deleted_at', null);
                 }
                 $builder->whereIn('status', ['finalized', 'superseded']);
@@ -501,7 +501,7 @@ final class ArchiveService
                 $builder->where('deleted_at', null);
                 break;
             case 'team_task':
-                if ($this->db->fieldExists('deleted_at', 'team_tasks')) {
+                if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'deleted_at', 'team_tasks')) {
                     $builder->where('deleted_at', null);
                 }
                 $builder->where('status', 'done');
@@ -510,7 +510,7 @@ final class ArchiveService
                 }
                 break;
             case 'team_event':
-                if ($this->db->fieldExists('deleted_at', 'team_events')) {
+                if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'deleted_at', 'team_events')) {
                     $builder->where('deleted_at', null);
                 }
                 if (!in_array($actor['role'] ?? '', ['superadmin', 'audit_reader'], true)) {
@@ -520,7 +520,7 @@ final class ArchiveService
                 $builder->groupStart()->where('status', 'cancelled')->orWhere('ends_at <', $nowUtc)->groupEnd();
                 break;
             case 'carousel_slide':
-                if ($this->db->fieldExists('deleted_at', 'carousel_slides')) {
+                if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'deleted_at', 'carousel_slides')) {
                     $builder->where('deleted_at', null);
                 }
                 break;
@@ -613,7 +613,7 @@ final class ArchiveService
                     throw new RuntimeException('Medicine is already archived.', 409);
                 }
                 $update = ['is_active' => 0, 'updated_at' => $nowUtc];
-                if ($this->db->fieldExists('version', $table)) {
+                if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'version', $table)) {
                     $update['version'] = (int) ($row['version'] ?? 1) + 1;
                 }
                 $this->db->table($table)->where('tenant_id', $tenantId)->where('id', $entityId)->update($update);
@@ -691,7 +691,7 @@ final class ArchiveService
                 if (($actor['role'] ?? '') !== 'superadmin' && !in_array('facilities.configure', $perms, true)) {
                     throw new RuntimeException('Facilities configuration access is required to archive a BMG drum.', 403);
                 }
-                if ($this->db->tableExists('bmg_batches')) {
+                if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'bmg_batches')) {
                     $activeBatches = $this->db->table('bmg_batches')
                         ->where('tenant_id', $tenantId)
                         ->where('unit_id', $entityId)
@@ -702,13 +702,13 @@ final class ArchiveService
                     }
                 }
                 $manilaNow = (new DateTimeImmutable('now', new DateTimeZone('Asia/Manila')))->format('Y-m-d H:i:s');
-                if ($this->db->tableExists('bmg_devices')) {
+                if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'bmg_devices')) {
                     $this->db->table('bmg_devices')
                         ->where('tenant_id', $tenantId)
                         ->where('unit_id', $entityId)
                         ->update(['status' => 'revoked', 'unit_id' => null, 'revoked_at' => $manilaNow, 'updated_at' => $manilaNow]);
                 }
-                if ($this->db->tableExists('bmg_rotation_schedules')) {
+                if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'bmg_rotation_schedules')) {
                     $sched = $this->db->table('bmg_rotation_schedules')->where('tenant_id', $tenantId)->where('unit_id', $entityId)->get()->getRowArray();
                     if ($sched !== null) {
                         $this->db->table('bmg_rotation_schedules')
@@ -722,7 +722,7 @@ final class ArchiveService
                             ]);
                     }
                 }
-                if ($this->db->tableExists('bmg_rotation_commands')) {
+                if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'bmg_rotation_commands')) {
                     $this->db->table('bmg_rotation_commands')
                         ->where('tenant_id', $tenantId)
                         ->where('unit_id', $entityId)
@@ -802,7 +802,7 @@ final class ArchiveService
 
             case 'clinic_medicine':
                 $update = ['is_active' => 1, 'updated_at' => $nowUtc];
-                if ($this->db->fieldExists('version', $table)) {
+                if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'version', $table)) {
                     $update['version'] = (int) ($row['version'] ?? 1) + 1;
                 }
                 $this->db->table($table)->where('tenant_id', $tenantId)->where('id', $entityId)->update($update);

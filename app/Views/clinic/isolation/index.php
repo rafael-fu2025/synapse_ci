@@ -222,7 +222,8 @@ if (!empty($canArchive) || ($filters['status'] ?? '') === 'archived') {
                        x-model="searchTerm"
                        @input.debounce.300ms="lookupPatient()"
                        autocomplete="off"
-                       placeholder="Type name or MIS ID (min 2 chars)...">
+                       placeholder="Type name or MIS ID (min 2 chars)..."
+                       aria-label="Search patient by name or MIS ID">
                 <span class="iso-search-spin" x-show="loading" aria-hidden="true">
                   <span class="spinner-border spinner-border-sm"></span>
                 </span>

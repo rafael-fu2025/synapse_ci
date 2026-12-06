@@ -5,9 +5,14 @@ declare(strict_types=1);
 namespace App\Services\Clinic;
 
 use App\Models\ClinicIsolationModel;
+use App\Services\Access\InternRecordGuard;
+use App\Services\Crypto\EncryptionService;
 use App\Services\CurrentTenant;
+use App\Services\Database\SchemaCapabilities;
+use App\Services\Logging\SafeExceptionLogger;
 use App\Services\Scheduling\SchedulingClock;
 use CodeIgniter\Database\BaseConnection;
+use CodeIgniter\Security\Exceptions\SecurityException;
 use Config\Database;
 use DateTimeImmutable;
 use InvalidArgumentException;
@@ -16,6 +21,8 @@ use RuntimeException;
 /** Communicable disease monitoring and isolation calendar (Clinic RBAC only for patient rows; anonymized threshold alerts for leadership). */
 final class IsolationTrackingService
 {
+    public const REDACTED_CONDITION_PLACEHOLDER = 'redacted';
+
     public const CONDITIONS = [
         'chickenpox' => 'Chickenpox (Varicella)',
         'measles'    => 'Measles (Rubeola)',
@@ -47,8 +54,15 @@ final class IsolationTrackingService
         $this->model = new ClinicIsolationModel($this->db);
     }
 
-    /** Monthly/filtered isolation calendar data + condition summary totals + anonymized threshold alerts. */
-    public function listing(array $filters = []): array
+    /**
+     * Monthly/filtered isolation calendar data + condition summary totals + anonymized threshold alerts.
+     *
+     * Pass `$actor` to apply the shared intern self-record rule; `$excludePersonId` remains for
+     * callers that have already resolved an id.
+     *
+     * @param array<string, mixed>|null $actor
+     */
+    public function listing(array $filters = [], ?int $excludePersonId = null, ?array $actor = null): array
     {
         $tenantId = CurrentTenant::id();
         $manila = SchedulingClock::timezone();
@@ -75,39 +89,60 @@ final class IsolationTrackingService
             ->join('users rep', 'rep.id = c.reported_by_user_id AND rep.tenant_id = c.tenant_id', 'left')
             ->join('users clr', 'clr.id = c.cleared_by_user_id AND clr.tenant_id = c.tenant_id', 'left')
             ->where('c.tenant_id', $tenantId);
+        if ($actor !== null) {
+            // Interns must never see their own isolation case in the staff registry.
+            InternRecordGuard::excludeSelf($builder, $actor, 'c.person_id');
+        } elseif ($excludePersonId !== null && $excludePersonId > 0) {
+            // Interns must never see their own isolation case in the staff registry.
+            $builder->where('c.person_id !=', $excludePersonId);
+        }
         if ($status === 'archived') {
             $builder->where('c.deleted_at !=', null);
         } else {
             $builder->where('c.deleted_at', null);
         }
 
+        $encryptedSchema = $this->hasEncryptedColumns();
         if ($condition !== 'all' && isset(self::CONDITIONS[$condition])) {
-            $builder->where('c.condition_code', $condition);
+            if ($encryptedSchema) {
+                $condHmac = self::conditionHmac($tenantId, $condition);
+                $builder->groupStart()
+                    ->where('c.condition_code_hmac', $condHmac)
+                    ->orWhere('c.condition_code', $condition)
+                    ->groupEnd();
+            } else {
+                $builder->where('c.condition_code', $condition);
+            }
         }
         if (in_array($status, ['active_isolation', 'cleared', 'hospitalized'], true)) {
             $builder->where('c.clearance_status', $status);
         }
 
         // Cases overlapping the selected month
-        $monthCases = (clone $builder)
-            ->where('c.isolation_start_date <=', $monthEnd->format('Y-m-d'))
-            ->where('c.isolation_end_date >=', $monthStart->format('Y-m-d'))
-            ->orderBy('c.isolation_start_date', 'ASC')
-            ->orderBy('c.id', 'DESC')
-            ->get()->getResultArray();
+        $monthCases = array_map(
+            static fn (array $row): array => self::decryptRow($row, $tenantId),
+            (clone $builder)
+                ->where('c.isolation_start_date <=', $monthEnd->format('Y-m-d'))
+                ->where('c.isolation_end_date >=', $monthStart->format('Y-m-d'))
+                ->orderBy('c.isolation_start_date', 'ASC')
+                ->orderBy('c.id', 'DESC')
+                ->get()->getResultArray()
+        );
 
+        // Aggregate outbreak counters intentionally reflect campus-wide epidemiological totals
+        // (no PII/person rows), while $monthCases above excludes the intern's own record.
         $allActiveCount = (int) $this->db->table('clinic_isolation_cases')
             ->where('tenant_id', $tenantId)->where('deleted_at', null)
             ->where('clearance_status', 'active_isolation')
             ->countAllResults();
 
         $conditionCounts = array_fill_keys(array_keys(self::CONDITIONS), ['active' => 0, 'total' => 0]);
-        foreach ($this->db->table('clinic_isolation_cases')
-            ->select('condition_code, clearance_status, COUNT(*) AS cnt')
+        $aggBuilder = $this->db->table('clinic_isolation_cases')
+            ->select($encryptedSchema ? 'condition_code, condition_code_hmac, clearance_status, COUNT(*) AS cnt' : 'condition_code, clearance_status, COUNT(*) AS cnt')
             ->where('tenant_id', $tenantId)->where('deleted_at', null)
-            ->groupBy(['condition_code', 'clearance_status'])
-            ->get()->getResultArray() as $row) {
-            $code = (string) $row['condition_code'];
+            ->groupBy($encryptedSchema ? ['condition_code', 'condition_code_hmac', 'clearance_status'] : ['condition_code', 'clearance_status']);
+        foreach ($aggBuilder->get()->getResultArray() as $row) {
+            $code = self::resolveConditionCode($row, $tenantId);
             if (!isset($conditionCounts[$code])) {
                 continue;
             }
@@ -193,18 +228,46 @@ final class IsolationTrackingService
             $status = 'active_isolation';
         }
 
+        $trimmedOther = $conditionOther !== '' ? mb_substr($conditionOther, 0, 100) : null;
+        $trimmedNotes = $notes !== '' ? $notes : null;
+
         $row = [
             'tenant_id'            => $tenantId,
             'person_id'            => $personId,
             'encounter_id'         => $encounterId,
             'condition_code'       => $condition,
-            'condition_other'      => $conditionOther !== '' ? mb_substr($conditionOther, 0, 100) : null,
+            'condition_other'      => $trimmedOther,
             'isolation_start_date' => $startDate->format('Y-m-d'),
             'isolation_days'       => $days,
             'clearance_status'     => $status,
-            'notes'                => $notes !== '' ? $notes : null,
+            'notes'                => $trimmedNotes,
             'reported_by_user_id'  => $actorId,
         ];
+
+        if ($this->hasEncryptedColumns()) {
+            $crypto = new EncryptionService();
+            $row['condition_code'] = self::REDACTED_CONDITION_PLACEHOLDER;
+            $row['condition_code_cipher'] = $crypto->encryptEnvelope(
+                $condition,
+                EncryptionService::contextAad($tenantId, 'clinic_isolation_cases', 'condition_code', (int) $personId)
+            );
+            $row['condition_code_hmac'] = self::conditionHmac($tenantId, $condition);
+            $row['condition_other'] = null;
+            $row['condition_other_cipher'] = $trimmedOther !== null
+                ? $crypto->encryptEnvelope(
+                    $trimmedOther,
+                    EncryptionService::contextAad($tenantId, 'clinic_isolation_cases', 'condition_other', (int) $personId)
+                )
+                : null;
+            $row['notes'] = null;
+            $row['notes_cipher'] = $trimmedNotes !== null
+                ? $crypto->encryptEnvelope(
+                    $trimmedNotes,
+                    EncryptionService::contextAad($tenantId, 'clinic_isolation_cases', 'notes', (int) $personId)
+                )
+                : null;
+        }
+
         if ($this->db->DBDriver !== 'MySQLi') {
             $row['isolation_end_date'] = $endDate->format('Y-m-d');
         }
@@ -212,7 +275,9 @@ final class IsolationTrackingService
         if ($id === false) {
             throw new RuntimeException('Could not log communicable isolation case.');
         }
-        return $this->model->scoped()->find((int) $id);
+        $stored = $this->model->scoped()->find((int) $id);
+
+        return is_array($stored) ? self::decryptRow($stored, $tenantId) : [];
     }
 
     public function clearCase(int $caseId, int $actorId, string $status = 'cleared', ?string $notes = null): array
@@ -220,21 +285,35 @@ final class IsolationTrackingService
         if (!in_array($status, ['cleared', 'hospitalized'], true)) {
             throw new InvalidArgumentException('Invalid clearance status.', 422);
         }
+        $tenantId = CurrentTenant::id();
         $existing = $this->model->scoped()->find($caseId);
         if ($existing === null) {
             throw new InvalidArgumentException('Isolation case not found.', 404);
         }
+        $existingDecrypted = self::decryptRow($existing, $tenantId);
         $update = [
             'clearance_status'   => $status,
             'cleared_at'         => gmdate('Y-m-d H:i:s'),
             'cleared_by_user_id' => $actorId,
         ];
         if ($notes !== null && trim($notes) !== '') {
-            $existingNotes = trim((string) ($existing['notes'] ?? ''));
-            $update['notes'] = trim(($existingNotes !== '' ? $existingNotes . "\n" : '') . 'Clearance note: ' . trim($notes));
+            $existingNotes = trim((string) ($existingDecrypted['notes'] ?? ''));
+            $combinedNotes = trim(($existingNotes !== '' ? $existingNotes . "\n" : '') . 'Clearance note: ' . trim($notes));
+            if ($this->hasEncryptedColumns()) {
+                $crypto = new EncryptionService();
+                $update['notes'] = null;
+                $update['notes_cipher'] = $crypto->encryptEnvelope(
+                    $combinedNotes,
+                    EncryptionService::contextAad($tenantId, 'clinic_isolation_cases', 'notes', (int) ($existing['person_id'] ?? 0))
+                );
+            } else {
+                $update['notes'] = $combinedNotes;
+            }
         }
         $this->model->scoped()->update($caseId, $update);
-        return $this->model->scoped()->find($caseId);
+        $updated = $this->model->scoped()->find($caseId);
+
+        return is_array($updated) ? self::decryptRow($updated, $tenantId) : [];
     }
 
     /**
@@ -248,30 +327,46 @@ final class IsolationTrackingService
         $tenantId = CurrentTenant::id();
         $today = SchedulingClock::now();
         $since = $today->modify('-' . ($windowDays - 1) . ' days')->format('Y-m-d');
+        $encryptedSchema = $this->hasEncryptedColumns();
 
         $rows = $this->db->table('clinic_isolation_cases c')
-            ->select('c.condition_code, COUNT(*) AS case_count')
+            ->select($encryptedSchema ? 'c.condition_code, c.condition_code_hmac, COUNT(*) AS case_count' : 'c.condition_code, COUNT(*) AS case_count')
             ->where('c.tenant_id', $tenantId)
             ->where('c.deleted_at', null)
             ->where('c.isolation_start_date >=', $since)
-            ->groupBy('c.condition_code')
-            ->having('COUNT(*) >=', $threshold)
-            ->orderBy('case_count', 'DESC')
+            ->groupBy($encryptedSchema ? ['c.condition_code', 'c.condition_code_hmac'] : 'c.condition_code')
             ->get()->getResultArray();
 
-        $alerts = [];
+        $totalsByCode = [];
         foreach ($rows as $row) {
-            $code = (string) $row['condition_code'];
-            $count = (int) $row['case_count'];
-            $cohorts = $this->db->table('clinic_isolation_cases c')
+            $code = self::resolveConditionCode($row, $tenantId);
+            $totalsByCode[$code] = ($totalsByCode[$code] ?? 0) + (int) $row['case_count'];
+        }
+        arsort($totalsByCode);
+
+        $alerts = [];
+        foreach ($totalsByCode as $code => $count) {
+            if ($count < $threshold) {
+                continue;
+            }
+            $cohortBuilder = $this->db->table('clinic_isolation_cases c')
                 ->select("COALESCE(sp.department, sp.program, ep.department, 'General Campus') AS unit_group, COUNT(*) AS unit_count", false)
                 ->join('people p', 'p.id = c.person_id AND p.tenant_id = c.tenant_id AND p.deleted_at IS NULL')
                 ->join('student_profiles sp', 'sp.person_id = p.id AND sp.tenant_id = p.tenant_id', 'left')
                 ->join('employee_profiles ep', 'ep.person_id = p.id AND ep.tenant_id = p.tenant_id', 'left')
                 ->where('c.tenant_id', $tenantId)
                 ->where('c.deleted_at', null)
-                ->where('c.condition_code', $code)
-                ->where('c.isolation_start_date >=', $since)
+                ->where('c.isolation_start_date >=', $since);
+            if ($encryptedSchema) {
+                $condHmac = self::conditionHmac($tenantId, $code);
+                $cohortBuilder->groupStart()
+                    ->where('c.condition_code_hmac', $condHmac)
+                    ->orWhere('c.condition_code', $code)
+                    ->groupEnd();
+            } else {
+                $cohortBuilder->where('c.condition_code', $code);
+            }
+            $cohorts = $cohortBuilder
                 ->groupBy('unit_group')
                 ->orderBy('unit_count', 'DESC')
                 ->limit(3)
@@ -293,6 +388,117 @@ final class IsolationTrackingService
         }
 
         return $alerts;
+    }
+
+    /**
+     * Computes a tenant-scoped, HKDF-keyed blind index for communicable-disease SQL aggregation/filtering
+     * without storing plaintext diagnosis codes at rest.
+     */
+    public static function conditionHmac(int $tenantId, string $conditionCode): string
+    {
+        $master = null;
+        foreach (['COUNSELLING_KEY', 'encryption.key'] as $var) {
+            $raw = env($var);
+            if (is_string($raw) && trim($raw) !== '') {
+                $master = $raw;
+                break;
+            }
+        }
+        if ($master === null) {
+            throw new SecurityException('Encryption key is not configured for isolation diagnosis protection.');
+        }
+
+        $key = hash_hkdf('sha256', $master, 32, 'humus:clinic:isolation-condition:v1');
+
+        return hash_hmac('sha256', $tenantId . ':' . $conditionCode, $key);
+    }
+
+    /**
+     * Resolves the canonical condition code from either a tenant-keyed HMAC blind index or a legacy
+     * plaintext row.
+     *
+     * @param array<string, mixed> $row
+     */
+    public static function resolveConditionCode(array $row, int $tenantId): string
+    {
+        $hmac = trim((string) ($row['condition_code_hmac'] ?? ''));
+        if ($hmac !== '') {
+            foreach (array_keys(self::CONDITIONS) as $candidate) {
+                if (hash_equals(self::conditionHmac($tenantId, $candidate), $hmac)) {
+                    return $candidate;
+                }
+            }
+        }
+
+        $plain = trim((string) ($row['condition_code'] ?? ''));
+        if ($plain !== '' && $plain !== self::REDACTED_CONDITION_PLACEHOLDER) {
+            return $plain;
+        }
+
+        return 'other';
+    }
+
+    /**
+     * Decrypts AAD-bound diagnosis fields (`condition_code`, `condition_other`, `notes`) onto a row
+     * while stripping raw ciphertext columns from caller-facing arrays.
+     *
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>
+     */
+    public static function decryptRow(array $row, int $tenantId): array
+    {
+        $hasCipher = ! empty($row['condition_code_cipher'])
+            || ! empty($row['condition_other_cipher'])
+            || ! empty($row['notes_cipher']);
+        if (! $hasCipher) {
+            if (! empty($row['condition_code_hmac'])) {
+                $row['condition_code'] = self::resolveConditionCode($row, $tenantId);
+            }
+
+            return $row;
+        }
+
+        $personId = isset($row['person_id']) ? (int) $row['person_id'] : null;
+        try {
+            $crypto = new EncryptionService();
+            if (! empty($row['condition_code_cipher'])) {
+                $row['condition_code'] = $crypto->decryptEnvelope(
+                    (string) $row['condition_code_cipher'],
+                    EncryptionService::contextAad($tenantId, 'clinic_isolation_cases', 'condition_code', $personId)
+                );
+            }
+            if (! empty($row['condition_other_cipher'])) {
+                $row['condition_other'] = $crypto->decryptEnvelope(
+                    (string) $row['condition_other_cipher'],
+                    EncryptionService::contextAad($tenantId, 'clinic_isolation_cases', 'condition_other', $personId)
+                );
+            }
+            if (! empty($row['notes_cipher'])) {
+                $row['notes'] = $crypto->decryptEnvelope(
+                    (string) $row['notes_cipher'],
+                    EncryptionService::contextAad($tenantId, 'clinic_isolation_cases', 'notes', $personId)
+                );
+            }
+        } catch (\Throwable $e) {
+            SafeExceptionLogger::log($e, 'clinic.isolation.decrypt', [
+                'case_id' => isset($row['id']) ? (int) $row['id'] : null,
+            ], 'error');
+            $row['condition_code'] = self::resolveConditionCode($row, $tenantId);
+        }
+
+        unset($row['condition_code_cipher'], $row['condition_other_cipher'], $row['notes_cipher']);
+
+        return $row;
+    }
+
+    private function hasEncryptedColumns(): bool
+    {
+        return SchemaCapabilities::hasColumns($this->db, 'clinic_isolation_cases', [
+            'condition_code_cipher',
+            'condition_code_hmac',
+            'condition_other_cipher',
+            'notes_cipher',
+        ]);
     }
 }
 

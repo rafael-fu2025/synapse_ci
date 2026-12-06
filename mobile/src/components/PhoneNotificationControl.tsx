@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AppState, StyleSheet, Text, View } from 'react-native';
 import { Action } from './Action';
 import { useApiClient } from '../api/runtime';
@@ -23,7 +23,9 @@ export function PhoneNotificationControl() {
   const working = useRef(false);
   const mounted = useRef(true);
   const current = useRef({ status, user, client });
-  current.current = { status, user, client };
+  useLayoutEffect(() => {
+    current.current = { status, user, client };
+  });
 
   useEffect(() => {
     mounted.current = true;

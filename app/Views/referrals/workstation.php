@@ -8,7 +8,7 @@
   <div class="rw-chooser-grid">
     <div class="rw-chooser-card">
       <div class="rw-chooser-card-top">
-        <span class="rw-chooser-icon" aria-hidden="true"><i class="bi bi-heart-pulse"></i></span>
+        <span class="rw-chooser-icon" aria-hidden="true"><i class="bi bi-heart-pulse" aria-hidden="true"></i></span>
         <div class="rw-chooser-body">
           <strong>University Clinic</strong>
           <small>Send referrals to Guidance and manage incoming clinical handoffs.</small>
@@ -18,7 +18,7 @@
     </div>
     <div class="rw-chooser-card">
       <div class="rw-chooser-card-top">
-        <span class="rw-chooser-icon" aria-hidden="true"><i class="bi bi-chat-heart"></i></span>
+        <span class="rw-chooser-icon" aria-hidden="true"><i class="bi bi-chat-heart" aria-hidden="true"></i></span>
         <div class="rw-chooser-body">
           <strong>Guidance &amp; Counseling</strong>
           <small>Send referrals to Clinic and manage incoming counseling handoffs.</small>

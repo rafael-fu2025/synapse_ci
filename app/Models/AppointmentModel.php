@@ -30,6 +30,7 @@ final class AppointmentModel extends TenantModel
         'confirmed_at',
         'assigned_by_user_id',
         'assigned_at',
+        'evaluation_completed',
         'version',
     ];
 
@@ -120,9 +121,39 @@ final class AppointmentModel extends TenantModel
     }
 
     /** Check an assignment's person across all units, including unmigrated legacy bookings. */
+    /**
+     * Load all blocking appointment intervals overlapping [$rangeStart, $rangeEnd) for the person
+     * behind $assignmentId so slot availability checks execute in one query instead of N+1.
+     *
+     * @return list<array{starts_at: string, ends_at: string}>
+     */
+    public function blockingIntervalsForRange(int $assignmentId, string $rangeStart, string $rangeEnd): array
+    {
+        $rows = $this->conflictScopeBuilder($assignmentId, $rangeStart, $rangeEnd)
+            ->select('appointments.starts_at, appointments.ends_at')
+            ->get()
+            ->getResultArray();
+
+        return array_values(array_map(static fn (array $row): array => [
+            'starts_at' => (string) $row['starts_at'],
+            'ends_at'   => (string) $row['ends_at'],
+        ], $rows));
+    }
+
     public function hasConflict(int $assignmentId, string $startsAt, string $endsAt, ?int $ignoreAppointmentId = null): bool
     {
-        $builder = $this->scoped()
+        $builder = $this->conflictScopeBuilder($assignmentId, $startsAt, $endsAt);
+
+        if ($ignoreAppointmentId !== null) {
+            $builder->where('appointments.id !=', $ignoreAppointmentId);
+        }
+
+        return $builder->countAllResults() > 0;
+    }
+
+    private function conflictScopeBuilder(int $assignmentId, string $startsAt, string $endsAt): self
+    {
+        return $this->scoped()
             ->join('department_staff target_staff', 'target_staff.tenant_id = appointments.tenant_id AND target_staff.id = ' . $assignmentId)
             ->join('department_staff booked_staff', 'booked_staff.id = appointments.staff_assignment_id AND booked_staff.tenant_id = appointments.tenant_id', 'left')
             ->join('users legacy_provider', 'legacy_provider.id = appointments.provider_user_id AND legacy_provider.tenant_id = appointments.tenant_id', 'left')
@@ -136,11 +167,5 @@ final class AppointmentModel extends TenantModel
             ->whereIn('appointments.status', ['scheduled', 'confirmed', 'checked_in'])
             ->where('appointments.starts_at <', $endsAt)
             ->where('appointments.ends_at >', $startsAt);
-
-        if ($ignoreAppointmentId !== null) {
-            $builder->where('appointments.id !=', $ignoreAppointmentId);
-        }
-
-        return $builder->countAllResults() > 0;
     }
 }

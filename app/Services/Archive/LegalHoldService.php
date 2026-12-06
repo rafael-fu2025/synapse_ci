@@ -40,7 +40,7 @@ final class LegalHoldService
             return false;
         }
 
-        if ($this->db->tableExists('archive_legal_holds')) {
+        if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'archive_legal_holds')) {
             $count = $this->db->table('archive_legal_holds')
                 ->where('tenant_id', $tenantId)
                 ->where('entity_type', $entityType)
@@ -53,7 +53,7 @@ final class LegalHoldService
         }
 
         $legacyTypes = $this->legacyHoldTypes($entityType);
-        if ($legacyTypes !== [] && $this->db->tableExists('guidance_legal_holds')) {
+        if ($legacyTypes !== [] && \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_legal_holds')) {
             $count = $this->db->table('guidance_legal_holds')
                 ->where('tenant_id', $tenantId)
                 ->whereIn('entity_type', $legacyTypes)
@@ -87,7 +87,7 @@ final class LegalHoldService
      */
     public function activeHoldKeys(int $tenantId, array $pairs): array
     {
-        if ($pairs === [] || !$this->db->tableExists('archive_legal_holds')) {
+        if ($pairs === [] || !\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'archive_legal_holds')) {
             return [];
         }
 
@@ -112,7 +112,7 @@ final class LegalHoldService
             $map[$row['entity_type'] . ':' . (int) $row['entity_id']] = $row;
         }
 
-        if ($this->db->tableExists('guidance_legal_holds')) {
+        if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_legal_holds')) {
             $legacyRows = $this->db->table('guidance_legal_holds')
                 ->where('tenant_id', $tenantId)
                 ->where('is_active', 1)
@@ -221,7 +221,7 @@ final class LegalHoldService
             }
 
             $unit = null;
-            if ($this->db->tableExists(ArchiveEntityRegistry::ENTITIES[$hold['entity_type']]['table'] ?? '')) {
+            if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, ArchiveEntityRegistry::ENTITIES[$hold['entity_type']]['table'] ?? '')) {
                 $target = $this->db->table(ArchiveEntityRegistry::ENTITIES[$hold['entity_type']]['table'])
                     ->where('tenant_id', $tenantId)
                     ->where('id', (int) $hold['entity_id'])
@@ -275,7 +275,7 @@ final class LegalHoldService
     public function listHolds(array $actor, array $filters = []): array
     {
         $page = TablePage::forList($filters, 'holds_page', 'per_page', 25);
-        if (!$this->db->tableExists('archive_legal_holds')) {
+        if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'archive_legal_holds')) {
             return ['items' => [], 'pagination' => $page->metadata(0, 0), 'filters' => []];
         }
 

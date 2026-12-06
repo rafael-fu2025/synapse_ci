@@ -74,7 +74,12 @@ final class TeamWorkspaceInvalidation
                         || !in_array($actor['role'] ?? null, TeamAccess::rolesFor($unit), true)) {
                         continue;
                     }
-                } catch (Throwable) {
+                } catch (Throwable $error) {
+                    \App\Services\Logging\SafeExceptionLogger::log($error, 'team.workspace.invalidation.identity', [
+                        'tenant_id' => $tenant,
+                        'unit'      => $unit,
+                        'user_id'   => $id,
+                    ], 'warning');
                     continue;
                 }
                 if (($this->clock)() + self::PUBLISH_TIMEOUT > $deadline) {
@@ -85,8 +90,12 @@ final class TeamWorkspaceInvalidation
                     break;
                 }
             }
-        } catch (Throwable) {
+        } catch (Throwable $error) {
             // Periodic HTTP reconciliation covers missed hints.
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'team.workspace.invalidation.fanout', [
+                'tenant_id' => $tenant,
+                'unit'      => $unit,
+            ], 'warning');
         }
     }
 }

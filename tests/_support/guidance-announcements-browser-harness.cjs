@@ -15,7 +15,7 @@ const renderer = path.join(__dirname, 'render-guidance-announcements-fixture.php
 const MIME = { '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.svg': 'image/svg+xml', '.png': 'image/png' };
 
 function localPlaywright() {
-  const candidates = [path.join(root, 'tests/browser/node_modules/playwright'), path.join(root, 'writable/widget-test-tools/node_modules/playwright')];
+  const candidates = [path.join(root, 'tests/browser/node_modules/playwright'), require('../browser/resolve-playwright.cjs').resolvePlaywrightPath()];
   const module = candidates.find(candidate => fs.existsSync(path.join(candidate, 'package.json')));
   assert.ok(module, 'Existing local Playwright is required; this fixture never installs packages');
   return require(module);

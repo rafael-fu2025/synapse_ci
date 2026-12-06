@@ -32,7 +32,7 @@ $assignedCount = (int) ($assignedCount ?? count(array_filter($pendingForms, stat
 <section class="guidance-ui guidance-cosign-queue ce-workspace" data-guidance-registry="cosign" aria-label="Supervisor co-sign workspace">
   <div class="ce-card gcq-summary">
     <div class="gcq-access">
-      <div class="gcq-access-icon" aria-hidden="true"><i class="bi bi-person-check"></i></div>
+      <div class="gcq-access-icon" aria-hidden="true"><i class="bi bi-person-check" aria-hidden="true"></i></div>
       <div class="gcq-access-body">
         <h2 class="gcq-access-title">Review access</h2>
         <div class="gcq-access-tags">
@@ -99,7 +99,7 @@ $assignedCount = (int) ($assignedCount ?? count(array_filter($pendingForms, stat
 
     <?php if ($pendingForms === []): ?>
       <div class="gcq-empty">
-        <div class="gcq-empty-icon" aria-hidden="true"><i class="bi bi-check2-circle"></i></div>
+        <div class="gcq-empty-icon" aria-hidden="true"><i class="bi bi-check2-circle" aria-hidden="true"></i></div>
         <h3>No forms awaiting co-signature</h3>
         <p>No clinical forms are currently waiting for co-signature<?= $hasOversight ? ' in your visible queue.' : ' from you.' ?></p>
       </div>

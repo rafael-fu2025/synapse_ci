@@ -61,8 +61,13 @@ final class TeamChatInvalidation
                     if ($actor === null || ($actor['logged_in'] ?? false) !== true
                         || ($actor['id'] ?? null) !== $id || ($actor['tenant_id'] ?? null) !== $tenant
                         || !PortalContext::isRolePermitted((string) ($actor['role'] ?? ''), $portal)) continue;
-                } catch (Throwable) {
+                } catch (Throwable $error) {
                     // An unavailable identity is not a transport failure.
+                    \App\Services\Logging\SafeExceptionLogger::log($error, 'team.chat.invalidation.identity', [
+                        'tenant_id' => $tenant,
+                        'unit'      => $unit,
+                        'user_id'   => $id,
+                    ], 'warning');
                     continue;
                 }
                 // Reserve a full transport timeout; the budget is cooperative around DB calls.
@@ -70,8 +75,12 @@ final class TeamChatInvalidation
                 $attempts++;
                 if (($this->send)(Channel::user($tenant, $id), 'team.chat.changed', ['unit' => $unit]) === false) break;
             }
-        } catch (Throwable) {
+        } catch (Throwable $error) {
             // Periodic HTTP reconciliation covers missed hints.
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'team.chat.invalidation.fanout', [
+                'tenant_id' => $tenant,
+                'unit'      => $unit,
+            ], 'warning');
         }
     }
 }

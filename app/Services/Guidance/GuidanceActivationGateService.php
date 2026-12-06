@@ -256,7 +256,7 @@ final class GuidanceActivationGateService
             'approved_at'            => $approvedAt,
         ]);
 
-        if ($this->db->tableExists('guidance_activation_gate_signoffs')) {
+        if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_activation_gate_signoffs')) {
             $this->db->table('guidance_activation_gate_signoffs')
                 ->where('tenant_id', $tid)
                 ->where('gate_id', (int) $row['id'])
@@ -422,7 +422,7 @@ final class GuidanceActivationGateService
      */
     private function loadGateSignoffs(int $tenantId, int $gateId, string $fallbackJson): array
     {
-        if ($gateId > 0 && $this->db->tableExists('guidance_activation_gate_signoffs')) {
+        if ($gateId > 0 && \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_activation_gate_signoffs')) {
             $rows = $this->db->table('guidance_activation_gate_signoffs')
                 ->where('tenant_id', $tenantId)
                 ->where('gate_id', $gateId)
@@ -505,8 +505,10 @@ final class GuidanceActivationGateService
             if (is_array($current) && !empty($current['id'])) {
                 return (int) $current['id'];
             }
-        } catch (Throwable) {
-            // Fall through
+        } catch (Throwable $error) {
+            // Fall through. No ambient session is the normal case on API requests, so this stays at
+            // debug while keeping a throwing identity lookup diagnosable (CWE-390).
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'guidance.activation_gate.actor_session', [], 'debug');
         }
 
         return null;

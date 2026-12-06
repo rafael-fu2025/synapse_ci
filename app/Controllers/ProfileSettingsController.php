@@ -256,8 +256,15 @@ final class ProfileSettingsController extends BaseController
             return AuthenticatedUser::denied($this->request, $status !== 401, $error->getMessage(), '/portal');
         }
         if ($this->request->isAJAX()) {
-            return $this->response->setStatusCode($status)->setJSON(['success' => false, 'message' => $error->getMessage(),
-                'csrf' => ['name' => csrf_token(), 'hash' => csrf_hash()]]);
+            return \App\Services\Http\ProblemDetailsResponder::respond(
+                $this->response,
+                $status,
+                \App\Services\Http\ProblemDetailsResponder::codeFor($status),
+                \App\Services\Http\ProblemDetailsResponder::titleFor($status),
+                $error->getMessage(),
+                null,
+                ['csrf' => ['name' => csrf_token(), 'hash' => csrf_hash()]]
+            );
         }
         return redirect()->to(site_url('portal/settings'))->with('error', $error->getMessage());
     }

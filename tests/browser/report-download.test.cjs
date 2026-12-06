@@ -13,7 +13,7 @@ const { setTimeout: delay } = require('node:timers/promises');
 
 const root = path.resolve(__dirname, '../..');
 let playwright;
-try { playwright = require(path.join(root, 'writable/widget-test-tools/node_modules/playwright')); }
+try { playwright = require('./resolve-playwright.cjs').loadPlaywright(); }
 catch (error) {
   if (error.code !== 'MODULE_NOT_FOUND') throw error;
   playwright = require('playwright');

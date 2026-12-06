@@ -95,7 +95,7 @@ $stockMetrics = [
         <div class="inv-kpi-card" data-tone="<?= esc($meta['tone']) ?>" data-active="<?= ($field === 'usable_stock' || $qty > 0) ? 'true' : 'false' ?>">
           <div class="inv-kpi-head">
             <h3 class="inv-kpi-label"><?= esc($meta['label']) ?></h3>
-            <span class="inv-kpi-icon" aria-hidden="true"><i class="bi <?= esc($meta['icon']) ?>"></i></span>
+            <span class="inv-kpi-icon" aria-hidden="true"><i class="bi <?= esc($meta['icon']) ?>" aria-hidden="true"></i></span>
           </div>
           <div class="inv-kpi-metric-row">
             <div class="inv-kpi-value"><?= number_format($qty) ?></div>

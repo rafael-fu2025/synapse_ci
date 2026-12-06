@@ -66,7 +66,7 @@ $csrfToken   = csrf_hash();
           <input type="file" name="light_file" id="light_file" accept="image/jpeg,image/png,image/webp,image/gif" class="d-none"<?= $lockedImage ? ' disabled' : '' ?>>
           <div class="dz-body">
             <div class="dz-icon-chip" aria-hidden="true">
-              <i class="bi bi-sun"></i>
+              <i class="bi bi-sun" aria-hidden="true"></i>
             </div>
             <div class="dz-headline">Drag &amp; drop or <span class="upload-browse-link">browse</span></div>
             <div class="dz-subhint">PNG, JPG, WEBP, GIF</div>
@@ -90,7 +90,7 @@ $csrfToken   = csrf_hash();
           <input type="file" name="dark_file" id="dark_file" accept="image/jpeg,image/png,image/webp,image/gif" class="d-none"<?= $lockedImage ? ' disabled' : '' ?>>
           <div class="dz-body">
             <div class="dz-icon-chip" aria-hidden="true">
-              <i class="bi bi-moon-stars"></i>
+              <i class="bi bi-moon-stars" aria-hidden="true"></i>
             </div>
             <div class="dz-headline">Drag &amp; drop or <span class="upload-browse-link">browse</span></div>
             <div class="dz-subhint">PNG, JPG, WEBP, GIF</div>

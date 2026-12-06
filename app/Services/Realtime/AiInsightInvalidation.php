@@ -25,8 +25,12 @@ final class AiInsightInvalidation
     {
         try {
             ($this->send)(AiInsightTopics::department($tenantId, $unit), 'ai.insights.changed', ['unit' => $unit]);
-        } catch (Throwable) {
+        } catch (Throwable $error) {
             // Polling reconciles missed hints; transport failure must not undo committed work.
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'ai.insight.invalidation', [
+                'tenant_id' => $tenantId,
+                'unit'      => $unit,
+            ], 'warning');
         }
     }
 }

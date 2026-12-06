@@ -1,0 +1,109 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      CI_ENVIRONMENT: ${CI_ENVIRONMENT:-production}
+      database.default.hostname: db
+      database.default.port: 3306
+      database.default.database: ${MYSQL_DATABASE:-humus_db}
+      database.default.username: ${MYSQL_USER:-synapse}
+      database.default.password: ${MYSQL_PASSWORD:-change-me-in-env}
+      cache.handler: redis
+      cache.redis.host: redis
+      cache.redis.port: 6379
+      session.driver: CodeIgniter\Session\Handlers\RedisHandler
+      session.savePath: tcp://redis:6379
+      queue.defaultHandler: database
+    volumes:
+      - synapse_writable:/var/www/html/writable
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "php -r 'exit(0);'"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  web:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports:
+      - "${APP_HTTP_PORT:-8080}:80"
+    volumes:
+      - ./public:/var/www/html/public:ro
+      - ./docker/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - app
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      CI_ENVIRONMENT: ${CI_ENVIRONMENT:-production}
+      database.default.hostname: db
+      database.default.port: 3306
+      database.default.database: ${MYSQL_DATABASE:-humus_db}
+      database.default.username: ${MYSQL_USER:-synapse}
+      database.default.password: ${MYSQL_PASSWORD:-change-me-in-env}
+      cache.handler: redis
+      cache.redis.host: redis
+      cache.redis.port: 6379
+      queue.defaultHandler: database
+    command: ["php", "spark", "queue:work", "notifications,emails,default", "--stop-when-empty=0"]
+    volumes:
+      - synapse_writable:/var/www/html/writable
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  db:
+    image: mariadb:10.11
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: ${MYSQL_DATABASE:-humus_db}
+      MARIADB_USER: ${MYSQL_USER:-synapse}
+      MARIADB_PASSWORD: ${MYSQL_PASSWORD:-change-me-in-env}
+      MARIADB_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-change-root-in-env}
+      TZ: Asia/Manila
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --transaction-isolation=READ-COMMITTED
+    volumes:
+      - synapse_db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    volumes:
+      - synapse_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  synapse_db_data:
+  synapse_redis_data:
+  synapse_writable:

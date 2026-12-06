@@ -55,15 +55,25 @@ final class Publisher
             }
 
             return true;
-        } catch (Throwable) {
+        } catch (Throwable $error) {
             try {
+                \App\Services\Logging\SafeExceptionLogger::log($error, 'realtime.publisher.publish', [], 'warning');
                 if ($this->logger !== null) {
                     ($this->logger)('Realtime publish failed.');
                 } elseif (function_exists('log_message')) {
                     log_message('error', 'Realtime publish failed.');
                 }
-            } catch (Throwable) {
-                // Logging availability must not affect business operations either.
+            } catch (Throwable $loggingError) {
+                // Logging availability must not affect business operations either. SafeExceptionLogger
+                // routes through log_message(), so it cannot be used in this inner guard: it exists
+                // precisely because logging already failed. error_log() cannot throw, so the
+                // false return that callers rely on is preserved (CWE-390).
+                @error_log(sprintf(
+                    'Realtime publish failed and logging also failed: %s at %s:%d',
+                    $loggingError::class,
+                    $loggingError->getFile(),
+                    $loggingError->getLine()
+                ));
             }
 
             return false;

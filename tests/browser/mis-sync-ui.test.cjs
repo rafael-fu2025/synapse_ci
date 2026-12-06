@@ -10,7 +10,7 @@ const http = require('node:http');
 const { once } = require('node:events');
 const { spawnSync } = require('node:child_process');
 const root = path.resolve(__dirname, '../..');
-const { chromium, expect } = require(path.join(root, 'writable/widget-test-tools/node_modules/playwright/test'));
+const { chromium, expect } = require('./resolve-playwright.cjs').loadPlaywright('test');
 let server, browser, origin, html;
 
 function renderView(withPeople = false) {

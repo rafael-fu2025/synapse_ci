@@ -9,10 +9,12 @@ use App\Models\GuidanceServiceEvaluationModel;
 use App\Services\AuthenticatedUser;
 use App\Services\Guidance\GuidanceActivationGateService;
 use App\Services\Guidance\GuidanceDocumentService;
+use App\Services\Guidance\GuidanceEvaluationDispatchService;
 use App\Services\Guidance\GuidanceServiceEvaluationService;
 use App\Services\PortalContext;
 use Closure;
 use Config\Database;
+use DomainException;
 use InvalidArgumentException;
 use Throwable;
 
@@ -87,9 +89,13 @@ final class GuidanceEvaluationController extends BaseController
     }
 
     /**
-     * Student Portal: redeem a one-time pseudonymous service evaluation token.
+     * Student Portal: show pending evaluation invitations and manual POST / fragment-bridge entry.
+     *
+     * CWE-598 / PRV-01: raw bearer tokens are NEVER accepted from GET path segments or `?token=`
+     * query parameters. Email links carry `#token=<raw>` in the URL fragment (which browsers never
+     * transmit in HTTP requests) and auto-POST to `/portal/evaluations/open`.
      */
-    public function redeem(string $token = '')
+    public function redeem()
     {
         $actor = $this->resolvePortalActor('guidance.evaluations.submit');
         if (!is_array($actor)) {
@@ -97,32 +103,129 @@ final class GuidanceEvaluationController extends BaseController
         }
 
         $tenantId = (int) $actor['tenant_id'];
-        $candidate = $token !== '' ? rawurldecode($token) : (string) ($this->request->getGet('token') ?? '');
-        $rawToken = $this->extractRawToken($candidate);
 
-        $tokenState = $rawToken === '' ? 'empty' : 'not_found';
+        return $this->renderEvaluationForm($actor, $tenantId, '', null, false);
+    }
+
+    /**
+     * Student Portal (POST): verify ownership/binding and render the evaluation form without putting
+     * any raw token in the request URL, query string, or portal hrefs.
+     */
+    public function open()
+    {
+        $actor = $this->resolvePortalActor('guidance.evaluations.submit');
+        if (!is_array($actor)) {
+            return $actor;
+        }
+
+        $tenantId = (int) $actor['tenant_id'];
+        $tokenId = (int) ($this->request->getPost('token_id') ?? 0);
+        $rawToken = '';
+        $tokenRow = null;
+        $hadInput = false;
+
+        if ($tokenId > 0) {
+            $hadInput = true;
+            $candidateRow = $this->tokenModel->scoped($tenantId)->find($tokenId);
+            if ($candidateRow !== null) {
+                $denied = $this->enforceTokenViewerBinding($actor, $candidateRow);
+                if ($denied !== null) {
+                    return $denied;
+                }
+                $tokenRow = $candidateRow;
+                if (($tokenRow['status'] ?? '') === 'issued') {
+                    $cipher = (string) ($tokenRow['encrypted_token'] ?? '');
+                    if ($cipher !== '') {
+                        try {
+                            $decrypted = $this->evaluationService->decryptComment($cipher);
+                            if (is_string($decrypted) && $decrypted !== '') {
+                                $rawToken = $decrypted;
+                            }
+                        } catch (Throwable $e) {
+                            \App\Services\Logging\SafeExceptionLogger::log($e, 'guidance.evaluation.open.decrypt_token', [], 'warning');
+                            $rawToken = '';
+                        }
+                    }
+                    if ($rawToken === '') {
+                        $tokenRow = null;
+                    }
+                }
+            }
+        } else {
+            $candidate = (string) ($this->request->getPost('raw_token') ?? $this->request->getPost('token') ?? '');
+            $rawToken = $this->extractRawToken($candidate);
+            $hadInput = $rawToken !== '';
+            if ($rawToken !== '') {
+                $candidateRow = $this->tokenModel->findByTokenHash(hash('sha256', $rawToken), $tenantId);
+                if ($candidateRow !== null) {
+                    $denied = $this->enforceTokenViewerBinding($actor, $candidateRow);
+                    if ($denied !== null) {
+                        return $denied;
+                    }
+                    $tokenRow = $candidateRow;
+                }
+            }
+        }
+
+        return $this->renderEvaluationForm($actor, $tenantId, $rawToken, $tokenRow, $hadInput);
+    }
+
+    /**
+     * Enforce provider/subject binding BEFORE inspecting token status so a provider or unrelated
+     * account cannot probe whether a token is issued, redeemed, or expired.
+     */
+    private function enforceTokenViewerBinding(array $actor, array $tokenRow)
+    {
+        if ((int) ($actor['id'] ?? 0) === (int) ($tokenRow['provider_user_id'] ?? 0)) {
+            return AuthenticatedUser::denied(
+                $this->request,
+                true,
+                'Providers cannot access or redeem evaluations targeting themselves.',
+                '/portal'
+            );
+        }
+
+        $tokenPersonId = (int) ($tokenRow['person_id'] ?? 0);
+        if ($tokenPersonId > 0) {
+            $actorPersonId = (int) ($actor['person_id'] ?? 0);
+            if ($actorPersonId <= 0 || $actorPersonId !== $tokenPersonId) {
+                return AuthenticatedUser::denied(
+                    $this->request,
+                    true,
+                    'This evaluation token was issued to a different student.',
+                    '/portal'
+                );
+            }
+        }
+
+        return null;
+    }
+
+    private function renderEvaluationForm(
+        array $actor,
+        int $tenantId,
+        string $rawToken,
+        ?array $tokenRow,
+        bool $hadInput
+    ) {
+        $tokenState = $hadInput ? 'not_found' : 'empty';
         $evaluationType = GuidanceServiceEvaluationService::TYPE_PSYCHOSOCIAL;
         $formCode = GuidanceServiceEvaluationService::FORM_CODE_PSYCHOSOCIAL;
 
-        if ($rawToken !== '') {
-            $tokenHash = hash('sha256', $rawToken);
-            $tokenRow = $this->tokenModel->findByTokenHash($tokenHash, $tenantId);
+        if ($tokenRow !== null) {
+            $evaluationType = (string) $tokenRow['evaluation_type'];
+            $formCode = GuidanceServiceEvaluationService::FORM_CODES[$evaluationType]
+                ?? GuidanceServiceEvaluationService::FORM_CODE_PSYCHOSOCIAL;
 
-            if ($tokenRow !== null) {
-                $evaluationType = (string) $tokenRow['evaluation_type'];
-                $formCode = GuidanceServiceEvaluationService::FORM_CODES[$evaluationType]
-                    ?? GuidanceServiceEvaluationService::FORM_CODE_PSYCHOSOCIAL;
-
-                if ($tokenRow['status'] === 'redeemed') {
-                    $tokenState = 'redeemed';
-                } elseif (
-                    $tokenRow['status'] === 'expired'
-                    || (!empty($tokenRow['expires_at']) && strtotime((string) $tokenRow['expires_at']) < time())
-                ) {
-                    $tokenState = 'expired';
-                } elseif ($tokenRow['status'] === 'issued') {
-                    $tokenState = 'valid';
-                }
+            if ($tokenRow['status'] === 'redeemed') {
+                $tokenState = 'redeemed';
+            } elseif (
+                $tokenRow['status'] === 'expired'
+                || (!empty($tokenRow['expires_at']) && strtotime((string) $tokenRow['expires_at']) < time())
+            ) {
+                $tokenState = 'expired';
+            } elseif ($tokenRow['status'] === 'issued' && $rawToken !== '') {
+                $tokenState = 'valid';
             }
         }
 
@@ -133,11 +236,12 @@ final class GuidanceEvaluationController extends BaseController
             try {
                 $personId = (int) ($actor['person_id'] ?? 0);
                 if ($personId > 0) {
-                    $summary = (new \App\Services\Guidance\GuidanceEvaluationDispatchService())
+                    $summary = (new GuidanceEvaluationDispatchService())
                         ->portalSummaryForPerson($personId, $tenantId);
                     $pendingEvaluations = $summary['pending'];
                 }
-            } catch (Throwable) {
+            } catch (Throwable $e) {
+                \App\Services\Logging\SafeExceptionLogger::log($e, 'guidance.evaluation.portal_summary', [], 'warning');
                 $pendingEvaluations = [];
             }
         }
@@ -229,10 +333,7 @@ final class GuidanceEvaluationController extends BaseController
 
             return redirect()->to($redirectUrl)->with('success', $message);
         } catch (Throwable $e) {
-            $fallback = !empty($input['raw_token'])
-                ? site_url('/portal/evaluations/redeem/' . rawurlencode((string) $input['raw_token']))
-                : site_url('/portal');
-            return $this->handleFailure($e, $fallback);
+            return $this->handleFailure($e, site_url('/portal/evaluations/redeem'));
         }
     }
 
@@ -527,10 +628,10 @@ final class GuidanceEvaluationController extends BaseController
 
             $sessionId = (int) ($input['session_id'] ?? 0);
             if ($sessionId > 0) {
-                $sessionRow = $db->table('guidance_sessions gs')
+                $sessionRow = $db->table('counselling_sessions gs')
                     ->select('gs.id, cc.person_id')
-                    ->join('counselling_cases cc', 'cc.id = gs.case_id', 'inner')
-                    ->where('cc.tenant_id', $tenantId)
+                    ->join('counselling_cases cc', 'cc.id = gs.case_id AND cc.tenant_id = gs.tenant_id', 'inner')
+                    ->where('gs.tenant_id', $tenantId)
                     ->where('gs.id', $sessionId)
                     ->where('cc.deleted_at', null)
                     ->get()
@@ -582,25 +683,42 @@ final class GuidanceEvaluationController extends BaseController
                 $actor
             );
 
-            $rawToken = (string) ($issued['raw_token'] ?? '');
-            $redeemUrl = PortalContext::urlFor(
-                PortalContext::PORTAL_MAIN,
-                'portal/evaluations/redeem/' . rawurlencode($rawToken)
-            );
-            $message = 'One-time evaluation token issued. Share the link or token code with the client.';
+            // SEC-04: never expose raw_token or redeem_url back to the staff/provider caller.
+            // Delivery happens exclusively via the student's Personal Portal (encrypted_token already
+            // stored above) and best-effort university email dispatch.
+            $portalBaseUrl = PortalContext::urlFor(PortalContext::PORTAL_MAIN, 'portal/evaluations/redeem');
+            $emailSent = false;
+            $emailReason = '';
+            try {
+                $emailResult = (new GuidanceEvaluationDispatchService(evaluationService: $this->evaluationService))
+                    ->dispatchEmailForIssuedToken($tenantId, $personId, $issued, $portalBaseUrl);
+                $emailSent = (bool) ($emailResult['sent'] ?? false);
+                $emailReason = (string) ($emailResult['reason'] ?? '');
+            } catch (Throwable $emailErr) {
+                log_message('warning', 'Evaluation dispatch email error ({exception})', [
+                    'exception' => $emailErr::class,
+                ]);
+                $emailReason = 'dispatch_exception';
+            }
+
+            $message = $emailSent
+                ? 'Evaluation invitation dispatched to the client\'s Personal Portal and university email.'
+                : 'Evaluation invitation queued on the client\'s Personal Portal.';
 
             if ($this->wantsJson()) {
                 return $this->response->setStatusCode(201)
                     ->setHeader('Cache-Control', 'private, no-store')
                     ->setJSON([
-                        'success'         => true,
-                        'message'         => $message,
-                        'raw_token'       => $rawToken,
-                        'redeem_url'      => $redeemUrl,
-                        'form_code'       => (string) ($issued['form_code'] ?? ''),
-                        'evaluation_type' => (string) ($issued['evaluation_type'] ?? $evaluationType),
-                        'expires_at'      => (string) ($issued['expires_at'] ?? ''),
-                        'csrf'            => ['name' => csrf_token(), 'hash' => csrf_hash()],
+                        'success'           => true,
+                        'message'           => $message,
+                        'token_id'          => (int) ($issued['token_id'] ?? $issued['id'] ?? 0),
+                        'form_code'         => (string) ($issued['form_code'] ?? ''),
+                        'evaluation_type'   => (string) ($issued['evaluation_type'] ?? $evaluationType),
+                        'expires_at'        => (string) ($issued['expires_at'] ?? ''),
+                        'portal_dispatched' => true,
+                        'email_sent'        => $emailSent,
+                        'email_reason'      => $emailReason,
+                        'csrf'              => ['name' => csrf_token(), 'hash' => csrf_hash()],
                     ]);
             }
 
@@ -619,6 +737,13 @@ final class GuidanceEvaluationController extends BaseController
         }
 
         if (preg_match('~^https?://|^/~i', $trimmed) || str_contains($trimmed, 'portal/evaluations/redeem')) {
+            $fragment = (string) parse_url($trimmed, PHP_URL_FRAGMENT);
+            if ($fragment !== '') {
+                parse_str($fragment, $fs);
+                if (!empty($fs['token']) && is_string($fs['token'])) {
+                    return trim($fs['token']);
+                }
+            }
             $query = (string) parse_url($trimmed, PHP_URL_QUERY);
             if ($query !== '') {
                 parse_str($query, $qs);
@@ -755,20 +880,19 @@ final class GuidanceEvaluationController extends BaseController
             : $e->getMessage();
 
         if ($status === 500) {
-            log_message('error', 'GuidanceEvaluationController error: {class} {msg}', [
-                'class' => get_class($e),
-                'msg'   => $e->getMessage(),
-            ]);
+            \App\Services\Logging\SafeExceptionLogger::log($e, 'guidance.evaluation.request');
         }
 
         if ($this->wantsJson()) {
-            return $this->response->setStatusCode($status)
-                ->setHeader('Cache-Control', 'private, no-store')
-                ->setJSON([
-                    'success' => false,
-                    'message' => $message,
-                    'csrf'    => ['name' => csrf_token(), 'hash' => csrf_hash()],
-                ]);
+            return \App\Services\Http\ProblemDetailsResponder::respond(
+                $this->response,
+                $status,
+                \App\Services\Http\ProblemDetailsResponder::codeFor($status),
+                \App\Services\Http\ProblemDetailsResponder::titleFor($status),
+                $message,
+                null,
+                ['csrf' => ['name' => csrf_token(), 'hash' => csrf_hash()]]
+            );
         }
 
         return redirect()->to($redirectUrl)->with('error', $message);

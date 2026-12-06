@@ -1518,9 +1518,13 @@ html.theme-instant *::after {
   padding: 0 38px 0 12px;
 }
 
-.mobile-search input:focus,
-.mobile-search input:focus-visible {
+.mobile-search input:focus:not(:focus-visible) {
   outline: none;
+}
+
+.mobile-search input:focus-visible {
+  outline: 2px solid var(--accent-color, #7d1527);
+  outline-offset: 2px;
 }
 
 .mobile-search button {

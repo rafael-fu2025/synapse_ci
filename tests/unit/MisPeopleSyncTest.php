@@ -427,4 +427,81 @@ final class MisPeopleSyncTest extends CIUnitTestCase
             $this->assertSame(503, $error->getCode());
         }
     }
+
+    public function testSyncPreloadsExistingPeopleAndProfilesInBatches(): void
+    {
+        // Include leading-zero '00001' alongside '1' to verify string-distinct preloading,
+        // plus one soft-deleted student ('00002') to verify deleted rows still skip cleanly.
+        $students = [
+            ['student_id' => '00001', 'first_name' => 'Leading', 'last_name' => 'Zero'],
+            ['student_id' => '00002', 'first_name' => 'Deleted', 'last_name' => 'Student'],
+            ['student_id' => '1', 'first_name' => 'Plain', 'last_name' => 'One'],
+        ];
+        for ($i = 4; $i <= 25; $i++) {
+            $students[] = ['student_id' => sprintf('2027%04d', $i), 'first_name' => 'Student', 'last_name' => 'Row' . $i];
+        }
+        $employees = [];
+        for ($i = 1; $i <= 10; $i++) {
+            $employees[] = ['employee_id' => sprintf('300%03d', $i), 'first_name' => 'Employee', 'last_name' => 'Row' . $i];
+        }
+
+        $client = $this->createMock(MisClientInterface::class);
+        $client->method('fetchStudentsPage')->willReturn([
+            'data' => $students, 'current_page' => 1, 'max_page' => 1, 'limit' => 25, 'total' => count($students),
+        ]);
+        $client->method('fetchEmployeesPage')->willReturn([
+            'data' => $employees, 'current_page' => 1, 'max_page' => 1, 'limit' => 25, 'total' => count($employees),
+        ]);
+
+        $service = new MisPeopleSyncService($client, $this->db);
+        $initial = $service->sync();
+        $this->assertSame(25, $initial['counts']['student']['inserted']);
+        $this->assertSame(10, $initial['counts']['employee']['inserted']);
+
+        $this->db->table('people')->where('kind', 'student')->where('mis_id', '00002')->update(['deleted_at' => '2026-01-01 00:00:00']);
+
+        // Update both '00001' and '1' on re-sync to ensure string keying did not conflate them.
+        $students[0]['first_name'] = 'LeadingUpdated';
+        $students[2]['first_name'] = 'PlainUpdated';
+        $clientUpdated = $this->createMock(MisClientInterface::class);
+        $clientUpdated->method('fetchStudentsPage')->willReturn([
+            'data' => $students, 'current_page' => 1, 'max_page' => 1, 'limit' => 25, 'total' => count($students),
+        ]);
+        $clientUpdated->method('fetchEmployeesPage')->willReturn([
+            'data' => $employees, 'current_page' => 1, 'max_page' => 1, 'limit' => 25, 'total' => count($employees),
+        ]);
+
+        $selects = ['people' => 0, 'student_profiles' => 0, 'employee_profiles' => 0];
+        $listener = static function ($query) use (&$selects): void {
+            $sql = $query->getQuery();
+            if (!str_starts_with($sql, 'SELECT')) {
+                return;
+            }
+            foreach (array_keys($selects) as $table) {
+                if (str_contains($sql, 'FROM `' . $table . '`') || str_contains($sql, 'FROM "' . $table . '"')) {
+                    $selects[$table]++;
+                }
+            }
+        };
+        \CodeIgniter\Events\Events::on('DBQuery', $listener);
+        try {
+            $resync = (new MisPeopleSyncService($clientUpdated, $this->db))->sync();
+        } finally {
+            \CodeIgniter\Events\Events::removeListener('DBQuery', $listener);
+        }
+
+        $this->assertSame(1, $resync['counts']['student']['skipped_deleted']);
+        $this->assertSame(2, $resync['counts']['student']['updated']);
+        $this->assertSame(22, $resync['counts']['student']['unchanged']);
+        $this->assertSame(10, $resync['counts']['employee']['unchanged']);
+
+        $this->assertSame('LeadingUpdated', $this->db->table('people')->where('kind', 'student')->where('mis_id', '00001')->get()->getRowArray()['first_name']);
+        $this->assertSame('PlainUpdated', $this->db->table('people')->where('kind', 'student')->where('mis_id', '1')->get()->getRowArray()['first_name']);
+
+        // Preloading must execute 1 batched SELECT per table per kind (plus 2 actor identity lookups on people/employee_profiles),
+        // instead of 35 + 34 per-row SELECTs.
+        $this->assertSame(4, $selects['people'], 'Expected 4 people SELECTs (2 actor checks + 2 batched preloads), got ' . $selects['people']);
+        $this->assertSame(1, $selects['student_profiles'], 'Expected 1 batched student_profiles SELECT, got ' . $selects['student_profiles']);
+        $this->assertSame(3, $selects['employee_profiles'], 'Expected 3 employee_profiles SELECTs (2 actor checks + 1 batched preload), got ' . $selects['employee_profiles']);
+    }
 }

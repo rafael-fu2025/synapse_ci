@@ -29,6 +29,7 @@ class Filters extends BaseFilters
         'request_context' => \App\Filters\RequestContextFilter::class,
         'csrf'          => CSRF::class,
         'login_throttle' => \App\Filters\LoginThrottleFilter::class,
+        'verify_throttle' => \App\Filters\VerifyThrottleFilter::class,
         'web_secureheaders' => \App\Filters\WebSecurityHeaders::class,
                 'web_csrf'      => \App\Filters\WebCsrfFilter::class,
                 'web_access'    => \App\Filters\WebAccessFilter::class,
@@ -38,6 +39,7 @@ class Filters extends BaseFilters
         'portal_access' => \App\Filters\PortalAccessFilter::class,
         'portal_host' => \App\Filters\PortalHostFilter::class,
         'api_auth' => \App\Filters\ApiAuthFilter::class,
+        'deny_by_default' => \App\Filters\DenyByDefaultAuthFilter::class,
         'toolbar'       => \App\Filters\BmgPrivateToolbar::class,
         'honeypot'      => Honeypot::class,
         'invalidchars'  => InvalidChars::class,
@@ -88,6 +90,9 @@ class Filters extends BaseFilters
      */
     public array $globals = [
         'before' => [
+            // Fail-closed route authorization. Runs after route-level filters, so any authenticating
+            // filter has already executed; routes without one must be listed in RouteAccessPolicy.
+            'deny_by_default',
             // 'honeypot',
             // 'csrf',
             // 'invalidchars',

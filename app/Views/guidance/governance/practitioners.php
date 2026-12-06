@@ -67,7 +67,7 @@ $standingColor = static fn (string $standing): string => match ($standing) {
       <input type="hidden" name="profiles_page" value="<?= (int) $profilesPagination['page'] ?>">
       <input type="hidden" name="supervision_page" value="<?= (int) $supervisionPagination['page'] ?>">
       <label for="practitionersPerPage" class="form-label mb-0">Rows per page</label>
-      <select id="practitionersPerPage" name="per_page" class="form-select form-select-sm w-auto" onchange="this.form.elements.profiles_page.value='1';this.form.elements.supervision_page.value='1'">
+      <select id="practitionersPerPage" name="per_page" class="form-select form-select-sm w-auto" data-reset-page-fields="profiles_page,supervision_page">
         <?php foreach ([20, 25, 50, 100] as $size): ?>
           <option value="<?= $size ?>" <?= $perPage === $size ? 'selected' : '' ?>><?= $size ?></option>
         <?php endforeach; ?>

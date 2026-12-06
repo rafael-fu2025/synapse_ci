@@ -9,7 +9,7 @@ const os = require('node:os');
 const { execFileSync } = require('node:child_process');
 
 const root = path.resolve(__dirname, '../..');
-const tools = path.join(root, 'writable/widget-test-tools/node_modules/playwright');
+const tools = require('./resolve-playwright.cjs').resolvePlaywrightPath();
 let playwright;
 try { playwright = require(tools); }
 catch (error) {

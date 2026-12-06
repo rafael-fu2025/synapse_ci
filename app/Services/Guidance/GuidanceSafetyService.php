@@ -10,6 +10,7 @@ use App\Models\GuidancePractitionerProfileModel;
 use App\Models\GuidanceSafetyAssessmentModel;
 use App\Models\GuidanceSafetyEscalationModel;
 use App\Models\PersonModel;
+use App\Services\Access\InternRecordGuard;
 use App\Services\Audit\AuditService;
 use App\Services\Crypto\EncryptionService;
 use App\Services\CurrentTenant;
@@ -188,13 +189,15 @@ class GuidanceSafetyService
             throw new InvalidArgumentException('Invalid clinical indicators payload: ' . $e->getMessage(), 422, $e);
         }
 
-        $encryptedIndicators = $this->encryptionService->encrypt($indicatorsPlaintext);
+        $indicatorsAad = EncryptionService::contextAad($tenantId, 'guidance_safety_assessments', 'indicators', $personId);
+        $encryptedIndicators = $this->encryptionService->encrypt($indicatorsPlaintext, null, $indicatorsAad);
 
-        // 9. Encrypt safety plan with AES-256-GCM if provided
+        // 9. Encrypt safety plan with AES-256-GCM + contextual AAD if provided
         $trimmedPlan = ($safetyPlan !== null && trim($safetyPlan) !== '') ? trim($safetyPlan) : null;
         $encryptedPlan = null;
         if ($trimmedPlan !== null) {
-            $encryptedPlan = $this->encryptionService->encrypt($trimmedPlan);
+            $planAad = EncryptionService::contextAad($tenantId, 'guidance_safety_assessments', 'safety_plan', $personId);
+            $encryptedPlan = $this->encryptionService->encrypt($trimmedPlan, null, $planAad);
         }
 
         // 10. Persist immutable record inside transaction
@@ -421,6 +424,14 @@ class GuidanceSafetyService
             throw new DomainException('Guidance permission forbidden.', 403);
         }
 
+        // Defense in depth behind WebAccessFilter: an intern must never read their own crisis
+        // history, including through callers that pass null or a minimal actor hint.
+        InternRecordGuard::assertNotSelf(
+            $authority,
+            $personId,
+            'Student interns cannot access their own safety history.'
+        );
+
         $this->assertPersonExists($personId, $tenantId);
 
         $rawAssessments = $this->safetyAssessmentModel->getByPersonId($personId, $tenantId);
@@ -505,6 +516,15 @@ class GuidanceSafetyService
             throw new InvalidArgumentException("Safety assessment {$safetyAssessmentId} not found.", 404);
         }
 
+        // Defense in depth behind WebAccessFilter: this single-assessment read previously decrypted
+        // and returned with no intern self-record check at all, so any non-web caller (api/v1/*,
+        // internal services) could read the intern's own crisis assessment by id.
+        InternRecordGuard::assertNotSelf(
+            $authority,
+            (int) ($row['person_id'] ?? 0),
+            'Student interns cannot access their own safety assessment.'
+        );
+
         $decrypted = $this->decryptAssessmentRow($row);
         $decrypted['escalations'] = $this->safetyEscalationModel->getByAssessmentId($safetyAssessmentId, $tenantId);
 
@@ -578,17 +598,25 @@ class GuidanceSafetyService
      */
     private function decryptAssessmentRow(array $row): array
     {
+        $tenantId = (int) ($row['tenant_id'] ?? CurrentTenant::id());
+        $personId = (int) ($row['person_id'] ?? 0);
+
         $indicators = [];
         if (!empty($row['indicators_cipher']) && !empty($row['indicators_nonce']) && !empty($row['indicators_tag'])) {
             try {
-                $plaintext = $this->encryptionService->decrypt(
+                $indicatorsAad = EncryptionService::contextAad($tenantId, 'guidance_safety_assessments', 'indicators', $personId);
+                $plaintext = $this->encryptionService->decryptWithLegacyFallback(
                     (string) $row['indicators_cipher'],
                     (string) $row['indicators_nonce'],
                     (string) $row['indicators_tag'],
-                    (int) ($row['indicators_key_version'] ?? 1)
+                    (int) ($row['indicators_key_version'] ?? 1),
+                    $indicatorsAad
                 );
                 $indicators = json_decode($plaintext, true) ?: [];
-            } catch (Throwable) {
+            } catch (Throwable $e) {
+                \App\Services\Logging\SafeExceptionLogger::log($e, 'guidance.safety.decrypt_indicators', [
+                    'assessment_id' => (int) ($row['id'] ?? 0),
+                ], 'error');
                 $indicators = [];
             }
         }
@@ -596,13 +624,18 @@ class GuidanceSafetyService
         $safetyPlan = null;
         if (!empty($row['safety_plan_cipher']) && !empty($row['safety_plan_nonce']) && !empty($row['safety_plan_tag'])) {
             try {
-                $safetyPlan = $this->encryptionService->decrypt(
+                $planAad = EncryptionService::contextAad($tenantId, 'guidance_safety_assessments', 'safety_plan', $personId);
+                $safetyPlan = $this->encryptionService->decryptWithLegacyFallback(
                     (string) $row['safety_plan_cipher'],
                     (string) $row['safety_plan_nonce'],
                     (string) $row['safety_plan_tag'],
-                    (int) ($row['safety_plan_key_version'] ?? 1)
+                    (int) ($row['safety_plan_key_version'] ?? 1),
+                    $planAad
                 );
-            } catch (Throwable) {
+            } catch (Throwable $e) {
+                \App\Services\Logging\SafeExceptionLogger::log($e, 'guidance.safety.decrypt_safety_plan', [
+                    'assessment_id' => (int) ($row['id'] ?? 0),
+                ], 'error');
                 $safetyPlan = null;
             }
         }
@@ -710,8 +743,10 @@ class GuidanceSafetyService
                 (int) ($actor['id'] ?? 0),
                 (string) ($actor['role'] ?? 'system')
             );
-        } catch (Throwable) {
-            // Non-critical audit logging failure
+        } catch (Throwable $e) {
+            // A failed audit write must never roll back a committed clinical transaction, but it must
+            // not be silent either: log the class and origin without the message or trace.
+            \App\Services\Logging\SafeExceptionLogger::log($e, 'guidance.audit.safety', [], 'warning');
         }
     }
 }

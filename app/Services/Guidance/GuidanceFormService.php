@@ -343,7 +343,7 @@ class GuidanceFormService
         $authorUserId = (int) $instance['created_by_user_id'];
         $actorId = (int) $authority['id'];
         $pTable = $this->db->protectIdentifiers($this->db->prefixTable('guidance_practitioner_profiles'));
-        $hasProfile = $this->db->tableExists('guidance_practitioner_profiles')
+        $hasProfile = \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_practitioner_profiles')
             ? $this->db->query("SELECT id, credential_tier FROM {$pTable} WHERE tenant_id = ? AND user_id = ? AND is_active = 1", [$tid, $authorUserId])->getRowArray()
             : null;
         if ($hasProfile !== null) {
@@ -459,21 +459,18 @@ class GuidanceFormService
         // Clean up mutable draft
         $this->draftModel->where('form_instance_id', $instanceId)->delete();
 
-        // Enqueue document generation job
-        $job = $this->documentService->queueJob(
-            $instanceId,
-            $revisionId,
-            'final_issuance',
-            $idempotencyKey,
-            $tid
-        );
-
+        // Documents are issued on demand by GuidanceDocumentService::issueDocument(); no queue row is
+        // enqueued here. The former 'final_issuance' job had zero consumers anywhere in the codebase
+        // (its rows accumulated forever and inflated the admin dashboard's "pending document jobs"
+        // counter), and guidance_document_issuances stores only metadata (pdf_sha256, renderer_version,
+        // status) — never PDF bytes or a file path — so a background worker would compile, hash, and
+        // immediately discard the rendered document. 'job' is kept in the return shape for callers.
         return [
             'instance_id' => $instanceId,
             'revision_id' => $revisionId,
             'snapshot_hash' => $snapshotHash,
             'attestation' => $attestation,
-            'job' => $job,
+            'job' => null,
             'status' => 'finalized',
         ];
     }

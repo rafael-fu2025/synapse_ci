@@ -123,7 +123,7 @@ final class EngagementAudience
         }
         [$fkColumn, $yearTable, $categoryTable] = $map[$parentTable];
 
-        if ($db->tableExists($yearTable)) {
+        if (\App\Services\Database\SchemaCapabilities::tableExists($db, $yearTable)) {
             $db->table($yearTable)->where('tenant_id', $tenantId)->where($fkColumn, $recordId)->delete();
             $years = json_decode((string) ($storedData['target_year_levels'] ?? '[]'), true);
             if (is_array($years) && $years !== []) {
@@ -135,7 +135,7 @@ final class EngagementAudience
             }
         }
 
-        if ($db->tableExists($categoryTable)) {
+        if (\App\Services\Database\SchemaCapabilities::tableExists($db, $categoryTable)) {
             $db->table($categoryTable)->where('tenant_id', $tenantId)->where($fkColumn, $recordId)->delete();
             $cats = json_decode((string) ($storedData['target_student_categories'] ?? '[]'), true);
             if (is_array($cats) && $cats !== []) {
@@ -169,7 +169,7 @@ final class EngagementAudience
             return null;
         }
 
-        if (! $db->tableExists($yearTable) || ! $db->tableExists($catTable)) {
+        if (! \App\Services\Database\SchemaCapabilities::tableExists($db, $yearTable) || ! \App\Services\Database\SchemaCapabilities::tableExists($db, $catTable)) {
             return null;
         }
 

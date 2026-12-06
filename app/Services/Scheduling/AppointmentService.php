@@ -208,15 +208,35 @@ final class AppointmentService
             ->where('people.kind', 'employee')
             ->orderBy('people.last_name')->orderBy('people.first_name')->orderBy('people.id')
             ->findAll();
-        $staff = [];
+        $eligibleIds = [];
+        $departmentRows = [];
         foreach ($rows as $row) {
             if (strtolower(trim((string) $row['department'])) !== $department) {
                 continue;
             }
+            $departmentRows[] = $row;
+            $activeEmployee = strtolower(trim((string) $row['employment_status'])) === 'active';
+            if ($activeEmployee && $row['staff_assignment_id'] !== null && $row['assignment_status'] === 'active') {
+                $eligibleIds[] = (int) $row['staff_assignment_id'];
+            }
+        }
+        $configuredIds = [];
+        if ($eligibleIds !== []) {
+            $configuredRows = $this->availabilityModel->scoped()
+                ->select('staff_assignment_id')
+                ->where('unit', $unit)
+                ->whereIn('staff_assignment_id', array_values(array_unique($eligibleIds)))
+                ->groupBy('staff_assignment_id')
+                ->get()->getResultArray();
+            foreach ($configuredRows as $configuredRow) {
+                $configuredIds[(int) $configuredRow['staff_assignment_id']] = true;
+            }
+        }
+        $staff = [];
+        foreach ($departmentRows as $row) {
             $activeEmployee = strtolower(trim((string) $row['employment_status'])) === 'active';
             $eligible = $activeEmployee && $row['staff_assignment_id'] !== null && $row['assignment_status'] === 'active';
-            $configured = $eligible && $this->availabilityModel->scoped()->where('unit', $unit)
-                ->where('staff_assignment_id', $row['staff_assignment_id'])->countAllResults() > 0;
+            $configured = $eligible && isset($configuredIds[(int) $row['staff_assignment_id']]);
             $status = !$activeEmployee ? 'Inactive employee'
                 : ($row['staff_assignment_id'] === null ? 'Not enrolled for scheduling'
                     : (!$eligible ? 'Inactive assignment' : ($configured ? 'Schedule configured' : 'Ready to schedule')));
@@ -435,18 +455,52 @@ final class AppointmentService
         $this->assertUnit($unit);
         $this->validateDate($date);
         $this->staffAssignment($unit, $staffAssignmentId);
-        $slots = [];
-        $now = SchedulingClock::now();
+        $candidates = [];
+        $minStart = null;
+        $maxEnd = null;
         foreach ($this->windows($unit, $staffAssignmentId, $date) as $window) {
             foreach ($this->slotIntervals($date, $window) as [$current, $next]) {
                 $startsAt = $current->format('Y-m-d H:i:s');
                 $endsAt = $next->format('Y-m-d H:i:s');
-                $slots[$startsAt] = ['slot_time' => $current->format('H:i'), 'starts_at' => $startsAt,
-                    'ends_at' => $endsAt, 'available' => $current >= $now && !$this->appointmentModel->hasConflict($staffAssignmentId, $startsAt, $endsAt)];
+                $candidates[$startsAt] = [
+                    'slot_time' => $current->format('H:i'),
+                    'starts_at' => $startsAt,
+                    'ends_at'   => $endsAt,
+                    'current'   => $current,
+                ];
+                if ($minStart === null || $startsAt < $minStart) {
+                    $minStart = $startsAt;
+                }
+                if ($maxEnd === null || $endsAt > $maxEnd) {
+                    $maxEnd = $endsAt;
+                }
             }
         }
-        ksort($slots);
-        return array_values($slots);
+        if ($candidates === []) {
+            return [];
+        }
+        $now = SchedulingClock::now();
+        $blocking = $this->appointmentModel->blockingIntervalsForRange($staffAssignmentId, $minStart, $maxEnd);
+        ksort($candidates);
+        $slots = [];
+        foreach ($candidates as $slot) {
+            $available = $slot['current'] >= $now;
+            if ($available) {
+                foreach ($blocking as $busy) {
+                    if ($busy['starts_at'] < $slot['ends_at'] && $busy['ends_at'] > $slot['starts_at']) {
+                        $available = false;
+                        break;
+                    }
+                }
+            }
+            $slots[] = [
+                'slot_time' => $slot['slot_time'],
+                'starts_at' => $slot['starts_at'],
+                'ends_at'   => $slot['ends_at'],
+                'available' => $available,
+            ];
+        }
+        return $slots;
     }
 
     /** Shared grid for slot display and locked confirmation, including legacy minimum durations. */
@@ -842,8 +896,9 @@ final class AppointmentService
         $this->workflowRecorded = false;
         try {
             (new WorkflowNotifications())->dispatch(20);
-        } catch (\Throwable) {
+        } catch (\Throwable $error) {
             // The scheduled dispatcher will pick the event up; the committed write must still succeed.
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'appointment.workflow.dispatch', [], 'warning');
         }
     }
 
@@ -857,8 +912,12 @@ final class AppointmentService
                 $this->personalInvalidation ??= new PersonalQueueInvalidation();
                 $this->personalInvalidation->publish($tenant, (int) $person, PersonalQueueInvalidation::APPOINTMENTS_EVENT);
             }
-        } catch (\Throwable) {
+        } catch (\Throwable $error) {
             // Periodic reconciliation covers a missed hint; the committed write must still succeed.
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'appointment.invalidation.personal', [
+                'tenant_id'    => $tenant,
+                'person_count' => count($people),
+            ], 'warning');
         }
     }
 
@@ -900,8 +959,11 @@ final class AppointmentService
                     $push->publishCommitted((int) $tenant, $ids);
                 }
             }
-        } catch (\Throwable) {
+        } catch (\Throwable $error) {
             // Optional realtime setup cannot fail or roll back a committed write.
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'appointment.transaction.post_commit_notifications', [
+                'tenant_count' => count($notifications),
+            ], 'warning');
         }
         return $result;
     }

@@ -9,6 +9,7 @@ use App\Integrations\Mis\MisAccountException;
 use App\Integrations\Mis\MisInactiveAccountException;
 use App\Integrations\Mis\MisUnavailableException;
 use App\Services\Api\ApiContext;
+use App\Services\Logging\SafeExceptionLogger;
 use CodeIgniter\HTTP\ResponseInterface;
 use InvalidArgumentException;
 use JsonException;
@@ -93,7 +94,7 @@ abstract class ApiV1Controller extends BaseController
             if (isset(self::STATUS_CODES[$status])) {
                 return $this->fail($status, self::STATUS_CODES[$status], $error->getMessage());
             }
-            log_message('error', 'Mobile API failure: {exception}', ['exception' => $error]);
+            SafeExceptionLogger::log($error, 'api.v1.runtime');
             return $this->fail(503, 'service_unavailable', 'The service is temporarily unavailable. Please try again shortly.');
         } catch (Throwable $error) {
             return $this->serverError($error);
@@ -129,7 +130,7 @@ abstract class ApiV1Controller extends BaseController
 
     private function serverError(Throwable $error): ResponseInterface
     {
-        log_message('error', 'Mobile API failure: {exception}', ['exception' => $error]);
+        SafeExceptionLogger::log($error, 'api.v1.server_error');
         return $this->fail(500, 'server_error', 'The service could not complete the request.');
     }
 }

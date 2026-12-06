@@ -4,7 +4,7 @@
     <?php if ($tickets === []): ?>
       <div class="portal-queue-empty" data-queue-empty>
         <span class="portal-queue-empty-icon" aria-hidden="true">
-          <i class="bi bi-card-checklist"></i>
+          <i class="bi bi-card-checklist" aria-hidden="true"></i>
         </span>
         <div class="portal-queue-empty-copy">
           <p class="portal-queue-empty-title">No active waiting room tickets today.</p>

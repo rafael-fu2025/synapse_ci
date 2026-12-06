@@ -29,8 +29,8 @@ final class TeamChatMentionNotifications
         try {
             $fields = ['chat_unit', 'chat_message_id', 'workflow_event_id', 'team_unit', 'team_event_id',
                 'team_task_id', 'team_version', 'team_comment_id'];
-            if (!$this->db->tableExists('notifications')
-                || array_diff($fields, $this->db->getFieldNames('notifications')) !== []) {
+            if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'notifications')
+                || array_diff($fields, \App\Services\Database\SchemaCapabilities::fieldNames($this->db, 'notifications')) !== []) {
                 throw new RuntimeException('Missing chat notification schema.');
             }
             sort($ids, SORT_NUMERIC);
@@ -91,8 +91,11 @@ final class TeamChatMentionNotifications
                 (new NotificationInvalidation($this->db))->publishCommitted((int) $tenant, $ids);
                 (new \App\Services\Push\PushPublisher($this->db))->publishCommitted((int) $tenant, $ids);
             }
-        } catch (Throwable) {
+        } catch (Throwable $error) {
             // Reconciliation polling covers transport outages after durable delivery.
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'team.chat.mention_notifications', [
+                'tenant_count' => count($pending),
+            ], 'warning');
         }
     }
 }

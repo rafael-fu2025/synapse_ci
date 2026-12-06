@@ -119,6 +119,11 @@ class LatexReportCompiler
             if (hrtime(true) >= $deadline) {
                 throw new RuntimeException();
             }
+            // Release the PHP session file lock before spawning pdflatex so slow report renders
+            // never block concurrent navigation or polling requests in the same browser session.
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                @session_write_close();
+            }
             $process = static::startProcess($command, $directory, $environment);
             if (!is_resource($process)) {
                 throw new RuntimeException();
@@ -252,8 +257,9 @@ class LatexReportCompiler
             if ($file->isDir() && !$file->isLink()) {
                 try {
                     self::removeWorkspace($file->getPathname());
-                } catch (Throwable) {
+                } catch (Throwable $error) {
                     // Still attempt all other removals; the final check detects leftovers.
+                    \App\Services\Logging\SafeExceptionLogger::log($error, 'latex.workspace.remove_subdirectory', [], 'warning');
                 }
             } else {
                 @unlink($file->getPathname());

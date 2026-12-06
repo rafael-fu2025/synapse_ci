@@ -82,7 +82,7 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
      aria-label="<?= esc($overviewTooltip, 'attr') ?>"
      <?= $activePane === 'dashboard' ? 'aria-current="page"' : '' ?>>
     <span class="portal-app-icon" aria-hidden="true">
-      <i class="bi bi-grid-1x2-fill"></i>
+      <i class="bi bi-grid-1x2-fill" aria-hidden="true"></i>
     </span>
     <span class="portal-app-label">Overview</span>
     <span class="visually-hidden">Health Portal Overview</span>
@@ -95,7 +95,7 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
      aria-label="<?= esc($appointmentsTooltip, 'attr') ?>"
      <?= $activePane === 'appointments' ? 'aria-current="page"' : '' ?>>
     <span class="portal-app-icon" aria-hidden="true">
-      <i class="bi bi-calendar2-check-fill"></i>
+      <i class="bi bi-calendar2-check-fill" aria-hidden="true"></i>
     </span>
     <span class="portal-app-label">Appointments</span>
     <span class="visually-hidden">My Appointments</span>
@@ -112,7 +112,7 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
       </span>
     <?php endif; ?>
     <span class="portal-app-icon" aria-hidden="true">
-      <i class="bi bi-megaphone-fill"></i>
+      <i class="bi bi-megaphone-fill" aria-hidden="true"></i>
     </span>
     <span class="portal-app-label">Announcements</span>
     <span class="visually-hidden">Campus announcements</span>
@@ -129,7 +129,7 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
       </span>
     <?php endif; ?>
     <span class="portal-app-icon" aria-hidden="true">
-      <i class="bi bi-clipboard2-check-fill"></i>
+      <i class="bi bi-clipboard2-check-fill" aria-hidden="true"></i>
     </span>
     <span class="portal-app-label">Surveys &amp; Assessments</span>
   </a>
@@ -141,7 +141,7 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
        data-app-tooltip="<?= esc($referralTooltip, 'attr') ?>"
        aria-label="<?= esc($referralTooltip, 'attr') ?>">
       <span class="portal-app-icon" aria-hidden="true">
-        <i class="bi bi-envelope-paper-heart-fill"></i>
+        <i class="bi bi-envelope-paper-heart-fill" aria-hidden="true"></i>
       </span>
       <span class="portal-app-label">Referral</span>
       <span class="visually-hidden">Guidance referral</span>
@@ -149,12 +149,7 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
   <?php endif; ?>
 
   <?php if ($pendingEvaluationsCount > 0): ?>
-    <?php
-    $evalTileHref = $pendingEvaluationsCount === 1 && !empty($pendingEvaluationsList[0]['redeem_url'])
-        ? (string) $pendingEvaluationsList[0]['redeem_url']
-        : site_url('/portal/evaluations/redeem');
-    ?>
-    <a href="<?= esc($evalTileHref, 'attr') ?>"
+    <a href="<?= esc(site_url('/portal/evaluations/redeem'), 'attr') ?>"
        class="portal-app-tile"
        data-portal-pane-link="evaluations"
        data-app-tooltip="<?= esc($evaluationTooltip, 'attr') ?>"
@@ -163,7 +158,7 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
         <?= $pendingEvaluationsCount > 99 ? '99+' : $pendingEvaluationsCount ?>
       </span>
       <span class="portal-app-icon" aria-hidden="true">
-        <i class="bi bi-chat-square-heart-fill"></i>
+        <i class="bi bi-chat-square-heart-fill" aria-hidden="true"></i>
       </span>
       <span class="portal-app-label">Evaluation</span>
       <span class="visually-hidden">Service evaluation</span>
@@ -177,7 +172,7 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
        data-app-tooltip="<?= esc($settingsTooltip, 'attr') ?>"
        aria-label="<?= esc($settingsTooltip, 'attr') ?>">
       <span class="portal-app-icon" aria-hidden="true">
-        <i class="bi bi-person-gear"></i>
+        <i class="bi bi-person-gear" aria-hidden="true"></i>
       </span>
       <span class="portal-app-label">Settings</span>
       <span class="visually-hidden">Profile and settings</span>
@@ -197,7 +192,7 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
       </span>
     <?php endif; ?>
     <span class="portal-app-icon" aria-hidden="true">
-      <i class="bi bi-ticket-perforated-fill"></i>
+      <i class="bi bi-ticket-perforated-fill" aria-hidden="true"></i>
     </span>
     <span class="portal-app-label">Call Slips</span>
     <span class="visually-hidden">Guidance Call Slips</span>
@@ -212,7 +207,7 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
   <div class="portal-staff-session-banner login-banner mb-4" role="region" aria-label="Departmental console switch">
     <div class="portal-staff-banner-left">
       <div class="portal-staff-banner-icon" aria-hidden="true">
-        <i class="bi bi-person-badge"></i>
+        <i class="bi bi-person-badge" aria-hidden="true"></i>
       </div>
       <div class="portal-staff-banner-copy">
         <div class="portal-staff-banner-header">
@@ -342,7 +337,7 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
             <?php if (!empty($health['allergies'])): ?>
               <dt>Allergies</dt>
               <dd class="text-warning fw-bold" title="<?= esc($health['allergies']) ?>">
-                <i class="bi bi-exclamation-triangle-fill me-1"></i><?= esc($health['allergies']) ?>
+                <i class="bi bi-exclamation-triangle-fill me-1" aria-hidden="true"></i><?= esc($health['allergies']) ?>
               </dd>
             <?php endif; ?>
           </dl>
@@ -645,10 +640,12 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
                           <div class="pa-actions">
                             <?php $apptId = (int) $a['id']; ?>
                             <?php if ($unitKey === 'guidance' && ($a['status'] ?? '') === 'completed'): ?>
-                              <?php if (!empty($evaluationsByAppointment[$apptId]['redeem_url'])): ?>
-                                <a href="<?= esc($evaluationsByAppointment[$apptId]['redeem_url'], 'attr') ?>"
-                                   class="btn btn-primary btn-sm pa-action-btn"
-                                   data-portal-pane-target="evaluations">Evaluate Service</a>
+                              <?php if (!empty($evaluationsByAppointment[$apptId]['token_id'])): ?>
+                                <form method="POST" action="<?= esc(site_url('/portal/evaluations/open'), 'attr') ?>" class="d-inline" data-navigation-dirty="false">
+                                  <?= csrf_field() ?>
+                                  <input type="hidden" name="token_id" value="<?= (int) $evaluationsByAppointment[$apptId]['token_id'] ?>">
+                                  <button type="submit" class="btn btn-primary btn-sm pa-action-btn">Evaluate Service</button>
+                                </form>
                               <?php elseif (!empty($evaluatedAppointments[$apptId])): ?>
                                 <span class="badge bg-success-subtle text-success border border-success-subtle align-self-center">Evaluated</span>
                               <?php endif; ?>

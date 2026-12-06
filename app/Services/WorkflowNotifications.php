@@ -56,7 +56,7 @@ final class WorkflowNotifications
     public static function available(?BaseConnection $db = null): bool
     {
         $db ??= Database::connect();
-        return $db->tableExists('workflow_events') && $db->fieldExists('workflow_event_id', 'notifications');
+        return \App\Services\Database\SchemaCapabilities::tableExists($db, 'workflow_events') && \App\Services\Database\SchemaCapabilities::fieldExists($db, 'workflow_event_id', 'notifications');
     }
 
     public static function kinds(): array { return array_keys(self::EVENTS); }
@@ -141,7 +141,10 @@ final class WorkflowNotifications
                 if (!$this->db->transStatus()) throw new RuntimeException('Notification delivery transaction failed.');
                 $this->must($this->db->transCommit());
                 $result['processed']++;
-            } catch (Throwable) {
+            } catch (Throwable $e) {
+                \App\Services\Logging\SafeExceptionLogger::log($e, 'workflow.notifications.deliver', [
+                    'event_id' => $event !== null ? (int) ($event['id'] ?? 0) : 0,
+                ], 'error');
                 $this->db->transRollback();
                 $this->db->resetTransStatus();
                 $result['failed']++;

@@ -1,0 +1,23 @@
+parameters:
+    level: 1
+    paths:
+        - app
+    bootstrapFiles:
+        - tools/phpstan-bootstrap.php
+        # CodeIgniter 4 defines its global helpers (config(), service(), esc(), site_url(), log_message(),
+        # env(), view(), redirect(), session(), helper(), ...) in Common.php, which the framework loads at
+        # runtime rather than through Composer autoloading.
+        - vendor/codeigniter4/framework/system/Common.php
+    # CI4 loads its Helpers (url_helper, form_helper, text_helper, ...) at runtime via helper('url').
+    scanDirectories:
+        - vendor/codeigniter4/framework/system/Helpers
+    excludePaths:
+        analyseAndScan:
+            # Views are HTML templates with embedded PHP; they are covered by the existing
+            # `php -l` syntax gate and by the browser suites, not by static analysis.
+            - app/Views
+            # Migrations run under the migrator with dynamic driver branching.
+            - app/Database/Migrations
+            # Seeds are schema/backfill work.
+            - app/Database/Seeds
+    treatPhpDocTypesAsCertain: false

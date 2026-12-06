@@ -167,7 +167,7 @@ final class FacilitiesController extends BaseController
                 }
             }
             $token = $this->rotation->registerDevice($id, $input);
-            DashboardCache::forget('facilities.dashboard');
+            DashboardCache::forgetFacilities();
             // Never redirect or flash credentials: this no-store response is their only disclosure.
             $this->response->setHeader('Referrer-Policy', 'no-referrer')
                 ->setHeader('X-Robots-Tag', 'noindex, nofollow')
@@ -256,7 +256,7 @@ final class FacilitiesController extends BaseController
 
     private function success(string $message, int $unit, string $scope = 'unit')
     {
-        DashboardCache::forget('facilities.dashboard');
+        DashboardCache::forgetFacilities();
         $listOwner = $scope === 'list' && $this->request->getHeaderLine('X-Synapse-Refresh-Owner') === 'facilities.list';
         $target = site_url($listOwner || $unit < 1 ? '/facilities' : '/facilities/unit/' . $unit);
         if ($scope === 'unit' && $unit > 0) { $target = $this->unitHistoryTarget($unit, $target); }

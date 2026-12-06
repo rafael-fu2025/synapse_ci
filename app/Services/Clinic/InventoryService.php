@@ -85,8 +85,8 @@ final class InventoryService
             $history => ['version', 'namespace'],
         ];
         foreach ($required as $table => $columns) {
-            if (!$this->db->tableExists($table)
-                || array_diff($columns, $this->db->getFieldNames($table)) !== []) {
+            if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, $table)
+                || array_diff($columns, \App\Services\Database\SchemaCapabilities::fieldNames($this->db, $table)) !== []) {
                 return false;
             }
         }
@@ -156,6 +156,24 @@ final class InventoryService
             return array_values(array_filter($rows, fn ($row) => $row['expired_stock'] > 0));
         }
         return $rows;
+    }
+
+    /** Scalar count of medicines matching the `low_stock` catalog filter, in one SQL aggregate. */
+    public function countLowStock(): int
+    {
+        $tenant = CurrentTenant::id();
+        $today = $this->db->escape(date('Y-m-d'));
+        $usable = "status='active' AND expiration_date >= {$today}";
+        $batches = "SELECT tenant_id, medicine_id, SUM(CASE WHEN {$usable} THEN remaining_quantity ELSE 0 END) AS usable_stock
+            FROM " . $this->t('clinic_medicine_batches') . ' WHERE tenant_id=? GROUP BY tenant_id, medicine_id';
+        $row = $this->db->query(
+            'SELECT COUNT(*) AS low_count FROM ' . $this->t('clinic_medicines') . " m LEFT JOIN ({$batches}) b
+             ON b.tenant_id=m.tenant_id AND b.medicine_id=m.id
+             WHERE m.tenant_id=? AND (CASE WHEN m.is_active=1 THEN COALESCE(b.usable_stock,0) ELSE 0 END) <= m.minimum_stock_level",
+            [$tenant, $tenant]
+        )->getRowArray();
+
+        return (int) ($row['low_count'] ?? 0);
     }
 
     /** Three bounded read queries; alert counts cover the complete filtered catalog. */

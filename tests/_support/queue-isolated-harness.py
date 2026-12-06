@@ -12,6 +12,7 @@ import ctypes as C
 import json
 import os
 import secrets
+import shutil
 import socket
 import subprocess
 import sys
@@ -22,8 +23,11 @@ from ctypes import wintypes as W
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-BASE = Path('C:/Users/udtoh_lmtzs7k/xampp/mysql')
-PHP = Path('C:/Users/udtoh_lmtzs7k/xampp/php/php.exe')
+BASE = Path(os.environ.get('HUMUS_MYSQL_BASE', str(Path.home() / 'xampp/mysql')))
+if not BASE.is_dir() and Path('C:/xampp/mysql').is_dir():
+    BASE = Path('C:/xampp/mysql')
+_php_env = os.environ.get('PHP_BINARY') or shutil.which('php')
+PHP = Path(_php_env) if _php_env else (Path.home() / 'xampp/php/php.exe')
 SUPPORT = ROOT / 'tests/_support'
 TEST = ROOT / 'tests/unit/QueueTransitionTest.php'
 TESTS = {'queue': TEST, 'audit': ROOT / 'tests/unit/AuditLedgerIsolationTest.php',

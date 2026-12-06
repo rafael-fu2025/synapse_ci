@@ -11,7 +11,7 @@ const http = require('node:http');
 const { once } = require('node:events');
 const { spawnSync } = require('node:child_process');
 const root = path.resolve(__dirname, '../..');
-const { chromium } = require(path.join(root, 'writable/widget-test-tools/node_modules/playwright'));
+const { chromium } = require('./resolve-playwright.cjs').loadPlaywright();
 const widths = [320, 390, 768, 991, 992, 1440];
 const fixturePath = '/facilities/units/11';
 let server, browser, origin, rendered;

@@ -8,7 +8,7 @@ const os = require('node:os');
 const http = require('node:http');
 const { once } = require('node:events');
 const root = path.resolve(__dirname, '../..');
-const { chromium } = require(path.join(root, 'writable/widget-test-tools/node_modules/playwright'));
+const { chromium } = require('./resolve-playwright.cjs').loadPlaywright();
 let server, browser, origin;
 const viewScript = name => fs.readFileSync(path.join(root, 'app/Views', name), 'utf8').split('<script>')[1].split('</script>')[0];
 const tab = (id, active = false) => `<button type="button" class="nav-link ${active ? 'active' : ''}" data-bs-toggle="tab" data-bs-target="#${id}">${id}</button>`;

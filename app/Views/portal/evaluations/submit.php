@@ -84,7 +84,13 @@ $pendingEvaluations = is_array($pendingEvaluations ?? null) ? $pendingEvaluation
                         <div class="small text-muted">Completed <?= esc(date('M j, Y', strtotime((string) $ev['issued_at']))) ?></div>
                       <?php endif; ?>
                     </div>
-                    <a href="<?= esc((string) $ev['redeem_url'], 'attr') ?>" class="btn btn-primary btn-sm pe-eval-btn">Take Evaluation Survey</a>
+                    <?php if (!empty($ev['token_id'])): ?>
+                      <form method="POST" action="<?= esc(site_url('/portal/evaluations/open'), 'attr') ?>" class="d-inline" data-navigation-dirty="false">
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="token_id" value="<?= (int) $ev['token_id'] ?>">
+                        <button type="submit" class="btn btn-primary btn-sm pe-eval-btn">Take Evaluation Survey</button>
+                      </form>
+                    <?php endif; ?>
                   </div>
                 <?php endforeach; ?>
               </div>
@@ -97,12 +103,13 @@ $pendingEvaluations = is_array($pendingEvaluations ?? null) ? $pendingEvaluation
 
           <details class="mt-3"<?= $tokenState !== 'empty' ? ' open' : '' ?>>
             <summary class="small text-muted" style="cursor:pointer;">Have a manual evaluation token or link?</summary>
-            <form method="GET" action="<?= esc(site_url('/portal/evaluations/redeem'), 'attr') ?>" class="pe-eval-redeem-form mt-2" id="eval-redeem-form">
+            <form method="POST" action="<?= esc(site_url('/portal/evaluations/open'), 'attr') ?>" class="pe-eval-redeem-form mt-2" id="eval-redeem-form" data-navigation-dirty="false">
+              <?= csrf_field() ?>
               <label for="eval-redeem-token-input" class="pe-eval-label">One-Time Evaluation Token</label>
               <div class="pe-eval-redeem-row">
                 <input id="eval-redeem-token-input"
                        type="text"
-                       name="token"
+                       name="raw_token"
                        class="form-control pe-eval-input"
                        maxlength="512"
                        value="<?= esc($submittedToken, 'attr') ?>"
@@ -273,7 +280,6 @@ $pendingEvaluations = is_array($pendingEvaluations ?? null) ? $pendingEvaluation
   if (!redeemForm) return;
   const input = document.getElementById('eval-redeem-token-input');
   const errEl = document.getElementById('eval-redeem-error');
-  const baseRedeemUrl = <?= json_encode(site_url('/portal/evaluations/redeem'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
 
   function extractToken(raw) {
     const trimmed = String(raw || '').trim();
@@ -281,6 +287,8 @@ $pendingEvaluations = is_array($pendingEvaluations ?? null) ? $pendingEvaluation
     if (/^https?:\/\//i.test(trimmed) || trimmed.includes('portal/evaluations/redeem')) {
       try {
         const parsed = new URL(trimmed, window.location.origin);
+        const hTok = parsed.hash ? new URLSearchParams(parsed.hash.slice(1)).get('token') : '';
+        if (hTok && hTok.trim()) return hTok.trim();
         const qTok = parsed.searchParams.get('token');
         if (qTok && qTok.trim()) return qTok.trim();
         const match = parsed.pathname.match(/portal\/evaluations\/redeem\/([^/]+)/);
@@ -293,13 +301,13 @@ $pendingEvaluations = is_array($pendingEvaluations ?? null) ? $pendingEvaluation
   }
 
   redeemForm.addEventListener('submit', event => {
-    event.preventDefault();
     if (errEl) {
       errEl.classList.add('d-none');
       errEl.textContent = '';
     }
     const token = extractToken(input ? input.value : '');
     if (!token) {
+      event.preventDefault();
       if (errEl) {
         errEl.textContent = 'Please paste your one-time evaluation token or link before redeeming.';
         errEl.classList.remove('d-none');
@@ -307,13 +315,23 @@ $pendingEvaluations = is_array($pendingEvaluations ?? null) ? $pendingEvaluation
       input?.focus();
       return;
     }
-    const targetUrl = `${baseRedeemUrl.replace(/\/+$/, '')}/${encodeURIComponent(token)}`;
-    if (window.SynapsePortalWorkspace?.isActive?.()) {
-      void window.SynapsePortalWorkspace.navigate(targetUrl, { bypassDirtyCheck: true });
-    } else {
-      window.location.assign(targetUrl);
-    }
+    if (input) input.value = token;
   });
+
+  // Email links deliver tokens exclusively via URL fragment (#token=...) so raw bearer tokens
+  // never appear in server access logs or Referer headers. Auto-submit via POST and scrub the hash.
+  if (window.location.hash) {
+    const hashTok = new URLSearchParams(window.location.hash.slice(1)).get('token');
+    if (hashTok && hashTok.trim()) {
+      try {
+        window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+      } catch (_) {}
+      if (input) {
+        input.value = hashTok.trim();
+        redeemForm.requestSubmit ? redeemForm.requestSubmit() : redeemForm.submit();
+      }
+    }
+  }
 })();
 </script>
 <?php endif; ?>

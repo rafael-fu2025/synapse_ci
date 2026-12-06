@@ -40,7 +40,7 @@ $memberAvatarHtml = static function (?int $userId, string $initials, string $nam
 
     <section class="tws-editor-section" aria-labelledby="teamEventDetails">
       <div class="tws-section-head">
-        <span class="tws-section-icon" aria-hidden="true"><i class="bi bi-calendar-event"></i></span>
+        <span class="tws-section-icon" aria-hidden="true"><i class="bi bi-calendar-event" aria-hidden="true"></i></span>
         <div>
           <h2 class="tws-section-title" id="teamEventDetails">Event details</h2>
           <p class="tws-section-sub">Concise internal event title and operational context for <?= esc($unitLabel) ?> staff.</p>
@@ -59,7 +59,7 @@ $memberAvatarHtml = static function (?int $userId, string $initials, string $nam
 
     <section class="tws-editor-section" aria-labelledby="teamEventSchedule">
       <div class="tws-section-head">
-        <span class="tws-section-icon" aria-hidden="true"><i class="bi bi-clock"></i></span>
+        <span class="tws-section-icon" aria-hidden="true"><i class="bi bi-clock" aria-hidden="true"></i></span>
         <div>
           <h2 class="tws-section-title" id="teamEventSchedule">Schedule &amp; location</h2>
           <p class="tws-section-sub">All start and end times use Asia/Manila (UTC+08:00).</p>
@@ -86,7 +86,7 @@ $memberAvatarHtml = static function (?int $userId, string $initials, string $nam
 
     <fieldset class="tws-editor-section">
       <legend class="tws-section-head">
-        <span class="tws-section-icon" aria-hidden="true"><i class="bi bi-people"></i></span>
+        <span class="tws-section-icon" aria-hidden="true"><i class="bi bi-people" aria-hidden="true"></i></span>
         <span>
           <span class="tws-section-title d-block">Participants</span>
           <span class="tws-section-sub d-block">Optional, up to 100 active workstation members.</span>

@@ -24,8 +24,10 @@ class ContentSecurityPolicy extends BaseConfig
                 $realtime->assertValid();
                 $sources = is_array($this->connectSrc) ? $this->connectSrc : [$this->connectSrc];
                 $this->connectSrc = array_values(array_unique([...$sources, ...$realtime->socketOrigins()]));
-            } catch (\Throwable) {
-                // Invalid realtime configuration must not broaden the connection policy.
+            } catch (\Throwable $error) {
+                // Invalid realtime configuration must not broaden the connection policy — but a CSP
+                // that silently omits the realtime origin is a deployment fault, not a normal state.
+                \App\Services\Logging\SafeExceptionLogger::log($error, 'csp.realtime.assert_valid', [], 'warning');
             }
         }
     }

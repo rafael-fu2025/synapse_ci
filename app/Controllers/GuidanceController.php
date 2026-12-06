@@ -106,19 +106,23 @@ final class GuidanceController extends BaseController
 
             // 7. Operational queue / intake / cosign / appointment enrichments (defensive against partial test schemas)
             $pendingIntakes = 0;
-            if ($db->tableExists('guidance_intake_referrals')) {
+            if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'guidance_intake_referrals')) {
                 try {
                     $pendingIntakes = (int) $db->table('guidance_intake_referrals')
                         ->where('tenant_id', $tenantId)
                         ->whereIn('status', ['submitted', 'received', 'triaged'])
                         ->countAllResults();
-                } catch (\Throwable) {
+                } catch (\Throwable $error) {
+                    // A query fault must not be indistinguishable from "no pending intakes" (CWE-390).
+                    \App\Services\Logging\SafeExceptionLogger::log($error, 'guidance.dashboard.pending_intakes', [
+                        'tenant_id' => $tenantId,
+                    ], 'warning');
                     $pendingIntakes = 0;
                 }
             }
 
             $pendingCosigns = 0;
-            if ($db->tableExists('guidance_form_instances')) {
+            if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'guidance_form_instances')) {
                 try {
                     $cosignQuery = $db->table('guidance_form_instances')
                         ->where('tenant_id', $tenantId)
@@ -127,7 +131,10 @@ final class GuidanceController extends BaseController
                         $cosignQuery->where('assigned_supervisor_user_id', $actorId);
                     }
                     $pendingCosigns = (int) $cosignQuery->countAllResults();
-                } catch (\Throwable) {
+                } catch (\Throwable $error) {
+                    \App\Services\Logging\SafeExceptionLogger::log($error, 'guidance.dashboard.pending_cosigns', [
+                        'tenant_id' => $tenantId,
+                    ], 'warning');
                     $pendingCosigns = 0;
                 }
             }
@@ -135,7 +142,7 @@ final class GuidanceController extends BaseController
             $appointmentsToday = 0;
             $pendingAppointmentsCount = 0;
             $todaySchedule = [];
-            if ($db->tableExists('appointments')) {
+            if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'appointments')) {
                 try {
                     $apptCountQuery = $db->table('appointments a')
                         ->where('a.tenant_id', $tenantId)->where('a.deleted_at', null)
@@ -158,7 +165,10 @@ final class GuidanceController extends BaseController
                     $todaySchedule = $schedQuery
                         ->select('a.id, a.starts_at, a.ends_at, a.status, a.type, a.reason, p.first_name, p.last_name, p.mis_id')
                         ->orderBy('a.starts_at', 'ASC')->limit(5)->get()->getResultArray();
-                } catch (\Throwable) {
+                } catch (\Throwable $error) {
+                    \App\Services\Logging\SafeExceptionLogger::log($error, 'guidance.dashboard.appointments_today', [
+                        'tenant_id' => $tenantId,
+                    ], 'warning');
                     $appointmentsToday = 0;
                     $pendingAppointmentsCount = 0;
                     $todaySchedule = [];
@@ -166,7 +176,7 @@ final class GuidanceController extends BaseController
             }
 
             $activeQueuePreview = [];
-            if ($db->fieldExists('ticket_code', 'queue_entries') && $db->fieldExists('person_id', 'queue_entries')) {
+            if (\App\Services\Database\SchemaCapabilities::fieldExists($db, 'ticket_code', 'queue_entries') && \App\Services\Database\SchemaCapabilities::fieldExists($db, 'person_id', 'queue_entries')) {
                 try {
                     $qPreview = $db->table('queue_entries qe')
                         ->join('people p', 'p.id = qe.person_id AND p.tenant_id = qe.tenant_id AND p.deleted_at IS NULL')
@@ -174,11 +184,11 @@ final class GuidanceController extends BaseController
                         ->whereIn('qe.status', ['in_consultation', 'called', 'waiting']);
 
                     $selectCols = 'qe.id, qe.ticket_code, qe.status, qe.priority, qe.called_at, qe.started_at, p.first_name, p.last_name, p.mis_id';
-                    if ($db->tableExists('student_profiles')) {
+                    if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'student_profiles')) {
                         $qPreview->join('student_profiles sp', 'sp.person_id = p.id AND sp.tenant_id = p.tenant_id', 'left');
                         $selectCols .= ', sp.program, sp.year_level';
                     }
-                    if ($db->tableExists('employee_profiles')) {
+                    if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'employee_profiles')) {
                         $qPreview->join('employee_profiles ep', 'ep.person_id = p.id AND ep.tenant_id = p.tenant_id', 'left');
                         $selectCols .= ', ep.department AS employee_dept';
                     }
@@ -195,7 +205,10 @@ final class GuidanceController extends BaseController
                         ->orderBy("CASE qe.priority WHEN 'emergency' THEN 1 WHEN 'urgent' THEN 2 ELSE 3 END", 'ASC', false)
                         ->orderBy('qe.ticket_no', 'ASC')
                         ->limit(4)->get()->getResultArray();
-                } catch (\Throwable) {
+                } catch (\Throwable $error) {
+                    \App\Services\Logging\SafeExceptionLogger::log($error, 'guidance.dashboard.queue_preview', [
+                        'tenant_id' => $tenantId,
+                    ], 'warning');
                     $activeQueuePreview = [];
                 }
             }
@@ -274,7 +287,9 @@ final class GuidanceController extends BaseController
             });
 
             return $this->response->setJSON($payload);
-        } catch (\Throwable) {
+        } catch (\Throwable $error) {
+            // The 503 is the correct client response, but the underlying fault must stay diagnosable.
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'guidance.dashboard.session_trajectory');
             return $this->response->setStatusCode(503)->setJSON([
                 'message' => 'Unable to load session trajectory right now.',
             ]);
@@ -400,13 +415,16 @@ final class GuidanceController extends BaseController
         $practitionerDirectory = [];
         try {
             $practitionerDirectory = (new GuidancePractitionerService(db: $db))->getPractitionerDirectory($tenantId);
-        } catch (\Throwable) {
+        } catch (\Throwable $error) {
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'guidance.cases.practitioner_directory', [
+                'tenant_id' => $tenantId,
+            ], 'warning');
             $practitionerDirectory = [];
         }
 
         if (($actor['role'] ?? '') !== 'superadmin' && !in_array('guidance.cases.read_any', $actor['permissions'] ?? [], true)) {
             $consultCaseIds = [];
-            if ($db->tableExists('guidance_case_transfers')) {
+            if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'guidance_case_transfers')) {
                 $consultCaseIds = array_column(
                     $db->table('guidance_case_transfers')
                         ->select('case_id')
@@ -544,114 +562,13 @@ final class GuidanceController extends BaseController
 
             // Outcome plaintext is fetched only through its fresh, audited read path.
             $outcomes = $this->caseService()->getDecryptedCaseOutcomes($id);
-
-            $clinicalHistory = [
-                'controlled_forms'     => [],
-                'formsPagination'      => $formsPage->metadata(0, 0),
-                'interviews'           => [],
-                'contact_forms'        => [],
-                'contact_sheets'       => [],
-                'legacy_session_notes' => [],
-                'timeline'             => [],
-            ];
-            try {
-                $clinicalHistory = (new GuidanceClinicalFormService())->getClinicalHistoryForCase($id, $tenantId, $actor, $formsPage);
-            } catch (\Throwable) {
-                // Keep case workspace accessible even if clinical forms history is unavailable
-            }
-
-            $db = \Config\Database::connect();
-
-            $episode = null;
-            if ($db->tableExists('guidance_episodes')) {
-                try {
-                    $episode = (new GuidanceEpisodeModel($db))->scoped($tenantId)
-                        ->where('case_id', $id)
-                        ->orderBy('id', 'DESC')
-                        ->first();
-                } catch (\Throwable) {
-                    $episode = null;
-                }
-            }
-
-            $assignments = [];
-            $transfers = [];
-            if ($db->tableExists('guidance_case_assignments')) {
-                try {
-                    $transferService = new GuidanceTransferService();
-                    $assignments = $transferService->getAssignmentHistory($id, $tenantId);
-                    if ($db->tableExists('guidance_case_transfers')) {
-                        $transfers = $transferService->getCaseTransfers($id, $tenantId);
-                    }
-                } catch (\Throwable) {
-                    $assignments = [];
-                    $transfers = [];
-                }
-            }
-
-            $safetyHistory = null;
-            if ($db->tableExists('guidance_safety_assessments')) {
-                try {
-                    $safetyHistory = (new GuidanceSafetyService())->getSafetyHistory((int) $package['case']['person_id'], $actor);
-                } catch (\Throwable) {
-                    $safetyHistory = null;
-                }
-            }
-
-            $practitionerProfile = null;
-            $canFinalizeDirectly = false;
-            if ($db->tableExists('guidance_practitioner_profiles')) {
-                try {
-                    $practitionerService = new GuidancePractitionerService();
-                    $practitionerProfile = $practitionerService->getPractitionerProfile((int) $actor['id'], $tenantId);
-                    $canFinalizeDirectly = $practitionerService->canFinalizeDirectly((int) $actor['id'], $tenantId);
-                } catch (\Throwable) {
-                    $practitionerProfile = null;
-                    $canFinalizeDirectly = false;
-                }
-            }
-
-            $counselorRows = [];
-            $userDirectory = [];
-            try {
-                $counselorRows = $db->table('users u')
-                    ->select('u.id, u.username, u.role, p.first_name, p.last_name')
-                    ->join('people p', 'p.id = u.person_id AND p.tenant_id = u.tenant_id AND p.deleted_at IS NULL', 'left')
-                    ->where('u.tenant_id', $tenantId)
-                    ->where('u.deleted_at', null)
-                    ->where('u.status', 'active')
-                    ->whereIn('u.role', ['counsellor', 'guidance_supervisor', 'guidance_admin'])
-                    ->orderBy('p.last_name', 'ASC')
-                    ->orderBy('u.username', 'ASC')
-                    ->get()->getResultArray();
-
-                foreach ($db->table('users u')
-                    ->select('u.id, u.username, p.first_name, p.last_name')
-                    ->join('people p', 'p.id = u.person_id AND p.tenant_id = u.tenant_id', 'left')
-                    ->where('u.tenant_id', $tenantId)
-                    ->get()->getResultArray() as $uRow) {
-                    $full = trim(($uRow['first_name'] ?? '') . ' ' . ($uRow['last_name'] ?? ''));
-                    $userDirectory[(int) $uRow['id']] = $full !== '' ? $full : (string) ($uRow['username'] ?? 'Staff #' . $uRow['id']);
-                }
-            } catch (\Throwable) {
-                $counselorRows = [];
-                $userDirectory = [];
-            }
-
-            $practitionerDirectory = [];
-            try {
-                $practitionerDirectory = (new GuidancePractitionerService(db: $db))->getPractitionerDirectory($tenantId);
-            } catch (\Throwable) {
-                $practitionerDirectory = [];
-            }
-
-            $isConsultationPartner = false;
-            try {
-                $isConsultationPartner = (new \App\Services\Guidance\GuidanceAccessPolicy(db: $db))
-                    ->isConsultationPartner($package['case'], $actor);
-            } catch (\Throwable) {
-                $isConsultationPartner = false;
-            }
+            $assembled = (new \App\Services\Guidance\GuidanceCaseViewAssembler())->assemble(
+                $id,
+                $tenantId,
+                $package['case'],
+                $actor,
+                $formsPage
+            );
 
             return view('guidance/cases/view', [
                 'title'                 => 'Case: ' . $package['case']['case_number'],
@@ -663,24 +580,13 @@ final class GuidanceController extends BaseController
                 'decryptedNote'         => $decryptedNote,
                 'noteReadAudited'       => $decryptedNote !== null,
                 'outcomes'              => $outcomes,
-                'clinicalHistory'       => $clinicalHistory,
                 'caseTab'               => $caseTab,
-                'episode'               => $episode,
-                'assignments'           => $assignments,
-                'transfers'             => $transfers,
-                'safetyHistory'         => $safetyHistory,
-                'practitionerProfile'   => $practitionerProfile,
-                'practitionerDirectory' => $practitionerDirectory,
-                'canFinalizeDirectly'   => $canFinalizeDirectly,
-                'isConsultationPartner' => $isConsultationPartner,
-                'counselors'            => $counselorRows,
-                'userDirectory'         => $userDirectory,
                 'oversightMode'         => $package['oversight_mode'],
                 'breadcrumbs'           => [
                     ['label' => 'Guidance', 'url' => site_url('/guidance/cases')],
                     ['label' => $package['case']['case_number'], 'url' => ''],
                 ],
-            ]);
+            ] + $assembled);
         } catch (\Throwable $error) {
             [$status, $message] = $this->safeFailure($error, 'caseView', $id);
             return $this->response->setStatusCode($status)->setHeader('Cache-Control', 'private, no-store')
@@ -693,7 +599,7 @@ final class GuidanceController extends BaseController
     {
         $package = $this->caseService()->getCaseDetails($id);
         $patient = $package['patient'];
-        $photos = new \App\Services\ProfilePhotoService();
+        $photos = \Config\Services::profilePhoto();
         $path = $photos->path((int) $package['case']['tenant_id'], (int) $patient['id']);
         $bytes = is_file($path) ? @file_get_contents($path) : false;
         $type = 'image/webp';
@@ -1229,155 +1135,18 @@ final class GuidanceController extends BaseController
     {
         $this->response->setHeader('Cache-Control', 'private, no-store');
         try {
-            $actor    = $this->freshActor('guidance.cases.read');
+            $actor = $this->freshActor('guidance.cases.read');
             $tenantId = (int) $actor['tenant_id'];
-            $db       = \Config\Database::connect();
+            $from = trim((string) ($this->request->getGet('from') ?? date('Y-m-01')));
+            $to = trim((string) ($this->request->getGet('to') ?? date('Y-m-d')));
 
-            $defaultFrom = date('Y-m-01');
-            $defaultTo   = date('Y-m-d');
-            $from = trim((string) ($this->request->getGet('from') ?? $defaultFrom));
-            $to   = trim((string) ($this->request->getGet('to') ?? $defaultTo));
-
-            if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $from) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $to)) {
-                return $this->response->setStatusCode(422)->setJSON([
-                    'success' => false,
-                    'message' => 'Use valid YYYY-MM-DD start and end dates.',
-                ]);
-            }
-
-            $startLocal = new \DateTimeImmutable($from . ' 00:00:00', new \DateTimeZone('Asia/Manila'));
-            $endLocal   = new \DateTimeImmutable($to . ' 23:59:59', new \DateTimeZone('Asia/Manila'));
-            if ($endLocal < $startLocal) {
-                return $this->response->setStatusCode(422)->setJSON([
-                    'success' => false,
-                    'message' => 'End date cannot precede start date.',
-                ]);
-            }
-            if ($startLocal->diff($endLocal)->days > 366) {
-                return $this->response->setStatusCode(422)->setJSON([
-                    'success' => false,
-                    'message' => 'Periodic summary supports ranges up to 366 days per query.',
-                ]);
-            }
-
-            $fromUtc = $startLocal->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s');
-            $toUtc   = $endLocal->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s');
-
-            $casesOpened = (int) $db->table('counselling_cases')
-                ->where('tenant_id', $tenantId)
-                ->where('deleted_at IS NULL')
-                ->where('opened_at >=', $fromUtc)
-                ->where('opened_at <=', $toUtc)
-                ->countAllResults();
-
-            $casesClosed = (int) $db->table('counselling_cases')
-                ->where('tenant_id', $tenantId)
-                ->where('deleted_at IS NULL')
-                ->where('status', 'closed')
-                ->where('closed_at >=', $fromUtc)
-                ->where('closed_at <=', $toUtc)
-                ->countAllResults();
-
-            $sessionsCompleted = (int) $db->table('counselling_sessions s')
-                ->join('counselling_cases c', 'c.id = s.case_id AND c.tenant_id = s.tenant_id', 'inner')
-                ->where('s.tenant_id', $tenantId)
-                ->where('c.deleted_at IS NULL')
-                ->where('s.deleted_at IS NULL')
-                ->where('s.status', 'completed')
-                ->where('s.started_at >=', $fromUtc)
-                ->where('s.started_at <=', $toUtc)
-                ->countAllResults();
-
-            $pspSessionsCompleted = 0;
-            $counselingSessionsCompleted = $sessionsCompleted;
-            if ($db->tableExists('guidance_practitioner_profiles')) {
-                $pspSessionsCompleted = (int) $db->table('counselling_sessions s')
-                    ->join('counselling_cases c', 'c.id = s.case_id AND c.tenant_id = s.tenant_id', 'inner')
-                    ->join('guidance_practitioner_profiles gp', 'gp.user_id = s.counsellor_user_id AND gp.tenant_id = s.tenant_id AND gp.is_active = 1', 'inner')
-                    ->where('s.tenant_id', $tenantId)
-                    ->where('c.deleted_at IS NULL')
-                    ->where('s.deleted_at IS NULL')
-                    ->where('s.status', 'completed')
-                    ->where('gp.credential_tier', 'counselor_associate')
-                    ->where('s.started_at >=', $fromUtc)
-                    ->where('s.started_at <=', $toUtc)
-                    ->countAllResults();
-                $counselingSessionsCompleted = max(0, $sessionsCompleted - $pspSessionsCompleted);
-            }
-
-            $intakesSubmitted = $db->tableExists('guidance_intake_referrals')
-                ? (int) $db->table('guidance_intake_referrals')
-                    ->where('tenant_id', $tenantId)
-                    ->where('status !=', 'draft')
-                    ->where('submitted_at >=', $fromUtc)
-                    ->where('submitted_at <=', $toUtc)
-                    ->countAllResults()
-                : 0;
-
-            $callSlipsIssued = $db->tableExists('guidance_call_slips')
-                ? (int) $db->table('guidance_call_slips')
-                    ->where('tenant_id', $tenantId)
-                    ->where('deleted_at IS NULL')
-                    ->where('call_date >=', $from)
-                    ->where('call_date <=', $to)
-                    ->countAllResults()
-                : 0;
-
-            $miCompleted = $db->tableExists('guidance_mi_submissions')
-                ? (int) $db->table('guidance_mi_submissions')
-                    ->where('tenant_id', $tenantId)
-                    ->where('deleted_at IS NULL')
-                    ->where('status', 'finalized')
-                    ->where('created_at >=', $fromUtc)
-                    ->where('created_at <=', $toUtc)
-                    ->countAllResults()
-                : 0;
-
-            $surveysSubmitted = $db->tableExists('survey_responses')
-                ? (int) $db->table('survey_responses')
-                    ->where('tenant_id', $tenantId)
-                    ->where('submitted_at >=', $fromUtc)
-                    ->where('submitted_at <=', $toUtc)
-                    ->countAllResults()
-                : 0;
-
-            $summary = [
-                'from'                          => $from,
-                'to'                            => $to,
-                'cases_opened'                  => $casesOpened,
-                'cases_closed'                  => $casesClosed,
-                'sessions_completed'            => $sessionsCompleted,
-                'psp_sessions_completed'        => $pspSessionsCompleted,
-                'counseling_sessions_completed' => $counselingSessionsCompleted,
-                'intakes_submitted'             => $intakesSubmitted,
-                'call_slips_issued'             => $callSlipsIssued,
-                'mi_assessments_completed'      => $miCompleted,
-                'surveys_submitted'             => $surveysSubmitted,
-            ];
+            $service = new \App\Services\Guidance\GuidancePeriodicSummaryService();
+            $summary = $service->summarize($tenantId, $from, $to);
 
             if ($this->request->getGet('format') === 'csv') {
-                $csvLines = [
-                    ['period_from_manila', 'period_to_manila', 'metric', 'count'],
-                    [$from, $to, 'cases_opened', (string) $casesOpened],
-                    [$from, $to, 'cases_closed', (string) $casesClosed],
-                    [$from, $to, 'sessions_completed_total', (string) $sessionsCompleted],
-                    [$from, $to, 'psp_sessions_completed', (string) $pspSessionsCompleted],
-                    [$from, $to, 'counseling_sessions_completed', (string) $counselingSessionsCompleted],
-                    [$from, $to, 'intakes_submitted', (string) $intakesSubmitted],
-                    [$from, $to, 'call_slips_issued', (string) $callSlipsIssued],
-                    [$from, $to, 'mi_assessments_completed', (string) $miCompleted],
-                    [$from, $to, 'surveys_submitted', (string) $surveysSubmitted],
-                ];
-                $fh = fopen('php://temp', 'r+');
-                foreach ($csvLines as $line) {
-                    fputcsv($fh, $line);
-                }
-                rewind($fh);
-                $csv = (string) stream_get_contents($fh);
-                fclose($fh);
                 return \App\Services\Reporting\ExportCsv::response(
                     $this->response,
-                    $csv,
+                    $service->toCsv($summary),
                     'guidance_periodic_summary_' . $from . '_to_' . $to . '.csv'
                 );
             }
@@ -1385,6 +1154,11 @@ final class GuidanceController extends BaseController
             return $this->response->setJSON([
                 'success' => true,
                 'summary' => $summary,
+            ]);
+        } catch (\InvalidArgumentException $error) {
+            return $this->response->setStatusCode(422)->setJSON([
+                'success' => false,
+                'message' => $error->getMessage(),
             ]);
         } catch (\Throwable $error) {
             [$status, $message] = $this->safeFailure($error, 'periodicSummary');

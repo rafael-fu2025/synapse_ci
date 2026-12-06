@@ -69,10 +69,12 @@ final class DashboardController extends BaseController
 
                 // 2. Cross-Department Care Volume
                 $totalClinicEncounters = $db->table('clinic_encounters')
-                    ->where('tenant_id', $tenantId)->where('status', 'completed')->countAllResults();
+                    ->where('tenant_id', $tenantId)->where('status', 'completed')->where('deleted_at', null)->countAllResults();
                 $totalGuidanceSessions = $db->table('counselling_sessions s')
                     ->join('counselling_cases c', 'c.id = s.case_id AND c.tenant_id = s.tenant_id')
-                    ->where('s.tenant_id', $tenantId)->where('s.status', 'completed')->countAllResults();
+                    ->where('s.tenant_id', $tenantId)->where('s.status', 'completed')
+                    ->where('s.deleted_at', null)->where('c.deleted_at', null)
+                    ->countAllResults();
                 $totalOperationsVolume = $totalClinicEncounters + $totalGuidanceSessions;
 
                 // Audit access gates the queries as well as the rendered sections.
@@ -110,7 +112,7 @@ final class DashboardController extends BaseController
 
                 $diagnostics = [];
                 if ($canReadAudit) {
-                    $activeApiTokens = $db->tableExists('api_tokens')
+                    $activeApiTokens = \App\Services\Database\SchemaCapabilities::tableExists($db, 'api_tokens')
                         ? (int) $db->table('api_tokens')
                             ->where('tenant_id', $tenantId)
                             ->where('revoked_at', null)
@@ -118,7 +120,7 @@ final class DashboardController extends BaseController
                             ->countAllResults()
                         : 0;
 
-                    $throttledBuckets = $db->tableExists('login_attempt_buckets')
+                    $throttledBuckets = \App\Services\Database\SchemaCapabilities::tableExists($db, 'login_attempt_buckets')
                         ? (int) $db->table('login_attempt_buckets')
                             ->where('expires_at >', $nowTs)
                             ->where('attempts >=', 5)
@@ -128,7 +130,7 @@ final class DashboardController extends BaseController
                     $misCatalogTotal = 0;
                     $misLastSyncedAt = null;
                     foreach (['mis_departments', 'mis_programs', 'mis_year_levels'] as $misTable) {
-                        if (!$db->tableExists($misTable)) {
+                        if (!\App\Services\Database\SchemaCapabilities::tableExists($db, $misTable)) {
                             continue;
                         }
                         $row = $db->table($misTable)
@@ -142,20 +144,20 @@ final class DashboardController extends BaseController
                         }
                     }
 
-                    $bmgUnitsTotal = $db->tableExists('bmg_units')
+                    $bmgUnitsTotal = \App\Services\Database\SchemaCapabilities::tableExists($db, 'bmg_units')
                         ? (int) $db->table('bmg_units')
                             ->where('tenant_id', $tenantId)->where('deleted_at', null)->countAllResults()
                         : 0;
                     $bmgDevicesBound = 0;
                     $bmgDevicesOnline = 0;
-                    if ($db->tableExists('bmg_devices')) {
+                    if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'bmg_devices')) {
                         $bmgDevicesBound = (int) $db->table('bmg_devices')
                             ->where('tenant_id', $tenantId)->where('status', 'active')->countAllResults();
                         $bmgDevicesOnline = (int) $db->table('bmg_devices')
                             ->where('tenant_id', $tenantId)->where('status', 'active')
                             ->where('last_seen_at >=', $fifteenMinAgo)->countAllResults();
                     }
-                    $bmgFailedCommands7d = $db->tableExists('bmg_rotation_commands')
+                    $bmgFailedCommands7d = \App\Services\Database\SchemaCapabilities::tableExists($db, 'bmg_rotation_commands')
                         ? (int) $db->table('bmg_rotation_commands')
                             ->where('tenant_id', $tenantId)
                             ->whereIn('status', ['failed', 'rejected', 'expired'])
@@ -163,31 +165,22 @@ final class DashboardController extends BaseController
                             ->countAllResults()
                         : 0;
 
-                    $docJobsFailed = 0;
-                    $docJobsPending = 0;
-                    if ($db->tableExists('guidance_document_jobs')) {
-                        $docJobsFailed = (int) $db->table('guidance_document_jobs')
-                            ->where('tenant_id', $tenantId)->where('status', 'failed')->countAllResults();
-                        $docJobsPending = (int) $db->table('guidance_document_jobs')
-                            ->where('tenant_id', $tenantId)->whereIn('status', ['pending', 'queued', 'processing'])->countAllResults();
-                    }
-
                     $gatesTotal = 0;
                     $gatesEnabled = 0;
-                    if ($db->tableExists('guidance_activation_gates')) {
+                    if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'guidance_activation_gates')) {
                         $gatesTotal = (int) $db->table('guidance_activation_gates')
                             ->where('tenant_id', $tenantId)->countAllResults();
                         $gatesEnabled = (int) $db->table('guidance_activation_gates')
                             ->where('tenant_id', $tenantId)->where('is_enabled', 1)->countAllResults();
                     }
 
-                    $openReferrals = $db->tableExists('referrals')
+                    $openReferrals = \App\Services\Database\SchemaCapabilities::tableExists($db, 'referrals')
                         ? (int) $db->table('referrals')
                             ->where('tenant_id', $tenantId)
                             ->whereIn('status', ['submitted', 'acknowledged'])->countAllResults()
                         : 0;
 
-                    $todayActiveQueue = $db->tableExists('queue_entries')
+                    $todayActiveQueue = \App\Services\Database\SchemaCapabilities::tableExists($db, 'queue_entries')
                         ? (int) $db->table('queue_entries')
                             ->where('tenant_id', $tenantId)->where('queue_date', $today)
                             ->whereIn('status', ['waiting', 'called', 'in_consultation'])->countAllResults()
@@ -202,8 +195,6 @@ final class DashboardController extends BaseController
                         'bmgDevicesBound'     => $bmgDevicesBound,
                         'bmgDevicesOnline'    => $bmgDevicesOnline,
                         'bmgFailedCommands7d' => $bmgFailedCommands7d,
-                        'docJobsFailed'       => $docJobsFailed,
-                        'docJobsPending'      => $docJobsPending,
                         'gatesTotal'          => $gatesTotal,
                         'gatesEnabled'        => $gatesEnabled,
                         'openReferrals'       => $openReferrals,
@@ -223,7 +214,7 @@ final class DashboardController extends BaseController
 
                 $clinic30 = array_fill(0, count($ranges30), 0);
                 foreach ($db->table('clinic_encounters')
-                    ->where('tenant_id', $tenantId)
+                    ->where('tenant_id', $tenantId)->where('deleted_at', null)
                     ->where('started_at >=', $windowStart30)->where('started_at <', $windowEnd30)
                     ->select('started_at')->get()->getResultArray() as $encounterRow) {
                     $bucket = SchedulingClock::businessDayIndex((string) $encounterRow['started_at'], $ranges30);
@@ -233,7 +224,7 @@ final class DashboardController extends BaseController
                 }
                 $guidance30 = array_fill(0, count($ranges30), 0);
                 foreach ($db->table('counselling_sessions')
-                    ->where('tenant_id', $tenantId)
+                    ->where('tenant_id', $tenantId)->where('deleted_at', null)
                     ->where('started_at >=', $windowStart30)->where('started_at <', $windowEnd30)
                     ->select('started_at')->get()->getResultArray() as $sessionRow) {
                     $bucket = SchedulingClock::businessDayIndex((string) $sessionRow['started_at'], $ranges30);
@@ -242,7 +233,7 @@ final class DashboardController extends BaseController
                     }
                 }
                 $bmg30 = array_fill(0, count($ranges30), 0);
-                if ($db->tableExists('bmg_rotation_runs')) {
+                if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'bmg_rotation_runs')) {
                     foreach ($db->table('bmg_rotation_runs')
                         ->where('tenant_id', $tenantId)
                         ->where('occurred_at >=', $windowStart30)->where('occurred_at <', $windowEnd30)
@@ -267,14 +258,14 @@ final class DashboardController extends BaseController
                 // Prior 30d comparison for 30-day period-over-period delta
                 $priorStart30 = gmdate('Y-m-d H:i:s', strtotime($windowStart30 . ' UTC') - (30 * 86400));
                 $prior30Total = (int) $db->table('clinic_encounters')
-                        ->where('tenant_id', $tenantId)
+                        ->where('tenant_id', $tenantId)->where('deleted_at', null)
                         ->where('started_at >=', $priorStart30)->where('started_at <', $windowStart30)
                         ->countAllResults()
                     + (int) $db->table('counselling_sessions')
-                        ->where('tenant_id', $tenantId)
+                        ->where('tenant_id', $tenantId)->where('deleted_at', null)
                         ->where('started_at >=', $priorStart30)->where('started_at <', $windowStart30)
                         ->countAllResults();
-                if ($db->tableExists('bmg_rotation_runs')) {
+                if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'bmg_rotation_runs')) {
                     $prior30Total += (int) $db->table('bmg_rotation_runs')
                         ->where('tenant_id', $tenantId)
                         ->where('occurred_at >=', $priorStart30)->where('occurred_at <', $windowStart30)

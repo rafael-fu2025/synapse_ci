@@ -2,11 +2,15 @@
   'use strict';
 
   function escHtml(str) {
+    if (typeof window !== 'undefined' && typeof window.SynapseEscapeHtml === 'function') {
+      return window.SynapseEscapeHtml(str);
+    }
     return String(str == null ? '' : str)
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 
   function applyDynamicStyles(scope) {
@@ -603,10 +607,21 @@
 
     if (!opsStage.dataset.themeBound) {
       opsStage.dataset.themeBound = 'true';
-      var redrawAll = function () { renderOps(); renderWaffle(); };
+      var mo = null;
+      var redrawAll = function () {
+        if (!opsStage.isConnected) {
+          document.removeEventListener('synapse:theme-change', redrawAll);
+          if (mo) mo.disconnect();
+          return;
+        }
+        renderOps();
+        renderWaffle();
+      };
       document.addEventListener('synapse:theme-change', redrawAll);
-      var mo = new MutationObserver(redrawAll);
-      mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+      if (typeof MutationObserver === 'function') {
+        mo = new MutationObserver(redrawAll);
+        mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+      }
     }
 
     document.querySelectorAll('[data-ops-range]').forEach(function (btn) {
@@ -627,7 +642,7 @@
           try {
             var url = new URL(window.location.href);
             url.searchParams.set('range', opsRange);
-            window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+            window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
           } catch (_) {}
         }
       });

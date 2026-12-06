@@ -4,7 +4,7 @@
 <form action="<?= site_url('/admin/audit/verify') ?>" method="POST" class="d-inline" data-background-submit>
   <?= csrf_field() ?>
   <button type="submit" class="btn btn-primary btn-sm">
-    <i class="bi bi-shield-check me-1"></i> Verify Cryptographic Chain
+    <i class="bi bi-shield-check me-1" aria-hidden="true"></i> Verify Cryptographic Chain
   </button>
 </form>
 <?= $this->endSection() ?>
@@ -126,7 +126,7 @@ foreach (['event_type', 'action', 'entity_type', 'entity_id', 'actor_user_id', '
           <?php if (empty($events)): ?>
             <tr>
               <td colspan="6" class="adm-empty-cell text-center py-5 text-muted">
-                <i class="bi bi-shield-check fs-1 d-block mb-2 opacity-40"></i>
+                <i class="bi bi-shield-check fs-1 d-block mb-2 opacity-40" aria-hidden="true"></i>
                 <?php if (! empty($filterErrors)): ?>
                   Audit events were not loaded because the filters or pagination are invalid.
                 <?php elseif ($hasFilters || ! empty($hasCursor) || ! empty($pagination['newer_url']) || ! empty($pagination['older_url'])): ?>

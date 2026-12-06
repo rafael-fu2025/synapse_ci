@@ -84,6 +84,14 @@ test('debug remains unmodified, production default-denies cleartext, and LAN tes
   assert.doesNotMatch(debug, /SYNAPSE_BUILD_PROFILE|SYNAPSE_ALLOW_LAN_HTTP|networkSecurityConfig/);
   const mainManifest = readFileSync(path.join(app, 'src/main/AndroidManifest.xml'), 'utf8');
   assert.doesNotMatch(mainManifest, /networkSecurityConfig/);
+  assert.match(mainManifest, /android:allowBackup="false"/);
+  assert.match(mainManifest, /android:fullBackupContent="false"/);
+  assert.match(mainManifest, /android:dataExtractionRules="@xml\/data_extraction_rules"/);
+  const extractionRules = readFileSync(path.join(app, 'src/main/res/xml/data_extraction_rules.xml'), 'utf8');
+  assert.match(extractionRules, /<cloud-backup>[\s\S]*<exclude domain="root"/);
+  assert.match(extractionRules, /<device-transfer>[\s\S]*<exclude domain="root"/);
+  const mainActivity = readFileSync(path.join(app, 'src/main/java/com/humus/synapse/MainActivity.kt'), 'utf8');
+  assert.match(mainActivity, /if \(!BuildConfig\.DEBUG\)[\s\S]*FLAG_SECURE/);
   const production = readFileSync(path.join(app, 'src/release/res/xml/network_security_config.xml'), 'utf8');
   const lan = readFileSync(path.join(app, 'src/lanTestRelease/res/xml/network_security_config.xml'), 'utf8');
   for (const profile of ['release', 'lanTestRelease']) {
@@ -98,6 +106,28 @@ test('debug remains unmodified, production default-denies cleartext, and LAN tes
   assert.match(lan, /<base-config cleartextTrafficPermitted="true">/);
   assert.doesNotMatch(lan, /domain-config/);
   assert.match(readFileSync(path.join(app, 'src/lanTestRelease/res/values/strings.xml'), 'utf8'), />Synapse LAN Test</);
+});
+
+test('App, RootNavigator, and ContextTabs wire ErrorBoundaries and overlay refs stay inside effects', () => {
+  const appSrc = readFileSync(path.join(mobile, 'App.tsx'), 'utf8');
+  const rootNavSrc = readFileSync(path.join(mobile, 'src/navigation/RootNavigator.tsx'), 'utf8');
+  const contextTabsSrc = readFileSync(path.join(mobile, 'src/navigation/ContextTabs.tsx'), 'utf8');
+
+  assert.match(appSrc, /<ErrorBoundary\b/);
+  assert.match(rootNavSrc, /withErrorBoundary\(/);
+  assert.match(rootNavSrc, /<ErrorBoundary\b/);
+  assert.match(contextTabsSrc, /<ErrorBoundary\b/);
+
+  for (const rel of [
+    'src/components/ConfirmDialog.tsx',
+    'src/components/PhoneNotificationControl.tsx',
+    'src/components/OverlayProvider.tsx',
+  ]) {
+    const src = readFileSync(path.join(mobile, rel), 'utf8');
+    // Match `useRef(...)` immediately followed on the next line by a bare `ref.current =` assignment.
+    assert.doesNotMatch(src, /useRef\([^\n]*\)\s*;\s*\r?\n\s*(?:latest|current)\.current\s*=/);
+    assert.match(src, /useLayoutEffect\(\(\)\s*=>\s*\{[\s\S]*?(?:latest|current)\.current\s*=/);
+  }
 });
 
 test('signing gates actual release artifact tasks without a silent debug or unsigned fallback', () => {

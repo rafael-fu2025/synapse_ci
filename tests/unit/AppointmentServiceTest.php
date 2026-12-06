@@ -157,4 +157,80 @@ final class AppointmentServiceTest extends FreshDatabaseTestCase
         $this->assertSame($reason, $updated['cancellation_reason']);
         $this->assertSame((int) $appointment['version'] + 1, (int) $updated['version']);
     }
+
+    public function testGetAvailableSlotsLoadsConflictsInASingleQueryInsteadOfPerSlot(): void
+    {
+        $assignment = $this->enroll('clinic');
+        $monday = SchedulingClock::now()->modify('next monday +7 days')->format('Y-m-d');
+        // 8 hours at 30-min intervals = 16 slots.
+        $this->window('clinic', $assignment, $monday, '08:00:00', '16:00:00');
+        $this->book('clinic', $assignment, $monday, '09:00:00', '09:30:00');
+        $this->book('clinic', $assignment, $monday, '13:00:00', '13:30:00');
+        $cancelled = $this->book('clinic', $assignment, $monday, '11:00:00', '11:30:00');
+        $this->appointmentService->cancelAppointment((int) $cancelled['id'], 'Freed slot');
+
+        $appointmentQueries = [];
+        $listener = static function ($query) use (&$appointmentQueries): void {
+            $sql = $query->getQuery();
+            if (str_contains($sql, 'appointments') && str_starts_with($sql, 'SELECT')) {
+                $appointmentQueries[] = $sql;
+            }
+        };
+        \CodeIgniter\Events\Events::on('DBQuery', $listener);
+        try {
+            $slots = $this->appointmentService->getAvailableSlots('clinic', $assignment, $monday);
+        } finally {
+            \CodeIgniter\Events\Events::removeListener('DBQuery', $listener);
+        }
+
+        $this->assertCount(16, $slots);
+        $byTime = array_column($slots, 'available', 'slot_time');
+        $this->assertFalse($byTime['09:00']);
+        $this->assertFalse($byTime['13:00']);
+        $this->assertTrue($byTime['11:00'], 'Cancelled appointments must not block slots.');
+        $this->assertTrue($byTime['08:00']);
+        $this->assertTrue($byTime['15:30']);
+
+        $this->assertCount(
+            1,
+            $appointmentQueries,
+            'Expected 1 batched range query across 16 candidate slots, got ' . count($appointmentQueries) . ': ' . implode(' | ', $appointmentQueries)
+        );
+    }
+
+    public function testProvidersRosterBatchesAvailabilityChecksAcrossStaff(): void
+    {
+        $date = SchedulingClock::now()->modify('next tuesday +7 days')->format('Y-m-d');
+        $assignments = [];
+        for ($i = 0; $i < 5; $i++) {
+            $assignments[] = $this->enroll('clinic');
+        }
+        $this->window('clinic', $assignments[0], $date, '08:00:00', '09:00:00');
+        $this->window('clinic', $assignments[1], $date, '09:00:00', '10:00:00');
+
+        $availabilityQueries = [];
+        $listener = static function ($query) use (&$availabilityQueries): void {
+            $sql = $query->getQuery();
+            if (str_contains($sql, 'provider_availability') && str_starts_with($sql, 'SELECT')) {
+                $availabilityQueries[] = $sql;
+            }
+        };
+        \CodeIgniter\Events\Events::on('DBQuery', $listener);
+        try {
+            $providers = $this->appointmentService->providers('clinic');
+        } finally {
+            \CodeIgniter\Events\Events::removeListener('DBQuery', $listener);
+        }
+
+        $returnedIds = array_column($providers, 'id');
+        foreach ($assignments as $id) {
+            $this->assertContains($id, $returnedIds);
+        }
+        $this->assertCount(
+            1,
+            $availabilityQueries,
+            'Expected 1 batched GROUP BY query on provider_availability across 5+ providers, got ' . count($availabilityQueries)
+        );
+        $this->assertStringContainsString('GROUP BY', strtoupper($availabilityQueries[0]));
+    }
 }

@@ -85,4 +85,113 @@ final class DashboardCacheTest extends CIUnitTestCase
         $this->assertNotFalse($live);
         $this->assertStringNotContainsString('DashboardCache', $live);
     }
+
+    public function testForgetGroupInvalidatesAllVariantsInThatGroupWithoutAffectingOtherGroups(): void
+    {
+        CurrentTenant::set(1);
+        DashboardCache::enable(true);
+
+        $tag = bin2hex(random_bytes(4));
+        $clinic7d = 'clinic.dashboard.' . $tag . '.7d';
+        $clinic30d = 'clinic.dashboard.' . $tag . '.30d';
+        $admin = 'admin.dashboard.' . $tag . '.1';
+        $guidance = 'guidance.dashboard.' . $tag . '.14';
+
+        $counts = ['c7' => 0, 'c30' => 0, 'adm' => 0, 'g' => 0];
+        $this->assertSame(1, DashboardCache::remember($clinic7d, 60, static function () use (&$counts): int { return ++$counts['c7']; }));
+        $this->assertSame(1, DashboardCache::remember($clinic30d, 60, static function () use (&$counts): int { return ++$counts['c30']; }));
+        $this->assertSame(1, DashboardCache::remember($admin, 60, static function () use (&$counts): int { return ++$counts['adm']; }));
+        $this->assertSame(1, DashboardCache::remember($guidance, 60, static function () use (&$counts): int { return ++$counts['g']; }));
+
+        // forgetClinic() must invalidate every clinic.* AND admin.* variant, while leaving guidance.* warm.
+        DashboardCache::forgetClinic();
+
+        $this->assertSame(2, DashboardCache::remember($clinic7d, 60, static function () use (&$counts): int { return ++$counts['c7']; }));
+        $this->assertSame(2, DashboardCache::remember($clinic30d, 60, static function () use (&$counts): int { return ++$counts['c30']; }));
+        $this->assertSame(2, DashboardCache::remember($admin, 60, static function () use (&$counts): int { return ++$counts['adm']; }));
+        $this->assertSame(1, DashboardCache::remember($guidance, 60, static function () use (&$counts): int { return ++$counts['g']; }));
+    }
+
+    public function testStampedeLockDoubleChecksCacheBeforeInvokingProducer(): void
+    {
+        CurrentTenant::set(1);
+        DashboardCache::enable(true);
+
+        $cacheConfig = config(\Config\Cache::class);
+        $fileCache = new \CodeIgniter\Cache\Handlers\FileHandler($cacheConfig);
+        $fileCache->initialize();
+        \Config\Services::injectMock('cache', $fileCache);
+
+        $scope = 'stampede.' . bin2hex(random_bytes(6));
+        $key = DashboardCache::key($scope);
+        $lockFile = DashboardCache::lockPath($key);
+        @mkdir(dirname($lockFile), 0750, true);
+        $storeFile = rtrim((string) $cacheConfig->file['storePath'], '/\\')
+            . DIRECTORY_SEPARATOR
+            . \CodeIgniter\Cache\Handlers\FileHandler::validateKey($key, $cacheConfig->prefix);
+
+        // Child process acquires the exact per-key stampede lock, pauses, writes the cached
+        // value to FileHandler's store, and releases; this process calls remember() while the
+        // lock is held and must receive the leader's value without invoking its own producer.
+        $childCode = sprintf(
+            '<?php
+            $lock = fopen(%s, "c");
+            flock($lock, LOCK_EX);
+            echo "LOCKED\n";
+            flush();
+            usleep(180000);
+            file_put_contents(%s, serialize(["time" => time(), "ttl" => 60, "data" => ["value" => "from-leader"]]));
+            flock($lock, LOCK_UN);
+            fclose($lock);
+            ',
+            var_export($lockFile, true),
+            var_export($storeFile, true)
+        );
+
+        try {
+            $spec = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
+            $proc = proc_open([PHP_BINARY], $spec, $pipes, ROOTPATH, null, ['bypass_shell' => true]);
+            $this->assertIsResource($proc);
+            fwrite($pipes[0], $childCode);
+            fclose($pipes[0]);
+            $ready = trim((string) fgets($pipes[1]));
+            $this->assertSame('LOCKED', $ready);
+
+            $producerCalls = 0;
+            $result = DashboardCache::remember($scope, 60, static function () use (&$producerCalls): string {
+                ++$producerCalls;
+
+                return 'from-waiter';
+            });
+
+            fclose($pipes[1]);
+            fclose($pipes[2]);
+            proc_close($proc);
+
+            $this->assertSame('from-leader', $result, 'Waiter must read the cache entry populated by the lock holder instead of stampeding.');
+            $this->assertSame(0, $producerCalls, 'Producer must not run when the lock holder already populated the cache.');
+        } finally {
+            DashboardCache::forget($scope);
+            @unlink($storeFile);
+            @unlink($lockFile);
+            \Config\Services::resetSingle('cache');
+        }
+    }
+
+    public function testPageCacheOnlyCachesHttp200AndLongEndpointsReleaseSessionLock(): void
+    {
+        $cacheConfig = new \Config\Cache();
+        $this->assertSame([200], $cacheConfig->cacheStatusCodes, 'PageCache must never cache 4xx/5xx error responses.');
+
+        foreach ([
+            'Services/Reporting/LatexReportCompiler.php',
+            'Services/Guidance/GuidanceDocumentService.php',
+            'Controllers/MisSyncController.php',
+            'Services/Facilities/BmgBuildService.php',
+            'Controllers/SurveyController.php',
+        ] as $relative) {
+            $src = (string) file_get_contents(APPPATH . $relative);
+            $this->assertStringContainsString('session_write_close', $src, $relative . ' must release the session lock before slow I/O.');
+        }
+    }
 }

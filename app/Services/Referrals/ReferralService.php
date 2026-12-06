@@ -640,8 +640,11 @@ final class ReferralService
                 $invalidation ??= new NotificationInvalidation($db);
                 foreach ($notifications as $tenant => $ids) $invalidation->publishCommitted((int) $tenant, $ids);
             }
-        } catch (\Throwable) {
+        } catch (\Throwable $error) {
             // Optional realtime setup cannot fail or roll back a committed write.
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'referral.post_commit_notifications', [
+                'tenant_count' => count($notifications),
+            ], 'warning');
         }
         return $result;
     }

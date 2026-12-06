@@ -52,7 +52,9 @@ function ConfirmDialogSurface({ visible, nativeVisible, progress, onNativeDismis
   const { heading, capture, onShow, requestRestore } = useOverlayFocus(visible, undefined, abandoned);
   const acted = useRef(false);
   const latest = useRef({ visible, loading, onConfirm, onCancel });
-  latest.current = { visible, loading, onConfirm, onCancel };
+  useLayoutEffect(() => {
+    latest.current = { visible, loading, onConfirm, onCancel };
+  });
   useLayoutEffect(() => { capture(); }, [capture]);
   useEffect(() => { if (!loading) { acted.current = false; } }, [loading]);
   useEffect(() => { if (!visible) { acted.current = false; } }, [visible]);

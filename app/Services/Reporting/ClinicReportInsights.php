@@ -28,7 +28,7 @@ final class ClinicReportInsights
     {
         [$from, $until] = $range->bounds($storageTimezone);
         // Deliberately no deleted_at predicate: this is also the daily metric's denominator.
-        $hasVisitedAt = $db->fieldExists('visited_at', 'clinic_encounters');
+        $hasVisitedAt = \App\Services\Database\SchemaCapabilities::fieldExists($db, 'visited_at', 'clinic_encounters');
         $timeExpr = $hasVisitedAt ? 'COALESCE(e.visited_at, e.started_at)' : 'e.started_at';
         $cohort = static fn (): BaseBuilder => $db->table('clinic_encounters e')
             ->where('e.tenant_id', $tenantId)->where('e.status', 'completed')
@@ -101,7 +101,7 @@ final class ClinicReportInsights
     /** Canonical complaint_category first, falling back cleanly for legacy/structured chief_complaint strings. */
     private static function complaintBuckets(BaseBuilder $cohort, BaseConnection $db): array
     {
-        $hasCategory = $db->fieldExists('complaint_category', 'clinic_encounters');
+        $hasCategory = \App\Services\Database\SchemaCapabilities::fieldExists($db, 'complaint_category', 'clinic_encounters');
         $rawChief = 'LOWER(TRIM(e.chief_complaint))';
         $catExpr = $hasCategory ? "NULLIF(LOWER(TRIM(e.complaint_category)), '')" : 'NULL';
         $case = 'CASE WHEN (e.chief_complaint IS NULL OR ' . $rawChief . " = '') AND " . ($hasCategory ? $catExpr . ' IS NULL' : '1=1') . " THEN 'Not recorded'";

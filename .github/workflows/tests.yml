@@ -51,12 +51,23 @@ jobs:
         run: sudo apt-get update && sudo apt-get install --yes mariadb-client
       - name: Install locked PHP dependencies
         run: composer install --no-interaction --prefer-dist --no-progress
+      - name: Audit PHP dependencies for known security advisories
+        run: composer audit --locked --no-interaction
       - name: Validate Composer configuration
         run: composer validate --no-check-publish
       - name: PHP syntax
         run: find app tests tools -type f -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: PHPStan static analysis (level 1)
+        # Zero-error baseline-free gate. Level 1 already caught three real defects
+        # (wrong session-handler namespace, undefined $options, missing IncomingRequest import).
+        # Levels 2 / 5 / 6 currently report 27 / 180 / 2403 findings and are tracked for incremental ratcheting.
+        run: php vendor/bin/phpstan analyse --no-progress
       - name: Tenant scope lint
         run: php tools/tenant-scope-lint.php
+      - name: Empty catch ratchet
+        # Ceiling, not an approval: 71 blocks in app/ still swallow exceptions and are tracked for
+        # remediation. This fails if the count rises.
+        run: php tools/no-empty-catch.php
       - name: Runner safety regressions (no database)
         run: python tests/_support/fresh-database-runner-test.py
       - name: DB-free security and correctness regressions
@@ -70,10 +81,21 @@ jobs:
           python tests/_support/run-fresh-database-tests.py
           tests/unit/QueueServiceTest.php
           tests/unit/AppointmentServiceTest.php
+          tests/unit/PatientHealthProfileSubjectAccessTest.php
+          tests/unit/EncounterTicketDateGuardTest.php
           tests/unit/AuditServiceTest.php
+          tests/unit/AuditChainChunkedVerificationTest.php
           tests/unit/GuidanceCaseServiceTest.php
+          tests/unit/GuidanceClinicalFormServiceTest.php
+          tests/unit/GuidanceIntakeServiceTest.php
+          tests/unit/GuidanceServiceEvaluationTest.php
+          tests/unit/GuidanceSafetyTriageTest.php
           tests/unit/LoginAttemptStoreTest.php
           tests/unit/AuthServiceTest.php
+          tests/unit/StudentAuthQueryBudgetTest.php
+          tests/unit/InternRecordGuardTest.php
+          tests/unit/BackgroundJobQueueTest.php
+          tests/unit/IsolationDiagnosisEncryptionTest.php
           tests/database/HybridOperationalAggregateReaderMariaDbTest.php
           tests/unit/MobileRealtimeGrantTest.php
           tests/unit/CarouselServiceTest.php
@@ -94,8 +116,19 @@ jobs:
           tests/unit/TeamPushRecipientTest.php
           tests/unit/PushInstallationCapabilityTest.php
           tests/unit/RequestContextFilterTest.php
+          tests/unit/TeamChatServiceTest.php
+          tests/database/TeamChatServiceIntegrationTest.php
+          tests/unit/TeamChatInvalidationTest.php
+          tests/unit/TeamChatMentionInboxTest.php
       - name: Queue JavaScript regressions
         run: node --test tests/browser/queue.test.cjs
+      - name: Frontend safety JavaScript regressions
+        run: node --test tests/browser/frontend-safety.test.cjs
+      - name: Firmware commissioning & motor safety contracts + C++ policy execution
+        run: |
+          python -m unittest discover -s tests/firmware -v
+          g++ -std=c++17 -Wall -Wextra -Werror tests/firmware/motor_policy_test.cpp -o /tmp/motor-policy-test
+          /tmp/motor-policy-test
 
   ai:
     name: Isolated AI PHP and browser regressions

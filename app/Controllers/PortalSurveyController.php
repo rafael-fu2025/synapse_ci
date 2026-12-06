@@ -151,10 +151,16 @@ final class PortalSurveyController extends BaseController
     private function failure(Throwable $e)
     {
         $status = $e instanceof RuntimeException && in_array($e->getCode(), [401, 403, 404, 409, 422, 503], true) ? $e->getCode() : 503;
-        return $this->response->setStatusCode($status)->setHeader('Cache-Control', 'private, no-store')->setJSON([
-            'success' => false,
-            'message' => $status === 503 ? 'Surveys are temporarily unavailable. Contact the administrator.' : $e->getMessage(),
-            'csrf' => ['name' => csrf_token(), 'hash' => csrf_hash()],
-        ]);
+        $detail = $status === 503 ? 'Surveys are temporarily unavailable. Contact the administrator.' : $e->getMessage();
+
+        return \App\Services\Http\ProblemDetailsResponder::respond(
+            $this->response,
+            $status,
+            \App\Services\Http\ProblemDetailsResponder::codeFor($status),
+            \App\Services\Http\ProblemDetailsResponder::titleFor($status),
+            $detail,
+            null,
+            ['csrf' => ['name' => csrf_token(), 'hash' => csrf_hash()]]
+        );
     }
 }

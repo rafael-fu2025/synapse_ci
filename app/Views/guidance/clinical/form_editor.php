@@ -44,29 +44,29 @@ $wsClass = $isContactWorkspace ? 'guidance-contact' : 'guidance-interview';
 <?php if ($isEncounterWorkspace): ?><div class="ce-page-actions <?= $wsPrefix ?>-page-actions"><?php endif; ?>
 <?php if ($caseId > 0): ?>
     <a href="<?= site_url('guidance/cases/' . $caseId) ?>" class="btn btn-outline-secondary btn-sm">
-        <i class="bi bi-arrow-left me-1"></i>Back to Case
+        <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Back to Case
     </a>
 <?php elseif ($episodeId > 0): ?>
     <a href="<?= site_url('guidance/episodes/' . $episodeId) ?>" class="btn btn-outline-secondary btn-sm">
-        <i class="bi bi-arrow-left me-1"></i>Back to Episode
+        <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Back to Episode
     </a>
 <?php else: ?>
     <a href="<?= site_url('guidance') ?>" class="btn btn-outline-secondary btn-sm">
-        <i class="bi bi-arrow-left me-1"></i>Guidance Hub
+        <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Guidance Hub
     </a>
 <?php endif; ?>
 
 <a href="<?= site_url('guidance/clinical/cosign-queue') ?>" class="btn <?= $isEncounterWorkspace ? 'btn-outline-secondary' : 'btn-outline-warning' ?> btn-sm">
-    <i class="bi bi-pen me-1"></i>Co-Sign Queue
+    <i class="bi bi-pen me-1" aria-hidden="true"></i>Co-Sign Queue
 </a>
 
 <?php if ($instanceId > 0): ?>
     <a href="<?= site_url('guidance/clinical/forms/' . $instanceId . '/pdf?mode=preview') ?>" target="_blank" class="btn btn-outline-secondary btn-sm">
-        <i class="bi bi-file-earmark-pdf me-1"></i>Preview PDF
+        <i class="bi bi-file-earmark-pdf me-1" aria-hidden="true"></i>Preview PDF
     </a>
     <?php if ($status === 'finalized'): ?>
         <a href="<?= site_url('guidance/clinical/forms/' . $instanceId . '/pdf?mode=issue') ?>" target="_blank" class="btn btn-primary btn-sm">
-            <i class="bi bi-printer me-1"></i>Issue Official PDF
+            <i class="bi bi-printer me-1" aria-hidden="true"></i>Issue Official PDF
         </a>
     <?php endif; ?>
 <?php endif; ?>
@@ -306,7 +306,7 @@ if ($fieldsToRender === [] && $schemaFields !== []) {
           $giwTenantId = function_exists('session') ? (int) (session()->get('user')['tenant_id'] ?? 0) : 0;
           $giwPersonId = (int) ($person['id'] ?? $contextIds['person_id'] ?? 0);
           $giwPhotoUrl = ($giwTenantId > 0 && class_exists(\App\Services\ProfilePhotoService::class))
-            ? (new \App\Services\ProfilePhotoService())->personPhotoUrl($giwTenantId, $giwPersonId)
+            ? synapse_person_photo_url($giwTenantId, $giwPersonId)
             : null;
           $giwInitials = $initials !== '' ? $initials : ($isCounselingContact ? 'CC' : ($isContactWorkspace ? 'PC' : 'PI'));
         ?>
@@ -415,14 +415,14 @@ if ($fieldsToRender === [] && $schemaFields !== []) {
                     <div class="text-danger fw-semibold">No active supervisor assignment found</div>
                 <?php endif; ?>
                 <div class="mt-1">
-                    <i class="bi bi-shield-lock me-1 text-success"></i>Sensitive narrative fields are encrypted at rest
+                    <i class="bi bi-shield-lock me-1 text-success" aria-hidden="true"></i>Sensitive narrative fields are encrypted at rest
                 </div>
             </div>
         </div>
 
         <?php if ($status === 'pending_cosign'): ?>
             <div class="alert alert-warning mt-3 mb-0 py-2 small">
-                <i class="bi bi-hourglass-split me-1"></i>
+                <i class="bi bi-hourglass-split me-1" aria-hidden="true"></i>
                 <strong>Awaiting Supervisor Co-Sign</strong>
                 <?php $submittedAt = $instance['submitted_for_cosign_at'] ?? $draft['submitted_for_cosign_at'] ?? null; ?>
                 <?php $subNotes = $instance['submission_notes'] ?? $draft['submission_notes'] ?? null; ?>
@@ -558,7 +558,7 @@ $encounterSections = $isInterview ? $interviewSections : ($isContactWorkspace ? 
         <div class="<?= $isEncounterWorkspace ? 'ce-card ' . $wsPrefix . '-workflow-card' : 'card border-warning shadow-sm mb-3' ?>">
             <div class="<?= $isEncounterWorkspace ? 'ce-card-header' : 'card-header bg-warning-subtle border-0 py-2' ?>">
                 <h6 class="<?= $isEncounterWorkspace ? 'ce-card-title' : 'card-title mb-0 p-0 text-dark' ?>">
-                    <i class="bi bi-send-check me-2"></i>Submit for Supervisor Co-Sign
+                    <i class="bi bi-send-check me-2" aria-hidden="true"></i>Submit for Supervisor Co-Sign
                 </h6>
             </div>
             <form method="post" action="<?= site_url('guidance/clinical/forms/' . $instanceId . '/submit-cosign') ?>"
@@ -578,7 +578,7 @@ $encounterSections = $isInterview ? $interviewSections : ($isContactWorkspace ? 
                         As a Counselor Associate, finalized clinical records require active supervisor co-signature.
                     </span>
                     <button type="submit" class="btn btn-warning w-100 w-sm-auto">
-                        <i class="bi bi-send me-1"></i>Submit for Supervisor Co-Sign
+                        <i class="bi bi-send me-1" aria-hidden="true"></i>Submit for Supervisor Co-Sign
                     </button>
                 </div>
             </form>
@@ -588,7 +588,7 @@ $encounterSections = $isInterview ? $interviewSections : ($isContactWorkspace ? 
         <div class="<?= $isEncounterWorkspace ? 'ce-card ' . $wsPrefix . '-workflow-card' : 'card border-success shadow-sm mb-3' ?>">
             <div class="<?= $isEncounterWorkspace ? 'ce-card-header' : 'card-header bg-success-subtle border-0 py-2' ?>">
                 <h6 class="<?= $isEncounterWorkspace ? 'ce-card-title' : 'card-title mb-0 p-0 text-success-emphasis' ?>">
-                    <i class="bi bi-patch-check me-2"></i>Digitally Attest &amp; Finalize
+                    <i class="bi bi-patch-check me-2" aria-hidden="true"></i>Digitally Attest &amp; Finalize
                 </h6>
             </div>
             <form method="post" action="<?= site_url('guidance/clinical/forms/' . $instanceId . '/finalize') ?>"
@@ -611,7 +611,7 @@ $encounterSections = $isInterview ? $interviewSections : ($isContactWorkspace ? 
                 </div>
                 <div class="d-flex justify-content-end">
                     <button type="submit" class="btn btn-success w-100 w-sm-auto">
-                        <i class="bi bi-check2-circle me-1"></i>Digitally Attest &amp; Finalize
+                        <i class="bi bi-check2-circle me-1" aria-hidden="true"></i>Digitally Attest &amp; Finalize
                     </button>
                 </div>
             </form>
@@ -624,7 +624,7 @@ $encounterSections = $isInterview ? $interviewSections : ($isContactWorkspace ? 
     <div class="<?= $isEncounterWorkspace ? 'ce-card ' . $wsPrefix . '-workflow-card' : 'card border-success shadow-sm mb-3' ?>">
         <div class="<?= $isEncounterWorkspace ? 'ce-card-header' : 'card-header bg-success-subtle border-0 py-2' ?>">
             <h6 class="<?= $isEncounterWorkspace ? 'ce-card-title' : 'card-title mb-0 p-0 text-success-emphasis' ?>">
-                <i class="bi bi-pen-fill me-2"></i>Supervisor Review: Co-Sign &amp; Finalize
+                <i class="bi bi-pen-fill me-2" aria-hidden="true"></i>Supervisor Review: Co-Sign &amp; Finalize
             </h6>
         </div>
         <form method="post" action="<?= site_url('guidance/clinical/forms/' . $instanceId . '/cosign') ?>"
@@ -652,7 +652,7 @@ $encounterSections = $isInterview ? $interviewSections : ($isContactWorkspace ? 
             </div>
             <div class="d-flex justify-content-end">
                 <button type="submit" class="btn btn-success w-100 w-sm-auto">
-                    <i class="bi bi-check2-all me-1"></i>Co-Sign &amp; Finalize
+                    <i class="bi bi-check2-all me-1" aria-hidden="true"></i>Co-Sign &amp; Finalize
                 </button>
             </div>
         </form>

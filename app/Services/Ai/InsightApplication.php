@@ -65,7 +65,13 @@ final class InsightApplication
             'panelQuery' => $query];
         foreach (['canGenerate' => 'ai.insights.generate', 'canReview' => 'ai.insights.review', 'canApprove' => 'ai.insights.approve'] as $key => $permission) {
             try { $this->authorize($actor, $permission); $data[$key] = true; }
-            catch (AiFailure) { /* A hidden action is not an authorization substitute. */ }
+            catch (AiFailure $error) {
+                /* A hidden action is not an authorization substitute. Denial is the expected outcome
+                   here, so this stays at debug; the class is logged so a real fault stays visible. */
+                \App\Services\Logging\SafeExceptionLogger::log($error, 'ai.insight.authorize_probe', [
+                    'permission' => $permission,
+                ], 'debug');
+            }
         }
         try {
             $this->assertAnalyticsAllowed((int) $actor['tenant_id']);

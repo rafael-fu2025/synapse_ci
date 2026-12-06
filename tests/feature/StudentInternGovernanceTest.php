@@ -78,6 +78,9 @@ final class StudentInternGovernanceTest extends CIUnitTestCase
             'queue_entries' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, unit TEXT, person_id INTEGER, queue_date TEXT, status TEXT',
             'appointments' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, unit TEXT, person_id INTEGER, status TEXT, version INTEGER, deleted_at TEXT',
             'referrals' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, patient_person_id INTEGER, target_module TEXT, status TEXT, deleted_at TEXT',
+            'guidance_intake_referrals' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, subject_person_id INTEGER, status TEXT',
+            'clinic_enrollment_clearances' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, deleted_at TEXT',
+            'clinic_isolation_cases' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, deleted_at TEXT',
             'bmg_units' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, unit_code TEXT, name TEXT, status TEXT, drum_capacity_kg TEXT, created_at TEXT, updated_at TEXT, deleted_at TEXT',
             'bmg_batches' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, unit_id INTEGER, batch_code TEXT, total_input_weight_kg TEXT, output_weight_kg TEXT, quality_grade TEXT, status TEXT, notes TEXT, release_notes TEXT, started_at TEXT, completed_at TEXT, created_at TEXT, updated_at TEXT',
         ] as $table => $cols) {
@@ -256,6 +259,17 @@ final class StudentInternGovernanceTest extends CIUnitTestCase
         $this->assertSame(403, $this->webBoundary(8, 'POST', 'clinic/encounters/102/complete')->getStatusCode());
         $this->assertSame(403, $this->webBoundary(8, 'POST', 'clinic/inventory/store')->getStatusCode());
 
+        // SEC-03: the isolation registry and enrollment clearances previously had no self-record
+        // rule, so a clinic_intern could read her own entries through staff routes.
+        $this->db->table('clinic_enrollment_clearances')->insert([
+            'id' => 301, 'tenant_id' => 1, 'person_id' => 8, 'deleted_at' => null,
+        ]);
+        $this->db->table('clinic_isolation_cases')->insert([
+            'id' => 401, 'tenant_id' => 1, 'person_id' => 8, 'deleted_at' => null,
+        ]);
+        $this->requestAs(8, 'GET', 'clinic/clearances/301/certificate')->assertStatus(403);
+        $this->requestAs(8, 'POST', 'clinic/isolation/401/clear')->assertStatus(403);
+
         // clinic_admin revokes placement -> role reverts to student, auth_version=3, session version 2 fails closed (401)
         $placement = $this->db->table('student_intern_placements')->where('user_id', 8)->get()->getRowArray();
         $revokeRes = $this->requestAs(2, 'POST', 'admin/interns/' . $placement['id'] . '/revoke', [
@@ -316,6 +330,14 @@ final class StudentInternGovernanceTest extends CIUnitTestCase
         $this->requestAs(9, 'GET', 'guidance/clients/9')->assertStatus(403);
         $this->requestAs(9, 'GET', 'guidance/cases/201')->assertStatus(403);
         $this->requestAs(9, 'GET', 'guidance/cases/203')->assertStatus(403);
+
+        // SEC-03: guidance/intake had no self-record rule at all, so an intern could open her own
+        // referral (decrypted narrative + crisis safety history) and act on it.
+        $this->db->table('guidance_intake_referrals')->insert([
+            'id' => 501, 'tenant_id' => 1, 'subject_person_id' => 9, 'status' => 'submitted',
+        ]);
+        $this->requestAs(9, 'GET', 'guidance/intake/501')->assertStatus(403);
+        $this->requestAs(9, 'POST', 'guidance/intake/501/decline')->assertStatus(403);
 
         session()->set($this->identity(9));
         $policyActor = (new GuidanceAccessPolicy(db: $this->db))->authorize(['id' => 9, 'tenant_id' => 1]);

@@ -42,8 +42,11 @@ final class CarouselService
             } else {
                 (new Publisher())->publish($channel, 'login.carousel.changed', []);
             }
-        } catch (\Throwable) {
+        } catch (\Throwable $error) {
             // Invalidation is best-effort and must never turn a saved write into a failure.
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'carousel.publish_changed', [
+                'tenant_id' => $tenantId,
+            ], 'warning');
         }
     }
 
@@ -310,7 +313,11 @@ final class CarouselService
                 $this->assets->remove($path);
             }
         } catch (\Throwable $e) {
-            // If reference safety cannot be established, retain the file.
+            // If reference safety cannot be established, retain the file. Retaining is the safe
+            // choice, but an orphaned asset accumulating silently is a storage leak (CWE-390).
+            \App\Services\Logging\SafeExceptionLogger::log($e, 'carousel.asset_reference_check', [
+                'path' => $path,
+            ], 'warning');
         }
     }
 

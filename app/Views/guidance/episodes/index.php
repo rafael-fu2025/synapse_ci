@@ -92,7 +92,7 @@ $perPage = (int) $pagination['per_page'];
       <input type="hidden" name="status" value="<?= esc($currentStatus) ?>">
       <input type="hidden" name="page" value="<?= (int) $pagination['page'] ?>">
       <label for="episodesPerPage" class="form-label mb-0">Rows per page</label>
-      <select id="episodesPerPage" name="per_page" class="form-select form-select-sm w-auto" onchange="this.form.elements.page.value='1'">
+      <select id="episodesPerPage" name="per_page" class="form-select form-select-sm w-auto" data-reset-page-fields="page">
         <?php foreach ([20, 25, 50, 100] as $size): ?>
           <option value="<?= $size ?>" <?= $perPage === $size ? 'selected' : '' ?>><?= $size ?></option>
         <?php endforeach; ?>
@@ -289,7 +289,7 @@ $perPage = (int) $pagination['per_page'];
 
             <div class="syn-person-lookup" data-person-lookup x-show="!selected">
               <div data-person-lookup-anchor>
-                <input id="episodeClientSearch" type="text" class="form-control" x-model="query" @input.debounce.300ms="search()" autocomplete="off" placeholder="Search by name or MIS / Student ID...">
+                <input id="episodeClientSearch" type="text" class="form-control" x-model="query" @input.debounce.300ms="search()" autocomplete="off" placeholder="Search by name or MIS / Student ID..." aria-label="Search client by name or MIS ID">
               </div>
               <div class="syn-person-lookup-menu"
                    data-person-lookup-menu

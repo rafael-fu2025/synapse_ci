@@ -173,4 +173,34 @@ final class PushPublisherTest extends CIUnitTestCase
         self::assertSame(8, $sent, 'Eight attempts in total, not eight per batch');
         self::assertSame(2, $audiences);
     }
+
+    /**
+     * PERF-01: the shared attempt budget is deliberate, but the resulting loss was silent — a campus-wide
+     * announcement could drop every recipient past the budget with no trace and no way to retry them.
+     */
+    public function testUndeliveredRecipientsAreReportedInsteadOfSilentlyDropped(): void
+    {
+        $depth = 0; $healthy = true; $sent = 0;
+        $publisher = new PushPublisher($this->connection($depth, $healthy),
+            static function ($tenant) {
+                return array_map(static fn ($id) => [
+                    'id' => $id, 'tenant_id' => $tenant, 'recipient_user_id' => $id,
+                    'type' => 'announcement_published', 'announcement_id' => $id,
+                ], range(1, 20));
+            },
+            static fn () => true,
+            static function () use (&$sent) { ++$sent; return true; },
+            true,
+            static fn () => 0.0,
+        );
+
+        $publisher->publishCommitted(7, [1]);
+
+        self::assertSame(8, $sent, 'The deliberate attempt budget still bounds delivery.');
+
+        $skipped = $publisher->skippedNotificationIds();
+        self::assertNotSame([], $skipped, 'Undelivered notifications must be reported, not silently dropped.');
+        self::assertCount(12, $skipped, 'Every recipient past the budget must be accounted for.');
+        self::assertSame(range(9, 20), $skipped, 'The reported ids must be exactly the unattempted ones.');
+    }
 }

@@ -219,7 +219,18 @@ class AiInsightsController extends BaseController
             'library_not_approved', 'compatibility_required', 'revision_not_approved', 'governance_required', 'tenant_not_approved', 'unit_not_approved', 'endpoint_changed' => 'The current setup still needs technical or privacy approval. Ask an administrator for help.',
             default => 'This action is unavailable. It was not retried automatically.',
         };
-        return $this->json(['success' => false, 'reason' => $reason, 'message' => $message,
-            'feedback_type' => $reason === 'insufficient_data' ? 'warning' : 'error'], $error instanceof AiFailure ? $error->getCode() : 503);
+        $status = $error instanceof AiFailure ? $error->getCode() : 503;
+
+        return $this->json(
+            \App\Services\Http\ProblemDetailsResponder::payload(
+                $status,
+                $reason,
+                \App\Services\Http\ProblemDetailsResponder::titleFor($status),
+                $message,
+                null,
+                ['reason' => $reason, 'feedback_type' => $reason === 'insufficient_data' ? 'warning' : 'error']
+            ),
+            $status
+        );
     }
 }

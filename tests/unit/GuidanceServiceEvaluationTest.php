@@ -186,6 +186,7 @@ final class GuidanceServiceEvaluationTest extends FreshDatabaseTestCase
 
     public function testSchemaUnlinkabilityAndPermissions(): void
     {
+        $this->db->resetDataCache();
         $tables = $this->db->listTables();
         self::assertContains('guidance_evaluation_tokens', $tables);
         self::assertContains('guidance_service_evaluations', $tables);
@@ -195,12 +196,15 @@ final class GuidanceServiceEvaluationTest extends FreshDatabaseTestCase
         self::assertContains('tenant_id', $tokenFields);
         self::assertContains('episode_id', $tokenFields);
         self::assertContains('session_id', $tokenFields);
+        self::assertContains('appointment_id', $tokenFields);
+        self::assertContains('person_id', $tokenFields);
+        self::assertContains('encrypted_token', $tokenFields);
+        self::assertContains('email_sent_at', $tokenFields);
         self::assertContains('evaluation_type', $tokenFields);
         self::assertContains('provider_user_id', $tokenFields);
         self::assertContains('eligibility_hmac', $tokenFields);
         self::assertContains('token_hash', $tokenFields);
         self::assertContains('status', $tokenFields);
-        self::assertNotContains('person_id', $tokenFields);
         self::assertNotContains('student_id', $tokenFields);
 
         $evalFields = $this->db->getFieldNames('guidance_service_evaluations');
@@ -738,6 +742,67 @@ final class GuidanceServiceEvaluationTest extends FreshDatabaseTestCase
         $moderatedByAdm = $this->service->moderateComment($evalId, 'redacted', 1, $adminActor);
         self::assertSame('redacted', $moderatedByAdm['comment_moderation_status']);
         self::assertSame($this->adminUserId, (int) $moderatedByAdm['moderated_by_user_id']);
+    }
+
+    public function testEvaluationLifecycleEmitsNonPiiAuditEventsWithoutDeAnonymizingRespondent(): void
+    {
+        $studentId = $this->studentPersonIds[1];
+        $episodeId = $this->createEpisode($studentId);
+        $counsellorActor = ['id' => $this->counselorAUserId, 'tenant_id' => 1, 'role' => 'counsellor'];
+
+        // 1. Issue token -> must emit guidance.evaluation.token_issued with zero raw token / person_id
+        $issued = $this->service->issueEvaluationToken(
+            $studentId,
+            GuidanceServiceEvaluationService::TYPE_PSYCHOSOCIAL,
+            $this->counselorAUserId,
+            ['episode_id' => $episodeId],
+            1,
+            $counsellorActor
+        );
+
+        $issuedAudit = $this->db->table('audit_events')
+            ->where('tenant_id', 1)
+            ->where('event_type', 'guidance.evaluation.token_issued')
+            ->where('entity_id', (string) $issued['id'])
+            ->get()
+            ->getRowArray();
+        self::assertNotNull($issuedAudit, 'Token issuance must emit a hash-chained audit event.');
+        self::assertSame($this->counselorAUserId, (int) $issuedAudit['actor_user_id']);
+        self::assertStringNotContainsString($issued['token'], (string) ($issuedAudit['payload_json'] ?? ''));
+        self::assertStringNotContainsString('person_id', (string) ($issuedAudit['payload_json'] ?? ''));
+
+        // 2. Submit evaluation -> must emit guidance.evaluation.submitted with null actor_user_id,
+        // anonymous_respondent role, zeroed IP, and zero student/token/comment strings.
+        $payload = $this->validPsychosocialPayload(['comments' => 'Very private confidential student comment XYZ.']);
+        $submitted = $this->service->submitEvaluation($issued['token'], $payload);
+
+        $submitAudit = $this->db->table('audit_events')
+            ->where('tenant_id', 1)
+            ->where('event_type', 'guidance.evaluation.submitted')
+            ->where('entity_id', (string) $submitted['id'])
+            ->get()
+            ->getRowArray();
+        self::assertNotNull($submitAudit, 'Evaluation redemption must emit a pseudonymous audit event.');
+        self::assertNull($submitAudit['actor_user_id'], 'Submission audit must never bind actor_user_id to the student.');
+        self::assertSame('anonymous_respondent', (string) $submitAudit['actor_role']);
+        self::assertSame('0.0.0.0', (string) $submitAudit['actor_ip']);
+        self::assertStringNotContainsString('Very private confidential', (string) ($submitAudit['payload_json'] ?? ''));
+        self::assertStringNotContainsString($issued['token'], (string) ($submitAudit['payload_json'] ?? ''));
+        self::assertStringNotContainsString('person_id', (string) ($submitAudit['payload_json'] ?? ''));
+
+        // 3. Moderate comment -> must emit guidance.evaluation.comment_moderated attributed to moderator
+        $supervisorActor = ['id' => $this->supervisorUserId, 'tenant_id' => 1, 'role' => 'guidance_supervisor'];
+        $this->service->moderateComment((int) $submitted['id'], 'approved', 1, $supervisorActor);
+
+        $modAudit = $this->db->table('audit_events')
+            ->where('tenant_id', 1)
+            ->where('event_type', 'guidance.evaluation.comment_moderated')
+            ->where('entity_id', (string) $submitted['id'])
+            ->get()
+            ->getRowArray();
+        self::assertNotNull($modAudit, 'Comment moderation must emit an audit event.');
+        self::assertSame($this->supervisorUserId, (int) $modAudit['actor_user_id']);
+        self::assertStringContainsString('approved', (string) ($modAudit['payload_json'] ?? ''));
     }
 
     private function createEpisode(int $personId): int

@@ -146,8 +146,11 @@ final class MisSyncService
     {
         try {
             if ($observer !== null) { $observer(['percent' => $percent, 'message' => $message]); }
-        } catch (Throwable) {
+        } catch (Throwable $error) {
             // Best-effort observers must never affect synchronization or expose their errors.
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'mis.sync.progress_observer', [
+                'percent' => $percent,
+            ], 'warning');
         }
     }
 

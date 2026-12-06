@@ -38,7 +38,7 @@ arduino-cli core install esp32:esp32@3.3.3
 arduino-cli lib install ArduinoJson@7.4.2
 ```
 
-Configure the Espressif package index in the worker first if absent. No library or compiler is vendored here. Arduino CLI **1.5.1** was found at `C:/Users/udtoh_lmtzs7k/AppData/Local/Programs/Arduino IDE/resources/app/lib/backend/resources/arduino-cli.exe` (not on PATH). Both synthetic HTTP and HTTPS configurations compiled successfully with the pinned core/library. **No physical-board, live TLS, flash or motor acceptance is claimed.**
+Configure the Espressif package index in the worker first if absent. No library or compiler is vendored here. Arduino CLI **1.5.1** was found at `%LOCALAPPDATA%/Programs/Arduino IDE/resources/app/lib/backend/resources/arduino-cli.exe` (not on PATH). Both synthetic HTTP and HTTPS configurations compiled successfully with the pinned core/library. **No physical-board, live TLS, flash or motor acceptance is claimed.**
 
 The documented board is ESP32-S3 revision 0.2, **16 MB quad flash, 8 MB PSRAM**. Bare `esp32:esp32:esp32s3` defaults to 4 MB flash and is **not an approved release profile**. Core 3.3.3's installed `boards.txt` confirms these available option keys:
 

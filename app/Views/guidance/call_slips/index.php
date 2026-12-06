@@ -96,7 +96,7 @@ $matchingCount = (int) $pagination['filtered'];
         <input type="hidden" name="<?= esc($name, 'attr') ?>" value="<?= $value ?>">
       <?php endforeach; ?>
       <label for="callSlipsPerPage" class="form-label mb-0">Rows per page</label>
-      <select id="callSlipsPerPage" name="per_page" class="form-select form-select-sm w-auto" onchange="this.form.elements.page.value='1'">
+      <select id="callSlipsPerPage" name="per_page" class="form-select form-select-sm w-auto" data-reset-page-fields="page">
         <?php foreach ([20, 25, 50, 100] as $size): ?>
           <option value="<?= $size ?>" <?= $perPage === $size ? 'selected' : '' ?>><?= $size ?></option>
         <?php endforeach; ?>

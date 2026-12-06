@@ -17,7 +17,10 @@ final class ClinicIsolationModel extends TenantModel
         'person_id',
         'encounter_id',
         'condition_code',
+        'condition_code_cipher',
+        'condition_code_hmac',
         'condition_other',
+        'condition_other_cipher',
         'isolation_start_date',
         'isolation_days',
         'isolation_end_date',
@@ -25,6 +28,7 @@ final class ClinicIsolationModel extends TenantModel
         'cleared_at',
         'cleared_by_user_id',
         'notes',
+        'notes_cipher',
         'reported_by_user_id',
     ];
 

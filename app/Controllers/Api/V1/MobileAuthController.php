@@ -74,7 +74,10 @@ final class MobileAuthController extends ApiV1Controller
         return $this->run(function (): ResponseInterface {
             $this->identity();
             $hash = ApiContext::tokenHash();
-            $row = Database::connect()->table('api_tokens')->select('family_id')->where('token_hash', $hash)->get()->getRowArray();
+            $row = Database::connect()->table('api_tokens')->select('family_id')
+                ->where('token_hash', $hash)
+                ->where('tenant_id', (int) $this->identity()['tenant_id'])
+                ->get()->getRowArray();
             if (is_string($row['family_id'] ?? null)) {
                 (new \App\Services\Push\PushTokenService())->revokeFamily((int) $this->identity()['tenant_id'], $row['family_id']);
             }

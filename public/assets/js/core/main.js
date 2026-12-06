@@ -8,6 +8,18 @@
   "use strict";
 
   /**
+   * Shared HTML/attribute escaping helper across all UI scripts (escapes &, <, >, ", and ').
+   */
+  window.SynapseEscapeHtml = function(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  };
+
+  /**
    * Easy selectors
    */
   const select = (el, all = false) => {
@@ -518,7 +530,10 @@
     revealTheme(dark, origin.x, origin.y);
   };
 
-  const stored = localStorage.getItem('na-dark-mode');
+  let stored = null;
+  try {
+    stored = localStorage.getItem('na-dark-mode');
+  } catch (_) { /* Keep working when storage is disabled or blocked. */ }
   if (stored === '1') setTheme(true);
 
   document.querySelectorAll('#darkModeToggle, .theme-toggle').forEach((toggleBtn) => {
@@ -550,7 +565,7 @@
     // across adjacent header buttons (e.g. profile pill tooltip covering theme/notifications).
     var inHeader = Boolean(el.closest('.header'));
     var tip = new bootstrap.Tooltip(el, inHeader ? {
-      trigger: 'hover',
+      trigger: 'hover focus',
       container: 'body',
       placement: 'bottom',
       fallbackPlacements: ['bottom'],
@@ -571,7 +586,7 @@
         });
         return Object.assign({}, defaultConfig, { modifiers: modifiers });
       }
-    } : { trigger: 'hover' });
+    } : { trigger: 'hover focus' });
     el.addEventListener('click', function() {
       tip.hide();
     });
@@ -643,6 +658,41 @@
       theme: 'snow'
     });
   }
+
+  /**
+   * CSP-safe delegated UI actions replacing inline on*= attributes
+   */
+  document.addEventListener('click', function(event) {
+    var printBtn = event.target && event.target.closest ? event.target.closest('[data-print-page]') : null;
+    if (printBtn) {
+      event.preventDefault();
+      window.print();
+    }
+  });
+
+  document.addEventListener('submit', function(event) {
+    var form = event.target;
+    if (form && form.hasAttribute && form.hasAttribute('data-confirm-submit')) {
+      var message = form.getAttribute('data-confirm-submit') || 'Are you sure?';
+      if (!window.confirm(message)) {
+        event.preventDefault();
+      }
+    }
+  });
+
+  document.addEventListener('change', function(event) {
+    var target = event.target;
+    if (!target || !target.hasAttribute || !target.hasAttribute('data-reset-page-fields') || !target.form) {
+      return;
+    }
+    var fields = (target.getAttribute('data-reset-page-fields') || '').split(',');
+    for (var i = 0; i < fields.length; i++) {
+      var fieldName = fields[i].trim();
+      if (fieldName && target.form.elements && target.form.elements[fieldName]) {
+        target.form.elements[fieldName].value = '1';
+      }
+    }
+  });
 
   /**
    * Initiate Lucide icons (if present)

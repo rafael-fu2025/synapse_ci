@@ -1,0 +1,4 @@
+{
+  "count": 0,
+  "note": "Ratchet ceiling, NOT an approval. Every counted block is an unremediated empty catch in app/ (excluding app/Database/) that swallows its exception without logging or recovery (CWE-390). The lint fails if the count rises above this ceiling; lower it as blocks are fixed, and run `php tools/no-empty-catch.php --write-baseline` to re-record. The ceiling reached 0 on 2026-12-06; the lint now exists to keep it there. Remediated files and their required log contexts are pinned by tests/unit/EmptyCatchRemediationTest.php and tests/unit/PortalDegradedPanelLoggingTest.php. NOTE: this gate covers only catches whose body is empty. Catches that discard the exception but do something else (assign a fallback, rethrow a sanitised error, continue a loop) are a separate, larger population tracked in AUDIT_REMEDIATION_PLAN.md."
+}

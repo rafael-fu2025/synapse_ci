@@ -94,7 +94,7 @@ final class AnnouncementService
     public function pinnedAdvisories(int $limit = 3): array
     {
         $actor = EngagementAccess::actor();
-        if (!$this->db->fieldExists('is_pinned_advisory', 'announcements')) {
+        if (!\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'is_pinned_advisory', 'announcements')) {
             return [];
         }
         $builder = $this->visible($actor)
@@ -415,8 +415,11 @@ final class AnnouncementService
                     $push->publishCommitted((int) $tenant, $ids);
                 }
             }
-        } catch (Throwable) {
+        } catch (Throwable $error) {
             // Optional realtime setup cannot fail or roll back a committed write.
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'announcement.post_commit_notifications', [
+                'tenant_count' => count($notifications),
+            ], 'warning');
         }
         return $result;
     }

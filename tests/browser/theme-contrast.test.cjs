@@ -11,7 +11,7 @@ const http = require('node:http');
 const { once } = require('node:events');
 const { spawnSync } = require('node:child_process');
 const root = path.resolve(__dirname, '../..');
-const { chromium } = require(path.join(root, 'writable/widget-test-tools/node_modules/playwright'));
+const { chromium } = require('./resolve-playwright.cjs').loadPlaywright();
 const variants = ['primary', 'secondary', 'success', 'danger', 'warning', 'info', 'light', 'dark'];
 const buttonClasses = ['btn', ...variants.flatMap(v => [`btn btn-${v}`, `btn btn-outline-${v}`]), 'btn btn-link'];
 let server, browser, origin;

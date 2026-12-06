@@ -17,7 +17,7 @@ $unitLabel = ['clinic' => 'Clinic', 'guidance' => 'Guidance', 'facilities' => 'B
 
     <section class="tws-editor-section" aria-labelledby="tws-task-details">
       <div class="tws-section-head">
-        <span class="tws-section-icon" aria-hidden="true"><i class="bi bi-check2-square"></i></span>
+        <span class="tws-section-icon" aria-hidden="true"><i class="bi bi-check2-square" aria-hidden="true"></i></span>
         <div>
           <h2 class="tws-section-title" id="tws-task-details">Task details</h2>
           <p class="tws-section-sub">Clear operational title and concise context for <?= esc($unitLabel) ?> staff.</p>
@@ -36,7 +36,7 @@ $unitLabel = ['clinic' => 'Clinic', 'guidance' => 'Guidance', 'facilities' => 'B
 
     <section class="tws-editor-section" aria-labelledby="tws-task-ownership">
       <div class="tws-section-head">
-        <span class="tws-section-icon" aria-hidden="true"><i class="bi bi-sliders"></i></span>
+        <span class="tws-section-icon" aria-hidden="true"><i class="bi bi-sliders" aria-hidden="true"></i></span>
         <div>
           <h2 class="tws-section-title" id="tws-task-ownership">Ownership &amp; timing</h2>
           <p class="tws-section-sub">Set workflow column, urgency, owner, and operational deadline.</p>

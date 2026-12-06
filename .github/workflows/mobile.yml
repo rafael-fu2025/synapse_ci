@@ -29,6 +29,11 @@ jobs:
           java-version: '17'
       - name: Install locked dependencies
         run: npm ci
+      - name: Audit production dependencies for known security advisories
+        # --audit-level=critical rather than high: the remaining 6 high advisories are all in the
+        # Firebase stack and are only fixable by a breaking @react-native-firebase major upgrade.
+        # This gate still fails on any new critical and prevents regressions of the fixed ones.
+        run: npm audit --omit=dev --audit-level=critical
       - name: Type check
         run: npx tsc --noEmit
       - name: Lint

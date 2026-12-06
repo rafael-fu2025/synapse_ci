@@ -66,7 +66,7 @@ final class GuidanceEvaluationDispatchService
         $queueEntryId = ! empty($entry['id']) ? (int) $entry['id'] : null;
 
         // If a counseling session is linked to this queue ticket, let session closure dispatch the counseling evaluation.
-        if ($queueEntryId !== null && $queueEntryId > 0 && $this->db->tableExists('counselling_sessions')) {
+        if ($queueEntryId !== null && $queueEntryId > 0 && \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'counselling_sessions')) {
             $linkedSession = $this->db->table('counselling_sessions')
                 ->select('id')
                 ->where('tenant_id', $tenantId)
@@ -143,7 +143,7 @@ final class GuidanceEvaluationDispatchService
     ): array {
         $tid = $tenantId ?? (isset($context['tenant_id']) ? (int) $context['tenant_id'] : null) ?? CurrentTenant::id();
 
-        if (! $this->db->tableExists('guidance_evaluation_tokens')) {
+        if (! \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_evaluation_tokens')) {
             return ['issued' => false, 'email_sent' => false, 'reason' => 'table_missing'];
         }
 
@@ -164,23 +164,11 @@ final class GuidanceEvaluationDispatchService
 
         $rawToken = (string) ($issued['token'] ?? '');
         $tokenId = (int) ($issued['token_id'] ?? 0);
-        $redeemUrl = site_url('/portal/evaluations/redeem/' . rawurlencode($rawToken));
+        // CWE-598 / PRV-01: keep raw bearer tokens out of HTTP GET paths and query strings by using
+        // a URL fragment (#token=...), which browsers never send over the wire in HTTP requests.
+        $redeemUrl = site_url('/portal/evaluations/redeem') . '#token=' . rawurlencode($rawToken);
 
-        $emailResult = $this->sendEvaluationEmail(
-            tenantId: $tid,
-            personId: $personId,
-            evaluationType: (string) ($issued['evaluation_type'] ?? $evaluationType),
-            formCode: (string) ($issued['form_code'] ?? GuidanceServiceEvaluationService::FORM_CODE_PSYCHOSOCIAL),
-            redeemUrl: $redeemUrl,
-            expiresAt: $issued['expires_at'] ?? null
-        );
-
-        if (($emailResult['sent'] ?? false) === true && $tokenId > 0 && $this->db->fieldExists('email_sent_at', 'guidance_evaluation_tokens')) {
-            $this->db->table('guidance_evaluation_tokens')
-                ->where('tenant_id', $tid)
-                ->where('id', $tokenId)
-                ->update(['email_sent_at' => date('Y-m-d H:i:s')]);
-        }
+        $emailResult = $this->dispatchEmailForIssuedToken($tid, $personId, $issued, site_url('/portal/evaluations/redeem'));
 
         return [
             'issued'         => true,
@@ -193,6 +181,42 @@ final class GuidanceEvaluationDispatchService
     }
 
     /**
+     * Send the invitation email for an already-issued token and stamp email_sent_at when delivered.
+     *
+     * @param array<string, mixed> $issued
+     * @return array{sent: bool, reason: string, recipient: string|null, redeem_url: string}
+     */
+    public function dispatchEmailForIssuedToken(
+        int $tenantId,
+        int $personId,
+        array $issued,
+        ?string $baseRedeemUrl = null
+    ): array {
+        $rawToken = (string) ($issued['raw_token'] ?? $issued['token'] ?? '');
+        $tokenId = (int) ($issued['token_id'] ?? $issued['id'] ?? 0);
+        $base = rtrim($baseRedeemUrl ?? site_url('/portal/evaluations/redeem'), '/');
+        $redeemUrl = $base . '#token=' . rawurlencode($rawToken);
+
+        $emailResult = $this->sendEvaluationEmail(
+            tenantId: $tenantId,
+            personId: $personId,
+            evaluationType: (string) ($issued['evaluation_type'] ?? GuidanceServiceEvaluationService::TYPE_PSYCHOSOCIAL),
+            formCode: (string) ($issued['form_code'] ?? GuidanceServiceEvaluationService::FORM_CODE_PSYCHOSOCIAL),
+            redeemUrl: $redeemUrl,
+            expiresAt: $issued['expires_at'] ?? null
+        );
+
+        if (($emailResult['sent'] ?? false) === true && $tokenId > 0 && \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'email_sent_at', 'guidance_evaluation_tokens')) {
+            $this->db->table('guidance_evaluation_tokens')
+                ->where('tenant_id', $tenantId)
+                ->where('id', $tokenId)
+                ->update(['email_sent_at' => date('Y-m-d H:i:s')]);
+        }
+
+        return $emailResult + ['redeem_url' => $redeemUrl];
+    }
+
+    /**
      * Return pending 1-click evaluation invitations and evaluated appointment IDs for a signed-in person.
      *
      * @return array{pending: list<array<string, mixed>>, by_appointment: array<int, array<string, mixed>>, evaluated_appointments: array<int, true>}
@@ -200,11 +224,11 @@ final class GuidanceEvaluationDispatchService
     public function portalSummaryForPerson(int $personId, ?int $tenantId = null): array
     {
         $empty = ['pending' => [], 'by_appointment' => [], 'evaluated_appointments' => []];
-        if ($personId <= 0 || ! $this->db->tableExists('guidance_evaluation_tokens')) {
+        if ($personId <= 0 || ! \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_evaluation_tokens')) {
             return $empty;
         }
-        if (! $this->db->fieldExists('person_id', 'guidance_evaluation_tokens')
-            || ! $this->db->fieldExists('encrypted_token', 'guidance_evaluation_tokens')) {
+        if (! \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'person_id', 'guidance_evaluation_tokens')
+            || ! \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'encrypted_token', 'guidance_evaluation_tokens')) {
             return $empty;
         }
 
@@ -225,6 +249,50 @@ final class GuidanceEvaluationDispatchService
         $pending = [];
         $byAppointment = [];
         $evaluatedAppointments = [];
+
+        // PRV-01: prefer the appointment-side completion flag when migrated so redeemed tokens hold no person_id.
+        if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'evaluation_completed', 'appointments')) {
+            $evalApptRows = $this->db->table('appointments')
+                ->select('id')
+                ->where('tenant_id', $tid)
+                ->where('person_id', $personId)
+                ->where('evaluation_completed', 1)
+                ->where('deleted_at', null)
+                ->orderBy('id', 'DESC')
+                ->limit(50)
+                ->get()
+                ->getResultArray();
+            foreach ($evalApptRows as $apptRow) {
+                $apptId = (int) ($apptRow['id'] ?? 0);
+                if ($apptId > 0) {
+                    $evaluatedAppointments[$apptId] = true;
+                }
+            }
+        }
+
+        // PRV-01 fallback: for redeemed appointment tokens whose person_id was purged and where no
+        // appointments row/column exists (e.g. standalone fixtures), match via the non-reversible eligibility HMAC.
+        $purgedRedeemedRows = $this->db->table('guidance_evaluation_tokens')
+            ->select('appointment_id, evaluation_type, eligibility_hmac')
+            ->where('tenant_id', $tid)
+            ->where('status', 'redeemed')
+            ->where('person_id', null)
+            ->where('appointment_id !=', null)
+            ->orderBy('id', 'DESC')
+            ->limit(50)
+            ->get()
+            ->getResultArray();
+        foreach ($purgedRedeemedRows as $redeemedRow) {
+            $apptId = (int) ($redeemedRow['appointment_id'] ?? 0);
+            if ($apptId <= 0 || isset($evaluatedAppointments[$apptId])) {
+                continue;
+            }
+            $hmac = (string) ($redeemedRow['eligibility_hmac'] ?? '');
+            $evalType = (string) ($redeemedRow['evaluation_type'] ?? GuidanceServiceEvaluationService::TYPE_PSYCHOSOCIAL);
+            if ($hmac !== '' && $this->evaluationService->verifyEligibilityHmac($hmac, $tid, $personId, $evalType, null, null, $apptId)) {
+                $evaluatedAppointments[$apptId] = true;
+            }
+        }
 
         foreach ($rows as $row) {
             $appointmentId = ! empty($row['appointment_id']) ? (int) $row['appointment_id'] : 0;
@@ -262,7 +330,7 @@ final class GuidanceEvaluationDispatchService
                     : 'Counseling Service Evaluation',
                 'issued_at'       => (string) ($row['issued_at'] ?? ''),
                 'expires_at'      => (string) ($row['expires_at'] ?? ''),
-                'redeem_url'      => site_url('/portal/evaluations/redeem/' . rawurlencode($rawToken)),
+                'redeem_url'      => site_url('/portal/evaluations/redeem') . '#token=' . rawurlencode($rawToken),
             ];
 
             $pending[] = $item;
@@ -363,7 +431,7 @@ final class GuidanceEvaluationDispatchService
      */
     private function resolveRecipient(int $tenantId, int $personId): ?array
     {
-        if (! $this->db->tableExists('people')) {
+        if (! \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'people')) {
             return null;
         }
         $person = $this->db->table('people')

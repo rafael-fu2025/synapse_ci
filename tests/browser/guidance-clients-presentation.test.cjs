@@ -11,7 +11,7 @@ const { createFixtureServer } = require('../_support/guidance-clients-fixture-se
 const root = path.resolve(__dirname, '../..');
 let playwright;
 try {
-  playwright = require(path.join(root, 'writable/widget-test-tools/node_modules/playwright'));
+  playwright = require('./resolve-playwright.cjs').loadPlaywright();
 } catch (_) {
   playwright = require('playwright');
 }
