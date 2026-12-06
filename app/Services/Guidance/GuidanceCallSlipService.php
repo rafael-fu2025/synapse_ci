@@ -11,6 +11,7 @@ use App\Models\StudentProfileModel;
 use App\Models\UserModel;
 use App\Services\Audit\AuditService;
 use App\Services\CurrentTenant;
+use App\Services\Email\TransactionalEmailService;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
 use DomainException;
@@ -237,6 +238,22 @@ final class GuidanceCallSlipService
                 'attendance_status' => 'pending',
             ]
         );
+
+        // 11. Post-commit async transactional email (neutral link-back notice only, zero purpose/counseling context)
+        if ($this->db->transDepth === 0) {
+            TransactionalEmailService::enqueue(
+                db: $this->db,
+                tenantId: $tid,
+                eventKind: TransactionalEmailService::EVENT_GUIDANCE_CALL_SLIP_ISSUED,
+                subjectId: $callSlipId,
+                recipientUserId: null,
+                recipientPersonId: $personId,
+                meta: [
+                    'unit'           => 'guidance',
+                    'reference_code' => $callSlipNumber,
+                ]
+            );
+        }
 
         return $this->getCallSlip($callSlipId, $tid, $authority);
     }

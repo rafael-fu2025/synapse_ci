@@ -24,6 +24,7 @@ use App\Services\Audit\AuditService;
 use App\Services\Crypto\EncryptionService;
 use App\Services\Crypto\GuidanceFormCipher;
 use App\Services\CurrentTenant;
+use App\Services\Email\TransactionalEmailService;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
 use DomainException;
@@ -358,7 +359,25 @@ class GuidanceClinicalFormService
             'updated_at'                  => $now,
         ]);
 
-        return $this->instanceModel->scoped($tid)->find($formInstanceId) ?? [];
+        $updated = $this->instanceModel->scoped($tid)->find($formInstanceId) ?? [];
+
+        // Post-commit async transactional email to assigned supervisor (neutral link-back only, zero clinical content).
+        if ($this->db->transDepth === 0 && $supervisorUserId > 0) {
+            TransactionalEmailService::enqueue(
+                db: $this->db,
+                tenantId: $tid,
+                eventKind: TransactionalEmailService::EVENT_GUIDANCE_COSIGN_REQUESTED,
+                subjectId: $formInstanceId,
+                recipientUserId: $supervisorUserId,
+                recipientPersonId: null,
+                meta: [
+                    'unit'           => 'guidance',
+                    'reference_code' => (string) ($updated['instance_number'] ?? $instance['instance_number'] ?? ''),
+                ]
+            );
+        }
+
+        return $updated;
     }
 
     /**

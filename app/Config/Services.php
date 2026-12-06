@@ -233,4 +233,13 @@ class Services extends BaseService
 
         return new \App\Services\Referrals\ReferralService();
     }
+
+    public static function transactionalEmail(?\CodeIgniter\Database\BaseConnection $db = null, bool $getShared = true): \App\Services\Email\TransactionalEmailService
+    {
+        if ($getShared && $db === null) {
+            return static::getSharedInstance('transactionalEmail');
+        }
+
+        return new \App\Services\Email\TransactionalEmailService(db: $db);
+    }
 }

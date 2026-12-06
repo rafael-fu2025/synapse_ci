@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Services\Email\TransactionalEmailService;
+use App\Services\Logging\SafeExceptionLogger;
 use CodeIgniter\Database\BaseBuilder;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
@@ -112,6 +114,8 @@ final class WorkflowNotifications
         foreach ($pending as $candidate) {
             $event = null;
             $ids = [];
+            /** @var list<array{user_id: ?int, person_id: ?int}> $emailTargets */
+            $emailTargets = [];
             $this->db->resetTransStatus();
             if (!$this->db->transBegin()) throw new RuntimeException('Unable to begin notification delivery.');
             try {
@@ -125,14 +129,24 @@ final class WorkflowNotifications
                 if ($definition === null || $definition[0] !== $event['subject_kind']) throw new RuntimeException('Unsupported workflow event.');
                 if ($definition[1] === 'patient') {
                     $person = $this->personalRecipient($event);
-                    if ($person !== null) $ids = $this->deliver($event, ['recipient_person_id' => $person, 'recipient_user_id' => null]);
+                    if ($person !== null) {
+                        $delivered = $this->deliver($event, ['recipient_person_id' => $person, 'recipient_user_id' => null]);
+                        if ($delivered !== []) {
+                            $ids = $delivered;
+                            $emailTargets[] = ['user_id' => null, 'person_id' => $person];
+                        }
+                    }
                 } else {
                     $users = $this->candidates($event, $definition[1]);
                     foreach ($users as $user) {
                         $scope = ['tenant_id' => $tenant, 'recipient_user_id' => (int) $user['id'],
                             'recipient_person_id' => $user['person_id'] === null ? null : (int) $user['person_id']];
                         if ($this->eligibleEvents($scope)->where('we.id', $event['id'])->countAllResults() > 0) {
-                            $ids = [...$ids, ...$this->deliver($event, ['recipient_user_id' => (int) $user['id'], 'recipient_person_id' => null])];
+                            $delivered = $this->deliver($event, ['recipient_user_id' => (int) $user['id'], 'recipient_person_id' => null]);
+                            if ($delivered !== []) {
+                                $ids = [...$ids, ...$delivered];
+                                $emailTargets[] = ['user_id' => (int) $user['id'], 'person_id' => null];
+                            }
                         }
                     }
                 }
@@ -142,13 +156,14 @@ final class WorkflowNotifications
                 $this->must($this->db->transCommit());
                 $result['processed']++;
             } catch (Throwable $e) {
-                \App\Services\Logging\SafeExceptionLogger::log($e, 'workflow.notifications.deliver', [
+                SafeExceptionLogger::log($e, 'workflow.notifications.deliver', [
                     'event_id' => $event !== null ? (int) ($event['id'] ?? 0) : 0,
                 ], 'error');
                 $this->db->transRollback();
                 $this->db->resetTransStatus();
                 $result['failed']++;
                 $ids = [];
+                $emailTargets = [];
                 if ($event !== null) {
                     $attempt = (int) $event['attempts'] + 1;
                     $this->db->table('workflow_events')->where('tenant_id', $tenant)->where('id', $event['id'])
@@ -159,6 +174,9 @@ final class WorkflowNotifications
                 }
             }
             if ($ids !== []) (new NotificationInvalidation($this->db))->publishCommitted($tenant, $ids);
+            if ($event !== null && $emailTargets !== [] && TransactionalEmailService::isWorkflowEmailEvent((string) $event['event_kind'])) {
+                $this->enqueueWorkflowEmails($tenant, $event, $emailTargets);
+            }
         }
         return $result;
     }
@@ -348,6 +366,63 @@ final class WorkflowNotifications
             default => 'facilitiesOperations',
         };
         return ['title' => $definition[2], 'message' => $definition[3], 'url' => $destinations[$destination]];
+    }
+
+    /**
+     * Post-commit async enqueue of RA 10173-safe transactional emails for committed workflow events.
+     *
+     * @param array<string, mixed> $event
+     * @param list<array{user_id: ?int, person_id: ?int}> $emailTargets
+     */
+    private function enqueueWorkflowEmails(int $tenant, array $event, array $emailTargets): void
+    {
+        $kind = (string) $event['event_kind'];
+        $subjectId = (int) $event['subject_id'];
+        $occurrenceKey = (string) ($event['occurrence_key'] ?? '');
+        $meta = ['unit' => (string) ($event['unit'] ?? '')];
+
+        try {
+            if ($kind === TransactionalEmailService::EVENT_APPOINTMENT_REMINDER && $event['subject_kind'] === 'appointments') {
+                $appt = $this->db->table('appointments')
+                    ->select('starts_at')
+                    ->where('tenant_id', $tenant)
+                    ->where('id', $subjectId)
+                    ->get()
+                    ->getRowArray();
+                if (is_array($appt) && !empty($appt['starts_at'])) {
+                    $meta['scheduled_at'] = (string) $appt['starts_at'];
+                }
+            } elseif ($event['subject_kind'] === 'referrals' && \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'referral_code', 'referrals')) {
+                $ref = $this->db->table('referrals')
+                    ->select('referral_code')
+                    ->where('tenant_id', $tenant)
+                    ->where('id', $subjectId)
+                    ->get()
+                    ->getRowArray();
+                if (is_array($ref) && !empty($ref['referral_code'])) {
+                    $meta['reference_code'] = (string) $ref['referral_code'];
+                }
+            }
+        } catch (Throwable $e) {
+            SafeExceptionLogger::log($e, 'workflow.notifications.email_meta', [
+                'tenant_id'  => $tenant,
+                'event_kind' => $kind,
+                'subject_id' => $subjectId,
+            ], 'warning');
+        }
+
+        foreach ($emailTargets as $target) {
+            TransactionalEmailService::enqueue(
+                db: $this->db,
+                tenantId: $tenant,
+                eventKind: $kind,
+                subjectId: $subjectId,
+                recipientUserId: $target['user_id'],
+                recipientPersonId: $target['person_id'],
+                meta: $meta,
+                dedupeSuffix: $occurrenceKey !== '' ? $occurrenceKey : null
+            );
+        }
     }
 
     private function clock(): DateTimeImmutable { return ($this->now ?? new DateTimeImmutable('now', new DateTimeZone('UTC')))->setTimezone(new DateTimeZone('UTC')); }

@@ -9,6 +9,7 @@ use App\Services\AuthenticatedUser;
 use App\Services\Clinic\EncounterService;
 use App\Services\Clinic\InventoryService;
 use App\Services\Crypto\EncryptionService;
+use App\Services\Email\TransactionalEmailService;
 use App\Services\Guidance\GuidanceAccessPolicy;
 use App\Services\Guidance\GuidanceDocumentService;
 use App\Services\Guidance\GuidanceEvaluationDispatchService;
@@ -47,6 +48,7 @@ final class ServicesContainerTest extends CIUnitTestCase
         self::assertInstanceOf(AppointmentService::class, Services::appointmentService($sqlite, false));
         self::assertInstanceOf(EncounterService::class, Services::encounterService($sqlite, false));
         self::assertInstanceOf(InventoryService::class, Services::inventoryService($sqlite, false));
+        self::assertInstanceOf(TransactionalEmailService::class, Services::transactionalEmail($sqlite, false));
         self::assertInstanceOf(\App\Services\ProfilePhotoService::class, Services::profilePhoto(false));
 
         // Shared resolution returns the exact same instance; getShared=false creates a fresh one.

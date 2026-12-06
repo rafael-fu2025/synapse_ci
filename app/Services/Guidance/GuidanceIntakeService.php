@@ -14,6 +14,9 @@ use App\Services\Access\InternRecordGuard;
 use App\Services\Audit\AuditService;
 use App\Services\Crypto\EncryptionService;
 use App\Services\CurrentTenant;
+use App\Services\Database\SchemaCapabilities;
+use App\Services\Email\TransactionalEmailService;
+use App\Services\Logging\SafeExceptionLogger;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
 use DomainException;
@@ -72,6 +75,8 @@ final class GuidanceIntakeService
     private EncryptionService $encryptionService;
     private GuidanceAccessPolicy $accessPolicy;
     private BaseConnection $db;
+    /** @var list<array{tenant_id: int, referral_id: int, referral_number: string, actor_user_id: int}> */
+    private array $pendingSubmittedEmails = [];
 
     public function __construct(
         ?GuidanceIntakeReferralModel $referralModel = null,
@@ -513,6 +518,12 @@ final class GuidanceIntakeService
             $this->referralModel->update($referralId, $update);
             $record = $this->referralModel->scoped($tenantId)->find($referralId);
             $this->audit('guidance.intake.submitted', $referralId, $authority);
+            $this->pendingSubmittedEmails[] = [
+                'tenant_id'       => $tenantId,
+                'referral_id'     => $referralId,
+                'referral_number' => (string) ($record['referral_number'] ?? ''),
+                'actor_user_id'   => (int) ($authority['id'] ?? 0),
+            ];
 
             return $this->decryptPayload($record);
         });
@@ -1079,6 +1090,12 @@ final class GuidanceIntakeService
                 'clinic_referral_id' => $clinicReferralId,
                 'issuer_user_id' => (int) $clinicRef['issuer_user_id'],
             ]);
+            $this->pendingSubmittedEmails[] = [
+                'tenant_id'       => $tenantId,
+                'referral_id'     => (int) $id,
+                'referral_number' => $refNumber,
+                'actor_user_id'   => (int) ($auditActor['id'] ?? 0),
+            ];
 
             return $this->decryptPayload($record);
         });
@@ -1208,6 +1225,7 @@ final class GuidanceIntakeService
     {
         $ownsTransaction = $this->db->transDepth === 0;
         if ($ownsTransaction) {
+            $this->pendingSubmittedEmails = [];
             $this->db->resetTransStatus();
             if ($this->db->DBDriver === 'MySQLi') {
                 $this->db->query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
@@ -1224,9 +1242,13 @@ final class GuidanceIntakeService
             if (!$this->db->transStatus() || ($ownsTransaction && !$this->db->transCommit())) {
                 throw new RuntimeException('Unable to commit guidance intake changes.', 503);
             }
+            if ($ownsTransaction) {
+                $this->flushPendingSubmittedEmails();
+            }
             return $result;
         } catch (Throwable $e) {
             if ($ownsTransaction) {
+                $this->pendingSubmittedEmails = [];
                 try {
                     $this->db->transRollback();
                 } finally {
@@ -1234,6 +1256,66 @@ final class GuidanceIntakeService
                 }
             }
             throw $e;
+        }
+    }
+
+    /** Enqueue RA 10173-safe intake referral emails for Guidance processors after commit. */
+    private function flushPendingSubmittedEmails(): void
+    {
+        $pending = $this->pendingSubmittedEmails;
+        $this->pendingSubmittedEmails = [];
+        if ($pending === []) {
+            return;
+        }
+
+        $roles = ['guidance_admin', 'guidance_supervisor', 'counsellor'];
+        $hasRolePerms = SchemaCapabilities::tableExists($this->db, 'role_permissions')
+            && SchemaCapabilities::tableExists($this->db, 'permissions');
+
+        foreach ($pending as $item) {
+            try {
+                $query = $this->db->table('users u')
+                    ->distinct()
+                    ->select('u.id')
+                    ->where('u.tenant_id', $item['tenant_id'])
+                    ->where('u.status', 'active')
+                    ->where('u.deleted_at', null)
+                    ->whereIn('u.role', $roles);
+
+                if ($hasRolePerms) {
+                    $query->join('role_permissions rp', 'rp.role = u.role')
+                        ->join('permissions perm', 'perm.id = rp.permission_id')
+                        ->where('perm.code', 'guidance.intake.process');
+                }
+                if ($item['actor_user_id'] > 0) {
+                    $query->where('u.id !=', $item['actor_user_id']);
+                }
+
+                $recipients = $query->orderBy('u.id')->get()->getResultArray();
+                foreach ($recipients as $recipient) {
+                    $userId = (int) ($recipient['id'] ?? 0);
+                    if ($userId < 1) {
+                        continue;
+                    }
+                    TransactionalEmailService::enqueue(
+                        db: $this->db,
+                        tenantId: $item['tenant_id'],
+                        eventKind: TransactionalEmailService::EVENT_GUIDANCE_INTAKE_SUBMITTED,
+                        subjectId: $item['referral_id'],
+                        recipientUserId: $userId,
+                        recipientPersonId: null,
+                        meta: [
+                            'unit'           => 'guidance',
+                            'reference_code' => $item['referral_number'],
+                        ]
+                    );
+                }
+            } catch (Throwable $e) {
+                SafeExceptionLogger::log($e, 'guidance.intake.post_commit_email', [
+                    'tenant_id'   => $item['tenant_id'],
+                    'referral_id' => $item['referral_id'],
+                ], 'warning');
+            }
         }
     }
 
