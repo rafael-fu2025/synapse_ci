@@ -103,19 +103,6 @@ final class PortalController extends BaseController
                     ->get()
                     ->getResultArray();
             }
-            if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'guidance_mi_assignments')
-                && (($user['role'] ?? '') === 'superadmin'
-                    || in_array('guidance.assessments.take', $user['permissions'] ?? [], true))) {
-                $activeMiAssignments = $db->table('guidance_mi_assignments')
-                    ->where('tenant_id', $tenantId)
-                    ->where('person_id', $personId)
-                    ->where('deleted_at', null)
-                    ->whereIn('status', ['assigned', 'in_progress'])
-                    ->orderBy('id', 'DESC')
-                    ->limit(5)
-                    ->get()
-                    ->getResultArray();
-            }
         } catch (\Throwable $error) {
             // Optional Guidance self-service tables may be absent in minimal schema runs. The
             // dashboard still renders without them, but a schema or query fault must not be

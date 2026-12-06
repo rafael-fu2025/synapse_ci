@@ -120,10 +120,6 @@ $routes->group('api/v1', static function (RouteCollection $routes): void {
         // Student Guidance Mobile Self-Service V1 Contracts
         $routes->get('guidance/dashboard', 'Api\V1\GuidanceMobileController::dashboard');
         $routes->post('guidance/call-slips/(:num)/acknowledge', 'Api\V1\GuidanceMobileController::acknowledgeCallSlip/$1');
-        $routes->get('guidance/mi', 'Api\V1\GuidanceMobileController::miIndex');
-        $routes->post('guidance/mi/(:num)/draft', 'Api\V1\GuidanceMobileController::miDraft/$1');
-        $routes->post('guidance/mi/(:num)/finalize', 'Api\V1\GuidanceMobileController::miFinalize/$1');
-        $routes->get('guidance/mi/results/(:num)', 'Api\V1\GuidanceMobileController::miResults/$1');
         $routes->post('guidance/evaluations/submit', 'Api\V1\GuidanceMobileController::submitEvaluation');
 
         // Explicit 403 boundary enforcement on workstation-only Guidance actions
@@ -481,11 +477,6 @@ $routes->group('', ['filter' => ['auth', 'web_csrf', 'portal_host', 'web_access'
         $routes->post('guidance/clinical/cases/(:num)/reassign', 'GuidanceClinicalController::reassignCase/$1');
 
         // Multiple Intelligence (Counselor Console)
-        $routes->get('guidance/assessments/mi', 'GuidanceMultipleIntelligenceController::index');
-        $routes->get('guidance/assessments/mi/students/search', 'GuidanceMultipleIntelligenceController::searchStudents');
-        $routes->post('guidance/assessments/mi/assign', 'GuidanceMultipleIntelligenceController::assign');
-        $routes->get('guidance/assessments/mi/results/(:num)', 'GuidanceMultipleIntelligenceController::counselorResults/$1');
-        $routes->get('guidance/assessments/mi/results/(:num)/pdf', 'GuidanceMultipleIntelligenceController::counselorPdf/$1');
 
         // Pseudonymous Service Evaluations (Supervisor / Admin Console)
         $routes->get('guidance/evaluations/dashboard', 'GuidanceEvaluationController::dashboard');
@@ -503,12 +494,6 @@ $routes->group('', ['filter' => ['auth', 'web_csrf', 'portal_host', 'web_access'
     $routes->get('portal/call-slips', 'PortalController::callSlips');
     $routes->post('portal/guidance/call-slips/(:num)/acknowledge', 'GuidanceCallSlipController::portalAcknowledgeCallSlip/$1');
 
-    $routes->get('portal/assessments/mi', 'GuidanceMultipleIntelligenceController::portalList');
-    $routes->get('portal/assessments/mi/(:num)', 'GuidanceMultipleIntelligenceController::portalTake/$1');
-    $routes->post('portal/assessments/mi/(:num)/draft', 'GuidanceMultipleIntelligenceController::portalSaveDraft/$1');
-    $routes->post('portal/assessments/mi/(:num)/finalize', 'GuidanceMultipleIntelligenceController::portalFinalize/$1');
-    $routes->get('portal/assessments/mi/results/(:num)', 'GuidanceMultipleIntelligenceController::portalResults/$1');
-    $routes->get('portal/assessments/mi/results/(:num)/pdf', 'GuidanceMultipleIntelligenceController::portalPdf/$1');
 
     $routes->get('portal/evaluations/redeem', 'GuidanceEvaluationController::redeem');
     $routes->post('portal/evaluations/open', 'GuidanceEvaluationController::open');

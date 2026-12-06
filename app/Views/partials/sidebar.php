@@ -139,8 +139,7 @@ $canMisNavigation = $canMain && in_array($role, ['superadmin', 'clinic_admin', '
               ['portal' => 'guidance', 'path' => 'guidance/cases', 'label' => 'Counseling Cases', 'icon' => 'bi bi-folder2-open', 'permissions' => ['guidance.cases.read']],
               ['portal' => 'guidance', 'path' => 'guidance/episodes', 'label' => 'Guidance Episodes', 'icon' => 'bi bi-journal-medical', 'permissions' => ['guidance.cases.read']],
           ]) ?>
-          <?= $sidebarGroup('Assessments & Surveys', 'bi bi-clipboard2-check', [
-              ['portal' => 'guidance', 'path' => 'guidance/assessments/mi', 'label' => 'MI Assessments', 'icon' => 'bi bi-stars', 'permissions' => ['guidance.assessments.view']],
+          <?= $sidebarGroup('Surveys & Evaluations', 'bi bi-clipboard2-check', [
               ['portal' => 'guidance', 'path' => 'guidance/evaluations/dashboard', 'label' => 'Service Evaluations', 'icon' => 'bi bi-bar-chart-line', 'permissions' => ['guidance.evaluations.view_aggregates']],
               ['portal' => 'guidance', 'path' => 'guidance/surveys', 'label' => 'Surveys & Responses', 'icon' => 'bi bi-clipboard-check', 'permissions' => ['guidance.surveys.manage'], 'visible' => in_array($role, ['guidance_admin', 'guidance_supervisor', 'superadmin'], true)],
               ['portal' => 'guidance', 'path' => 'guidance/question-bank', 'label' => 'Question Bank', 'icon' => 'bi bi-collection', 'permissions' => ['guidance.surveys.manage'], 'visible' => in_array($role, ['guidance_admin', 'guidance_supervisor', 'superadmin'], true)],
@@ -185,7 +184,7 @@ $canMisNavigation = $canMain && in_array($role, ['superadmin', 'clinic_admin', '
         <?php endif; ?>
         <li class="nav-item"><a class="nav-link <?= $isActive('portal/announcements') ? 'active' : '' ?>" href="<?= esc(PortalContext::urlFor('main', 'portal/announcements')) ?>"><span class="nav-icon"><i class="bi bi-megaphone" aria-hidden="true"></i></span><span class="nav-text">Announcements</span></a></li>
         <?php if (!empty($currentUser['person_id'])): ?>
-          <li class="nav-item"><a class="nav-link <?= $isActive('portal/surveys') || $isActive('portal/assessments/mi') ? 'active' : '' ?>" href="<?= esc(PortalContext::urlFor('main', 'portal/surveys')) ?>"><span class="nav-icon"><i class="bi bi-clipboard-check" aria-hidden="true"></i></span><span class="nav-text">Surveys &amp; Assessments</span></a></li>
+          <li class="nav-item"><a class="nav-link <?= $isActive('portal/surveys') ? 'active' : '' ?>" href="<?= esc(PortalContext::urlFor('main', 'portal/surveys')) ?>"><span class="nav-icon"><i class="bi bi-clipboard-check" aria-hidden="true"></i></span><span class="nav-text">Surveys</span></a></li>
           <?php if ($role !== 'guest' && in_array(($currentUser['person_kind'] ?? ($role === 'employee' ? 'employee' : null)), ['employee'], true)): ?>
             <li class="nav-item"><a class="nav-link <?= $isActive('portal/referrals') ? 'active' : '' ?>" href="<?= esc(PortalContext::urlFor('main', 'portal/referrals/create')) ?>"><span class="nav-icon"><i class="bi bi-envelope-paper" aria-hidden="true"></i></span><span class="nav-text">Guidance Referral</span></a></li>
           <?php endif; ?>

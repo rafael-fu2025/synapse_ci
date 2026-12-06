@@ -585,12 +585,6 @@ $shiftNow = method_exists(\App\Services\Scheduling\SchedulingClock::class, 'now'
               <i class="bi bi-chevron-right" aria-hidden="true"></i>
             </a>
           <?php endif; ?>
-          <?php if ($isSuperadmin || in_array('guidance.assessments.view', $userPerms, true)): ?>
-            <a href="<?= site_url('/guidance/assessments/mi') ?>" class="cdc-hub-link">
-              <span class="cdc-hub-link-main"><i class="bi bi-stars" aria-hidden="true"></i><span>MI Assessments</span></span>
-              <i class="bi bi-chevron-right" aria-hidden="true"></i>
-            </a>
-          <?php endif; ?>
           <?php if (in_array($userRole, ['superadmin', 'guidance_admin', 'guidance_supervisor'], true)
               && ($isSuperadmin || in_array('guidance.surveys.manage', $userPerms, true))): ?>
             <a href="<?= site_url('/guidance/surveys') ?>" class="cdc-hub-link">
@@ -700,7 +694,6 @@ $shiftNow = method_exists(\App\Services\Scheduling\SchedulingClock::class, 'now'
           ['Counseling Sessions', summary.counseling_sessions_completed],
           ['Intakes Submitted', summary.intakes_submitted],
           ['Call Slips Issued', summary.call_slips_issued],
-          ['MI Assessments Completed', summary.mi_assessments_completed],
           ['Surveys Submitted', summary.surveys_submitted]
         ];
         var frag = document.createDocumentFragment();

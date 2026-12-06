@@ -134,7 +134,6 @@
     if (sub === 'announcements' || sub.startsWith('announcements/')) return 'announcements';
     if (sub === 'surveys' || sub.startsWith('surveys/')) return 'surveys';
     if (sub === 'referrals' || sub.startsWith('referrals/')) return 'referrals';
-    if (sub === 'assessments/mi' || sub.startsWith('assessments/mi/')) return 'surveys';
     if (sub === 'evaluations' || sub.startsWith('evaluations/')) return 'evaluations';
     if (sub === 'visits' || sub.startsWith('visits/')) return 'visits';
     if (sub === 'call-slips' || sub.startsWith('call-slips/')) return 'callslips';
@@ -1019,7 +1018,7 @@
     }
 
     if ((form.getAttribute('method') || form.method || 'GET').toUpperCase() !== 'POST') return;
-    if (form.matches(`[data-background-submit], [data-filter-form], ${PROFILE_SETTINGS_FORM_SELECTOR}, #survey-response-form, #guidance-evaluation-form, #mi-survey-form`)) {
+    if (form.matches(`[data-background-submit], [data-filter-form], ${PROFILE_SETTINGS_FORM_SELECTOR}, #survey-response-form, #guidance-evaluation-form`)) {
       return;
     }
 

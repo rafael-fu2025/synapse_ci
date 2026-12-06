@@ -4,9 +4,6 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
-use App\Services\AuthenticatedUser;
-use App\Services\Guidance\GuidanceActivationGateService;
-use App\Services\Guidance\GuidanceMultipleIntelligenceService;
 use App\Services\Guidance\SurveyService;
 use RuntimeException;
 use Throwable;
@@ -19,74 +16,26 @@ final class PortalSurveyController extends BaseController
             $query = $this->request->getGet();
             $filters = \App\Services\PortalContent::filters($query, ['all', 'available', 'submitted', 'closed']);
             $surveyService = new SurveyService();
-            $miService = new GuidanceMultipleIntelligenceService();
-
             $generalSummary = $surveyService->available($query, 0, 0);
-            $genCounts = $generalSummary['counts'] ?? array_fill_keys(['all', 'available', 'submitted', 'closed'], 0);
+            $combinedCounts = $generalSummary['counts'] ?? array_fill_keys(['all', 'available', 'submitted', 'closed'], 0);
             $hasProfile = (bool) ($generalSummary['hasProfile'] ?? false);
 
-            $miCounts = array_fill_keys(['all', 'available', 'submitted', 'closed'], 0);
-            $miGateEnabled = false;
-            $miUnavailable = false;
-            $actor = (new AuthenticatedUser())->current();
-            $canTakeMi = $actor !== null && (($actor['role'] ?? '') === 'superadmin'
-                || in_array('guidance.assessments.take', $actor['permissions'] ?? [], true));
-
-            if ($canTakeMi) {
-                try {
-                    $miSummary = $miService->listPortalAssignmentsPage($actor, $query, 0, 0);
-                    $miCounts = $miSummary['counts'] ?? $miCounts;
-                    $miGateEnabled = (new GuidanceActivationGateService())->isGateEnabled(
-                        GuidanceActivationGateService::GATE_MI_REPRODUCTION,
-                        (int) $actor['tenant_id']
-                    );
-                } catch (Throwable $error) {
-                    log_message('error', 'Portal MI assignments unavailable: {class} code={code}', [
-                        'class' => get_class($error),
-                        'code'  => $error->getCode(),
-                    ]);
-                    $miUnavailable = true;
-                }
-            }
-
-            $combinedCounts = [];
-            foreach (['all', 'available', 'submitted', 'closed'] as $state) {
-                $combinedCounts[$state] = (int) ($genCounts[$state] ?? 0) + (int) ($miCounts[$state] ?? 0);
-            }
-
             $status = $filters['status'];
-            $miFiltered = (int) ($miCounts[$status] ?? 0);
-            $genFiltered = (int) ($genCounts[$status] ?? 0);
-            $combinedFiltered = $miFiltered + $genFiltered;
+            $combinedFiltered = (int) ($combinedCounts[$status] ?? 0);
 
             $perPage = $filters['per_page'];
             $totalPages = max(1, (int) ceil($combinedFiltered / $perPage));
             $page = max(1, min($totalPages, $filters['page']));
             $offset = ($page - 1) * $perPage;
 
-            $miLimit = ($offset < $miFiltered) ? min($perPage, $miFiltered - $offset) : 0;
-            $genLimit = $perPage - $miLimit;
-            $genOffset = max(0, $offset - $miFiltered);
+            $items = [];
+            if ($hasProfile && $perPage > 0) {
+                $items = $surveyService->available($query, $offset, $perPage)['items'] ?? [];
+            }
 
             $miAssignments = [];
-            if ($canTakeMi && !$miUnavailable && $miLimit > 0) {
-                try {
-                    $miResult = $miService->listPortalAssignmentsPage($actor, $query, $offset, $miLimit);
-                    $miAssignments = $miResult['assignments'] ?? [];
-                } catch (Throwable $error) {
-                    log_message('error', 'Portal MI slice unavailable: {class} code={code}', [
-                        'class' => get_class($error),
-                        'code'  => $error->getCode(),
-                    ]);
-                    $miAssignments = [];
-                    $miUnavailable = true;
-                }
-            }
-
-            $items = [];
-            if ($hasProfile && $genLimit > 0) {
-                $items = $surveyService->available($query, $genOffset, $genLimit)['items'] ?? [];
-            }
+            $miGateEnabled = false;
+            $miUnavailable = false;
 
             $filters['page'] = $page;
             $pagination = [
@@ -99,7 +48,7 @@ final class PortalSurveyController extends BaseController
 
             $this->response->setHeader('Cache-Control', 'private, no-store');
             $viewData = [
-                'title'         => 'Surveys & Assessments',
+                'title'         => 'Surveys',
                 'baseUrl'       => site_url('portal/surveys'),
                 'items'         => $items,
                 'miAssignments' => $miAssignments,
