@@ -13,27 +13,29 @@ $localTime = static function (?string $value): string {
 };
 $visitCount = max(0, (int) ($pagination['total'] ?? 0));
 ?>
-<nav class="pa-subtabs mb-3" aria-label="Appointments and visit history">
-  <a href="<?= esc(site_url('/portal/appointments')) ?>"
-     class="pa-subtab"
-     data-portal-pane-target="appointments">
-    <i class="bi bi-calendar2-check" aria-hidden="true"></i>
-    <span>Scheduled Appointments</span>
-  </a>
-  <a href="<?= esc(site_url('/portal/visits')) ?>"
-     class="pa-subtab is-active"
-     aria-current="page"
-     data-portal-pane-target="visits">
-    <i class="bi bi-clock-history" aria-hidden="true"></i>
-    <span>Completed Visits (incl. Walk-ins)</span>
-  </a>
-</nav>
 <section class="portal-engagement pv-workspace" data-live-filters data-filter-url="<?= esc($baseUrl, 'attr') ?>" data-filter-key="personal-visit-history" data-live-events="portal.queue.changed" aria-label="Completed Visits">
   <div class="pv-sheet">
     <header class="pv-band pv-header-band">
-      <div class="pv-intro">
-        <h2 class="pv-intro-title">Completed visits</h2>
-        <p class="pv-intro-desc">Your attendance at the University Clinic and Guidance &amp; Counseling, newest first.</p>
+      <div class="pa-band-head">
+        <div class="pv-intro">
+          <h2 class="pv-intro-title">Completed visits</h2>
+          <p class="pv-intro-desc">Your attendance at the University Clinic and Guidance &amp; Counseling, newest first.</p>
+        </div>
+        <nav class="pa-subtabs" aria-label="Appointments and visit history">
+          <a href="<?= esc(site_url('/portal/appointments')) ?>"
+             class="pa-subtab"
+             data-portal-pane-target="appointments">
+            <i class="bi bi-calendar2-check" aria-hidden="true"></i>
+            <span>Scheduled Appointments</span>
+          </a>
+          <a href="<?= esc(site_url('/portal/visits')) ?>"
+             class="pa-subtab is-active"
+             aria-current="page"
+             data-portal-pane-target="visits">
+            <i class="bi bi-clock-history" aria-hidden="true"></i>
+            <span>Completed Visits (incl. Walk-ins)</span>
+          </a>
+        </nav>
       </div>
       <div class="pv-privacy" role="note">
         <i class="bi bi-shield-lock" aria-hidden="true"></i>

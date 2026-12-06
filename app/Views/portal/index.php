@@ -434,27 +434,15 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
             'statusTone' => $statusTone,
         ]) ?>
       <?php else: ?>
-      <div class="portal-workspace-header pb-2 mb-3 border-bottom d-flex flex-wrap align-items-center justify-content-between gap-2">
+      <div class="portal-workspace-header pb-2 mb-3 border-bottom">
         <div>
           <h2 class="h5 fw-bold mb-0 portal-workspace-title" id="my-appointments-title">My Appointments</h2>
         </div>
-        <?php if (in_array('portal.records.read', $user['permissions'] ?? [], true)): ?>
-          <nav class="pa-subtabs" aria-label="Appointments and visit history">
-            <a href="<?= esc(site_url('/portal/appointments')) ?>"
-               class="pa-subtab is-active"
-               aria-current="page"
-               data-portal-pane-target="appointments">
-              <i class="bi bi-calendar2-check" aria-hidden="true"></i>
-              <span>Scheduled Appointments</span>
-            </a>
-            <a href="<?= esc(site_url('/portal/visits')) ?>"
-               class="pa-subtab"
-               data-portal-pane-target="visits">
-              <i class="bi bi-clock-history" aria-hidden="true"></i>
-              <span>Completed Visits (incl. Walk-ins)</span>
-            </a>
-          </nav>
-        <?php endif; ?>
+        <div class="d-flex flex-wrap gap-2 portal-workspace-actions ms-auto">
+          <a href="<?= esc(site_url('/portal'), 'attr') ?>" class="portal-back-btn">
+            <i class="bi bi-arrow-left" aria-hidden="true"></i>Back to My Health Portal
+          </a>
+        </div>
       </div>
       <?php
       $pendingOnlySlips = array_values(array_filter(
@@ -533,9 +521,28 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
                  data-live-events="portal.appointments.changed portal.queue.changed"
                  aria-labelledby="my-appointments-title">
           <div class="pa-band pa-filter-band">
-            <div class="pa-intro">
-              <h3 class="pa-intro-title">Appointment Schedule &amp; Visit Requests</h3>
-              <p class="pa-intro-desc">Filter by service or status, or change the date order.</p>
+            <div class="pa-band-head">
+              <div class="pa-intro">
+                <h3 class="pa-intro-title">Appointment Schedule &amp; Visit Requests</h3>
+                <p class="pa-intro-desc">Filter by service or status, or change the date order.</p>
+              </div>
+              <?php if (in_array('portal.records.read', $user['permissions'] ?? [], true)): ?>
+                <nav class="pa-subtabs" aria-label="Appointments and visit history">
+                  <a href="<?= esc(site_url('/portal/appointments')) ?>"
+                     class="pa-subtab is-active"
+                     aria-current="page"
+                     data-portal-pane-target="appointments">
+                    <i class="bi bi-calendar2-check" aria-hidden="true"></i>
+                    <span>Scheduled Appointments</span>
+                  </a>
+                  <a href="<?= esc(site_url('/portal/visits')) ?>"
+                     class="pa-subtab"
+                     data-portal-pane-target="visits">
+                    <i class="bi bi-clock-history" aria-hidden="true"></i>
+                    <span>Completed Visits (incl. Walk-ins)</span>
+                  </a>
+                </nav>
+              <?php endif; ?>
             </div>
 
             <form method="get" action="<?= esc(site_url('/portal/appointments')) ?>" class="pa-filter-grid" role="search" aria-label="Filter my appointments" data-filter-form>
@@ -1019,22 +1026,22 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
   }
   .portal-app-badge {
     position: absolute;
-    top: -5px;
-    right: -5px;
-    min-width: 19px;
-    height: 19px;
-    padding: 0 4px;
-    border-radius: 999px;
+    top: 0;
+    right: 0;
+    min-width: 22px;
+    height: 20px;
+    padding: 0 5px;
+    border-radius: 0 7px 0 7px;
     background: var(--fu-maroon, #800000);
     color: #ffffff;
-    border: 2px solid var(--card-bg, #ffffff);
-    font-size: 0.62rem;
+    border: 0;
+    font-size: 0.64rem;
     font-weight: 700;
     line-height: 1;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+    box-shadow: none;
     z-index: 2;
   }
 
@@ -1114,9 +1121,9 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
     color: #ffffff;
   }
   [data-theme="dark"] .portal-app-badge {
-    background: var(--fu-maroon, #800000);
+    background: #8f1616;
     color: #ffffff;
-    border-color: var(--card-bg, #1c1c1c);
+    border: 0;
   }
   [data-theme="dark"] .portal-app-tile[data-app-tooltip]::before {
     border-bottom-color: #2a2a2a;
@@ -1193,16 +1200,9 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
       max-width: none;
       width: 100%;
     }
-    .portal-app-dock {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      width: 100%;
-      gap: 0.45rem;
-    }
-    .portal-app-tile {
-      width: 100%;
-      height: auto;
-      aspect-ratio: 1 / 1;
+    .portal-app-dock,
+    #main .page-actions:has(.portal-app-dock) {
+      display: none !important;
     }
   }
 

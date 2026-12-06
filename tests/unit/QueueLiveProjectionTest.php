@@ -143,7 +143,7 @@ final class QueueLiveProjectionTest extends CIUnitTestCase
     {
         $empty = view('portal/_queue_tickets', ['activeTickets' => []]);
         self::assertStringContainsString('data-personal-queue-tickets', $empty);
-        self::assertStringContainsString('No active waiting room tickets today.', $empty);
+        self::assertStringContainsString('No active waiting tickets today.', $empty);
         $html = view('portal/_queue_tickets', ['activeTickets' => [['unit' => 'clinic', 'ticket_code' => '<script>bad()</script>', 'status' => 'skipped', 'priority' => 'routine']]]);
         self::assertStringNotContainsString('<script>bad()', $html);
         self::assertStringContainsString('&lt;script&gt;', $html);
