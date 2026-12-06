@@ -271,8 +271,9 @@
 
   /** Sync active highlight across the left-column Quick Services dock and left sidebar. */
   function setActiveTile(paneKey, incomingDoc = null) {
+    const dockKey = paneKey === 'visits' ? 'appointments' : paneKey;
     document.querySelectorAll(DOCK_LINK_SELECTOR).forEach((tile) => {
-      const active = Boolean(paneKey) && tile.dataset.portalPaneLink === paneKey;
+      const active = Boolean(dockKey) && tile.dataset.portalPaneLink === dockKey;
       tile.classList.toggle('is-active', active);
       if (active) {
         tile.setAttribute('aria-current', 'page');
