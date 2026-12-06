@@ -124,7 +124,7 @@ test('personal: tickets appear, change status, show skipped, and disappear witho
   assert.equal(await page.locator('[data-personal-queue-tickets] img').count(), 0);
   s.response = packet('portal', 0);
   await page.evaluate(event => window.hint(event), hint('portal')); await waitCalls(s, 3);
-  await page.getByText('No active waiting room tickets today.').waitFor();
+  await page.getByText('No active waiting tickets today.').waitFor();
   s.response = packet('portal', 2);
   await page.evaluate(event => window.hint(event), hint('portal')); await waitCalls(s, 4);
   await page.getByText('C-001').waitFor();
