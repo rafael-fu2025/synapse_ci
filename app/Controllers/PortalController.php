@@ -75,7 +75,7 @@ final class PortalController extends BaseController
             'per_page' => 5,
         ]);
         $upcomingAppointments = $upcomingPage['appointments'];
-        $upcomingAppointmentsCount = (int) ($upcomingPage['pagination']['total'] ?? count($upcomingAppointments));
+        $upcomingAppointmentsCount = (int) ($upcomingPage['pagination']['filtered'] ?? count($upcomingAppointments));
         $appointmentPage = $activePane === 'dashboard'
             ? $upcomingPage
             : $this->historyService->getPortalAppointmentsPage($personId, $filters);
