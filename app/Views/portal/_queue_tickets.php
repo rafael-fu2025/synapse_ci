@@ -8,7 +8,7 @@
         </span>
         <div class="portal-queue-empty-copy">
           <p class="portal-queue-empty-title">No active waiting tickets today.</p>
-          <p class="portal-queue-empty-body">Your live waiting room ticket appears here once the clinic or guidance center checks you in.</p>
+          <p class="portal-queue-empty-body">Your live waiting ticket appears here once the clinic or guidance center checks you in.</p>
         </div>
       </div>
     <?php else: ?>

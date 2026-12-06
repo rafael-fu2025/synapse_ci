@@ -67,22 +67,18 @@ final class PortalController extends BaseController
         }
 
         $filters = $this->appointmentFilters();
-        if ($activePane === 'dashboard') {
-            $upcomingPage = $this->historyService->getPortalAppointmentsPage($personId, [
-                'service' => 'all',
-                'status' => 'active',
-                'sort' => 'upcoming',
-                'page' => 1,
-                'per_page' => 5,
-            ]);
-            $upcomingAppointments = $upcomingPage['appointments'];
-            $upcomingAppointmentsCount = (int) ($upcomingPage['pagination']['total'] ?? count($upcomingAppointments));
-            $appointmentPage = $upcomingPage;
-        } else {
-            $appointmentPage = $this->historyService->getPortalAppointmentsPage($personId, $filters);
-            $upcomingAppointments = [];
-            $upcomingAppointmentsCount = 0;
-        }
+        $upcomingPage = $this->historyService->getPortalAppointmentsPage($personId, [
+            'service' => 'all',
+            'status' => 'active',
+            'sort' => 'upcoming',
+            'page' => 1,
+            'per_page' => 5,
+        ]);
+        $upcomingAppointments = $upcomingPage['appointments'];
+        $upcomingAppointmentsCount = (int) ($upcomingPage['pagination']['total'] ?? count($upcomingAppointments));
+        $appointmentPage = $activePane === 'dashboard'
+            ? $upcomingPage
+            : $this->historyService->getPortalAppointmentsPage($personId, $filters);
         $filters['page'] = $appointmentPage['pagination']['page'];
         $filters['per_page'] = $appointmentPage['pagination']['per_page'];
 
