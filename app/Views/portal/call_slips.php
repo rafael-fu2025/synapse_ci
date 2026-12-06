@@ -59,30 +59,32 @@ $tabs = [
         </div>
       </div>
 
-      <nav class="pa-cs-tabs" aria-label="Filter guidance call slips">
-        <?php foreach ($tabs as $tabKey => $tabLabel): ?>
-          <?php
-          $tabUrl = $baseUrl . '?' . http_build_query(['status' => $tabKey, 'per_page' => $perPage]);
-          $isCurrent = $filter === $tabKey;
-          ?>
-          <a href="<?= esc($tabUrl, 'attr') ?>"
-             class="pa-cs-tab <?= $isCurrent ? 'is-active' : '' ?>"
-             <?= $isCurrent ? 'aria-current="page"' : '' ?>>
-            <span><?= esc($tabLabel) ?></span>
-            <span class="pa-cs-tab-count"><?= (int) ($counts[$tabKey] ?? 0) ?></span>
-          </a>
-        <?php endforeach; ?>
-      </nav>
-      <form method="get" action="<?= esc($baseUrl, 'attr') ?>" class="d-flex flex-wrap justify-content-end align-items-center gap-2 mt-3">
-        <input type="hidden" name="status" value="<?= esc($filter, 'attr') ?>">
-        <label for="call-slips-per-page" class="small text-muted">Call slips per page</label>
-        <select name="per_page" id="call-slips-per-page" class="form-select form-select-sm w-auto">
-          <?php foreach ([20, 25, 50, 100] as $size): ?>
-            <option value="<?= $size ?>" <?= $perPage === $size ? 'selected' : '' ?>><?= $size ?></option>
+      <div class="pa-cs-toolbar">
+        <nav class="pa-cs-tabs" aria-label="Filter guidance call slips">
+          <?php foreach ($tabs as $tabKey => $tabLabel): ?>
+            <?php
+            $tabUrl = $baseUrl . '?' . http_build_query(['status' => $tabKey, 'per_page' => $perPage]);
+            $isCurrent = $filter === $tabKey;
+            ?>
+            <a href="<?= esc($tabUrl, 'attr') ?>"
+               class="pa-cs-tab <?= $isCurrent ? 'is-active' : '' ?>"
+               <?= $isCurrent ? 'aria-current="page"' : '' ?>>
+              <span><?= esc($tabLabel) ?></span>
+              <span class="pa-cs-tab-count"><?= (int) ($counts[$tabKey] ?? 0) ?></span>
+            </a>
           <?php endforeach; ?>
-        </select>
-        <button class="btn btn-outline-secondary btn-sm pa-btn" type="submit">Apply</button>
-      </form>
+        </nav>
+        <form method="get" action="<?= esc($baseUrl, 'attr') ?>" class="pa-cs-perpage">
+          <input type="hidden" name="status" value="<?= esc($filter, 'attr') ?>">
+          <label for="call-slips-per-page" class="small text-muted mb-0">Call slips per page</label>
+          <select name="per_page" id="call-slips-per-page" class="form-select form-select-sm w-auto">
+            <?php foreach ([20, 25, 50, 100] as $size): ?>
+              <option value="<?= $size ?>" <?= $perPage === $size ? 'selected' : '' ?>><?= $size ?></option>
+            <?php endforeach; ?>
+          </select>
+          <button class="btn btn-outline-secondary btn-sm pa-btn" type="submit">Apply</button>
+        </form>
+      </div>
     </div>
 
     <div class="pa-results-region">
