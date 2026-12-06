@@ -106,6 +106,25 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
     <span class="visually-hidden">My Appointments</span>
   </a>
 
+  <a href="<?= esc(site_url('/portal/call-slips')) ?>"
+     class="portal-app-tile"
+     data-portal-pane-link="callslips"
+     data-portal-callslips-tile
+     data-app-tooltip="<?= esc($callSlipsTooltip, 'attr') ?>"
+     aria-label="<?= esc($callSlipsTooltip, 'attr') ?>">
+    <?php if ($unacknowledgedCallSlipsCount > 0): ?>
+      <span class="portal-app-badge" data-portal-badge="callslips"
+            aria-label="<?= esc((string) $unacknowledgedCallSlipsCount, 'attr') ?> unacknowledged guidance call slips">
+        <?= $unacknowledgedCallSlipsCount > 99 ? '99+' : $unacknowledgedCallSlipsCount ?>
+      </span>
+    <?php endif; ?>
+    <span class="portal-app-icon" aria-hidden="true">
+      <i class="bi bi-ticket-perforated-fill" aria-hidden="true"></i>
+    </span>
+    <span class="portal-app-label">Call Slips</span>
+    <span class="visually-hidden">Guidance Call Slips</span>
+  </a>
+
   <a href="<?= esc(site_url('/portal/announcements')) ?>"
      class="portal-app-tile"
      data-portal-pane-link="announcements"
@@ -184,24 +203,6 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
     </a>
   <?php endif; ?>
 
-  <a href="<?= esc(site_url('/portal/call-slips')) ?>"
-     class="portal-app-tile"
-     data-portal-pane-link="callslips"
-     data-portal-callslips-tile
-     data-app-tooltip="<?= esc($callSlipsTooltip, 'attr') ?>"
-     aria-label="<?= esc($callSlipsTooltip, 'attr') ?>">
-    <?php if ($unacknowledgedCallSlipsCount > 0): ?>
-      <span class="portal-app-badge" data-portal-badge="callslips"
-            aria-label="<?= esc((string) $unacknowledgedCallSlipsCount, 'attr') ?> unacknowledged guidance call slips">
-        <?= $unacknowledgedCallSlipsCount > 99 ? '99+' : $unacknowledgedCallSlipsCount ?>
-      </span>
-    <?php endif; ?>
-    <span class="portal-app-icon" aria-hidden="true">
-      <i class="bi bi-ticket-perforated-fill" aria-hidden="true"></i>
-    </span>
-    <span class="portal-app-label">Call Slips</span>
-    <span class="visually-hidden">Guidance Call Slips</span>
-  </a>
 </nav>
 <?= $this->endSection() ?>
 
