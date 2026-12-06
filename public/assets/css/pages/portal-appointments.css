@@ -814,13 +814,31 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Underline Status Tabs */
+/* Underline Status Tabs + Per-Page Toolbar */
+.pa-callslips .pa-cs-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.6rem 1.25rem;
+  margin-top: 1.05rem;
+}
+
 .pa-callslips .pa-cs-tabs {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.15rem 1.35rem;
-  margin-top: 1.05rem;
+  margin-top: 0;
+}
+
+.pa-callslips .pa-cs-perpage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding-bottom: 0.45rem;
+  margin-left: auto;
 }
 
 .pa-callslips .pa-cs-tab {
