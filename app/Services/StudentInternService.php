@@ -9,6 +9,7 @@ use App\Libraries\TablePage;
 use App\Services\Api\TokenService;
 use App\Services\Audit\AuditService;
 use App\Services\Database\SchemaCapabilities;
+use App\Services\Email\TransactionalEmailService;
 use App\Services\Scheduling\SchedulingClock;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
@@ -343,7 +344,7 @@ final class StudentInternService
         $reason = $this->requiredText($input['reason'] ?? null, 500, 'Assignment reason');
         $internRole = self::UNIT_ROLES[$unit];
 
-        return $this->inTenantTransaction($tenantId, function () use (
+        $placement = $this->inTenantTransaction($tenantId, function () use (
             $actor,
             $tenantId,
             $userId,
@@ -450,6 +451,19 @@ final class StudentInternService
 
             return $this->findScopedPlacement($placementId, $tenantId, self::allowedUnitsForRole((string) $actor['role']));
         });
+
+        if (($placement['status'] ?? '') === 'active') {
+            $this->enqueuePlacementEmails(
+                tenantId: $tenantId,
+                eventKind: TransactionalEmailService::EVENT_INTERN_PLACEMENT_ACTIVATED,
+                placementId: (int) ($placement['id'] ?? 0),
+                internUserId: (int) ($placement['user_id'] ?? $userId),
+                supervisorUserId: (int) ($placement['supervisor_user_id'] ?? $supervisorUserId),
+                unit: (string) ($placement['unit'] ?? $unit)
+            );
+        }
+
+        return $placement;
     }
 
     /** Update supervisor, schedule window (extension/adjustment), or term for an open placement. */
@@ -461,7 +475,8 @@ final class StudentInternService
         $version = $this->positiveInt($input['version'] ?? null, 'Invalid placement version.');
         $reason = $this->requiredText($input['reason'] ?? null, 500, 'Reason for update');
 
-        return $this->inTenantTransaction($tenantId, function () use ($actor, $tenantId, $allowedUnits, $id, $version, $reason, $input): array {
+        $wasActivated = false;
+        $placement = $this->inTenantTransaction($tenantId, function () use ($actor, $tenantId, $allowedUnits, $id, $version, $reason, $input, &$wasActivated): array {
             $existing = $this->findScopedPlacement($id, $tenantId, $allowedUnits);
             if ((int) $existing['version'] !== $version) {
                 throw new RuntimeException('Placement record changed since it was loaded. Refresh and try again.', 409);
@@ -491,6 +506,7 @@ final class StudentInternService
             if ($shouldActivate) {
                 $nextStatus = 'active';
                 $activatedAt = $nowStr;
+                $wasActivated = true;
             }
 
             $this->db->table('student_intern_placements')
@@ -549,6 +565,19 @@ final class StudentInternService
 
             return $this->findScopedPlacement($id, $tenantId, $allowedUnits);
         });
+
+        if ($wasActivated) {
+            $this->enqueuePlacementEmails(
+                tenantId: $tenantId,
+                eventKind: TransactionalEmailService::EVENT_INTERN_PLACEMENT_ACTIVATED,
+                placementId: (int) ($placement['id'] ?? $id),
+                internUserId: (int) ($placement['user_id'] ?? 0),
+                supervisorUserId: (int) ($placement['supervisor_user_id'] ?? 0),
+                unit: (string) ($placement['unit'] ?? '')
+            );
+        }
+
+        return $placement;
     }
 
     /** Immediately revoke an open placement, revert role to student, invalidate sessions, and tear down supervision. */
@@ -560,7 +589,7 @@ final class StudentInternService
         $version = $this->positiveInt($input['version'] ?? null, 'Invalid placement version.');
         $reason = $this->requiredText($input['reason'] ?? null, 500, 'Revocation reason');
 
-        return $this->inTenantTransaction($tenantId, function () use ($actor, $tenantId, $allowedUnits, $id, $version, $reason): array {
+        $placement = $this->inTenantTransaction($tenantId, function () use ($actor, $tenantId, $allowedUnits, $id, $version, $reason): array {
             $existing = $this->findScopedPlacement($id, $tenantId, $allowedUnits);
             if ((int) $existing['version'] !== $version) {
                 throw new RuntimeException('Placement record changed since it was loaded. Refresh and try again.', 409);
@@ -613,6 +642,17 @@ final class StudentInternService
 
             return $this->findScopedPlacement($id, $tenantId, $allowedUnits);
         });
+
+        $this->enqueuePlacementEmails(
+            tenantId: $tenantId,
+            eventKind: TransactionalEmailService::EVENT_INTERN_PLACEMENT_REVOKED,
+            placementId: (int) ($placement['id'] ?? $id),
+            internUserId: (int) ($placement['user_id'] ?? 0),
+            supervisorUserId: (int) ($placement['supervisor_user_id'] ?? 0),
+            unit: (string) ($placement['unit'] ?? '')
+        );
+
+        return $placement;
     }
 
     /**
@@ -973,7 +1013,61 @@ final class StudentInternService
             ]
         );
 
+        if ($this->db->transDepth === 0) {
+            $this->enqueuePlacementEmails(
+                tenantId: $tenantId,
+                eventKind: TransactionalEmailService::EVENT_INTERN_PLACEMENT_ACTIVATED,
+                placementId: $placementId,
+                internUserId: $userId,
+                supervisorUserId: (int) ($row['supervisor_user_id'] ?? 0),
+                unit: (string) ($row['unit'] ?? '')
+            );
+        }
+
         return true;
+    }
+
+    /** Enqueue RA 10173-safe activation or revocation emails for both the intern and assigned supervisor after commit. */
+    private function enqueuePlacementEmails(
+        int $tenantId,
+        string $eventKind,
+        int $placementId,
+        int $internUserId,
+        int $supervisorUserId,
+        string $unit
+    ): void {
+        if ($tenantId < 1 || $placementId < 1) {
+            return;
+        }
+        $normalizedUnit = $unit === 'bmg' ? 'facilities' : $unit;
+        if ($internUserId > 0) {
+            TransactionalEmailService::enqueue(
+                db: $this->db,
+                tenantId: $tenantId,
+                eventKind: $eventKind,
+                subjectId: $placementId,
+                recipientUserId: $internUserId,
+                recipientPersonId: null,
+                meta: [
+                    'unit'           => $normalizedUnit,
+                    'recipient_role' => 'intern',
+                ]
+            );
+        }
+        if ($supervisorUserId > 0 && $supervisorUserId !== $internUserId) {
+            TransactionalEmailService::enqueue(
+                db: $this->db,
+                tenantId: $tenantId,
+                eventKind: $eventKind,
+                subjectId: $placementId,
+                recipientUserId: $supervisorUserId,
+                recipientPersonId: null,
+                meta: [
+                    'unit'           => $normalizedUnit,
+                    'recipient_role' => 'supervisor',
+                ]
+            );
+        }
     }
 
     private function applyUserRoleChange(int $userId, int $tenantId, string $nextRole, string $nowStr): void

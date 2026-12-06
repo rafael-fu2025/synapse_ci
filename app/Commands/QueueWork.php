@@ -16,7 +16,7 @@ final class QueueWork extends BaseCommand
 {
     protected $group       = 'Queue';
     protected $name        = 'queue:work';
-    protected $description = 'Process queued background jobs (push fanout, evaluation emails, default).';
+    protected $description = 'Process queued background jobs (push fanout, evaluation & transactional emails, default).';
     protected $usage       = 'queue:work [queues] [--once] [--max-jobs=N] [--sleep=S] [--stop-when-empty=0|1]';
     protected $arguments   = [
         'queues' => 'Comma-separated queue names in priority order (default: notifications,emails,default).',

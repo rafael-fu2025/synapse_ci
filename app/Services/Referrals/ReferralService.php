@@ -14,7 +14,9 @@ use App\Services\WorkflowNotifications;
 use App\Models\ReferralModel;
 use App\Services\AuthenticatedUser;
 use App\Services\CurrentTenant;
+use App\Services\Email\TransactionalEmailService;
 use App\Services\Guidance\GuidanceCaseService;
+use App\Services\Logging\SafeExceptionLogger;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
 use InvalidArgumentException;
@@ -44,6 +46,8 @@ final class ReferralService
     private PersonModel $personModel;
     private GuidanceCaseService $caseService;
     private BaseConnection $db;
+    /** @var list<array{tenant_id: int, referral_id: int, target_module: string, referral_code: string}> */
+    private array $pendingEmails = [];
 
     public function __construct(
         ?ReferralModel $referralModel = null,
@@ -251,6 +255,12 @@ final class ReferralService
             }
             $referral = $this->record((int) $id);
             $notifications[(int) $referral['tenant_id']] = (new NotificationService())->notifyReferral($referral);
+            $this->pendingEmails[] = [
+                'tenant_id'     => (int) $referral['tenant_id'],
+                'referral_id'   => (int) $referral['id'],
+                'target_module' => (string) $referral['target_module'],
+                'referral_code' => (string) ($referral['referral_code'] ?? ''),
+            ];
             return $this->visibleReferral($referral, $fresh);
         });
     }
@@ -617,6 +627,7 @@ final class ReferralService
             throw new RuntimeException('Referral transaction could not begin.', 409);
         }
         $notifications = [];
+        $this->pendingEmails = [];
         try {
             $this->referralModel->lockTenant();
             $result = $operation($notifications);
@@ -627,6 +638,7 @@ final class ReferralService
                 throw new RuntimeException('Referral transaction could not commit.', 409);
             }
         } catch (\Throwable $e) {
+            $this->pendingEmails = [];
             try {
                 $db->transRollback();
             } finally {
@@ -642,10 +654,71 @@ final class ReferralService
             }
         } catch (\Throwable $error) {
             // Optional realtime setup cannot fail or roll back a committed write.
-            \App\Services\Logging\SafeExceptionLogger::log($error, 'referral.post_commit_notifications', [
+            SafeExceptionLogger::log($error, 'referral.post_commit_notifications', [
                 'tenant_count' => count($notifications),
             ], 'warning');
         }
+        $this->flushPendingEmails();
         return $result;
+    }
+
+    /** Enqueue RA 10173-safe incoming-referral emails to receiving unit staff after commit. */
+    private function flushPendingEmails(): void
+    {
+        $pending = $this->pendingEmails;
+        $this->pendingEmails = [];
+        if ($pending === []) {
+            return;
+        }
+
+        foreach ($pending as $item) {
+            try {
+                $roles = $item['target_module'] === 'clinic'
+                    ? ['clinic_admin', 'clinic_staff', 'clinic_physician']
+                    : ['guidance_admin', 'guidance_supervisor', 'counsellor'];
+
+                $recipients = $this->db->table('users u')
+                    ->distinct()
+                    ->select('u.id')
+                    ->join('tenants t', 't.id = u.tenant_id')
+                    ->join('people p', 'p.tenant_id = u.tenant_id AND p.id = u.person_id')
+                    ->join('role_permissions rp', 'rp.role = u.role')
+                    ->join('permissions perm', 'perm.id = rp.permission_id')
+                    ->where('u.tenant_id', $item['tenant_id'])
+                    ->where('u.status', 'active')
+                    ->where('u.deleted_at', null)
+                    ->where('t.is_active', 1)
+                    ->where('t.deleted_at', null)
+                    ->where('p.deleted_at', null)
+                    ->where('perm.code', 'referrals.read')
+                    ->whereIn('u.role', $roles)
+                    ->get()
+                    ->getResultArray();
+
+                foreach ($recipients as $recipient) {
+                    $userId = (int) ($recipient['id'] ?? 0);
+                    if ($userId < 1) {
+                        continue;
+                    }
+                    TransactionalEmailService::enqueue(
+                        db: $this->db,
+                        tenantId: $item['tenant_id'],
+                        eventKind: TransactionalEmailService::EVENT_REFERRAL_RECEIVED,
+                        subjectId: $item['referral_id'],
+                        recipientUserId: $userId,
+                        recipientPersonId: null,
+                        meta: [
+                            'unit'           => $item['target_module'],
+                            'reference_code' => $item['referral_code'],
+                        ]
+                    );
+                }
+            } catch (\Throwable $error) {
+                SafeExceptionLogger::log($error, 'referral.post_commit_email', [
+                    'tenant_id'   => $item['tenant_id'],
+                    'referral_id' => $item['referral_id'],
+                ], 'warning');
+            }
+        }
     }
 }

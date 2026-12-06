@@ -98,7 +98,8 @@
       "guidance.intake.decrypt_prior_actions"
     ],
     "app/Services/Guidance/GuidanceIntakeService.php": [
-      "guidance.audit.intake"
+      "guidance.audit.intake",
+      "guidance.intake.post_commit_email"
     ],
     "app/Services/Guidance/GuidanceSafetyService.php": [
       "guidance.safety.decrypt_indicators",
@@ -150,7 +151,10 @@
     "app/Services/Realtime/AiInsightTopics.php": ["ai.insight.topics_authority"],
     "app/Services/Realtime/Hub.php": ["realtime.hub.message", "realtime.hub.send"],
     "app/Services/Realtime/Publisher.php": ["realtime.publisher.publish"],
-    "app/Services/Referrals/ReferralService.php": ["referral.post_commit_notifications"],
+    "app/Services/Referrals/ReferralService.php": [
+      "referral.post_commit_notifications",
+      "referral.post_commit_email"
+    ],
     "app/Services/Reporting/LatexReportCompiler.php": ["latex.workspace.remove_subdirectory"],
     "app/Services/Scheduling/AppointmentService.php": [
       "appointment.workflow.dispatch",
@@ -178,7 +182,10 @@
       "team.workspace.invalidation.fanout"
     ],
     "app/Services/TeamsNotifications.php": ["teams.notifications.post_commit"],
-    "app/Services/WorkflowNotifications.php": ["workflow.notifications.deliver"],
+    "app/Services/WorkflowNotifications.php": [
+      "workflow.notifications.deliver",
+      "workflow.notifications.email_meta"
+    ],
     "app/Views/partials/intern_supervision_banner.php": ["portal.intern_supervision_banner.ends_at"]
   },
   "fullyBound": [

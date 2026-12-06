@@ -11,6 +11,7 @@ use App\Models\PersonModel;
 use App\Models\ProviderAvailabilityModel;
 use App\Models\UserModel;
 use App\Services\CurrentTenant;
+use App\Services\Email\TransactionalEmailService;
 use App\Services\NotificationInvalidation;
 use App\Services\PortalContext;
 use App\Services\WorkflowNotifications;
@@ -21,6 +22,12 @@ final class AppointmentService
     private array $changedPeople = [];
     /** A workflow outbox event was recorded in the open transaction and should be delivered right after commit. */
     private bool $workflowRecorded = false;
+    /**
+     * Post-commit transactional emails queued during the active outer transaction.
+     *
+     * @var list<array{tenant_id: int, event_kind: string, subject_id: int, recipient_user_id: ?int, recipient_person_id: ?int, meta: array<string, mixed>, dedupe_suffix: ?string}>
+     */
+    private array $pendingEmails = [];
     private ?PersonalQueueInvalidation $personalInvalidation = null;
     private AppointmentModel $appointmentModel;
     private ProviderAvailabilityModel $availabilityModel;
@@ -545,6 +552,18 @@ final class AppointmentService
             $this->changedPeople[(int) $appt['person_id']] = true;
             $confirmed = $this->appointment($unit, $id);
             $notifications[(int) $confirmed['tenant_id']] = (new \App\Services\NotificationService())->notifyConfirmation($confirmed);
+            $this->pendingEmails[] = [
+                'tenant_id'           => (int) $confirmed['tenant_id'],
+                'event_kind'          => TransactionalEmailService::EVENT_APPOINTMENT_CONFIRMED,
+                'subject_id'          => (int) $confirmed['id'],
+                'recipient_user_id'   => null,
+                'recipient_person_id' => (int) $confirmed['person_id'],
+                'meta'                => [
+                    'unit'         => (string) $confirmed['unit'],
+                    'scheduled_at' => (string) ($confirmed['starts_at'] ?? ''),
+                ],
+                'dedupe_suffix'       => 'v' . (int) ($confirmed['version'] ?? 1),
+            ];
             return $confirmed;
         });
     }
@@ -921,6 +940,25 @@ final class AppointmentService
         }
     }
 
+    /** Best-effort enqueue of post-commit transactional emails onto BackgroundJobQueue. */
+    private function enqueuePendingEmails(\CodeIgniter\Database\BaseConnection $db): void
+    {
+        $emails = $this->pendingEmails;
+        $this->pendingEmails = [];
+        foreach ($emails as $email) {
+            TransactionalEmailService::enqueue(
+                db: $db,
+                tenantId: $email['tenant_id'],
+                eventKind: $email['event_kind'],
+                subjectId: $email['subject_id'],
+                recipientUserId: $email['recipient_user_id'],
+                recipientPersonId: $email['recipient_person_id'],
+                meta: $email['meta'],
+                dedupeSuffix: $email['dedupe_suffix']
+            );
+        }
+    }
+
     private function transaction(callable $operation, ?NotificationInvalidation $invalidation = null): mixed
     {
         $db = \Config\Database::connect();
@@ -931,6 +969,7 @@ final class AppointmentService
         $db->resetTransStatus();
         $this->changedPeople = [];
         $this->workflowRecorded = false;
+        $this->pendingEmails = [];
         if ($db->query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED') === false || !$db->transBegin()) {
             throw new \RuntimeException('Unable to begin appointment changes.');
         }
@@ -943,12 +982,14 @@ final class AppointmentService
         } catch (\Throwable $e) {
             $this->changedPeople = [];
             $this->workflowRecorded = false;
+            $this->pendingEmails = [];
             $db->transRollback();
             $db->resetTransStatus();
             throw $e;
         }
         $this->publishChangedPeople(CurrentTenant::id());
         $this->dispatchRecordedWorkflowEvents();
+        $this->enqueuePendingEmails($db);
         // IDs are local to this successful outer commit, never retained for a later operation.
         try {
             if ($notifications !== []) {

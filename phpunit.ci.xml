@@ -81,6 +81,8 @@
             <file>tests/unit/ServicesContainerTest.php</file>
             <file>tests/unit/ViteAssetHelperTest.php</file>
             <file>tests/unit/GuidanceEvaluationDispatchTest.php</file>
+            <file>tests/unit/TransactionalEmailServiceTest.php</file>
+            <file>tests/unit/TransactionalEmailJobTest.php</file>
             <file>tests/unit/GuidanceSlipPdfTest.php</file>
             <file>tests/unit/GuidanceClinicalPdfTest.php</file>
             <file>tests/unit/GuidanceServiceEvaluationPdfTest.php</file>
