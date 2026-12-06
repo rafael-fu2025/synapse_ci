@@ -1545,9 +1545,15 @@
 }
 
 .pa-subtab.is-active {
-  background: var(--pa-surface, #ffffff);
-  color: var(--pa-accent, #800000);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+  background: var(--fu-maroon, #800000);
+  color: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+}
+
+.pa-subtab.is-active:hover,
+.pa-subtab.is-active:focus-visible {
+  background: var(--fu-maroon-hover, #6b0000);
+  color: #ffffff;
 }
 
 :is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .pa-subtab {
@@ -1560,8 +1566,14 @@
 }
 
 :is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .pa-subtab.is-active {
-  background: #252525;
-  color: #f0a8a8;
+  background: #8f1616;
+  color: #ffffff;
+}
+
+:is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .pa-subtab.is-active:hover,
+:is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .pa-subtab.is-active:focus-visible {
+  background: #a31b1b;
+  color: #ffffff;
 }
 
 .pa-band-head {
