@@ -70,8 +70,10 @@
         : new FormData(form);
       finish = window.SynapseLoading?.begin(form, { label: 'Saving availability…', button: event.submitter, disableButton: false }) || finish;
       controls.forEach(([button]) => { button.disabled = true; });
+      const sourceOwner = root.dataset.refreshOwner || root.closest('[data-refresh-owner]')?.dataset.refreshOwner || '';
       const response = await fetch(action.href, { method: 'POST', body, credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal: job.controller.signal,
-        headers: { 'X-Requested-With': 'XMLHttpRequest', ...window.SynapseCsrf?.headers(), ...(mutations ? { 'X-Synapse-Feedback': 'toast' } : {}) } });
+        headers: { 'X-Requested-With': 'XMLHttpRequest', ...window.SynapseCsrf?.headers(), ...(mutations ? { 'X-Synapse-Feedback': 'toast' } : {}),
+          ...(sourceOwner ? { 'X-Synapse-Refresh-Owner': sourceOwner } : {}) } });
       window.SynapseCsrf?.fromResponse(response);
       if (!response.headers.get('Content-Type')?.toLowerCase().includes('application/json')) throw new Error('Your session may have expired. Refresh and sign in again before retrying.');
       const payload = await response.json();

@@ -55,6 +55,33 @@ abstract class BaseController extends Controller
         return $descriptor;
     }
 
+    /**
+     * Build a context-aware refresh hint: emit a same-screen `regions` descriptor only when the
+     * request's `X-Synapse-Refresh-Owner` header matches `$owner` (proving the target region is
+     * mounted), and fall back to a soft `navigate` descriptor for `$fallbackUrl` otherwise.
+     *
+     * Returns `null` when `$owner` is not enabled in `Config\RefreshRegions`.
+     *
+     * @param list<string> $regions
+     *
+     * @return array{mode: string, owner: string, regions: list<string>, url?: string}|array{mode: string, url: string, history: string}|null
+     */
+    protected function refreshRegionsOrNavigate(
+        string $owner,
+        array $regions,
+        string $fallbackUrl,
+        ?string $regionUrl = null,
+        string $history = 'replace'
+    ): ?array {
+        if (!config(\Config\RefreshRegions::class)->enables($owner)) {
+            return null;
+        }
+
+        return $this->request->getHeaderLine('X-Synapse-Refresh-Owner') === $owner
+            ? $this->refreshRegions($owner, $regions, $regionUrl)
+            : $this->refreshNavigation($fallbackUrl, $history);
+    }
+
     /** @return array{mode: string, url: string, history: string} */
     protected function refreshNavigation(string $url, string $history = 'push'): array
     {

@@ -287,6 +287,7 @@ final class ContentAdminBackgroundResponseTest extends CIUnitTestCase
             $this->enableRefreshOwners($owner);
             foreach ([['toast', true], ['', false]] as [$feedback, $expected]) {
                 $controller = $this->controller($class, 'xhr', $feedback);
+                service('request')->setHeader('X-Synapse-Refresh-Owner', $owner);
                 service('security')->generateHash();
                 $descriptor = $this->invoke($controller, $class === SurveyController::class ? 'staffRefresh' : 'listRefresh');
                 $payload = $this->json($this->invoke($controller, 'success', 'Saved.', $descriptor), 200, true);
@@ -298,6 +299,14 @@ final class ContentAdminBackgroundResponseTest extends CIUnitTestCase
                 }
                 self::assertSame(site_url($target), $payload['redirect']);
             }
+
+            // Without matching X-Synapse-Refresh-Owner, falls back to soft navigation instead of an unmounted region.
+            $controller = $this->controller($class, 'xhr', 'toast');
+            service('request')->removeHeader('X-Synapse-Refresh-Owner');
+            self::assertSame(
+                ['mode' => 'navigate', 'url' => site_url($target), 'history' => 'replace'],
+                $this->invoke($controller, $class === SurveyController::class ? 'staffRefresh' : 'listRefresh')
+            );
 
             $this->disableRefreshOwners();
             $controller = $this->controller($class, 'xhr', 'toast');
@@ -322,6 +331,7 @@ final class ContentAdminBackgroundResponseTest extends CIUnitTestCase
     {
         $this->enableRefreshOwners('carousel.admin');
         $controller = $this->controller(AdminCarouselController::class, 'xhr', 'toast');
+        service('request')->setHeader('X-Synapse-Refresh-Owner', 'carousel.admin');
         service('security')->generateHash();
         self::assertSame([
             'mode' => 'regions', 'owner' => 'carousel.admin', 'regions' => ['carousel.slides'],
@@ -339,6 +349,11 @@ final class ContentAdminBackgroundResponseTest extends CIUnitTestCase
         self::assertSame([
             'mode' => 'regions', 'owner' => 'carousel.admin', 'regions' => ['carousel.slides'],
         ], $payload['refresh']);
+
+        service('request')->removeHeader('X-Synapse-Refresh-Owner');
+        self::assertSame([
+            'mode' => 'navigate', 'url' => site_url('/admin/carousel'), 'history' => 'replace',
+        ], $this->invoke($controller, 'regionalRefresh'));
 
         $reorder = $this->json($this->invoke(
             $controller,

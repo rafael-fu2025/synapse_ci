@@ -315,10 +315,12 @@
           controls.forEach(([control, disabled]) => { control.disabled = disabled; });
         };
         try {
+          const sourceOwner = document.querySelector?.('#main [data-refresh-owner]')?.dataset?.refreshOwner || '';
           const response = await fetch(url.href, {
             method: 'POST', body, credentials: 'same-origin', redirect: 'error', signal: controller.signal,
             headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest',
-              'X-Synapse-Feedback': 'toast', ...window.SynapseCsrf?.headers() }
+              'X-Synapse-Feedback': 'toast', ...window.SynapseCsrf?.headers(),
+              ...(sourceOwner ? { 'X-Synapse-Refresh-Owner': sourceOwner } : {}) }
           });
           window.SynapseCsrf?.fromResponse(response);
           if (!(response.headers.get('Content-Type') || '').toLowerCase().includes('application/json')) {

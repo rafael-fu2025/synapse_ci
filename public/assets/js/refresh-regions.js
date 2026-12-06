@@ -281,7 +281,7 @@
   async function genericRefresh(request) {
     if (!isCurrent(request)) return status('superseded', request);
     const current = rootsFor(request.owner, request.regions);
-    if (!current) return status('failed', request, { reason: 'current-regions' });
+    if (!current) return status('not-owned', request, { reason: 'unmounted-owner' });
     const currentRegions = [...current.regions.values()];
     if (hasUnsavedChanges(request.source, currentRegions)) return status('blocked', request, { reason: 'unsaved' });
 
@@ -482,8 +482,7 @@
     const plan = normalizeDescriptor(descriptor, fallbackUrl) || descriptorFromForm(form, fallbackUrl);
     if (plan?.mode === 'regions' && ownerEnabled(plan.owner)) {
       const target = rootsFor(plan.owner, plan.regions);
-      if (!target) return false;
-      return !hasUnsavedChanges(form, [...target.regions.values()]);
+      if (target) return !hasUnsavedChanges(form, [...target.regions.values()]);
     }
     return Boolean(window.SynapseNavigation && !window.SynapseNavigation.hasUnsavedChanges(form));
   }
@@ -527,6 +526,17 @@
           return true;
         }
         if (result.status === 'security') return false;
+        if (result.status === 'not-owned' && target) {
+          // The current view does not mount this regional owner (for example, booking from
+          // the Portal Overview pane or a global shortcut). Fall back to soft pane/page refresh
+          // instead of trapping the user on a failing regional retry warning.
+          if (!await legacyRefresh(target, message, settings)) {
+            warning(target, message, { ...settings, descriptor: null });
+            return false;
+          }
+          window.SynapseToast?.show(message || 'Saved successfully.', { type: 'success', key: settings.key });
+          return true;
+        }
         warning(target, message, { ...settings, descriptor });
         return false;
       }

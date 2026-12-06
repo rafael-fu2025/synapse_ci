@@ -184,6 +184,7 @@ final class QueueBackgroundTest extends CIUnitTestCase
             config(\Config\RefreshRegions::class)->enabled = true;
             config(\Config\RefreshRegions::class)->owners = ['queue.board.clinic'];
             $this->background();
+            $this->request->setHeader('X-Synapse-Refresh-Owner', 'queue.board.clinic');
             $this->request->setGlobal('post', ['date' => '2026-10-20']);
             $refresh = $this->invoke('boardRefresh', 'clinic');
             $body = $this->payload($this->invoke('queueJson', true, 'Ticket C001 issued successfully.', 200, $refresh), true, 200, true);
@@ -193,6 +194,13 @@ final class QueueBackgroundTest extends CIUnitTestCase
                 'regions' => ['board'],
                 'url' => site_url('/clinic/queue') . '?date=2026-10-20',
             ], $body['refresh']);
+
+            $this->request->removeHeader('X-Synapse-Refresh-Owner');
+            self::assertSame([
+                'mode' => 'navigate',
+                'url' => site_url('/clinic/queue') . '?date=2026-10-20',
+                'history' => 'replace',
+            ], $this->invoke('boardRefresh', 'clinic'));
 
             self::assertNull($this->invoke('boardRefresh', 'guidance'));
             self::assertArrayNotHasKey('refresh', $this->payload(

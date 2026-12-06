@@ -415,7 +415,7 @@ final class AdminCarouselController extends BaseController
     {
         if (!$this->refreshEnabled()) { return null; }
 
-        return $this->refreshRegions('carousel.admin', ['carousel.slides']);
+        return $this->refreshRegionsOrNavigate('carousel.admin', ['carousel.slides'], site_url('/admin/carousel'));
     }
 
     private function reorderRefresh(): ?array

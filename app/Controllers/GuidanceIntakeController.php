@@ -1100,11 +1100,9 @@ final class GuidanceIntakeController extends BaseController
 
     private function workspaceRefresh(string $url, string $rolloutOwner): ?array
     {
-        if (!config(\Config\RefreshRegions::class)->enables($rolloutOwner)) {
-            return null;
-        }
+        $target = site_url($url);
 
-        return $this->refreshRegions($rolloutOwner, ['workspace'], site_url($url));
+        return $this->refreshRegionsOrNavigate($rolloutOwner, ['workspace'], $target, $target);
     }
 
     private function navigationRefresh(string $url, string $rolloutOwner): ?array

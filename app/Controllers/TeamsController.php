@@ -238,11 +238,9 @@ final class TeamsController extends BaseController
         if ($this->json()) {
             $payload = ['success' => true, 'message' => $message, 'redirect' => $redirect,
                 'csrf' => ['name' => csrf_token(), 'hash' => csrf_hash()]];
-            $owner = 'teams.tasks.' . $unit;
-            if (config(\Config\RefreshRegions::class)->enables($owner)) {
-                $payload['refresh'] = $this->request->getHeaderLine('X-Synapse-Refresh-Owner') === $owner
-                    ? $this->refreshRegions($owner, ['navigation', 'results'])
-                    : $this->refreshNavigation($redirect);
+            $refresh = $this->refreshRegionsOrNavigate('teams.tasks.' . $unit, ['navigation', 'results'], $redirect, null, 'push');
+            if ($refresh !== null) {
+                $payload['refresh'] = $refresh;
             }
             return $this->response->setJSON($payload);
         }

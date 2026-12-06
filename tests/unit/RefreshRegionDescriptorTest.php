@@ -29,6 +29,16 @@ final class RefreshRegionDescriptorTest extends CIUnitTestCase
             {
                 return $this->refreshNone();
             }
+
+            public function regionsOrNavigate(
+                string $owner,
+                array $regions,
+                string $fallbackUrl,
+                ?string $regionUrl = null,
+                string $history = 'replace'
+            ): ?array {
+                return $this->refreshRegionsOrNavigate($owner, $regions, $fallbackUrl, $regionUrl, $history);
+            }
         };
     }
 
@@ -86,5 +96,42 @@ final class RefreshRegionDescriptorTest extends CIUnitTestCase
         $this->expectException(\InvalidArgumentException::class);
 
         $this->controller->navigation('/records', 'reload');
+    }
+
+    public function testRegionsOrNavigateMatchesOriginHeaderAndFallsBackWhenUnmounted(): void
+    {
+        $request = \Config\Services::incomingrequest(null, false);
+        $response = new \CodeIgniter\HTTP\Response(config('App'));
+        $this->controller->initController($request, $response, new \Psr\Log\NullLogger());
+
+        $config = new \Config\RefreshRegions();
+        $config->enabled = false;
+        $config->owners = ['appointments.portal'];
+        \CodeIgniter\Config\Factories::injectMock('config', \Config\RefreshRegions::class, $config);
+
+        try {
+            self::assertNull($this->controller->regionsOrNavigate('appointments.portal', ['appointments.results'], '/portal'));
+
+            $config->enabled = true;
+            $request->removeHeader('X-Synapse-Refresh-Owner');
+            self::assertSame(
+                ['mode' => 'navigate', 'url' => '/portal', 'history' => 'replace'],
+                $this->controller->regionsOrNavigate('appointments.portal', ['appointments.results'], '/portal')
+            );
+
+            $request->setHeader('X-Synapse-Refresh-Owner', 'other.owner');
+            self::assertSame(
+                ['mode' => 'navigate', 'url' => '/portal', 'history' => 'push'],
+                $this->controller->regionsOrNavigate('appointments.portal', ['appointments.results'], '/portal', null, 'push')
+            );
+
+            $request->setHeader('X-Synapse-Refresh-Owner', 'appointments.portal');
+            self::assertSame(
+                ['mode' => 'regions', 'owner' => 'appointments.portal', 'regions' => ['appointments.results'], 'url' => '/portal/appointments'],
+                $this->controller->regionsOrNavigate('appointments.portal', ['appointments.results'], '/portal', '/portal/appointments')
+            );
+        } finally {
+            \CodeIgniter\Config\Factories::reset('config');
+        }
     }
 }

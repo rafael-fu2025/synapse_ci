@@ -220,10 +220,12 @@
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 20000);
       try {
+        const sourceOwner = root.dataset.refreshOwner || root.closest('[data-refresh-owner]')?.dataset.refreshOwner || '';
         const response = await fetch(url, {
           method: 'POST', body, credentials: 'same-origin', signal: controller.signal,
           headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest', ...window.SynapseCsrf?.headers(),
-                      ...(background ? { 'X-Synapse-Feedback': 'toast' } : {}) }
+                      ...(background ? { 'X-Synapse-Feedback': 'toast' } : {}),
+                      ...(sourceOwner ? { 'X-Synapse-Refresh-Owner': sourceOwner } : {}) }
         });
         window.SynapseCsrf?.fromResponse(response);
         const result = await response.json();

@@ -380,26 +380,27 @@ final class AppointmentController extends BaseController
 
     private function availabilityRefresh(string $unit, string $destination): ?array
     {
-        $owner = 'availability.' . $unit;
-        if (!config(\Config\RefreshRegions::class)->enables($owner)) { return null; }
+        $url = site_url($destination);
 
-        return $this->refreshRegions($owner, ['results'], site_url($destination));
+        return $this->refreshRegionsOrNavigate('availability.' . $unit, ['results'], $url, $url);
     }
 
     private function staffRefresh(string $unit): ?array
     {
-        $owner = 'appointments.staff.' . $unit;
-        if (!config(\Config\RefreshRegions::class)->enables($owner)) { return null; }
-
-        return $this->refreshRegions($owner, ['appointments.pending', 'appointments.schedule']);
+        return $this->refreshRegionsOrNavigate(
+            'appointments.staff.' . $unit,
+            ['appointments.pending', 'appointments.schedule'],
+            site_url('/' . $unit . '/appointments')
+        );
     }
 
     private function portalRefresh(): ?array
     {
-        $owner = 'appointments.portal';
-        if (!config(\Config\RefreshRegions::class)->enables($owner)) { return null; }
-
-        return $this->refreshRegions($owner, ['appointments.results']);
+        return $this->refreshRegionsOrNavigate(
+            'appointments.portal',
+            ['appointments.results'],
+            site_url('/portal')
+        );
     }
 
     private function navigationRefresh(string $owner, string $destination): ?array

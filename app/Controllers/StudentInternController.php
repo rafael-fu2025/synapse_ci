@@ -120,13 +120,7 @@ final class StudentInternController extends BaseController
 
     private function internsRefresh(string $redirectUrl): ?array
     {
-        $owner = self::REFRESH_OWNER;
-        if (!config(\Config\RefreshRegions::class)->enables($owner)) {
-            return null;
-        }
-        return $this->request->getHeaderLine('X-Synapse-Refresh-Owner') === $owner
-            ? $this->refreshRegions($owner, ['results'])
-            : $this->refreshNavigation($redirectUrl, 'replace');
+        return $this->refreshRegionsOrNavigate(self::REFRESH_OWNER, ['results'], $redirectUrl);
     }
 
     private function json(): bool

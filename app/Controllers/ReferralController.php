@@ -213,10 +213,11 @@ final class ReferralController extends BaseController
 
     private function folderRefresh(string $unit): ?array
     {
-        $owner = 'referrals.' . $unit;
-        if (!config(\Config\RefreshRegions::class)->enables($owner)) { return null; }
-
-        return $this->refreshRegions($owner, ['referrals.folders', 'referrals.results']);
+        return $this->refreshRegionsOrNavigate(
+            'referrals.' . $unit,
+            ['referrals.folders', 'referrals.results'],
+            site_url('/' . $unit . '/referrals')
+        );
     }
 
     private function navigationRefresh(string $unit, string $destination): ?array

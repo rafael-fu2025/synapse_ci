@@ -369,3 +369,28 @@ test('regional refresh retries 409 rotated session once, ignores dropdown search
   assert.equal(stuck.status, 'failed');
   assert.equal(state.reads, stuckBefore + 2, 'Should stop after a single rotated-session retry');
 });
+
+test('valid regional descriptor for an unmounted owner falls back to soft navigation instead of a stuck warning', async t => {
+  const { page, state } = await fixture(t);
+  await page.evaluate(() => {
+    document.querySelector('[data-refresh-owner]')?.remove();
+    window.fallbackNavigations = [];
+    window.SynapseNavigation = {
+      hasUnsavedChanges: () => false,
+      markSaved: () => {},
+      navigate: async (url, options) => {
+        window.fallbackNavigations.push({ url, options });
+        return true;
+      },
+    };
+  });
+  const readsBefore = state.reads;
+  const ok = await page.evaluate(({ owner }) => SynapseMutations.refresh(location.href, 'Appointment requested.', {
+    descriptor: { mode: 'regions', owner, regions: ['records'] },
+  }), { owner: state.owner });
+  assert.equal(ok, true);
+  assert.equal(state.reads, readsBefore, 'Unmounted regional owner must not waste a regional fetch before falling back');
+  assert.equal((await page.evaluate(() => window.fallbackNavigations)).length, 1);
+  assert.equal(await page.locator('.synapse-toast').getAttribute('data-type'), 'success');
+  assert.match(await page.locator('.synapse-toast').textContent(), /Appointment requested\./);
+});

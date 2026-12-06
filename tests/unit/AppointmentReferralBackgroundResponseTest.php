@@ -183,6 +183,7 @@ final class AppointmentReferralBackgroundResponseTest extends CIUnitTestCase
         foreach ($cases as [$class, $owner, $method, $arguments, $expected]) {
             Factories::reset('config');
             $controller = $this->controller($class, 'xhr', 'toast');
+            service('request')->setHeader('X-Synapse-Refresh-Owner', $owner);
             self::assertNull($this->invoke($controller, $method, ...$arguments), $owner . ' is disabled by default');
             $this->enableRefreshOwners([$owner]);
             $descriptor = $this->invoke($controller, $method, ...$arguments);
@@ -192,14 +193,39 @@ final class AppointmentReferralBackgroundResponseTest extends CIUnitTestCase
         }
     }
 
+    public function testAppointmentRefreshFallsBackToNavigationWhenOriginOwnerDoesNotMatch(): void
+    {
+        $this->enableRefreshOwners(['appointments.portal', 'appointments.staff.clinic']);
+
+        $portalController = $this->controller(AppointmentController::class, 'xhr', 'toast');
+        self::assertSame(
+            ['mode' => 'navigate', 'url' => site_url('/portal'), 'history' => 'replace'],
+            $this->invoke($portalController, 'portalRefresh'),
+            'Booking from Portal Overview or another pane without appointments.portal mounted must soft-refresh /portal.'
+        );
+
+        $staffController = $this->controller(AppointmentController::class, 'xhr', 'toast');
+        self::assertSame(
+            ['mode' => 'navigate', 'url' => site_url('/clinic/appointments'), 'history' => 'replace'],
+            $this->invoke($staffController, 'staffRefresh', 'clinic'),
+            'Booking from outside /clinic/appointments must soft-navigate instead of targeting unmounted regions.'
+        );
+    }
+
     public function testAvailabilityDescriptorPreservesValidatedWorkspaceDestination(): void
     {
         $this->enableRefreshOwners(['availability.guidance']);
         $controller = $this->controller(AppointmentController::class, 'xhr', 'toast');
         $destination = '/guidance/appointments/availability?q=Ada&provider=7&day=4&section=weekly';
+        service('request')->setHeader('X-Synapse-Refresh-Owner', 'availability.guidance');
         self::assertSame([
             'mode' => 'regions', 'owner' => 'availability.guidance', 'regions' => ['results'],
             'url' => site_url($destination),
+        ], $this->invoke($controller, 'availabilityRefresh', 'guidance', $destination));
+
+        service('request')->removeHeader('X-Synapse-Refresh-Owner');
+        self::assertSame([
+            'mode' => 'navigate', 'url' => site_url($destination), 'history' => 'replace',
         ], $this->invoke($controller, 'availabilityRefresh', 'guidance', $destination));
     }
 

@@ -85,6 +85,7 @@ final class ClinicalRefreshRegionsTest extends CIUnitTestCase
     {
         $this->enable('guidance.case.42');
         $controller = $this->controller(GuidanceController::class);
+        service('request')->setHeader('X-Synapse-Refresh-Owner', 'guidance.case.42');
         service('security')->generateHash();
         $descriptor = $this->invoke($controller, 'caseRefresh', 42);
         $response = $this->invoke($controller, 'mutate', static fn (int $actor): array => [
@@ -97,6 +98,10 @@ final class ClinicalRefreshRegionsTest extends CIUnitTestCase
             'mode' => 'regions', 'owner' => 'guidance.case.42', 'regions' => ['workspace'],
             'url' => site_url('/guidance/cases/42'),
         ], $payload['refresh']);
+        service('request')->removeHeader('X-Synapse-Refresh-Owner');
+        self::assertSame([
+            'mode' => 'navigate', 'url' => site_url('/guidance/cases/42'), 'history' => 'replace',
+        ], $this->invoke($controller, 'caseRefresh', 42));
         self::assertNull($this->invoke($controller, 'caseRefresh', 41));
     }
 
@@ -115,6 +120,7 @@ final class ClinicalRefreshRegionsTest extends CIUnitTestCase
     {
         $this->enable('clinic.patient.7');
         $clinic = $this->controller(ClinicController::class);
+        service('request')->setHeader('X-Synapse-Refresh-Owner', 'clinic.patient.7');
         service('security')->generateHash();
         $patient = $this->invoke($clinic, 'patientRefresh', 7);
         $payload = $this->payload($this->invoke(
@@ -134,9 +140,14 @@ final class ClinicalRefreshRegionsTest extends CIUnitTestCase
 
         $this->enable('clinic.encounter.9');
         $clinic = $this->controller(ClinicController::class);
+        service('request')->setHeader('X-Synapse-Refresh-Owner', 'clinic.encounter.9');
         self::assertSame([
             'mode' => 'regions', 'owner' => 'clinic.encounter.9',
             'regions' => ['dispensed-items', 'dispense-form'], 'url' => site_url('/clinic/encounters/9'),
+        ], $this->invoke($clinic, 'encounterRefresh', 9));
+        service('request')->removeHeader('X-Synapse-Refresh-Owner');
+        self::assertSame([
+            'mode' => 'navigate', 'url' => site_url('/clinic/encounters/9'), 'history' => 'replace',
         ], $this->invoke($clinic, 'encounterRefresh', 9));
 
         $this->enable('clinic.encounters');

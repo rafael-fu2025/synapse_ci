@@ -52,10 +52,12 @@
       if (pending === job) pending = null;
     }
     try {
+      const sourceOwner = form.closest('[data-refresh-owner]')?.dataset.refreshOwner || '';
       const response = await fetch(url.href, {
         method: 'POST', body, credentials: 'same-origin', redirect: 'error', signal: job.controller.signal,
         headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest',
-          'X-Synapse-Feedback': 'toast', ...window.SynapseCsrf?.headers() }
+          'X-Synapse-Feedback': 'toast', ...window.SynapseCsrf?.headers(),
+          ...(sourceOwner ? { 'X-Synapse-Refresh-Owner': sourceOwner } : {}) }
       });
       window.SynapseCsrf?.fromResponse(response);
       if (!(response.headers.get('Content-Type') || '').toLowerCase().includes('application/json')) {

@@ -250,18 +250,13 @@ final class QueueController extends BaseController
     private function boardRefresh(string $unit): ?array
     {
         $unit = ($unit === 'guidance') ? 'guidance' : 'clinic';
-        $owner = 'queue.board.' . $unit;
-        if (!config(\Config\RefreshRegions::class)->enables($owner)) {
-            return null;
-        }
-
         $url = site_url('/' . $unit . '/queue');
         $date = $this->queueDate();
         if ($date !== SchedulingClock::today()) {
             $url .= '?' . http_build_query(['date' => $date]);
         }
 
-        return $this->refreshRegions($owner, ['board'], $url);
+        return $this->refreshRegionsOrNavigate('queue.board.' . $unit, ['board'], $url, $url);
     }
 
     private function wantsBackgroundFeedback(): bool

@@ -1004,12 +1004,9 @@ final class GuidanceController extends BaseController
 
     private function caseRefresh(int $caseId): ?array
     {
-        $owner = 'guidance.case.' . $caseId;
-        if (!config(\Config\RefreshRegions::class)->enables($owner)) {
-            return null;
-        }
+        $url = site_url('/guidance/cases/' . $caseId);
 
-        return $this->refreshRegions($owner, ['workspace'], site_url('/guidance/cases/' . $caseId));
+        return $this->refreshRegionsOrNavigate('guidance.case.' . $caseId, ['workspace'], $url, $url);
     }
 
     private function navigationRefresh(string $url, string $rolloutOwner): ?array

@@ -162,6 +162,10 @@
     xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
     xhr.setRequestHeader('Accept', 'application/json');
     if (mutations) xhr.setRequestHeader('X-Synapse-Feedback', 'toast');
+    const sourceOwner = form.closest('[data-refresh-owner]')?.dataset.refreshOwner
+      || (document.querySelectorAll('#main [data-refresh-owner]').length === 1
+        ? document.querySelector('#main [data-refresh-owner]').dataset.refreshOwner : '');
+    if (sourceOwner) xhr.setRequestHeader('X-Synapse-Refresh-Owner', sourceOwner);
     Object.entries(window.SynapseCsrf?.headers() || {}).forEach(([name, value]) => xhr.setRequestHeader(name, value));
     xhr.upload.addEventListener('progress', function(event) {
       if (event.lengthComputable) {

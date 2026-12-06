@@ -303,11 +303,9 @@ final class SurveyController extends BaseController
 
     private function staffRefresh(): ?array
     {
-        $owner = 'surveys.staff';
-        if (!config(\Config\RefreshRegions::class)->enables($owner)
-            || $this->request->getHeaderLine('X-Synapse-Feedback') !== 'toast') { return null; }
+        if ($this->request->getHeaderLine('X-Synapse-Feedback') !== 'toast') { return null; }
 
-        return $this->refreshRegions($owner, ['surveys.list']);
+        return $this->refreshRegionsOrNavigate('surveys.staff', ['surveys.list'], site_url('/guidance/surveys'));
     }
 
     private function failure(Throwable $e)

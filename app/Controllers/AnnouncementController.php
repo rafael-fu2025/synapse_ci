@@ -106,18 +106,23 @@ final class AnnouncementController extends BaseController
 
     private function staffRefresh(string $unit): ?array
     {
-        $owner = 'announcements.staff.' . $unit;
-        if (!config(\Config\RefreshRegions::class)->enables($owner)) { return null; }
-
-        return $this->refreshRegions($owner, ['announcements.list', 'announcements.read-history']);
+        return $this->refreshRegionsOrNavigate(
+            'announcements.staff.' . $unit,
+            ['announcements.list', 'announcements.read-history'],
+            site_url('/' . $unit . '/announcements')
+        );
     }
 
     private function portalDetailRefresh(int $id): ?array
     {
-        $owner = 'portal-announcement-detail.' . $id;
-        if (!config(\Config\RefreshRegions::class)->enables($owner)) { return null; }
+        $url = site_url('/portal/announcements/' . $id);
 
-        return $this->refreshRegions($owner, ['read-state', 'read-action'], site_url('/portal/announcements/' . $id));
+        return $this->refreshRegionsOrNavigate(
+            'portal-announcement-detail.' . $id,
+            ['read-state', 'read-action'],
+            $url,
+            $url
+        );
     }
 
     private function form(string $unit, ?array $announcement = null): string

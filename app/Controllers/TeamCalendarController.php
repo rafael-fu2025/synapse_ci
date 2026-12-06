@@ -216,11 +216,9 @@ final class TeamCalendarController extends BaseController
         if ($this->json()) {
             $payload = ['success' => true, 'message' => $message, 'redirect' => $redirect,
                 'csrf' => ['name' => csrf_token(), 'hash' => csrf_hash()]];
-            $owner = 'teams.calendar.' . $unit;
-            if (config(\Config\RefreshRegions::class)->enables($owner)) {
-                $payload['refresh'] = $this->request->getHeaderLine('X-Synapse-Refresh-Owner') === $owner
-                    ? $this->refreshRegions($owner, ['notice', 'summary', 'results'])
-                    : $this->refreshNavigation($redirect);
+            $refresh = $this->refreshRegionsOrNavigate('teams.calendar.' . $unit, ['notice', 'summary', 'results'], $redirect, null, 'push');
+            if ($refresh !== null) {
+                $payload['refresh'] = $refresh;
             }
             return $this->response->setJSON($payload);
         }

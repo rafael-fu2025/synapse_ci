@@ -958,22 +958,26 @@ final class ClinicController extends BaseController
 
     private function encounterRefresh(int $encounterId): ?array
     {
-        $owner = 'clinic.encounter.' . $encounterId;
-        if (!config(\Config\RefreshRegions::class)->enables($owner)) {
-            return null;
-        }
+        $url = site_url('/clinic/encounters/' . $encounterId);
 
-        return $this->refreshRegions($owner, ['dispensed-items', 'dispense-form'], site_url('/clinic/encounters/' . $encounterId));
+        return $this->refreshRegionsOrNavigate(
+            'clinic.encounter.' . $encounterId,
+            ['dispensed-items', 'dispense-form'],
+            $url,
+            $url
+        );
     }
 
     private function patientRefresh(int $personId): ?array
     {
-        $owner = 'clinic.patient.' . $personId;
-        if (!config(\Config\RefreshRegions::class)->enables($owner)) {
-            return null;
-        }
+        $url = site_url('/clinic/patients/' . $personId);
 
-        return $this->refreshRegions($owner, ['profile', 'history'], site_url('/clinic/patients/' . $personId));
+        return $this->refreshRegionsOrNavigate(
+            'clinic.patient.' . $personId,
+            ['profile', 'history'],
+            $url,
+            $url
+        );
     }
 
     private function navigationRefresh(string $url, string $rolloutOwner): ?array

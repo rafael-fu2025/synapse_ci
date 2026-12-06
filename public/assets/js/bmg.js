@@ -121,9 +121,8 @@
         const descriptor = window.SynapseRefreshRegions?.descriptor?.(effectiveDescriptor, redirect.href) || null;
         if (descriptor?.mode === 'regions') {
           const root = document.querySelector(`[data-refresh-owner="${CSS.escape(descriptor.owner)}"]`);
-          if (!root) location.assign(redirect.href);
-          else await mutations.refresh(effectiveDescriptor?.url ? descriptor.url : location.href, payload.message,
-            { form, descriptor: effectiveDescriptor });
+          await mutations.refresh(root ? (effectiveDescriptor?.url ? descriptor.url : location.href) : redirect.href,
+            payload.message, { form, descriptor: effectiveDescriptor });
         } else await mutations.refresh(redirect.href, payload.message, { form, descriptor: effectiveDescriptor });
       } else location.assign(redirect.href);
     } catch (_) {

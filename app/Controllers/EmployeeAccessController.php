@@ -50,11 +50,7 @@ final class EmployeeAccessController extends BaseController
     /** Refresh only the employee results table, keeping search, page and the shell mounted. */
     private function accessRefresh(): ?array
     {
-        $owner = self::REFRESH_OWNER;
-        if (!config(\Config\RefreshRegions::class)->enables($owner)) return null;
-        return $this->request->getHeaderLine('X-Synapse-Refresh-Owner') === $owner
-            ? $this->refreshRegions($owner, ['results'])
-            : $this->refreshNavigation(site_url('admin/access'), 'replace');
+        return $this->refreshRegionsOrNavigate(self::REFRESH_OWNER, ['results'], site_url('admin/access'));
     }
 
     private function json(): bool

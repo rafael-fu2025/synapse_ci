@@ -113,11 +113,9 @@ final class QuestionBankController extends BaseController
 
     private function listRefresh(): ?array
     {
-        $owner = 'question-bank.list';
-        if (!config(\Config\RefreshRegions::class)->enables($owner)
-            || $this->request->getHeaderLine('X-Synapse-Feedback') !== 'toast') { return null; }
+        if ($this->request->getHeaderLine('X-Synapse-Feedback') !== 'toast') { return null; }
 
-        return $this->refreshRegions($owner, ['results']);
+        return $this->refreshRegionsOrNavigate('question-bank.list', ['results'], site_url('guidance/question-bank'));
     }
 
     private function json(): bool
