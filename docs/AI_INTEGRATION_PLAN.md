@@ -147,7 +147,7 @@ A `superadmin` with `rbac.manage`, or the corresponding explicit configuration p
 
 ### Optional deployment-managed configuration
 
-Defaults are in `app/Config/Ai.php`; commented, non-secret examples are in tracked `env`. Saved UI provider settings take precedence. The alternative private deployment contract includes `approvedTenants`, optional `approvedUnits` (default `clinic`, reviewed subset of `clinic,guidance,bmg`), `capabilityRevision = 'department-programs-v2:prompt-v2'`, encryption, governance/library approval, and exact effective/compatibility revision acknowledgments. Unit selection alone grants no access or activation. See the runbook for the full sequence; do not mix manual acknowledgment copying with UI-managed setup.
+Defaults are in `app/Config/Ai.php`; commented, non-secret examples are in `.env.example`. Saved UI provider settings take precedence. The alternative private deployment contract includes `approvedTenants`, optional `approvedUnits` (default `clinic`, reviewed subset of `clinic,guidance,bmg`), `capabilityRevision = 'department-programs-v2:prompt-v2'`, encryption, governance/library approval, and exact effective/compatibility revision acknowledgments. Unit selection alone grants no access or activation. See the runbook for the full sequence; do not mix manual acknowledgment copying with UI-managed setup.
 
 ### Implemented endpoint contract and limits
 
