@@ -25,6 +25,7 @@ use RuntimeException;
 final class GuidancePdfFailClosedTest extends CIUnitTestCase
 {
     private BaseConnection $conn;
+    private string $originalPdflatex = 'pdflatex';
 
     protected function setUp(): void
     {
@@ -35,7 +36,15 @@ final class GuidancePdfFailClosedTest extends CIUnitTestCase
             'DBDebug'  => true,
         ], false);
 
-        config(ReportExport::class)->pdflatex = '';
+        $config = config(ReportExport::class);
+        $this->originalPdflatex = $config->pdflatex;
+        $config->pdflatex = '';
+    }
+
+    protected function tearDown(): void
+    {
+        config(ReportExport::class)->pdflatex = $this->originalPdflatex;
+        parent::tearDown();
     }
 
     private function service(): GuidanceDocumentService

@@ -8,6 +8,7 @@ use App\Services\Guidance\GuidanceDocumentService;
 use App\Services\Reporting\GuidanceFormLatex;
 use App\Services\Reporting\LatexReportCompiler;
 use CodeIgniter\Test\CIUnitTestCase;
+use Tests\Support\LatexTestSupport;
 
 final class GuidanceServiceEvaluationPdfTest extends CIUnitTestCase
 {
@@ -361,7 +362,7 @@ final class GuidanceServiceEvaluationPdfTest extends CIUnitTestCase
         $this->assertStringContainsString('SYN-DOC-CEF-DELEGATED', $cefLatex);
 
         // 2. GuidanceDocumentService direct PDF helpers
-        $docService = new GuidanceDocumentService();
+        $docService = LatexTestSupport::documentService();
 
         $pefPdf = $docService->renderPsychosocialEvaluationPdf($this->psychosocialAggregateSnapshot);
         $this->assertIsString($pefPdf);

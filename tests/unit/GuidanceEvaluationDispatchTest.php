@@ -13,10 +13,14 @@ use Config\Database;
 final class GuidanceEvaluationDispatchTest extends CIUnitTestCase
 {
     private BaseConnection $conn;
+    /** @var array<string, array{env: mixed, server: mixed, getenv: string|false}> */
+    private array $savedEnv = [];
 
     protected function setUp(): void
     {
         parent::setUp();
+        $this->overrideEnv('COUNSELLING_KEY_VERSION', '1');
+        $this->overrideEnv('COUNSELLING_KEY', str_repeat('ab', 32));
         $this->conn = Database::connect([
             'DBDriver' => 'SQLite3',
             'database' => ':memory:',
@@ -79,6 +83,48 @@ final class GuidanceEvaluationDispatchTest extends CIUnitTestCase
             'last_name'  => 'Santos',
             'email'      => 'maria.santos@foundationu.com',
         ]);
+    }
+
+    protected function tearDown(): void
+    {
+        foreach ($this->savedEnv as $key => $orig) {
+            if ($orig['env'] === null) {
+                unset($_ENV[$key]);
+            } else {
+                $_ENV[$key] = $orig['env'];
+            }
+            if ($orig['server'] === null) {
+                unset($_SERVER[$key]);
+            } else {
+                $_SERVER[$key] = $orig['server'];
+            }
+            if ($orig['getenv'] === false) {
+                putenv($key);
+            } else {
+                putenv($key . '=' . $orig['getenv']);
+            }
+        }
+        $this->savedEnv = [];
+
+        parent::tearDown();
+    }
+
+    private function overrideEnv(string $key, ?string $value): void
+    {
+        if (!array_key_exists($key, $this->savedEnv)) {
+            $this->savedEnv[$key] = [
+                'env'    => $_ENV[$key] ?? null,
+                'server' => $_SERVER[$key] ?? null,
+                'getenv' => getenv($key),
+            ];
+        }
+        if ($value === null) {
+            unset($_ENV[$key], $_SERVER[$key]);
+            putenv($key);
+        } else {
+            $_ENV[$key] = $_SERVER[$key] = $value;
+            putenv($key . '=' . $value);
+        }
     }
 
     public function testDispatchIssuesOneClickLinkSendsEmailAndWipesCipherOnRedemption(): void

@@ -48,7 +48,6 @@ final class ServicesContainerTest extends CIUnitTestCase
         self::assertInstanceOf(EncounterService::class, Services::encounterService($sqlite, false));
         self::assertInstanceOf(InventoryService::class, Services::inventoryService($sqlite, false));
         self::assertInstanceOf(\App\Services\ProfilePhotoService::class, Services::profilePhoto(false));
-        self::assertInstanceOf(\App\Services\Referrals\ReferralService::class, Services::referralService(false));
 
         // Shared resolution returns the exact same instance; getShared=false creates a fresh one.
         Services::resetSingle('authenticatedUser');
@@ -58,20 +57,42 @@ final class ServicesContainerTest extends CIUnitTestCase
         self::assertSame($sharedA, $sharedB);
         self::assertNotSame($sharedA, $fresh);
 
-        // Encryption-backed guidance factories require a valid COUNSELLING_KEY when resolved.
-        $hadKey = getenv('COUNSELLING_KEY');
-        if ($hadKey === false || ! preg_match('/^[a-fA-F0-9]{64}$/', $hadKey)) {
-            putenv('COUNSELLING_KEY=' . str_repeat('ab', 32));
+        // Encryption-backed guidance/referral factories require a valid COUNSELLING_KEY when resolved.
+        $saved = [];
+        foreach (['COUNSELLING_KEY', 'COUNSELLING_KEY_VERSION'] as $var) {
+            $saved[$var] = [
+                'env'    => $_ENV[$var] ?? null,
+                'server' => $_SERVER[$var] ?? null,
+                'getenv' => getenv($var),
+            ];
         }
+        $syntheticKey = str_repeat('ab', 32);
+        putenv('COUNSELLING_KEY_VERSION=1');
+        $_ENV['COUNSELLING_KEY_VERSION'] = $_SERVER['COUNSELLING_KEY_VERSION'] = '1';
+        putenv('COUNSELLING_KEY=' . $syntheticKey);
+        $_ENV['COUNSELLING_KEY'] = $_SERVER['COUNSELLING_KEY'] = $syntheticKey;
         try {
             self::assertInstanceOf(EncryptionService::class, Services::encryptionService(false));
+            self::assertInstanceOf(\App\Services\Referrals\ReferralService::class, Services::referralService(false));
             self::assertInstanceOf(GuidanceServiceEvaluationService::class, Services::guidanceEvaluationService($sqlite, false));
             self::assertInstanceOf(GuidanceEvaluationDispatchService::class, Services::guidanceEvaluationDispatch($sqlite, false));
         } finally {
-            if ($hadKey === false) {
-                putenv('COUNSELLING_KEY');
-            } elseif (! preg_match('/^[a-fA-F0-9]{64}$/', $hadKey)) {
-                putenv('COUNSELLING_KEY=' . $hadKey);
+            foreach ($saved as $var => $orig) {
+                if ($orig['env'] === null) {
+                    unset($_ENV[$var]);
+                } else {
+                    $_ENV[$var] = $orig['env'];
+                }
+                if ($orig['server'] === null) {
+                    unset($_SERVER[$var]);
+                } else {
+                    $_SERVER[$var] = $orig['server'];
+                }
+                if ($orig['getenv'] === false) {
+                    putenv($var);
+                } else {
+                    putenv($var . '=' . $orig['getenv']);
+                }
             }
         }
     }

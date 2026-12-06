@@ -343,11 +343,16 @@ test('explicit navigation preserves tooltip, Bootstrap toggle, modal, disabled, 
 test('actual PHP shell wiring, sidebar identity, server active route, title and focus', { timeout: 30_000 }, async t => {
   const { page, documents, requests } = await pageFor(t, '/admin/carousel');
   assert.equal(await page.evaluate(() => {
-    const navigation = document.querySelector('script[src$="/navigation.js"]');
-    const lifecycle = document.querySelector('script[src$="/page-lifecycle.js"]');
-    const core = document.querySelector('script[src$="/core/main.js"]');
+    const findScript = suffix => [...document.querySelectorAll('script[src]')].find(script => {
+      try { return new URL(script.src, location.href).pathname.endsWith(suffix); }
+      catch { return false; }
+    });
+    const navigation = findScript('/navigation.js');
+    const lifecycle = findScript('/page-lifecycle.js');
+    const core = findScript('/core/main.js');
     const scripts = document.querySelector('#page-scripts');
-    return navigation.parentElement === document.body && Boolean(navigation.compareDocumentPosition(scripts) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+    return Boolean(navigation && lifecycle && core && scripts) &&
+      navigation.parentElement === document.body && Boolean(navigation.compareDocumentPosition(scripts) & Node.DOCUMENT_POSITION_FOLLOWING) &&
       Boolean(core.compareDocumentPosition(lifecycle) & Node.DOCUMENT_POSITION_FOLLOWING) && !document.querySelector('#main').contains(document.querySelector('#page-styles'));
   }), true, 'Navigation belongs at body bottom before page scripts; lifecycle follows core; styles are independently swappable');
   for (const route of ['/clinic/appointments', '/guidance/appointments', '/clinic/referrals', '/admin/carousel']) {

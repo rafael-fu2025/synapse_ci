@@ -8,6 +8,7 @@ use App\Services\Guidance\GuidanceDocumentService;
 use App\Services\Reporting\GuidanceFormLatex;
 use App\Services\Reporting\LatexReportCompiler;
 use CodeIgniter\Test\CIUnitTestCase;
+use Tests\Support\LatexTestSupport;
 
 final class GuidanceSlipPdfTest extends CIUnitTestCase
 {
@@ -281,7 +282,7 @@ final class GuidanceSlipPdfTest extends CIUnitTestCase
 
     public function testGuidanceDocumentServiceIntegration(): void
     {
-        $docService = new GuidanceDocumentService();
+        $docService = LatexTestSupport::documentService();
 
         // Appointment slip preview
         $apptBundle = [
@@ -290,8 +291,7 @@ final class GuidanceSlipPdfTest extends CIUnitTestCase
         ];
         $apptResult = $docService->renderAppointmentSlipPdf($apptBundle, ['layout' => 'single']);
         $this->assertNotEmpty($apptResult['latex']);
-        $this->assertNotEmpty($apptResult['pdf']);
-        $this->assertNotEmpty($apptResult['pdf_sha256']);
+        LatexTestSupport::assertCompiledPdf($apptResult['pdf'], $apptResult['pdf_sha256']);
         $this->assertStringContainsString('F-OGC-GAP-006-00', $apptResult['latex']);
         $this->assertStringContainsString('DRAFT - PREVIEW ONLY', $apptResult['latex']);
 
@@ -304,8 +304,7 @@ final class GuidanceSlipPdfTest extends CIUnitTestCase
         ];
         $callResult = $docService->renderCallSlipPdf($callBundle, ['layout' => 'quad']);
         $this->assertNotEmpty($callResult['latex']);
-        $this->assertNotEmpty($callResult['pdf']);
-        $this->assertNotEmpty($callResult['pdf_sha256']);
+        LatexTestSupport::assertCompiledPdf($callResult['pdf'], $callResult['pdf_sha256']);
         $this->assertStringContainsString('F-OGC-GSP-CSP-007-00', $callResult['latex']);
         $this->assertStringContainsString('CUT ALONG DASHED LINE', $callResult['latex']);
     }

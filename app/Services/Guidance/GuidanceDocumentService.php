@@ -461,7 +461,7 @@ class GuidanceDocumentService
             );
         }
 
-        $pdf = LatexReportCompiler::compile($source);
+        $pdf = $this->compileLatex($source);
 
         return [
             'latex' => $source,
@@ -499,7 +499,7 @@ class GuidanceDocumentService
     public function renderCallSlipPdf(array $snapshot, array $options = []): array
     {
         $source = GuidanceFormLatex::renderCallSlip($snapshot, $options);
-        $pdf = LatexReportCompiler::compile($source);
+        $pdf = $this->compileLatex($source);
 
         return [
             'latex' => $source,
@@ -518,7 +518,7 @@ class GuidanceDocumentService
     public function renderPsychosocialInterviewPdf(array $snapshot, array $options = []): array
     {
         $source = GuidanceFormLatex::renderPsychosocialInterview($snapshot, $options);
-        $pdf = LatexReportCompiler::compile($source);
+        $pdf = $this->compileLatex($source);
 
         return [
             'latex' => $source,
@@ -537,7 +537,7 @@ class GuidanceDocumentService
     public function renderPsychosocialContactPdf(array $snapshot, array $options = []): array
     {
         $source = GuidanceFormLatex::renderPsychosocialContact($snapshot, $options);
-        $pdf = LatexReportCompiler::compile($source);
+        $pdf = $this->compileLatex($source);
 
         return [
             'latex' => $source,
@@ -556,7 +556,7 @@ class GuidanceDocumentService
     public function renderCounselingContactPdf(array $snapshot, array $options = []): array
     {
         $source = GuidanceFormLatex::renderCounselingContact($snapshot, $options);
-        $pdf = LatexReportCompiler::compile($source);
+        $pdf = $this->compileLatex($source);
 
         return [
             'latex' => $source,
@@ -620,7 +620,7 @@ class GuidanceDocumentService
         }
 
         try {
-            return LatexReportCompiler::compile($source);
+            return $this->compileLatex($source);
         } catch (Throwable $e) {
             log_message('error', 'Guidance PDF compilation failed for {formKey} ({exception})', [
                 'formKey'   => $formKey,
@@ -628,6 +628,15 @@ class GuidanceDocumentService
             ]);
             throw new RuntimeException('PDF report compilation is unavailable.', 503);
         }
+    }
+
+    /**
+     * Protected seam delegating to LatexReportCompiler so DB-free integration tests
+     * can still exercise document routing and hashing on CI hosts without TeX Live.
+     */
+    protected function compileLatex(string $source): string
+    {
+        return LatexReportCompiler::compile($source);
     }
 
     /**

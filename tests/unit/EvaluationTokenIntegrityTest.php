@@ -73,6 +73,9 @@ final class EvaluationTokenIntegrityTest extends CIUnitTestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // Synthetic key material for isolated CI environments without a local .env file.
+        $this->overrideEnv('COUNSELLING_KEY_VERSION', '1');
+        $this->overrideEnv('COUNSELLING_KEY', str_repeat('ab', 32));
         $this->conn = Database::connect([
             'DBDriver' => 'SQLite3',
             'database' => ':memory:',

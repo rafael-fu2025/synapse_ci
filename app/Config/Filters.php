@@ -90,8 +90,8 @@ class Filters extends BaseFilters
      */
     public array $globals = [
         'before' => [
-            // Fail-closed route authorization. Runs after route-level filters, so any authenticating
-            // filter has already executed; routes without one must be listed in RouteAccessPolicy.
+            // Fail-closed route authorization. Inspects the matched route's authenticating
+            // filters before controller dispatch; routes without one must be listed in RouteAccessPolicy.
             'deny_by_default',
             // 'honeypot',
             // 'csrf',

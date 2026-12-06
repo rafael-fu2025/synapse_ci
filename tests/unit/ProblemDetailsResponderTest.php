@@ -23,6 +23,8 @@ final class ProblemDetailsResponderTest extends CIUnitTestCase
         $payload = ProblemDetailsResponder::payload(403, 'route_not_authorized', 'Route not authorized', 'Nope.');
 
         self::assertSame(ProblemDetailsResponder::TYPE_BASE . 'route_not_authorized', $payload['type']);
+        self::assertStringStartsWith('urn:synapse:problem:', $payload['type']);
+        self::assertStringNotContainsString('https://', $payload['type']);
         self::assertSame('Route not authorized', $payload['title']);
         self::assertSame(403, $payload['status']);
         self::assertSame('Nope.', $payload['detail']);

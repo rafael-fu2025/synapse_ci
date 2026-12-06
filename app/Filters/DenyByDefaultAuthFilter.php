@@ -7,10 +7,14 @@ namespace App\Filters;
 use App\Config\RouteAccessPolicy;
 use App\Services\ErrorPageRenderer;
 use App\Services\Http\ProblemDetailsResponder;
+use CodeIgniter\Exceptions\PageNotFoundException;
 use CodeIgniter\Filters\FilterInterface;
+use CodeIgniter\HTTP\Exceptions\BadRequestException;
+use CodeIgniter\HTTP\Exceptions\RedirectException;
 use CodeIgniter\HTTP\IncomingRequest;
 use CodeIgniter\HTTP\RequestInterface;
 use CodeIgniter\HTTP\ResponseInterface;
+use CodeIgniter\Router\Router;
 
 /**
  * Fail-closed route authorization gate.
@@ -41,7 +45,7 @@ final class DenyByDefaultAuthFilter implements FilterInterface
 
         $path = trim($request->getUri()->getRoutePath(), '/');
 
-        if ($this->hasAuthenticatingFilter()) {
+        if ($this->hasAuthenticatingFilter($request)) {
             return null;
         }
 
@@ -88,12 +92,28 @@ final class DenyByDefaultAuthFilter implements FilterInterface
      * state, so the decision is independent of filter execution order and works for pattern routes
      * such as `clinic/patients/(:num)`.
      */
-    private function hasAuthenticatingFilter(): bool
+    private function hasAuthenticatingFilter(IncomingRequest $request): bool
     {
-        /** @var \CodeIgniter\Router\Router $router */
+        /** @var Router $router */
         $router = service('router');
+        $filters = $router->getFilters();
 
-        foreach ($router->getFilters() as $filter) {
+        if ($filters === [] && $router->getMatchedRoute() === null) {
+            // Standalone Filters::run() invocations (e.g. direct route/filter test harnesses)
+            // bypass CodeIgniter::handleRequest(), leaving the shared router unhandled. Resolve
+            // against the loaded RouteCollection for this request and fail closed on any miss.
+            $routes = service('routes');
+            $routes->loadRoutes();
+            $localRouter = new Router($routes, $request);
+            try {
+                $localRouter->handle($request->getUri()->getRoutePath());
+                $filters = $localRouter->getFilters();
+            } catch (PageNotFoundException | RedirectException | BadRequestException) {
+                return false;
+            }
+        }
+
+        foreach ($filters as $filter) {
             if (! is_string($filter)) {
                 continue;
             }

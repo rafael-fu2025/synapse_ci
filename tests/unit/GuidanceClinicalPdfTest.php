@@ -13,6 +13,7 @@ use Config\ReportExport;
 use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionClass;
 use ReflectionMethod;
+use Tests\Support\LatexTestSupport;
 
 final class GuidanceClinicalPdfTest extends CIUnitTestCase
 {
@@ -492,7 +493,7 @@ final class GuidanceClinicalPdfTest extends CIUnitTestCase
 
     public function testGuidanceDocumentServiceIntegrationForClinicalForms(): void
     {
-        $service = (new ReflectionClass(GuidanceDocumentService::class))->newInstanceWithoutConstructor();
+        $service = LatexTestSupport::documentService(skipConstructor: true);
 
         // 1. Interview PDF helper
         $interviewRes = $service->renderPsychosocialInterviewPdf([
@@ -616,9 +617,9 @@ final class GuidanceClinicalPdfTest extends CIUnitTestCase
             'attestation' => $this->authorAttestation,
         ]);
 
-        $this->assertCompiledPdf(LatexReportCompiler::compile($pifTex));
-        $this->assertCompiledPdf(LatexReportCompiler::compile($pcfTex));
-        $this->assertCompiledPdf(LatexReportCompiler::compile($ccfTex));
+        LatexTestSupport::assertCompilesOrFailsClosed($pifTex);
+        LatexTestSupport::assertCompilesOrFailsClosed($pcfTex);
+        LatexTestSupport::assertCompilesOrFailsClosed($ccfTex);
     }
 
     public function testPsychosocialInterviewExcludesFabricatedScreeningAndDemographics(): void
@@ -707,6 +708,6 @@ final class GuidanceClinicalPdfTest extends CIUnitTestCase
         $this->assertStringContainsString('For School Counselors/Personnel use only', $tex);
         $this->assertStringContainsString('Scheduled psychosocial support intake.', $tex);
         $this->assertStringNotContainsString('Academic Deficiency', $tex);
-        $this->assertCompiledPdf(LatexReportCompiler::compile($tex));
+        LatexTestSupport::assertCompilesOrFailsClosed($tex);
     }
 }

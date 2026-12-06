@@ -259,4 +259,44 @@ final class DenyByDefaultAuthTest extends CIUnitTestCase
             "RouteAccessPolicy::PUBLIC_ROUTES entries that match no production route:\n" . implode("\n", $orphans)
         );
     }
+
+    public function testStandaloneFiltersRunResolvesRouteFiltersWhenSharedRouterIsUnhandled(): void
+    {
+        Services::resetSingle('routes');
+        Services::resetSingle('router');
+        $routes = Services::routes();
+        $routes->loadRoutes();
+
+        $app = clone config('App');
+        $app->baseURL = 'http://example.com/';
+        $app->indexPage = '';
+
+        // Protected production route: standalone Filters::run() must NOT falsely reject with 403
+        // route_not_authorized when the shared router singleton has not handled a request yet.
+        $protectedUri = new \CodeIgniter\HTTP\SiteURI($app, 'clinic/insights');
+        $protectedReq = new \CodeIgniter\HTTP\IncomingRequest($app, $protectedUri, null, new \CodeIgniter\HTTP\UserAgent());
+        $protectedReq->setMethod('GET');
+        $protectedReq->setHeader('Accept', 'application/json');
+        Services::injectMock('request', $protectedReq);
+        Services::injectMock('response', new \CodeIgniter\HTTP\Response($app));
+
+        $gate = new \App\Filters\DenyByDefaultAuthFilter();
+        self::assertNull(
+            $gate->before($protectedReq),
+            'Authenticated route must pass the fail-closed gate even when shared router is unhandled.'
+        );
+
+        // Unlisted, unfiltered route must still fail closed with 403 route_not_authorized.
+        $unlistedUri = new \CodeIgniter\HTTP\SiteURI($app, 'definitely/unregistered/probe');
+        $unlistedReq = new \CodeIgniter\HTTP\IncomingRequest($app, $unlistedUri, null, new \CodeIgniter\HTTP\UserAgent());
+        $unlistedReq->setMethod('GET');
+        $unlistedReq->setHeader('Accept', 'application/json');
+        Services::injectMock('request', $unlistedReq);
+        Services::injectMock('response', new \CodeIgniter\HTTP\Response($app));
+
+        $denied = $gate->before($unlistedReq);
+        self::assertInstanceOf(\CodeIgniter\HTTP\ResponseInterface::class, $denied);
+        self::assertSame(403, $denied->getStatusCode());
+        self::assertStringContainsString('route_not_authorized', (string) $denied->getBody());
+    }
 }

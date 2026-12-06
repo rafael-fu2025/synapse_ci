@@ -19,7 +19,12 @@ use CodeIgniter\HTTP\ResponseInterface;
  */
 final class ProblemDetailsResponder
 {
-    public const TYPE_BASE = 'https://synapse.foundationu.com/problems/';
+    /**
+     * RFC 9457 §3.1.1 problem type URI prefix. Uses a URN (consistent with `instance`) rather than
+     * an `https://` URL so error envelopes never imply a live external docs endpoint or trip
+     * strict URL-leakage redaction guards on AI/security endpoints.
+     */
+    public const TYPE_BASE = 'urn:synapse:problem:';
 
     /**
      * Build the problem-details payload.
