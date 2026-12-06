@@ -951,11 +951,37 @@ final class GuidanceController extends BaseController
         $this->response->setHeader('Cache-Control', 'private, no-store');
         try {
             $actor = $this->freshActor('guidance.cases.create');
-            $this->caseService()->getTicketForSessionSelection($queueEntryId, $actor);
+            $ticket = $this->caseService()->getTicketForSessionSelection($queueEntryId, $actor);
+            $tenantId = (int) ($ticket['tenant_id'] ?? \App\Services\CurrentTenant::id());
+            $db = \Config\Database::connect();
+            $person = !empty($ticket['person_id'])
+                ? $db->table('people')
+                    ->select('id, first_name, middle_name, last_name, mis_id, kind')
+                    ->where('tenant_id', $tenantId)
+                    ->where('id', (int) $ticket['person_id'])
+                    ->where('deleted_at', null)
+                    ->get()
+                    ->getRowArray()
+                : null;
+            $existingSession = $db->table('counselling_sessions')
+                ->select('id, session_number, session_type, status')
+                ->where('tenant_id', $tenantId)
+                ->where('queue_entry_id', $queueEntryId)
+                ->orderBy('id', 'DESC')
+                ->limit(1)
+                ->get()
+                ->getRowArray();
+
             return view('guidance/sessions/start', [
-                'title' => 'Choose Counseling Session Type', 'queueEntryId' => $queueEntryId,
-                'formAction' => site_url('/guidance/cases/start-for-ticket/' . $queueEntryId),
-                'cancelUrl' => site_url('/guidance/queue'), 'formModalPage' => true,
+                'title'           => 'Choose Counseling Session Type',
+                'modalSize'       => '',
+                'queueEntryId'    => $queueEntryId,
+                'ticket'          => $ticket,
+                'person'          => is_array($person) ? $person : null,
+                'existingSession' => is_array($existingSession) ? $existingSession : null,
+                'formAction'      => site_url('/guidance/cases/start-for-ticket/' . $queueEntryId),
+                'cancelUrl'       => site_url('/guidance/queue'),
+                'formModalPage'   => true,
             ]);
         } catch (\Throwable $error) {
             [$status, $message] = $this->safeFailure($error, 'chooseSessionForTicket', $queueEntryId);
