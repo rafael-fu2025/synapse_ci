@@ -434,10 +434,27 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
             'statusTone' => $statusTone,
         ]) ?>
       <?php else: ?>
-      <div class="portal-workspace-header pb-2 mb-3 border-bottom">
+      <div class="portal-workspace-header pb-2 mb-3 border-bottom d-flex flex-wrap align-items-center justify-content-between gap-2">
         <div>
           <h2 class="h5 fw-bold mb-0 portal-workspace-title" id="my-appointments-title">My Appointments</h2>
         </div>
+        <?php if (in_array('portal.records.read', $user['permissions'] ?? [], true)): ?>
+          <nav class="pa-subtabs" aria-label="Appointments and visit history">
+            <a href="<?= esc(site_url('/portal/appointments')) ?>"
+               class="pa-subtab is-active"
+               aria-current="page"
+               data-portal-pane-target="appointments">
+              <i class="bi bi-calendar2-check" aria-hidden="true"></i>
+              <span>Scheduled Appointments</span>
+            </a>
+            <a href="<?= esc(site_url('/portal/visits')) ?>"
+               class="pa-subtab"
+               data-portal-pane-target="visits">
+              <i class="bi bi-clock-history" aria-hidden="true"></i>
+              <span>Completed Visits (incl. Walk-ins)</span>
+            </a>
+          </nav>
+        <?php endif; ?>
       </div>
       <?php
       $pendingOnlySlips = array_values(array_filter(

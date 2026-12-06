@@ -1504,3 +1504,62 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* --------------------------------------------------------------------------
+   Appointments / Completed Visits Sub-Tabs (.pa-subtabs)
+   -------------------------------------------------------------------------- */
+
+.pa-subtabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem;
+  border-radius: 9px;
+  border: 1px solid var(--pa-border, #e5e7eb);
+  background: var(--pa-surface-subtle, #f8f9fb);
+}
+
+:is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .pa-subtabs {
+  border-color: rgba(255, 255, 255, 0.11);
+  background: #161616;
+}
+
+.pa-subtab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.36rem 0.78rem;
+  border-radius: 6px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--pa-muted, #5c6573);
+  text-decoration: none;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.pa-subtab:hover,
+.pa-subtab:focus-visible {
+  color: var(--pa-heading, #111827);
+  text-decoration: none;
+}
+
+.pa-subtab.is-active {
+  background: var(--pa-surface, #ffffff);
+  color: var(--pa-accent, #800000);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+:is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .pa-subtab {
+  color: #9ca3af;
+}
+
+:is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .pa-subtab:hover,
+:is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .pa-subtab:focus-visible {
+  color: #f3f4f6;
+}
+
+:is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .pa-subtab.is-active {
+  background: #252525;
+  color: #f0a8a8;
+}

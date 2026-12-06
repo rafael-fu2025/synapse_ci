@@ -21,11 +21,12 @@ final class PortalVisitHistoryController extends BaseController
             $filters = array_intersect_key($query, array_flip(['service', 'page']));
             $history = (new PortalVisitHistoryService())->snapshot($filters);
             return view('portal/visit_history', $history + [
-                'title' => 'Appointment History', 'pageTitle' => 'Appointment History',
+                'title' => 'My Appointments — Completed Visits', 'pageTitle' => 'My Appointments',
                 'baseUrl' => site_url('portal/visits'),
                 'breadcrumbs' => [
                     ['label' => 'My Health Portal', 'url' => site_url('portal')],
-                    ['label' => 'Appointment History', 'url' => ''],
+                    ['label' => 'My Appointments', 'url' => site_url('portal/appointments')],
+                    ['label' => 'Completed Visits', 'url' => ''],
                 ],
             ]);
         } catch (Throwable $error) {
