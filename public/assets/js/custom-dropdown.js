@@ -300,8 +300,9 @@
         return;
       }
       const width = button.getBoundingClientRect().width;
-      menu.style.minWidth = width + 'px';
-      menu.style.width = wrap.closest('.dp-popup') ? 'max-content' : width + 'px';
+      const menuWidth = Math.max(width, 92);
+      menu.style.minWidth = menuWidth + 'px';
+      menu.style.width = wrap.closest('.dp-popup') ? 'max-content' : menuWidth + 'px';
     }
     function onShown() {
       const active = menu.querySelector('.dropdown-item.active:not([hidden])');
