@@ -39,6 +39,7 @@ $fullName = !empty($person['first_name'])
     : ($user['name'] ?? 'University Member');
 $idNumber = $person['mis_id'] ?? ($user['identifier'] ?? '—');
 
+$upcomingAppointmentsCount = max(0, (int) ($upcomingAppointmentsCount ?? 0));
 $unreadAnnouncementsCount = max(0, (int) ($unreadAnnouncementsCount ?? 0));
 $availableSurveysCount = max(0, (int) ($availableSurveysCount ?? 0));
 $surveysBadgeCount = $availableSurveysCount;
@@ -93,6 +94,11 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
      data-app-tooltip="<?= esc($appointmentsTooltip, 'attr') ?>"
      aria-label="<?= esc($appointmentsTooltip, 'attr') ?>"
      <?= $activePane === 'appointments' ? 'aria-current="page"' : '' ?>>
+    <?php if ($upcomingAppointmentsCount > 0): ?>
+      <span class="portal-app-badge" data-portal-badge="appointments" aria-label="<?= esc((string) $upcomingAppointmentsCount, 'attr') ?> active appointments">
+        <?= $upcomingAppointmentsCount > 99 ? '99+' : $upcomingAppointmentsCount ?>
+      </span>
+    <?php endif; ?>
     <span class="portal-app-icon" aria-hidden="true">
       <i class="bi bi-calendar2-check-fill" aria-hidden="true"></i>
     </span>

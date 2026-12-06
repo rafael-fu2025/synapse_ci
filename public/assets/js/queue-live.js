@@ -134,8 +134,8 @@
           iconWrap.append(node('i', 'bi bi-card-checklist'));
           const emptyCopy = node('div', 'portal-queue-empty-copy');
           emptyCopy.append(
-            node('p', 'portal-queue-empty-title', 'No active waiting room tickets today.'),
-            node('p', 'portal-queue-empty-body', 'Your live waiting room ticket appears here once the clinic or guidance center checks you in.')
+            node('p', 'portal-queue-empty-title', 'No active waiting tickets today.'),
+            node('p', 'portal-queue-empty-body', 'Your live waiting ticket appears here once the clinic or guidance center checks you in.')
           );
           empty.append(iconWrap, emptyCopy);
           fragment.append(empty);
