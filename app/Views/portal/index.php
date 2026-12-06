@@ -41,8 +41,7 @@ $idNumber = $person['mis_id'] ?? ($user['identifier'] ?? '—');
 
 $unreadAnnouncementsCount = max(0, (int) ($unreadAnnouncementsCount ?? 0));
 $availableSurveysCount = max(0, (int) ($availableSurveysCount ?? 0));
-$miOpenCount = is_array($activeMiAssignments ?? null) ? count($activeMiAssignments) : 0;
-$surveysBadgeCount = $availableSurveysCount + $miOpenCount;
+$surveysBadgeCount = $availableSurveysCount;
 $callSlipsList = is_array($pendingCallSlips ?? null) ? $pendingCallSlips : [];
 $callSlipsCount = count($callSlipsList);
 $unacknowledgedCallSlipsCount = 0;
@@ -61,8 +60,8 @@ $overviewTooltip = 'Health Portal Overview: See upcoming visits, pending call sl
 $appointmentsTooltip = 'My appointments: View and filter your Clinic and Guidance appointment schedule.';
 $announcementsTooltip = 'Campus announcements: Read current notices from the Clinic and Guidance teams.'
     . ($unreadAnnouncementsCount > 0 ? ' (' . $unreadAnnouncementsCount . ' unread)' : '');
-$surveysTooltip = 'Surveys & assessments: View eligible Guidance surveys, assigned Multiple Intelligence assessments, and your submission status.'
-    . ($surveysBadgeCount > 0 ? ' (' . $surveysBadgeCount . ' available or assigned)' : '');
+$surveysTooltip = 'Campus surveys: View eligible Guidance surveys and your submission status.'
+    . ($surveysBadgeCount > 0 ? ' (' . $surveysBadgeCount . ' available)' : '');
 $referralTooltip = 'Guidance referral: Submit confidential referrals for one or more students without leaving the portal.';
 $evaluationTooltip = 'Service evaluation: Redeem a pseudonymous Guidance evaluation token to share confidential feedback.';
 $settingsTooltip = 'Profile & settings: Manage your account photo, emergency contact, and personal settings.';
@@ -131,7 +130,7 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
     <span class="portal-app-icon" aria-hidden="true">
       <i class="bi bi-clipboard2-check-fill" aria-hidden="true"></i>
     </span>
-    <span class="portal-app-label">Surveys &amp; Assessments</span>
+    <span class="portal-app-label">Surveys</span>
   </a>
 
   <?php if ($isEmployee): ?>

@@ -97,19 +97,8 @@ if (isset($miCounts) && is_array($miCounts)) {
 
         <p class="pe-filter-note">Counts reflect your search. Submitted items can also appear under Closed.</p>
 
-        <?php if (!$miGateEnabled && $miAssignments !== []): ?>
-          <div class="sv-inline-notice mb-3" role="status">
-            <i class="bi bi-shield-lock" aria-hidden="true"></i>
-            <div>You may open an assigned Multiple Intelligences assessment and save encrypted drafts, but final submission is paused pending Guidance, QA, and DPO sign-off.</div>
-          </div>
-        <?php endif; ?>
-
         <?php if ($miAssignments !== [] || $items !== []): ?>
           <div class="pe-survey-grid" data-unified-survey-grid>
-            <?php if ($miAssignments !== []): ?>
-              <?= view('surveys/_mi_assignments', ['assignments' => $miAssignments, 'miGateEnabled' => $miGateEnabled], ['saveData' => false]) ?>
-            <?php endif; ?>
-
             <?php foreach ($items as $survey):
               $submitted = (bool) $survey['submitted'];
               $closed = (bool) ($survey['closed'] ?? false);

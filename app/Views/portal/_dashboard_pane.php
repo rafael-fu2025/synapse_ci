@@ -47,7 +47,7 @@ $previewAnnouncements = array_slice($recentAnnouncements, 0, 3);
        class="pd-stat-card"
        data-portal-pane-target="surveys">
       <div class="pd-stat-top">
-        <span class="pd-stat-label">Surveys &amp; MI</span>
+        <span class="pd-stat-label">Surveys</span>
         <i class="bi bi-clipboard2-check pd-stat-icon" aria-hidden="true"></i>
       </div>
       <div class="pd-stat-value<?= $surveysBadgeCount > 0 ? ' is-accent' : '' ?>"><?= $surveysBadgeCount ?></div>
@@ -170,47 +170,6 @@ $previewAnnouncements = array_slice($recentAnnouncements, 0, 3);
                   Evaluate Service
                 </a>
               <?php endif; ?>
-            </div>
-          </div>
-        <?php endforeach; ?>
-      </div>
-    </section>
-  <?php endif; ?>
-
-  <!-- Assigned Multiple Intelligence Assessments (Action Required) -->
-  <?php if (!empty($activeMiAssignments)): ?>
-    <section class="pa-sheet mb-3" aria-label="Assigned assessments">
-      <div class="pd-section-head">
-        <div>
-          <h3 class="pd-section-title">Assigned Assessments</h3>
-          <p class="pd-section-desc">Complete or continue your assigned Guidance evaluations.</p>
-        </div>
-        <a href="<?= esc(site_url('/portal/surveys')) ?>" class="pd-section-link" data-portal-pane-target="surveys">
-          All surveys &amp; assessments <i class="bi bi-arrow-right" aria-hidden="true"></i>
-        </a>
-      </div>
-      <div class="pd-list">
-        <?php foreach (array_slice($activeMiAssignments, 0, 3) as $mi): ?>
-          <?php
-          $miId = (int) ($mi['id'] ?? 0);
-          $miStatus = (string) ($mi['status'] ?? 'assigned');
-          $miTitle = (string) ($mi['title'] ?? 'Multiple Intelligence Inventory');
-          ?>
-          <div class="pd-list-row">
-            <div class="pd-list-main">
-              <div class="pd-list-title"><?= esc($miTitle) ?></div>
-              <div class="pd-list-sub">
-                <span>Guidance Assessment</span>
-                <span aria-hidden="true">·</span>
-                <span><?= esc(ucwords(str_replace('_', ' ', $miStatus))) ?></span>
-              </div>
-            </div>
-            <div class="pd-list-action">
-              <a href="<?= esc(site_url('/portal/assessments/mi/' . $miId)) ?>"
-                 class="btn btn-primary btn-sm pa-btn pa-btn-sm"
-                 data-portal-pane-target="surveys">
-                <?= $miStatus === 'in_progress' ? 'Continue' : 'Start' ?>
-              </a>
             </div>
           </div>
         <?php endforeach; ?>
