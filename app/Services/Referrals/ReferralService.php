@@ -25,7 +25,7 @@ use RuntimeException;
 final class ReferralService
 {
     /** Referral lifecycle vocabulary for list filtering (never the medicine vocabulary). */
-    public const LIST_STATUSES = ['all', 'submitted', 'acknowledged', 'under_review', 'converted_to_case', 'closed'];
+    public const LIST_STATUSES = ['all', 'submitted', 'acknowledged', 'under_review', 'converted_to_case', 'declined', 'closed'];
     /** Receiving units a referral can be directed to. */
     public const LIST_UNITS = ['all', 'clinic', 'guidance'];
     /** How each referral status is worded, shared by the list badge and the filter control. */
@@ -34,6 +34,7 @@ final class ReferralService
         'acknowledged' => 'Acknowledged',
         'under_review' => 'Under review',
         'converted_to_case' => 'Case linked',
+        'declined' => 'Declined',
         'closed' => 'Closed',
     ];
     /** How each receiving unit is worded in the filter control. */
@@ -48,6 +49,7 @@ final class ReferralService
     private BaseConnection $db;
     /** @var list<array{tenant_id: int, referral_id: int, target_module: string, referral_code: string}> */
     private array $pendingEmails = [];
+    private bool $workflowRecorded = false;
 
     public function __construct(
         ?ReferralModel $referralModel = null,
@@ -205,64 +207,263 @@ final class ReferralService
         }
         $description = trim($description);
         return $this->transaction(function (array &$notifications) use ($actor, $issuer, $source, $target, $patient, $encounter, $reason, $description, $priority, $key): array {
-            // The mutex may have waited while the issuer's role or grants changed.
-            $fresh = $this->actor($issuer, $actor, 'referrals.create', $source);
-            if ($encounter !== null) {
-                $this->authorize($fresh, 'clinic.encounters.read', 'clinic');
-            }
-            $payload = [
-                'patient_person_id' => $patient, 'source_module' => $source, 'target_module' => $target,
-                'source_encounter_id' => $encounter, 'reason_code' => $reason,
-                'reason_description' => $description, 'priority' => $priority,
-            ];
-            if ($key !== null) {
-                $db = $this->db;
-                $table = $db->protectIdentifiers($db->prefixTable('referrals'));
-                $existing = $db->query("SELECT * FROM {$table} WHERE tenant_id = ? AND issuer_user_id = ? AND request_key = ? FOR UPDATE",
-                    [CurrentTenant::id(), $issuer, $key])->getRowArray();
-                if ($existing !== null) {
-                    foreach ($payload as $field => $value) {
-                        if (($value === null && $existing[$field] !== null)
-                            || ($value !== null && (string) $value !== (string) $existing[$field])) {
-                            throw new RuntimeException('Request key already used for a different referral.', 409);
-                        }
-                    }
-                    return $this->visibleReferral($existing, $fresh);
-                }
-            }
-            $this->patient($patient);
-            if ($encounter !== null && $this->db->table('clinic_encounters')
-                ->where('id', $encounter)->where('tenant_id', CurrentTenant::id())
-                ->where('person_id', $patient)->where('deleted_at', null)->get()->getRowArray() === null) {
-                throw new RuntimeException('Source encounter not found for this patient.', 422);
-            }
-            $id = $this->referralModel->insert([
-                'tenant_id' => CurrentTenant::id(),
-                'referral_code' => $this->referralModel->nextReferralCode(),
-                'patient_person_id' => $patient,
-                'source_module' => $source,
-                'target_module' => $target,
-                'source_encounter_id' => $encounter,
-                'issuer_user_id' => $issuer,
-                'priority' => $priority,
-                'reason_code' => trim($reason),
-                'reason_description' => $description !== null ? trim($description) : null,
-                'status' => 'submitted',
-                'request_key' => $key,
-            ]);
-            if ($id === false) {
-                throw new RuntimeException('Referral could not be created.', 422);
-            }
-            $referral = $this->record((int) $id);
-            $notifications[(int) $referral['tenant_id']] = (new NotificationService())->notifyReferral($referral);
-            $this->pendingEmails[] = [
-                'tenant_id'     => (int) $referral['tenant_id'],
-                'referral_id'   => (int) $referral['id'],
-                'target_module' => (string) $referral['target_module'],
-                'referral_code' => (string) ($referral['referral_code'] ?? ''),
-            ];
-            return $this->visibleReferral($referral, $fresh);
+            return $this->insertReferralInActiveTransaction(
+                $actor,
+                $issuer,
+                $source,
+                $target,
+                $patient,
+                $encounter,
+                $reason,
+                $description,
+                $priority,
+                $key,
+                $notifications,
+                $this->pendingEmails
+            );
         });
+    }
+
+    /**
+     * Create a referral inside an already-open caller transaction (e.g. atomic clinic encounter completion).
+     * Caller MUST publish $notifications and call flushPendingEmailsList($pendingEmails) only after commit.
+     *
+     * @param array<string, mixed> $data
+     * @param array<string, mixed> $actor
+     * @param array<int, list<int>> $notifications
+     * @param list<array{tenant_id: int, referral_id: int, target_module: string, referral_code: string}> $pendingEmails
+     * @return array<string, mixed>
+     */
+    public function createReferralWithinTransaction(array $data, array $actor, array &$notifications, array &$pendingEmails): array
+    {
+        if ($this->db->transDepth < 1 || !$this->db->transStatus()) {
+            throw new RuntimeException('Atomic referral creation requires an active transaction.', 409);
+        }
+
+        $issuer = self::positiveId($data['issuer_user_id'] ?? null);
+        $fresh = $this->actor($issuer, $actor, 'referrals.create');
+        $source = $this->context($fresh, isset($data['workstation']) && is_string($data['workstation']) ? $data['workstation'] : null);
+        $target = $source === 'clinic' ? 'guidance' : 'clinic';
+        if (isset($data['source_module']) && $data['source_module'] !== $source) {
+            throw new RuntimeException('Referral source department mismatch.', 403);
+        }
+        if (isset($data['target_module']) && $data['target_module'] !== $target) {
+            throw new RuntimeException('Referral target department mismatch.', 422);
+        }
+        $key = $data['request_key'] ?? null;
+        if (array_key_exists('request_key', $data) && (!is_string($key) || !preg_match('/^[a-fA-F0-9]{64}$/D', $key))) {
+            throw new RuntimeException('Request key must be 64 hexadecimal characters.', 422);
+        }
+        $key = $key === null ? null : strtolower($key);
+        $patient = self::positiveId($data['patient_person_id'] ?? null);
+        $encounter = $data['source_encounter_id'] ?? null;
+        if ($encounter !== null && $encounter !== '') {
+            $encounter = self::positiveId($encounter);
+            if ($source !== 'clinic') {
+                throw new RuntimeException('Only clinic referrals may reference an encounter.', 422);
+            }
+        } else {
+            $encounter = null;
+        }
+        $reason = $data['reason_code'] ?? null;
+        $description = $data['reason_description'] ?? null;
+        $priority = $data['priority'] ?? 'routine';
+        if (!is_string($reason) || !array_key_exists($reason, $this->reasonOptions($target))
+            || !is_string($description) || trim($description) === '' || mb_strlen(trim($description)) > 2000
+            || !in_array($priority, ['routine', 'urgent', 'crisis'], true)) {
+            throw new RuntimeException('Invalid referral reason or priority.', 422);
+        }
+
+        $this->referralModel->lockTenant();
+
+        return $this->insertReferralInActiveTransaction(
+            $actor,
+            $issuer,
+            $source,
+            $target,
+            $patient,
+            $encounter,
+            $reason,
+            trim($description),
+            $priority,
+            $key,
+            $notifications,
+            $pendingEmails
+        );
+    }
+
+    /**
+     * @param array<int, list<int>> $notifications
+     * @param list<array{tenant_id: int, referral_id: int, target_module: string, referral_code: string}> $pendingEmails
+     * @return array<string, mixed>
+     */
+    private function insertReferralInActiveTransaction(
+        array $actor,
+        int $issuer,
+        string $source,
+        string $target,
+        int $patient,
+        ?int $encounter,
+        string $reason,
+        string $description,
+        string $priority,
+        ?string $key,
+        array &$notifications,
+        array &$pendingEmails
+    ): array {
+        // The mutex may have waited while the issuer's role or grants changed.
+        $fresh = $this->actor($issuer, $actor, 'referrals.create', $source);
+        if ($encounter !== null) {
+            $this->authorize($fresh, 'clinic.encounters.read', 'clinic');
+        }
+        $payload = [
+            'patient_person_id' => $patient, 'source_module' => $source, 'target_module' => $target,
+            'source_encounter_id' => $encounter, 'reason_code' => $reason,
+            'reason_description' => $description, 'priority' => $priority,
+        ];
+        if ($key !== null) {
+            $db = $this->db;
+            $table = $db->protectIdentifiers($db->prefixTable('referrals'));
+            $existing = $db->query("SELECT * FROM {$table} WHERE tenant_id = ? AND issuer_user_id = ? AND request_key = ? FOR UPDATE",
+                [CurrentTenant::id(), $issuer, $key])->getRowArray();
+            if ($existing !== null) {
+                foreach ($payload as $field => $value) {
+                    if (($value === null && $existing[$field] !== null)
+                        || ($value !== null && (string) $value !== (string) $existing[$field])) {
+                        throw new RuntimeException('Request key already used for a different referral.', 409);
+                    }
+                }
+                return $this->visibleReferral($existing, $fresh);
+            }
+        }
+        $this->patient($patient);
+        if ($encounter !== null && $this->db->table('clinic_encounters')
+            ->where('id', $encounter)->where('tenant_id', CurrentTenant::id())
+            ->where('person_id', $patient)->where('deleted_at', null)->get()->getRowArray() === null) {
+            throw new RuntimeException('Source encounter not found for this patient.', 422);
+        }
+        $id = $this->referralModel->insert([
+            'tenant_id' => CurrentTenant::id(),
+            'referral_code' => $this->referralModel->nextReferralCode(),
+            'patient_person_id' => $patient,
+            'source_module' => $source,
+            'target_module' => $target,
+            'source_encounter_id' => $encounter,
+            'issuer_user_id' => $issuer,
+            'priority' => $priority,
+            'reason_code' => trim($reason),
+            'reason_description' => trim($description),
+            'status' => 'submitted',
+            'request_key' => $key,
+        ]);
+        if ($id === false) {
+            throw new RuntimeException('Referral could not be created.', 422);
+        }
+        $referral = $this->record((int) $id);
+        $notifications[(int) $referral['tenant_id']] = (new NotificationService())->notifyReferral($referral);
+        $pendingEmails[] = [
+            'tenant_id'     => (int) $referral['tenant_id'],
+            'referral_id'   => (int) $referral['id'],
+            'target_module' => (string) $referral['target_module'],
+            'referral_code' => (string) ($referral['referral_code'] ?? ''),
+        ];
+        return $this->visibleReferral($referral, $fresh);
+    }
+
+    /**
+     * Synchronize lifecycle updates from a bridged guidance_intake_referrals row back to its
+     * parent Clinic -> Guidance referrals row inside the caller's active transaction.
+     * Deliberately carries status transitions only — never confidential decline or triage prose.
+     */
+    public function syncFromBridgedIntake(int $clinicReferralId, string $intakeAction, array $actor, ?int $linkedCaseId = null): bool
+    {
+        if ($clinicReferralId < 1 || $this->db->transDepth < 1 || !$this->db->transStatus()) {
+            return false;
+        }
+        if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'referrals')) {
+            return false;
+        }
+
+        $tenantId = (int) ($actor['tenant_id'] ?? CurrentTenant::id());
+        $actorId = (int) ($actor['id'] ?? 0);
+        $table = $this->db->protectIdentifiers($this->db->prefixTable('referrals'));
+        $lock = $this->db->DBDriver === 'MySQLi' ? ' FOR UPDATE' : '';
+        $ref = $this->db->query(
+            "SELECT * FROM {$table} WHERE tenant_id = ? AND id = ?{$lock}",
+            [$tenantId, $clinicReferralId]
+        )->getRowArray();
+
+        if ($ref === null || ($ref['target_module'] ?? '') !== 'guidance') {
+            return false;
+        }
+
+        $current = (string) ($ref['status'] ?? '');
+        $now = date('Y-m-d H:i:s');
+        $changes = [];
+        $eventKind = null;
+        $occurrence = null;
+
+        if ($intakeAction === 'receive') {
+            if ($current !== 'submitted') return false;
+            $changes = ['status' => 'acknowledged', 'acknowledged_at' => $now];
+            $eventKind = 'referral_acknowledged';
+            $occurrence = 'acknowledged';
+        } elseif (in_array($intakeAction, ['triage', 'accept'], true)) {
+            if (!in_array($current, ['submitted', 'acknowledged'], true)) return false;
+            $changes = ['status' => 'under_review'];
+            if (empty($ref['acknowledged_at'])) $changes['acknowledged_at'] = $now;
+            $eventKind = 'referral_reviewed';
+            $occurrence = 'under_review';
+        } elseif ($intakeAction === 'link_case' && $linkedCaseId !== null && $linkedCaseId > 0) {
+            if (in_array($current, ['closed', 'declined'], true)) return false;
+            if ($current === 'converted_to_case' && (int) ($ref['target_case_id'] ?? 0) === $linkedCaseId) return false;
+            $changes = ['status' => 'converted_to_case', 'target_case_id' => $linkedCaseId];
+            if (empty($ref['acknowledged_at'])) $changes['acknowledged_at'] = $now;
+            $eventKind = 'referral_handoff';
+            $occurrence = 'case_' . $linkedCaseId;
+        } elseif ($intakeAction === 'decline') {
+            if (in_array($current, ['closed', 'declined'], true)) return false;
+            $changes = ['status' => 'declined', 'closed_at' => $now];
+            if (empty($ref['acknowledged_at'])) $changes['acknowledged_at'] = $now;
+            $eventKind = 'referral_declined';
+            $occurrence = 'declined';
+        } elseif (in_array($intakeAction, ['close', 'external_handoff'], true)) {
+            if (in_array($current, ['closed', 'declined'], true)) return false;
+            $changes = ['status' => 'closed', 'closed_at' => $now];
+            if (empty($ref['acknowledged_at'])) $changes['acknowledged_at'] = $now;
+            $eventKind = 'referral_closed';
+            $occurrence = 'closed';
+        } else {
+            return false;
+        }
+
+        if ($actorId > 0) {
+            $changes['assigned_user_id'] = $actorId;
+        }
+        $changes['updated_at'] = $now;
+
+        $ok = $this->db->table('referrals')
+            ->where('tenant_id', $tenantId)
+            ->where('id', $clinicReferralId)
+            ->where('status', $current)
+            ->update($changes);
+
+        if (!$ok || $this->db->affectedRows() !== 1) {
+            return false;
+        }
+
+        if ($eventKind !== null && $occurrence !== null && WorkflowNotifications::available($this->db)) {
+            WorkflowNotifications::record(
+                $this->db,
+                $eventKind,
+                (string) $ref['source_module'],
+                $clinicReferralId,
+                $occurrence,
+                $actorId > 0 ? $actorId : null
+            );
+        }
+
+        return true;
     }
 
     public function acknowledge(int $referralId, int $userId, ?array $actor = null): array
@@ -414,10 +615,10 @@ final class ReferralService
             ->join('users u', 'u.id = r.issuer_user_id AND u.tenant_id = r.tenant_id')
             ->join('people ip', 'ip.id = u.person_id AND ip.tenant_id = r.tenant_id AND ip.deleted_at IS NULL', 'left');
         if ($tab === 'history') {
-            $builder->where('r.status', 'closed')->groupStart()->where('r.source_module', $unit)
+            $builder->whereIn('r.status', ['closed', 'declined'])->groupStart()->where('r.source_module', $unit)
                 ->orWhere('r.target_module', $unit)->groupEnd();
         } else {
-            $builder->where($tab === 'incoming' ? 'r.target_module' : 'r.source_module', $unit)->where('r.status !=', 'closed');
+            $builder->where($tab === 'incoming' ? 'r.target_module' : 'r.source_module', $unit)->whereNotIn('r.status', ['closed', 'declined']);
         }
         return $builder;
     }
@@ -488,6 +689,7 @@ final class ReferralService
             ]);
             WorkflowNotifications::record($this->db, 'referral_handoff', $ref['source_module'], $id,
                 ($clinic ? 'encounter_' : 'case_') . $targetId, (int) $fresh['id']);
+            $this->workflowRecorded = true;
             return $this->handoffResult($this->record($id), $targetId, $created, $fresh);
         });
     }
@@ -558,6 +760,7 @@ final class ReferralService
             };
             WorkflowNotifications::record($this->db, $kind, $ref['source_module'], $id,
                 $changes['status'], (int) $fresh['id']);
+            $this->workflowRecorded = true;
             return $this->visibleReferral($this->record($id), $fresh);
         });
     }
@@ -628,6 +831,7 @@ final class ReferralService
         }
         $notifications = [];
         $this->pendingEmails = [];
+        $this->workflowRecorded = false;
         try {
             $this->referralModel->lockTenant();
             $result = $operation($notifications);
@@ -639,6 +843,7 @@ final class ReferralService
             }
         } catch (\Throwable $e) {
             $this->pendingEmails = [];
+            $this->workflowRecorded = false;
             try {
                 $db->transRollback();
             } finally {
@@ -659,6 +864,10 @@ final class ReferralService
             ], 'warning');
         }
         $this->flushPendingEmails();
+        if ($this->workflowRecorded) {
+            $this->workflowRecorded = false;
+            WorkflowNotifications::dispatchBestEffort(20, $db);
+        }
         return $result;
     }
 
@@ -667,6 +876,16 @@ final class ReferralService
     {
         $pending = $this->pendingEmails;
         $this->pendingEmails = [];
+        $this->flushPendingEmailsList($pending);
+    }
+
+    /**
+     * Public post-commit email flusher for callers using createReferralWithinTransaction().
+     *
+     * @param list<array{tenant_id: int, referral_id: int, target_module: string, referral_code: string}> $pending
+     */
+    public function flushPendingEmailsList(array $pending): void
+    {
         if ($pending === []) {
             return;
         }

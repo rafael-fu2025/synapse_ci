@@ -33,8 +33,10 @@ final class PortalQueueService
         }
         $date = SchedulingClock::today();
         $db = $this->db ?? Database::connect();
+        $hasSkipUntil = \App\Services\Database\SchemaCapabilities::fieldExists($db, 'skip_until', 'queue_entries');
+        $selectCols = 'id,ticket_no,unit,ticket_code,status,priority' . ($hasSkipUntil ? ',skip_until' : '');
         $rows = $db->table('queue_entries')
-            ->select('id,ticket_no,unit,ticket_code,status,priority')->where('tenant_id', $tenant)->where('person_id', $person)
+            ->select($selectCols)->where('tenant_id', $tenant)->where('person_id', $person)
             ->where('queue_date', $date)->whereIn('unit', ['clinic', 'guidance'])
             ->whereIn('status', ['waiting', 'called', 'in_consultation', 'skipped'])
             ->orderBy('id', 'DESC')->limit(2)->get()->getResultArray();
@@ -45,6 +47,9 @@ final class PortalQueueService
             // Internal ordering keys never leave the personal projection.
             $ticket = array_intersect_key($row, array_flip(['unit', 'ticket_code', 'status', 'priority']));
             $ticket += ['position' => null, 'people_ahead' => null, 'estimated_wait_minutes' => null];
+            if ($row['status'] === 'skipped' && $hasSkipUntil && !empty($row['skip_until'])) {
+                $ticket['skip_until'] = (string) $row['skip_until'];
+            }
             if (in_array($row['status'], ['called', 'in_consultation'], true)) {
                 $ticket['people_ahead'] = 0;
                 $ticket['estimated_wait_minutes'] = 0;

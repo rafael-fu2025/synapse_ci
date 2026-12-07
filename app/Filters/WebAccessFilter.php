@@ -27,20 +27,28 @@ final class WebAccessFilter implements FilterInterface
     {
         $path = trim($request->getUri()->getRoutePath(), '/');
         if (is_file(WRITEPATH . 'bmg-maintenance.flag') && preg_match('~^facilities(?:/|$)~', $path)) {
-            return service('response')->setStatusCode(503)->setHeader('Cache-Control', 'private, no-store')
-                ->setHeader('Retry-After', '60')->setJSON(['message' => 'Drum operations are temporarily unavailable for maintenance.']);
+            $message = 'Drum operations are temporarily unavailable for maintenance.';
+            $response = service('response')->setHeader('Retry-After', '60');
+            if ($request instanceof IncomingRequest && \App\Services\ErrorPageRenderer::wantsHtml($request)) {
+                return \App\Services\ErrorPageRenderer::htmlResponse($response, 503, $message, ['retryAfter' => 60]);
+            }
+            return $response->setStatusCode(503)->setHeader('Cache-Control', 'private, no-store')
+                ->setJSON(['message' => $message]);
         }
         // No expiry: failed/partial DDL must remain closed until explicitly verified.
         if (is_file(WRITEPATH . 'scheduling-maintenance.flag')
-            && (preg_match('~^(clinic|guidance)/(appointments|queue|referrals|announcements|surveys)(?:/|$)~', $path)
+            && (preg_match('~^(clinic|guidance)/(appointments|queue|referrals|announcements|surveys|encounters|intake)(?:/|$)~', $path)
                 || preg_match('~^portal/(appointments|referrals|announcements|surveys)(?:/|$)~', $path)
                 || preg_match('~^(referrals|notifications)(?:/|$)~', $path)
                 || $path === 'api/appointments/slots' || $path === 'portal/queue'
-                                || preg_match('~^(clinic|guidance)/dashboard/queue-counts$~', $path))) {
-            return service('response')->setStatusCode(503)->setHeader('Cache-Control', 'private, no-store')
-                ->setHeader('Retry-After', '60')->setJSON([
-                    'message' => 'Scheduling, care coordination, and campus content are temporarily unavailable for maintenance. Please try again later.',
-                ]);
+                || preg_match('~^(clinic|guidance)/dashboard/queue-counts$~', $path))) {
+            $message = 'Scheduling, care coordination, and campus content are temporarily unavailable for maintenance. Please try again later.';
+            $response = service('response')->setHeader('Retry-After', '60');
+            if ($request instanceof IncomingRequest && \App\Services\ErrorPageRenderer::wantsHtml($request)) {
+                return \App\Services\ErrorPageRenderer::htmlResponse($response, 503, $message, ['retryAfter' => 60]);
+            }
+            return $response->setStatusCode(503)->setHeader('Cache-Control', 'private, no-store')
+                ->setJSON(['message' => $message]);
         }
 
         $actor = (new AuthenticatedUser())->current();

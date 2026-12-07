@@ -660,20 +660,54 @@ final class ClinicController extends BaseController
                 }
             }
 
+            $createdReferral = null;
+            $referralNotifications = [];
+            $referralPendingEmails = [];
+
             $completed = $this->encounterService->completeEncounter(
                 $id,
                 $disposition,
                 pendingDraft: $this->encounterDraftFields(),
-                recordedByUserId: $actorId
+                recordedByUserId: $actorId,
+                withinTransaction: ($pendingReferral !== null && $referralService !== null && $referralActor !== null)
+                    ? static function (array $lockedEncounter) use (
+                        $pendingReferral,
+                        $referralService,
+                        $referralActor,
+                        $id,
+                        &$createdReferral,
+                        &$referralNotifications,
+                        &$referralPendingEmails
+                    ): void {
+                        $createdReferral = $referralService->createReferralWithinTransaction(
+                            $pendingReferral + [
+                                'patient_person_id'   => (int) $lockedEncounter['person_id'],
+                                'source_encounter_id' => $id,
+                                'request_key'         => hash('sha256', 'clinic-encounter-referral:' . CurrentTenant::id() . ':' . $id),
+                            ],
+                            $referralActor,
+                            $referralNotifications,
+                            $referralPendingEmails
+                        );
+                    }
+                    : null
             );
 
             $message = 'Visit completed and sealed successfully.';
-            if ($pendingReferral !== null && $referralService !== null && $referralActor !== null) {
-                $createdReferral = $referralService->createReferral($pendingReferral + [
-                    'patient_person_id'   => (int) $completed['patient']['id'],
-                    'source_encounter_id' => $id,
-                    'request_key'         => hash('sha256', 'clinic-encounter-referral:' . CurrentTenant::id() . ':' . $id),
-                ], $referralActor);
+            if ($createdReferral !== null && $referralService !== null) {
+                try {
+                    if ($referralNotifications !== []) {
+                        $invalidation = new \App\Services\NotificationInvalidation($db);
+                        foreach ($referralNotifications as $tenant => $ids) {
+                            $invalidation->publishCommitted((int) $tenant, $ids);
+                        }
+                    }
+                } catch (\Throwable $notifyError) {
+                    \App\Services\Logging\SafeExceptionLogger::log($notifyError, 'clinic.complete.referral_notifications', [
+                        'encounter_id' => $id,
+                    ], 'warning');
+                }
+                $referralService->flushPendingEmailsList($referralPendingEmails);
                 $message = 'Visit completed and Guidance referral ' . $createdReferral['referral_code'] . ' submitted.';
             }
 

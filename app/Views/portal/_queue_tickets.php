@@ -53,7 +53,21 @@
           <?php if ($statusKey === 'waiting'): ?>
             <p class="portal-queue-note">Position includes people already called or being seen ahead of you. Wait estimates use recent consultations; urgent cases and staff availability may change the order and waiting time.</p>
           <?php elseif ($statusKey === 'skipped'): ?>
-            <p class="portal-queue-note">Your ticket is on hold. Please speak to reception to rejoin the waiting line.</p>
+            <?php
+            $skipUntilRaw = is_string($ticket['skip_until'] ?? null) ? trim((string) $ticket['skip_until']) : '';
+            $skipUntilLabel = '';
+            if ($skipUntilRaw !== '') {
+                $ts = strtotime($skipUntilRaw);
+                $skipUntilLabel = $ts !== false ? date('g:i A', $ts) : $skipUntilRaw;
+            }
+            ?>
+            <p class="portal-queue-note">
+              <?php if ($skipUntilLabel !== ''): ?>
+                Your ticket is on hold until <strong><?= esc($skipUntilLabel) ?></strong>. Please speak to reception before the recall window expires to rejoin the waiting line.
+              <?php else: ?>
+                Your ticket is on hold. Please speak to reception to rejoin the waiting line.
+              <?php endif; ?>
+            </p>
           <?php endif; ?>
         </div>
       <?php endforeach; ?>

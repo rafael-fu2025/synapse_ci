@@ -21,12 +21,19 @@ final class WorkflowAlerts extends BaseConfig
         'bmg_rtc_invalid' => true,
         'bmg_rtc_recovered' => true,
         'bmg_command_expired' => true,
+        'referral_overdue' => true,
+        'guidance_intake_overdue' => true,
+        'guidance_safety_escalation_overdue' => true,
     ];
     public int $appointmentLeadHours = 24;
     public int $nearExpiryDays = 90;
     public int $deviceOfflineMinutes = 15;
     public int $deviceFirstContactGraceMinutes = 15;
     public int $rtcReportMaxAgeMinutes = 15;
+    public int $referralOverdueCrisisHours = 2;
+    public int $referralOverdueUrgentHours = 24;
+    public int $referralOverdueRoutineHours = 48;
+    public int $safetyEscalationAckMinutes = 30;
     // Rows per query, NOT a total invocation budget: each source sweeps through its captured ceiling.
     public int $batchLimit = 100;
     public int $dispatchLimit = 100;

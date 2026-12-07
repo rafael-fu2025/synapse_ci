@@ -29,8 +29,11 @@ final class NotificationService
         return [
             // Resolve the host before appending a fragment: the server cannot route it.
             'portal' => PortalContext::urlFor(PortalContext::PORTAL_MAIN, 'portal') . '#my-appointments',
+            'portalQueue' => PortalContext::urlFor(PortalContext::PORTAL_MAIN, 'portal'),
+            'callSlips' => PortalContext::urlFor(PortalContext::PORTAL_MAIN, 'portal/call-slips'),
             'clinicReferrals' => PortalContext::urlFor(PortalContext::PORTAL_CLINIC, 'clinic/referrals?tab=incoming'),
             'guidanceReferrals' => PortalContext::urlFor(PortalContext::PORTAL_GUIDANCE, 'guidance/referrals?tab=incoming'),
+            'guidanceIntake' => PortalContext::urlFor(PortalContext::PORTAL_GUIDANCE, 'guidance/intake'),
             'clinicReferralHistory' => PortalContext::urlFor(PortalContext::PORTAL_CLINIC, 'clinic/referrals?tab=history'),
             'guidanceReferralHistory' => PortalContext::urlFor(PortalContext::PORTAL_GUIDANCE, 'guidance/referrals?tab=history'),
             'announcements' => PortalContext::urlFor(PortalContext::PORTAL_MAIN, 'portal/announcements'),
@@ -233,6 +236,7 @@ final class NotificationService
         $rows = $query->select('id,type,created_at,read_at' . ($targetColumns === [] ? '' : ',' . implode(',', $targetColumns)))
             ->select($workflowAvailable ? "(SELECT event_kind FROM {$workflow} WHERE tenant_id={$notifications}.tenant_id AND id={$notifications}.workflow_event_id) AS workflow_kind" : 'NULL AS workflow_kind', false)
             ->select($workflowAvailable ? "(SELECT unit FROM {$workflow} WHERE tenant_id={$notifications}.tenant_id AND id={$notifications}.workflow_event_id) AS workflow_unit" : 'NULL AS workflow_unit', false)
+            ->select($workflowAvailable ? "(SELECT subject_id FROM {$workflow} WHERE tenant_id={$notifications}.tenant_id AND id={$notifications}.workflow_event_id) AS workflow_subject_id" : 'NULL AS workflow_subject_id', false)
             ->select($this->teamsAvailable() ? 'team_unit' : 'NULL AS team_unit', false)
             ->select($this->chatAvailable() ? 'chat_unit,chat_message_id' : 'NULL AS chat_unit,NULL AS chat_message_id', false)
             ->select($scope['recipient_person_id'] === null ? 'NULL AS target_module'
@@ -265,7 +269,7 @@ final class NotificationService
         if ($row['type'] === 'workflow_alert') {
             $notice = WorkflowNotifications::presentation($row['workflow_kind'], $row['workflow_unit'], $destinations);
             return ['id' => (int) $row['id'], 'title' => $notice['title'], 'message' => $notice['message'],
-                'created_at' => $row['created_at'], 'read_at' => $row['read_at'], 'url' => $notice['url'], 'target' => null];
+                'created_at' => $row['created_at'], 'read_at' => $row['read_at'], 'url' => $notice['url'], 'target' => self::target($row)];
         }
         return [
         'id' => (int) $row['id'],
@@ -453,6 +457,13 @@ final class NotificationService
         }
         if ($type === 'team_chat_mentioned') {
             return self::teamTarget('team_chat_message', $row['chat_unit'] ?? null, $row['chat_message_id'] ?? null);
+        }
+        if ($type === 'workflow_alert') {
+            if (($row['workflow_kind'] ?? null) === 'guidance_call_slip_issued') {
+                $subjectId = filter_var($row['workflow_subject_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+                return $subjectId === false ? null : ['kind' => 'call_slip', 'id' => $subjectId];
+            }
+            return null;
         }
         $kind = match ($type) {
             'appointment_confirmed' => 'appointment',

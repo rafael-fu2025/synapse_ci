@@ -393,7 +393,8 @@ final class EncounterService
         ?string $dispositionNotes = null,
         ?string $followUpDate = null,
         ?array $pendingDraft = null,
-        ?int $recordedByUserId = null
+        ?int $recordedByUserId = null,
+        ?callable $withinTransaction = null
     ): array {
         if ($pendingDraft !== null) {
             $pendingDraft = self::normalizeDraft($pendingDraft);
@@ -462,6 +463,9 @@ final class EncounterService
                     fn () => $this->queueService->completeConsultation((int) $encounter['queue_entry_id'], 'clinic'),
                     $queueHints,
                 );
+            }
+            if ($withinTransaction !== null) {
+                $withinTransaction($encounter);
             }
             if (!$db->transStatus() || !$db->transCommit()) {
                 throw new \RuntimeException('Could not complete encounter.');

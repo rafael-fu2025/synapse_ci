@@ -4,6 +4,7 @@ $upcomingAppointmentsCount = max(0, (int) ($upcomingAppointmentsCount ?? count($
 $recentAnnouncements = is_array($recentAnnouncements ?? null) ? $recentAnnouncements : [];
 $activeMiAssignments = is_array($activeMiAssignments ?? null) ? $activeMiAssignments : [];
 $pendingEvaluations = is_array($pendingEvaluations ?? null) ? $pendingEvaluations : [];
+$activeReferrals = is_array($activeReferrals ?? null) ? $activeReferrals : [];
 $callSlipsList = is_array($callSlipsList ?? null) ? $callSlipsList : [];
 $pendingOnlySlips = array_values(array_filter(
     $callSlipsList,
@@ -123,6 +124,68 @@ $previewAnnouncements = array_slice($recentAnnouncements, 0, 3);
             </div>
           <?php endforeach; ?>
         </div>
+      </div>
+    </section>
+  <?php endif; ?>
+
+  <!-- Neutral Care Coordination Updates (Zero clinical details) -->
+  <?php if (!empty($activeReferrals)): ?>
+    <section class="pa-sheet mb-3" data-portal-referrals-card aria-label="Care coordination updates">
+      <div class="pd-section-head">
+        <div>
+          <h3 class="pd-section-title">Care Coordination Updates</h3>
+          <p class="pd-section-desc">Neutral status of referrals routed between campus offices. The receiving office will contact you via Call Slip or Appointment.</p>
+        </div>
+      </div>
+      <div class="pd-list">
+        <?php foreach ($activeReferrals as $ref): ?>
+          <?php
+          $refTarget = ($ref['target_module'] ?? 'guidance') === 'clinic' ? 'University Clinic' : 'Guidance & Counseling';
+          $refStatus = (string) ($ref['status'] ?? 'submitted');
+          $refStatusText = match ($refStatus) {
+              'submitted' => 'Submitted — awaiting office review',
+              'acknowledged' => 'Acknowledged — office preparing next step',
+              'under_review' => 'Under review by receiving office',
+              'converted_to_case' => 'Active follow-up — watch Call Slips or Appointments',
+              'declined' => 'Not scheduled — contact the office if you still need support',
+              'closed' => 'Closed',
+              default => ucwords(str_replace('_', ' ', $refStatus)),
+          };
+          $refTone = match ($refStatus) {
+              'converted_to_case' => 'is-confirmed',
+              'acknowledged', 'under_review' => 'is-queue',
+              'submitted' => 'is-requested',
+              default => 'is-inactive',
+          };
+          $refDate = !empty($ref['created_at']) ? date('M j, Y', strtotime((string) $ref['created_at'])) : '—';
+          ?>
+          <div class="pd-list-row">
+            <div class="pd-list-main">
+              <div class="pd-list-title">
+                <?= view('partials/unit_vector_icon', ['unit' => ($ref['target_module'] ?? 'guidance') === 'clinic' ? 'clinic' : 'guidance', 'class' => 'pa-unit-icon me-1']) ?>
+                <span>Referral to <?= esc($refTarget) ?></span>
+              </div>
+              <div class="pd-list-sub">
+                <span>Ref: <?= esc((string) ($ref['referral_code'] ?? '—')) ?></span>
+                <span aria-hidden="true">·</span>
+                <span><?= esc($refDate) ?></span>
+                <span aria-hidden="true">·</span>
+                <span class="pa-status <?= esc($refTone) ?>"><?= esc($refStatusText) ?></span>
+              </div>
+            </div>
+            <div class="pd-list-action d-flex flex-wrap gap-1">
+              <?php if (($ref['target_module'] ?? '') === 'guidance'): ?>
+                <a href="<?= esc(site_url('/portal/call-slips'), 'attr') ?>"
+                   class="btn btn-outline-primary btn-sm pa-btn pa-btn-sm"
+                   data-portal-pane-target="callslips">Call Slips</a>
+              <?php else: ?>
+                <a href="<?= esc(site_url('/portal/appointments'), 'attr') ?>"
+                   class="btn btn-outline-primary btn-sm pa-btn pa-btn-sm"
+                   data-portal-pane-target="appointments">Appointments</a>
+              <?php endif; ?>
+            </div>
+          </div>
+        <?php endforeach; ?>
       </div>
     </section>
   <?php endif; ?>

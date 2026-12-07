@@ -14,6 +14,7 @@ use App\Services\Access\InternRecordGuard;
 use App\Services\Audit\AuditService;
 use App\Services\Crypto\EncryptionService;
 use App\Services\CurrentTenant;
+use App\Services\WorkflowNotifications;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
 use DomainException;
@@ -313,7 +314,7 @@ class GuidanceSafetyService
         }
 
         // 5. Persist escalation inside transaction
-        return $this->transaction(function () use (
+        $record = $this->transaction(function () use (
             $tenantId,
             $safetyAssessmentId,
             $escalatedByUserId,
@@ -343,6 +344,17 @@ class GuidanceSafetyService
                 'recipient'            => $recipient,
             ]);
 
+            if (WorkflowNotifications::available($this->db)) {
+                WorkflowNotifications::record(
+                    $this->db,
+                    'guidance_safety_escalation',
+                    'guidance',
+                    $escalationId,
+                    'created',
+                    $escalatedByUserId
+                );
+            }
+
             $record = $this->safetyEscalationModel->scoped($tenantId)->find($escalationId);
             if ($record === null) {
                 throw new RuntimeException('Failed to retrieve newly inserted safety escalation.', 500);
@@ -350,6 +362,10 @@ class GuidanceSafetyService
 
             return $record;
         });
+
+        WorkflowNotifications::dispatchBestEffort(20, $this->db);
+
+        return $record;
     }
 
     /**

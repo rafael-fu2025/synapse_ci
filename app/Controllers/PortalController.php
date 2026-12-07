@@ -83,6 +83,7 @@ final class PortalController extends BaseController
         $filters['per_page'] = $appointmentPage['pagination']['per_page'];
 
         $pendingCallSlips = [];
+        $activeReferrals = [];
         $activeMiAssignments = [];
         $tenantId = (int) ($user['tenant_id'] ?? \App\Services\CurrentTenant::id());
         $db = \Config\Database::connect();
@@ -96,6 +97,25 @@ final class PortalController extends BaseController
                     ->orderBy('call_date', 'ASC')
                     ->orderBy('id', 'DESC')
                     ->limit(10)
+                    ->get()
+                    ->getResultArray();
+            }
+            if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'referrals')) {
+                // Neutral status fields only — strictly zero clinical reasons, notes, or cross-unit IDs.
+                $cutoff = gmdate('Y-m-d H:i:s', strtotime('-14 days'));
+                $activeReferrals = $db->table('referrals')
+                    ->select('id, referral_code, target_module, status, created_at, acknowledged_at, closed_at')
+                    ->where('tenant_id', $tenantId)
+                    ->where('patient_person_id', $personId)
+                    ->groupStart()
+                        ->whereNotIn('status', ['closed', 'declined'])
+                        ->orGroupStart()
+                            ->whereIn('status', ['closed', 'declined'])
+                            ->where('updated_at >=', $cutoff)
+                        ->groupEnd()
+                    ->groupEnd()
+                    ->orderBy('id', 'DESC')
+                    ->limit(5)
                     ->get()
                     ->getResultArray();
             }
@@ -178,6 +198,7 @@ final class PortalController extends BaseController
             'upcomingAppointmentsCount' => $upcomingAppointmentsCount,
             'activeTickets' => $activeTickets,
             'pendingCallSlips' => $pendingCallSlips,
+            'activeReferrals' => $activeReferrals,
             'activeMiAssignments' => $activeMiAssignments,
             'pinnedAdvisories' => $pinnedAdvisories,
             'recentAnnouncements' => $recentAnnouncements,

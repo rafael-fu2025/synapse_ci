@@ -58,7 +58,8 @@ final class WorkflowNotificationScanner
         $this->counts = ['scanned' => 0, 'recorded' => 0, 'failed' => 0];
         if (!$this->config->enabled) return $this->counts;
         if ($this->db->transDepth !== 0) throw new RuntimeException('Scanner requires its own transactions.');
-        foreach (['batchLimit', 'appointmentLeadHours', 'deviceOfflineMinutes', 'deviceFirstContactGraceMinutes', 'rtcReportMaxAgeMinutes'] as $key) {
+        foreach (['batchLimit', 'appointmentLeadHours', 'deviceOfflineMinutes', 'deviceFirstContactGraceMinutes', 'rtcReportMaxAgeMinutes',
+            'referralOverdueCrisisHours', 'referralOverdueUrgentHours', 'referralOverdueRoutineHours', 'safetyEscalationAckMinutes'] as $key) {
             if ($this->config->$key < 1) throw new InvalidArgumentException('Invalid workflow alert configuration.');
         }
         if ($this->config->batchLimit > 1000 || $this->config->nearExpiryDays < 0) {
@@ -76,9 +77,16 @@ final class WorkflowNotificationScanner
             'clinic_medicine_batches' => ['inventory_near_expiry', 'inventory_expired'],
             'bmg_devices' => ['bmg_device_offline', 'bmg_device_recovered', 'bmg_rtc_invalid', 'bmg_rtc_recovered'],
             'bmg_rotation_commands' => ['bmg_command_expired'],
+            'referrals' => ['referral_overdue'],
+            'guidance_intake_referrals' => ['guidance_intake_overdue'],
+            'guidance_safety_escalations' => ['guidance_safety_escalation_overdue'],
         ];
         foreach ($sources as $table => $kinds) {
             if (array_filter($kinds, fn ($kind) => $this->enabled($kind)) === []) continue;
+            if (in_array($table, ['referrals', 'guidance_intake_referrals', 'guidance_safety_escalations'], true)
+                && !\App\Services\Database\SchemaCapabilities::tableExists($this->db, $table)) {
+                continue;
+            }
             // Capture a ceiling so concurrent inserts cannot turn this invocation into an endless loop.
             $ceiling = (int) ($this->db->table($table)->selectMax('id')->where('tenant_id', $this->tenant)->get()->getRow('id') ?? 0);
             $cursor = 0;
@@ -132,6 +140,9 @@ final class WorkflowNotificationScanner
                         'clinic_medicine_batches' => $this->batch($row),
                         'bmg_devices' => $this->device($row),
                         'bmg_rotation_commands' => $this->command($row),
+                        'referrals' => $this->referral($row),
+                        'guidance_intake_referrals' => $this->intakeReferral($row),
+                        'guidance_safety_escalations' => $this->safetyEscalation($row),
                     };
                 }
             }
@@ -232,6 +243,62 @@ final class WorkflowNotificationScanner
         if ($row['status'] === 'pending' && $row['expires_at'] < $this->local->format('Y-m-d H:i:s')) {
             $this->emit('bmg_command_expired', 'facilities', (int) $row['id'], str_replace(' ', 'T', $row['expires_at']));
         }
+    }
+
+    private function referral(array $row): void
+    {
+        if (($row['status'] ?? '') !== 'submitted') return;
+        $target = (string) ($row['target_module'] ?? '');
+        if (!in_array($target, ['clinic', 'guidance'], true)) return;
+        if (!$this->patientExists((int) ($row['patient_person_id'] ?? 0))) return;
+        $createdAt = (string) ($row['created_at'] ?? '');
+        if ($createdAt === '') return;
+        $priority = (string) ($row['priority'] ?? 'routine');
+        $slaHours = $this->referralSlaHours($priority);
+        $cutoff = $this->appNow()->modify("-{$slaHours} hours")->format('Y-m-d H:i:s');
+        if ($createdAt <= $cutoff) {
+            $this->emit('referral_overdue', $target, (int) $row['id'], 'sla_' . $priority . '_' . substr($createdAt, 0, 10));
+        }
+    }
+
+    private function intakeReferral(array $row): void
+    {
+        if (($row['deleted_at'] ?? null) !== null || ($row['status'] ?? '') !== 'submitted') return;
+        if (!$this->patientExists((int) ($row['subject_person_id'] ?? 0))) return;
+        $submittedAt = (string) ($row['submitted_at'] ?? $row['created_at'] ?? '');
+        if ($submittedAt === '') return;
+        $priority = (string) ($row['priority_hint'] ?? 'routine');
+        $slaHours = $this->referralSlaHours($priority);
+        $cutoff = $this->appNow()->modify("-{$slaHours} hours")->format('Y-m-d H:i:s');
+        if ($submittedAt <= $cutoff) {
+            $this->emit('guidance_intake_overdue', 'guidance', (int) $row['id'], 'sla_' . $priority . '_' . substr($submittedAt, 0, 10));
+        }
+    }
+
+    private function safetyEscalation(array $row): void
+    {
+        if (($row['acknowledged_at'] ?? null) !== null) return;
+        $occurredAt = (string) ($row['occurred_at'] ?? '');
+        if ($occurredAt === '') return;
+        $cutoff = $this->appNow()->modify('-' . $this->config->safetyEscalationAckMinutes . ' minutes')->format('Y-m-d H:i:s');
+        if ($occurredAt <= $cutoff) {
+            $occurrence = 'unack_' . substr(str_replace([' ', ':'], ['T', '-'], $occurredAt), 0, 16);
+            $this->emit('guidance_safety_escalation_overdue', 'guidance', (int) $row['id'], $occurrence);
+        }
+    }
+
+    private function referralSlaHours(string $priority): int
+    {
+        return match ($priority) {
+            'crisis' => $this->config->referralOverdueCrisisHours,
+            'urgent' => $this->config->referralOverdueUrgentHours,
+            default => $this->config->referralOverdueRoutineHours,
+        };
+    }
+
+    private function appNow(): DateTimeImmutable
+    {
+        return $this->utc->setTimezone(new DateTimeZone(date_default_timezone_get() ?: 'UTC'));
     }
 
     private function sourceUtc(string $value): string

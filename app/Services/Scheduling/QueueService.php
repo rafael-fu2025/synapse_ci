@@ -7,6 +7,7 @@ namespace App\Services\Scheduling;
 use App\Models\AppointmentModel;
 use App\Models\QueueEntryModel;
 use App\Services\CurrentTenant;
+use App\Services\WorkflowNotifications;
 use CodeIgniter\Database\BaseConnection;
 
 final class QueueService
@@ -19,6 +20,7 @@ final class QueueService
     private ?\Closure $captureInvalidation = null;
     private ?PersonalQueueInvalidation $personalInvalidation = null;
     private ?QueueInvalidation $queueInvalidation = null;
+    private bool $workflowRecorded = false;
 
     public function __construct(
         ?QueueEntryModel $queueModel = null,
@@ -328,10 +330,27 @@ final class QueueService
         if ($recallWindowMinutes < 1 || $recallWindowMinutes > 1440) {
             throw new \InvalidArgumentException('Recall window must be between 1 and 1440 minutes.', 422);
         }
-        return $this->transition($queueEntryId, $unit, 'called', [
-            'status' => 'skipped',
-            'skip_until' => SchedulingClock::now()->modify("+{$recallWindowMinutes} minutes")->format('Y-m-d H:i:s'),
-        ]);
+        $skipUntil = SchedulingClock::now()->modify("+{$recallWindowMinutes} minutes")->format('Y-m-d H:i:s');
+        return $this->transaction(function () use ($queueEntryId, $unit, $skipUntil): array {
+            $entry = $this->lockEntry($queueEntryId, $unit);
+            $this->assertState($entry, 'called');
+            $updated = $this->updateLockedEntry($entry, [
+                'status' => 'skipped',
+                'skip_until' => $skipUntil,
+            ]);
+            if (WorkflowNotifications::available($this->db)) {
+                WorkflowNotifications::record(
+                    $this->db,
+                    'queue_ticket_skipped',
+                    (string) $updated['unit'],
+                    (int) $updated['id'],
+                    'skip_' . str_replace([' ', ':'], ['T', '-'], $skipUntil),
+                    null
+                );
+                $this->workflowRecorded = true;
+            }
+            return $updated;
+        });
     }
 
     /**
@@ -393,7 +412,18 @@ final class QueueService
                 throw new \RuntimeException('Checked-in appointment has no queue ticket. Review before marking no-show.', 409);
             }
             foreach ($entries as $entry) {
-                $this->updateLockedEntry($entry, ['status' => 'no_show']);
+                $updatedEntry = $this->updateLockedEntry($entry, ['status' => 'no_show']);
+                if (WorkflowNotifications::available($this->db)) {
+                    WorkflowNotifications::record(
+                        $this->db,
+                        'queue_ticket_no_show',
+                        (string) $updatedEntry['unit'],
+                        (int) $updatedEntry['id'],
+                        'no_show_' . (int) $updatedEntry['id'],
+                        isset($actor['id']) && (int) $actor['id'] > 0 ? (int) $actor['id'] : null
+                    );
+                    $this->workflowRecorded = true;
+                }
             }
             if (!$this->db->table('appointments')->where('id', $id)->where('tenant_id', CurrentTenant::id())
                 ->where('unit', $unit)->where('version', $version)->where('status', $appt['status'])
@@ -436,7 +466,19 @@ final class QueueService
             }
             $this->assertNoShowEntry($entry);
             $this->assertNoClinicalRecord($entry);
-            return $this->updateLockedEntry($entry, ['status' => 'no_show']);
+            $updated = $this->updateLockedEntry($entry, ['status' => 'no_show']);
+            if (WorkflowNotifications::available($this->db)) {
+                WorkflowNotifications::record(
+                    $this->db,
+                    'queue_ticket_no_show',
+                    (string) $updated['unit'],
+                    (int) $updated['id'],
+                    'no_show_' . (int) $updated['id'],
+                    isset($actor['id']) && (int) $actor['id'] > 0 ? (int) $actor['id'] : null
+                );
+                $this->workflowRecorded = true;
+            }
+            return $updated;
         });
     }
 
@@ -632,6 +674,7 @@ final class QueueService
         $this->invalidations = [];
         $ownsTransaction = $this->db->transDepth === 0;
         if ($ownsTransaction) {
+            $this->workflowRecorded = false;
             $this->db->resetTransStatus();
             if (!$this->db->query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED') || !$this->db->transBegin()) {
                 throw new \RuntimeException('Unable to begin queue transaction.');
@@ -647,6 +690,9 @@ final class QueueService
             }
         } catch (\Throwable $e) {
             $this->invalidations = [];
+            if ($ownsTransaction) {
+                $this->workflowRecorded = false;
+            }
             // Encounter completion owns its transaction; let that caller roll back all changes.
             if ($ownsTransaction) {
                 try {
@@ -661,6 +707,10 @@ final class QueueService
         $this->invalidations = [];
         if ($ownsTransaction) {
             $this->publishCommittedInvalidations($hints);
+            if ($this->workflowRecorded) {
+                $this->workflowRecorded = false;
+                WorkflowNotifications::dispatchBestEffort(20, $this->db);
+            }
         } elseif ($this->captureInvalidation !== null) {
             foreach ($hints as $hint) {
                 ($this->captureInvalidation)(...$hint);

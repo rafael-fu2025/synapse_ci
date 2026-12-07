@@ -129,7 +129,7 @@ $initialVitalsJson = (string) json_encode([
   </div>
 
   <?php if ($enc['status'] !== 'in_progress'): ?>
-    <?= view('clinic/encounters/_closed', compact('enc', 'vitals', 'treatment', 'dispensations', 'encounter', 'canAddendum'), ['saveData' => false]) ?>
+    <?= view('clinic/encounters/_closed', compact('enc', 'vitals', 'treatment', 'dispensations', 'encounter', 'canAddendum', 'linkedGuidanceReferral', 'canCreateReferral'), ['saveData' => false]) ?>
   <?php else: ?>
     <!-- 2. The 4-Step Consultation Stepper -->
     <div class="ce-card"

@@ -123,7 +123,20 @@
           }
           card.append(progress);
           if (ticket.status === 'waiting') card.append(node('p', 'portal-queue-note', 'Position includes people already called or being seen ahead of you. Wait estimates use recent consultations; urgent cases and staff availability may change the order and waiting time.'));
-          else if (ticket.status === 'skipped') card.append(node('p', 'portal-queue-note', 'Your ticket is on hold. Please speak to reception to rejoin the waiting line.'));
+          else if (ticket.status === 'skipped') {
+            let skipNote = 'Your ticket is on hold. Please speak to reception to rejoin the waiting line.';
+            if (typeof ticket.skip_until === 'string' && /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/.test(ticket.skip_until)) {
+              const parts = ticket.skip_until.slice(11, 16).split(':');
+              const hr = parseInt(parts[0], 10);
+              const mn = parts[1];
+              if (!Number.isNaN(hr) && mn) {
+                const suffix = hr >= 12 ? 'PM' : 'AM';
+                const hr12 = (hr % 12) || 12;
+                skipNote = `Your ticket is on hold until ${hr12}:${mn} ${suffix}. Please speak to reception before the recall window expires to rejoin the waiting line.`;
+              }
+            }
+            card.append(node('p', 'portal-queue-note', skipNote));
+          }
           fragment.append(card);
         }
         if (!payload.tickets.length) {

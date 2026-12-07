@@ -11,6 +11,18 @@
   <a href="<?= esc(site_url('/guidance/students/' . (int) $case['person_id'] . '/cumulative')) ?>" class="btn btn-outline-secondary btn-sm">
     <i class="bi bi-person-lines-fill" aria-hidden="true"></i> Cumulative Record
   </a>
+  <?php if (($case['status'] ?? '') !== 'closed'): ?>
+    <?php if (($referralActor['role'] ?? '') === 'superadmin' || in_array('guidance.call_slips.issue', $referralActor['permissions'] ?? [], true)): ?>
+      <a href="<?= esc(site_url('/guidance/call-slips?' . http_build_query(['person_id' => (int) $case['person_id']]))) ?>" class="btn btn-primary btn-sm">
+        <i class="bi bi-ticket-perforated" aria-hidden="true"></i> Issue Call Slip
+      </a>
+    <?php endif; ?>
+    <?php if (($referralActor['role'] ?? '') === 'superadmin' || in_array('guidance.schedule.manage', $referralActor['permissions'] ?? [], true)): ?>
+      <a href="<?= esc(site_url('/guidance/appointments?' . http_build_query(['person_id' => (int) $case['person_id']]))) ?>" class="btn btn-outline-primary btn-sm">
+        <i class="bi bi-calendar-plus" aria-hidden="true"></i> Schedule Appointment
+      </a>
+    <?php endif; ?>
+  <?php endif; ?>
   <?php if (!empty($referralActor['role']) && (in_array($referralActor['role'], ['counsellor', 'guidance_supervisor', 'guidance_admin', 'superadmin'], true) || in_array('guidance.evaluations.view_aggregates', $referralActor['permissions'] ?? [], true))): ?>
     <button type="button" class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#issueEvalTokenModal">
       <i class="bi bi-ticket-perforated" aria-hidden="true"></i> Issue Service Evaluation

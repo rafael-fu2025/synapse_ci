@@ -12,6 +12,7 @@ use App\Models\UserModel;
 use App\Services\Audit\AuditService;
 use App\Services\CurrentTenant;
 use App\Services\Email\TransactionalEmailService;
+use App\Services\WorkflowNotifications;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
 use DomainException;
@@ -203,43 +204,79 @@ final class GuidanceCallSlipService
 
         $formInstanceId = isset($formInstance['id']) ? (int) $formInstance['id'] : null;
 
-        // 9. Insert call slip record
-        $insertData = [
-            'tenant_id' => $tid,
-            'episode_id' => $episodeId,
-            'person_id' => $personId,
-            'issuing_counselor_user_id' => $counselorUserId,
-            'call_slip_number' => $callSlipNumber,
-            'call_date' => $callDate,
-            'call_time' => $callTime,
-            'purpose' => $purpose,
-            'purpose_other' => $purposeOther,
-            'attendance_status' => 'pending',
-            'parent_guardian_delivery' => $parentDelivery,
-            'delivery_notes' => $deliveryNotes,
-            'form_instance_id' => $formInstanceId,
-        ];
-
-        $callSlipId = (int) $this->callSlipModel->insert($insertData);
-        if ($callSlipId <= 0) {
-            throw new DomainException('Failed to persist guidance call slip record.', 500);
+        // 9. Insert call slip record + audit + in-app workflow notification atomically
+        $ownsTransaction = $this->db->transDepth === 0;
+        if ($ownsTransaction) {
+            $this->db->resetTransStatus();
+            if (!$this->db->transBegin()) {
+                throw new RuntimeException('Unable to start call slip transaction.', 503);
+            }
         }
-
-        // 10. Audit event
-        $this->audit(
-            'guidance.call_slip.issued',
-            'guidance_call_slips',
-            $callSlipId,
-            $authority,
-            [
-                'call_slip_number' => $callSlipNumber,
+        $workflowRecorded = false;
+        try {
+            $insertData = [
+                'tenant_id' => $tid,
+                'episode_id' => $episodeId,
                 'person_id' => $personId,
                 'issuing_counselor_user_id' => $counselorUserId,
+                'call_slip_number' => $callSlipNumber,
+                'call_date' => $callDate,
+                'call_time' => $callTime,
+                'purpose' => $purpose,
+                'purpose_other' => $purposeOther,
                 'attendance_status' => 'pending',
-            ]
-        );
+                'parent_guardian_delivery' => $parentDelivery,
+                'delivery_notes' => $deliveryNotes,
+                'form_instance_id' => $formInstanceId,
+            ];
 
-        // 11. Post-commit async transactional email (neutral link-back notice only, zero purpose/counseling context)
+            $callSlipId = (int) $this->callSlipModel->insert($insertData);
+            if ($callSlipId <= 0) {
+                throw new DomainException('Failed to persist guidance call slip record.', 500);
+            }
+
+            // 10. Audit event
+            $this->audit(
+                'guidance.call_slip.issued',
+                'guidance_call_slips',
+                $callSlipId,
+                $authority,
+                [
+                    'call_slip_number' => $callSlipNumber,
+                    'person_id' => $personId,
+                    'issuing_counselor_user_id' => $counselorUserId,
+                    'attendance_status' => 'pending',
+                ]
+            );
+
+            // 10b. In-app bell notification via WorkflowNotifications outbox (neutral copy only)
+            if (WorkflowNotifications::available($this->db)) {
+                WorkflowNotifications::record(
+                    $this->db,
+                    'guidance_call_slip_issued',
+                    'guidance',
+                    $callSlipId,
+                    'issued',
+                    $counselorUserId
+                );
+                $workflowRecorded = true;
+            }
+
+            if ($ownsTransaction && (!$this->db->transStatus() || !$this->db->transCommit())) {
+                throw new RuntimeException('Unable to commit call slip transaction.', 503);
+            }
+        } catch (Throwable $e) {
+            if ($ownsTransaction) {
+                try {
+                    $this->db->transRollback();
+                } finally {
+                    $this->db->resetTransStatus();
+                }
+            }
+            throw $e;
+        }
+
+        // 11. Post-commit async transactional email & immediate in-app bell delivery (neutral link-back notice only)
         if ($this->db->transDepth === 0) {
             TransactionalEmailService::enqueue(
                 db: $this->db,
@@ -253,6 +290,9 @@ final class GuidanceCallSlipService
                     'reference_code' => $callSlipNumber,
                 ]
             );
+            if ($workflowRecorded) {
+                WorkflowNotifications::dispatchBestEffort(20, $this->db);
+            }
         }
 
         return $this->getCallSlip($callSlipId, $tid, $authority);

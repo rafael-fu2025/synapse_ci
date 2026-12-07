@@ -9,6 +9,8 @@ export interface QueueTicket {
   position: number | null;
   people_ahead: number | null;
   estimated_wait_minutes: number | null;
+  /** Manila wall-clock recall deadline when status === 'skipped'. */
+  skip_until?: string | null;
 }
 
 export interface QueueSnapshot {

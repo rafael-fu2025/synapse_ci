@@ -878,7 +878,7 @@ final class GuidanceIntakeController extends BaseController
 
             return [
                 $fallback,
-                'Crisis safety escalation logged and routed.',
+                'Crisis safety escalation logged and internal Guidance supervisors notified. Confirm any required external/offline SOP contact directly.',
                 $intakeReferralId > 0 ? $this->intakeRefresh($intakeReferralId) : null,
             ];
         }, $fallback, 'guidance.safety.triage');

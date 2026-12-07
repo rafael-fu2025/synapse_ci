@@ -8,6 +8,7 @@ export type RootStackParamList = {
   AnnouncementDetail: { id: number };
   Surveys: undefined;
   SurveyForm: { id: number };
+  CallSlips: { highlightId?: number } | undefined;
   Notifications: undefined;
   AccountSettings: NavigatorScreenParams<AccountStackParamList> | undefined;
 };

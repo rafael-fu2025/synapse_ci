@@ -6,6 +6,7 @@ export type NotificationTarget =
   | { kind: 'appointment'; id: number }
   | { kind: 'announcement'; id: number }
   | { kind: 'survey'; id: number }
+  | { kind: 'call_slip'; id: number }
   | { kind: 'team_task'; unit: TeamUnit; id: number }
   | { kind: 'team_event'; unit: TeamUnit; id: number }
   | { kind: 'team_chat_message'; unit: TeamUnit; id: number };

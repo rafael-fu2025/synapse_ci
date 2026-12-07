@@ -13,6 +13,7 @@ import {
   ListChecks,
   Megaphone,
   Stethoscope,
+  Ticket,
 } from 'lucide-react-native';
 import { useQuery } from '@tanstack/react-query';
 import { Screen } from '../../../components/Screen';
@@ -31,6 +32,7 @@ import { useAppointments } from '../../appointments/hooks';
 import { useNotificationInbox } from '../../notifications/hooks';
 import { useAnnouncements } from '../../announcements/hooks';
 import { useSurveys } from '../../surveys/hooks';
+import { useGuidanceDashboard } from '../../guidance/hooks';
 import { useQueueSnapshot } from '../../queue/hooks';
 import { QueueTicketCard, QueueTicketPlaceholder } from '../../queue/components/QueueTicketCard';
 import { statusPresentation, unitLabel, UNIT_PRESENTATION } from '../../appointments/status';
@@ -75,6 +77,10 @@ export function DashboardScreen() {
   const queueQuery = useQueueSnapshot();
   const announcementsQuery = useAnnouncements({ unit: 'all', status: 'all', page: 1 });
   const surveysQuery = useSurveys({ status: 'available' });
+  const isStudent = user?.role === 'student';
+  const guidanceQuery = useGuidanceDashboard(isStudent);
+  const pendingCallSlips = (guidanceQuery.data?.data?.call_slips ?? []).filter(slip => slip.attendance_status === 'pending');
+  const activeReferrals = (guidanceQuery.data?.data?.referrals ?? []).filter(ref => !['closed', 'declined'].includes(ref.status));
 
   const appointmentState = loadingState(appointmentsQuery);
   const queueState = loadingState(queueQuery);
@@ -214,7 +220,43 @@ export function DashboardScreen() {
           label="Surveys"
           onPress={() => navigation.navigate('Surveys')}
         />
+        {isStudent ? (
+          <QuickLink
+            icon={<Ticket size={19} color={theme.brandIcon} />}
+            label={pendingCallSlips.length > 0 ? `Call Slips (${pendingCallSlips.length})` : 'Call Slips'}
+            onPress={() => navigation.navigate('CallSlips')}
+          />
+        ) : null}
       </View>
+
+      {isStudent && (pendingCallSlips.length > 0 || activeReferrals.length > 0) ? (
+        <Pressable
+          onPress={() => navigation.navigate('CallSlips', pendingCallSlips[0] ? { highlightId: pendingCallSlips[0].id } : undefined)}
+          accessibilityRole="button"
+          style={({ pressed }) => [styles.newsCard, pressed && styles.pressed]}>
+          <View style={styles.newsIcon}>
+            <Ticket size={21} color={theme.brandIcon} />
+          </View>
+          <View style={styles.newsCopy}>
+            <StatusPill tone={pendingCallSlips.length > 0 ? 'warning' : 'info'}>
+              {pendingCallSlips.length > 0
+                ? `${pendingCallSlips.length} Call Slip${pendingCallSlips.length === 1 ? '' : 's'} awaiting reply`
+                : 'Care coordination active'}
+            </StatusPill>
+            <Text style={styles.newsTitle} numberOfLines={2}>
+              {pendingCallSlips.length > 0
+                ? `Guidance Call Slip ${pendingCallSlips[0].call_slip_number}`
+                : 'Referral routed to Guidance & Counseling'}
+            </Text>
+            <Text style={styles.newsBody} numberOfLines={2}>
+              {pendingCallSlips.length > 0
+                ? 'Tap to view schedule details and acknowledge receipt right in the app.'
+                : 'The receiving office will contact you via Call Slip or Appointment.'}
+            </Text>
+            <Text style={styles.newsAction}>Open Call Slips</Text>
+          </View>
+        </Pressable>
+      ) : null}
 
       <SectionHeading
         title="Latest updates"

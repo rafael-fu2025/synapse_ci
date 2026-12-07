@@ -6,6 +6,7 @@ $statusTones = [
     'acknowledged' => 'acknowledged',
     'under_review' => 'review',
     'converted_to_case' => 'linked',
+    'declined' => 'declined',
     'closed' => 'closed',
 ];
 ?>
@@ -117,6 +118,8 @@ $folderCountsAttr = isset($counts) && is_array($counts)
               <?php endif; ?>
               <?php if (!$receiving): ?>
                 <span class="rw-muted-state">Receiving team manages this handoff</span>
+              <?php elseif ($ref['status'] === 'declined'): ?>
+                <span class="rw-muted-state">Declined</span>
               <?php elseif ($ref['status'] === 'closed' && !$linked): ?>
                 <span class="rw-muted-state">Closed</span>
               <?php elseif ($ref['status'] === 'converted_to_case' && !$linked): ?>

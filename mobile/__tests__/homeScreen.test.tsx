@@ -30,6 +30,7 @@ jest.mock('../src/features/announcements/hooks', () => ({ useAnnouncements: jest
 jest.mock('../src/features/notifications/hooks', () => ({ useNotificationInbox: jest.fn() }));
 jest.mock('../src/features/queue/hooks', () => ({ useQueueSnapshot: jest.fn() }));
 jest.mock('../src/features/surveys/hooks', () => ({ useSurveys: jest.fn() }));
+jest.mock('../src/features/guidance/hooks', () => ({ useGuidanceDashboard: () => ({ data: undefined }) }));
 jest.mock('../src/features/profile/useProfilePhoto', () => ({ useProfilePhoto: jest.fn() }));
 jest.mock('../src/lib/useFocusPoll', () => ({ useFocusPoll: () => false }));
 jest.mock('../src/store/auth', () => ({
@@ -54,7 +55,7 @@ jest.mock('react-native-svg', () => {
 jest.mock('lucide-react-native', () => ({
   Bell: () => null, Building2: () => null, Calendar: () => null, CalendarPlus: () => null,
   ChevronRight: () => null, ClipboardList: () => null, Clock3: () => null,
-  ListChecks: () => null, Megaphone: () => null, Stethoscope: () => null,
+  ListChecks: () => null, Megaphone: () => null, Stethoscope: () => null, Ticket: () => null,
 }));
 
 const mockNavigate = jest.fn();
