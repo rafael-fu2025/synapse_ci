@@ -282,6 +282,13 @@ final class ClinicGuidanceJourneyDbTest extends FreshDatabaseTestCase
 
     public function testQueueSkipAndNoShowEmitStudentNotifications(): void
     {
+        // Isolate from any waiting tickets left by earlier suites sharing a disposable schema.
+        $this->db->table('queue_entries')
+            ->where('tenant_id', 1)
+            ->where('unit', 'clinic')
+            ->where('status', 'waiting')
+            ->update(['status' => 'done']);
+
         $queueSvc = new QueueService(db: $this->db);
         $ticket = $queueSvc->enqueueWalkIn('clinic', (int) $this->studentUser['person_id'], 'routine');
         $called = $queueSvc->callNext('clinic', (int) $this->clinicStaff['id']);

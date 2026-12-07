@@ -207,8 +207,33 @@ final class ReferralService
         }
         $description = trim($description);
         return $this->transaction(function (array &$notifications) use ($actor, $issuer, $source, $target, $patient, $encounter, $reason, $description, $priority, $key): array {
-            return $this->insertReferralInActiveTransaction(
-                $actor,
+            // The mutex may have waited while the issuer's role or grants changed.
+            $fresh = $this->actor($issuer, $actor, 'referrals.create', $source);
+            if ($encounter !== null) {
+                $this->authorize($fresh, 'clinic.encounters.read', 'clinic');
+            }
+            $payload = [
+                'patient_person_id' => $patient, 'source_module' => $source, 'target_module' => $target,
+                'source_encounter_id' => $encounter, 'reason_code' => $reason,
+                'reason_description' => $description, 'priority' => $priority,
+            ];
+            if ($key !== null) {
+                $db = $this->db;
+                $table = $db->protectIdentifiers($db->prefixTable('referrals'));
+                $existing = $db->query("SELECT * FROM {$table} WHERE tenant_id = ? AND issuer_user_id = ? AND request_key = ? FOR UPDATE",
+                    [CurrentTenant::id(), $issuer, $key])->getRowArray();
+                if ($existing !== null) {
+                    foreach ($payload as $field => $value) {
+                        if (($value === null && $existing[$field] !== null)
+                            || ($value !== null && (string) $value !== (string) $existing[$field])) {
+                            throw new RuntimeException('Request key already used for a different referral.', 409);
+                        }
+                    }
+                    return $this->visibleReferral($existing, $fresh);
+                }
+            }
+            return $this->persistReferralInActiveTransaction(
+                $fresh,
                 $issuer,
                 $source,
                 $target,
@@ -274,44 +299,9 @@ final class ReferralService
             throw new RuntimeException('Invalid referral reason or priority.', 422);
         }
 
+        $description = trim($description);
         $this->referralModel->lockTenant();
 
-        return $this->insertReferralInActiveTransaction(
-            $actor,
-            $issuer,
-            $source,
-            $target,
-            $patient,
-            $encounter,
-            $reason,
-            trim($description),
-            $priority,
-            $key,
-            $notifications,
-            $pendingEmails
-        );
-    }
-
-    /**
-     * @param array<int, list<int>> $notifications
-     * @param list<array{tenant_id: int, referral_id: int, target_module: string, referral_code: string}> $pendingEmails
-     * @return array<string, mixed>
-     */
-    private function insertReferralInActiveTransaction(
-        array $actor,
-        int $issuer,
-        string $source,
-        string $target,
-        int $patient,
-        ?int $encounter,
-        string $reason,
-        string $description,
-        string $priority,
-        ?string $key,
-        array &$notifications,
-        array &$pendingEmails
-    ): array {
-        // The mutex may have waited while the issuer's role or grants changed.
         $fresh = $this->actor($issuer, $actor, 'referrals.create', $source);
         if ($encounter !== null) {
             $this->authorize($fresh, 'clinic.encounters.read', 'clinic');
@@ -336,6 +326,43 @@ final class ReferralService
                 return $this->visibleReferral($existing, $fresh);
             }
         }
+
+        return $this->persistReferralInActiveTransaction(
+            $fresh,
+            $issuer,
+            $source,
+            $target,
+            $patient,
+            $encounter,
+            $reason,
+            $description,
+            $priority,
+            $key,
+            $notifications,
+            $pendingEmails
+        );
+    }
+
+    /**
+     * @param array<string, mixed> $fresh
+     * @param array<int, list<int>> $notifications
+     * @param list<array{tenant_id: int, referral_id: int, target_module: string, referral_code: string}> $pendingEmails
+     * @return array<string, mixed>
+     */
+    private function persistReferralInActiveTransaction(
+        array $fresh,
+        int $issuer,
+        string $source,
+        string $target,
+        int $patient,
+        ?int $encounter,
+        string $reason,
+        string $description,
+        string $priority,
+        ?string $key,
+        array &$notifications,
+        array &$pendingEmails
+    ): array {
         $this->patient($patient);
         if ($encounter !== null && $this->db->table('clinic_encounters')
             ->where('id', $encounter)->where('tenant_id', CurrentTenant::id())
