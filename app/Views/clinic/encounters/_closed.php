@@ -44,14 +44,28 @@ $statusDotClass = match ($statusRaw) {
   <div class="ce-locked-banner" role="status">
     <div class="ce-locked-banner-text">
       <i class="bi bi-lock-fill" aria-hidden="true"></i>
-      <span>This encounter is closed and read-only. Use Addenda / Lab Follow-up below for delayed updates.</span>
+      <?php if ($statusRaw === 'cancelled'): ?>
+        <span>This encounter was cancelled and is read-only.</span>
+      <?php else: ?>
+        <span>This encounter is closed and read-only. Use Addenda / Lab Follow-up below for delayed updates.</span>
+      <?php endif; ?>
     </div>
-    <a href="<?= site_url('/clinic/encounters/' . (int) $enc['id'] . '/certificate') ?>"
-       class="btn btn-outline-secondary btn-sm clinic-cert-btn text-nowrap"
-       target="_blank"
-       rel="noopener">
-      <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> Print Medical Certificate PDF
-    </a>
+    <?php if (in_array($statusRaw, ['completed', 'referred'], true)): ?>
+      <div class="d-flex flex-wrap gap-2">
+        <a href="<?= site_url('/clinic/encounters/' . (int) $enc['id'] . '/certificate') ?>"
+           class="btn btn-outline-secondary btn-sm clinic-cert-btn text-nowrap"
+           target="_blank"
+           rel="noopener">
+          <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> Print Medical Certificate PDF
+        </a>
+        <a href="<?= site_url('/clinic/encounters/' . (int) $enc['id'] . '/certificate?format=print') ?>"
+           class="btn btn-outline-secondary btn-sm text-nowrap"
+           target="_blank"
+           rel="noopener">
+          <i class="bi bi-printer" aria-hidden="true"></i> Print Slip
+        </a>
+      </div>
+    <?php endif; ?>
   </div>
 
   <?php if (($enc['disposition'] ?? '') === 'referred_to_guidance' && empty($linkedGuidanceReferral) && !empty($canCreateReferral)): ?>
@@ -297,7 +311,7 @@ $statusDotClass = match ($statusRaw) {
       </div>
     </div>
 
-    <?php if (!empty($canAddendum)): ?>
+    <?php if (!empty($canAddendum) && $statusRaw !== 'cancelled'): ?>
       <div class="col-lg-6">
         <div class="ce-card h-100" x-data="{ kind: 'lab_followup' }">
           <div class="ce-card-header">

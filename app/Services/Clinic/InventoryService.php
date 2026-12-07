@@ -7,6 +7,7 @@ namespace App\Services\Clinic;
 use App\Libraries\LikePattern;
 use App\Libraries\TablePage;
 use App\Services\CurrentTenant;
+use App\Services\Scheduling\SchedulingClock;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
 use InvalidArgumentException;
@@ -158,11 +159,21 @@ final class InventoryService
         return $rows;
     }
 
+    private function today(): string
+    {
+        return SchedulingClock::today();
+    }
+
+    private function nearExpiryLimit(): string
+    {
+        return SchedulingClock::now()->modify('+90 days')->format('Y-m-d');
+    }
+
     /** Scalar count of medicines matching the `low_stock` catalog filter, in one SQL aggregate. */
     public function countLowStock(): int
     {
         $tenant = CurrentTenant::id();
-        $today = $this->db->escape(date('Y-m-d'));
+        $today = $this->db->escape($this->today());
         $usable = "status='active' AND expiration_date >= {$today}";
         $batches = "SELECT tenant_id, medicine_id, SUM(CASE WHEN {$usable} THEN remaining_quantity ELSE 0 END) AS usable_stock
             FROM " . $this->t('clinic_medicine_batches') . ' WHERE tenant_id=? GROUP BY tenant_id, medicine_id';
@@ -181,8 +192,8 @@ final class InventoryService
     {
         $tenant = CurrentTenant::id();
         $total = $this->db->table('clinic_medicines')->where('tenant_id', $tenant)->countAllResults();
-        $today = $this->db->escape(date('Y-m-d'));
-        $near = $this->db->escape(date('Y-m-d', strtotime('+90 days')));
+        $today = $this->db->escape($this->today());
+        $near = $this->db->escape($this->nearExpiryLimit());
         $usable = "status='active' AND expiration_date >= {$today}";
         $batches = "SELECT tenant_id, medicine_id, SUM(remaining_quantity) AS physical_stock,
             SUM(CASE WHEN {$usable} THEN remaining_quantity ELSE 0 END) AS usable_stock,
@@ -650,7 +661,7 @@ final class InventoryService
         ];
         return $this->operate('receipt', $medicineId, null, $payload, $actorId, $key, false, function ($medicine, $op) use ($payload) {
             $this->active($medicine);
-            if ($payload['expiration_date'] < date('Y-m-d')) {
+            if ($payload['expiration_date'] < $this->today()) {
                 throw new InvalidArgumentException('Cannot receive an expired lot.', 422);
             }
             $batch = $this->db->table('clinic_medicine_batches')->where('tenant_id', CurrentTenant::id())->where('medicine_id', $medicine['id'])->where('batch_number', $payload['batch_number'])->get()->getRowArray();
@@ -684,9 +695,19 @@ final class InventoryService
             if (!$patient) {
                 throw new RuntimeException('Encounter patient unavailable.', 409);
             }
-            $batches = $this->db->table('clinic_medicine_batches')->where('tenant_id', CurrentTenant::id())->where('medicine_id', $medicine['id'])->where('status', 'active')->where('expiration_date >=', date('Y-m-d'))->where('remaining_quantity >', 0)->orderBy('expiration_date')->orderBy('id')->get()->getResultArray();
-            if (array_sum(array_column($batches, 'remaining_quantity')) < $payload['quantity']) {
-                throw new RuntimeException('Insufficient usable stock.', 409);
+            $batches = $this->db->table('clinic_medicine_batches')->where('tenant_id', CurrentTenant::id())->where('medicine_id', $medicine['id'])->where('status', 'active')->where('expiration_date >=', $this->today())->where('remaining_quantity >', 0)->orderBy('expiration_date')->orderBy('id')->get()->getResultArray();
+            $usableTotal = (int) array_sum(array_column($batches, 'remaining_quantity'));
+            if ($usableTotal < $payload['quantity']) {
+                $totals = $this->stockTotals((int) $medicine['id'])[(int) $medicine['id']] ?? [];
+                $expired = (int) ($totals['expired_stock'] ?? 0);
+                $quarantined = (int) ($totals['quarantined_stock'] ?? 0);
+                $unit = (string) ($medicine['unit_of_measure'] ?? 'unit');
+                $detail = " {$usableTotal} {$unit} usable ({$payload['quantity']} requested";
+                if ($expired > 0 || $quarantined > 0) {
+                    $detail .= "; {$expired} expired, {$quarantined} quarantined";
+                }
+                $detail .= ').';
+                throw new RuntimeException('Insufficient usable stock.' . $detail, 409);
             }
             $left = $payload['quantity'];
             foreach ($batches as $batch) {
@@ -737,7 +758,7 @@ final class InventoryService
             if ($batch['status'] === $payload['status']) {
                 throw new RuntimeException('Batch already has requested status.', 409);
             }
-            if ($payload['status'] === 'active' && $batch['expiration_date'] < date('Y-m-d')) {
+            if ($payload['status'] === 'active' && $batch['expiration_date'] < $this->today()) {
                 throw new RuntimeException('Expired batches cannot be released.', 409);
             }
             $this->affected($this->db->table('clinic_medicine_batches')->where('tenant_id', CurrentTenant::id())->where('id', $batch['id'])->update(['status'=>$payload['status'], 'updated_at'=>date('Y-m-d H:i:s')]));
@@ -769,7 +790,7 @@ final class InventoryService
                 $delta = 0;
                 if ($payload['mode'] === 'restore_unissued') {
                     $batch = $this->batch((int) $movement['batch_id']);
-                    if ($batch['status'] !== 'active' || $batch['expiration_date'] < date('Y-m-d')) {
+                    if ($batch['status'] !== 'active' || $batch['expiration_date'] < $this->today()) {
                         throw new RuntimeException('Unissued stock can only be restored to active, unexpired batches.', 409);
                     }
                     $delta = -(int) $movement['delta'];
@@ -899,8 +920,8 @@ final class InventoryService
     /** One grouped batch query for a tenant's entire catalog, or one medicine's details. */
     private function stockTotals(?int $medicineId = null): array
     {
-        $today = $this->db->escape(date('Y-m-d'));
-        $near = $this->db->escape(date('Y-m-d', strtotime('+90 days')));
+        $today = $this->db->escape($this->today());
+        $near = $this->db->escape($this->nearExpiryLimit());
         $usable = "status='active' AND expiration_date >= {$today}";
         $builder = $this->db->table('clinic_medicine_batches')
             ->select("medicine_id, SUM(remaining_quantity) AS total_stock,
@@ -1099,7 +1120,7 @@ final class InventoryService
         }
         $batchNumber = $this->text($data['initial_batch_number'] ?? null, 'initial_batch_number', 50);
         $expirationDate = $this->date($data['initial_expiration_date'] ?? null);
-        if ($expirationDate < date('Y-m-d')) {
+        if ($expirationDate < $this->today()) {
             throw new InvalidArgumentException('Cannot receive an expired lot.', 422);
         }
         return [

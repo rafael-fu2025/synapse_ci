@@ -96,6 +96,7 @@ jobs:
           tests/unit/InternRecordGuardTest.php
           tests/unit/BackgroundJobQueueTest.php
           tests/unit/IsolationDiagnosisEncryptionTest.php
+          tests/unit/ClinicWorkstationUxFixesTest.php
           tests/database/HybridOperationalAggregateReaderMariaDbTest.php
           tests/unit/MobileRealtimeGrantTest.php
           tests/unit/CarouselServiceTest.php

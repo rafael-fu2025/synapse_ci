@@ -488,14 +488,117 @@ final class EncounterService
     ];
 
     /** Missing fields are preserved; explicit empty values clear optional fields. */
-    public function saveDraft(int $encounterId, array $draft, int $recordedByUserId): void
+    public function saveDraft(int $encounterId, array $draft, int $recordedByUserId, bool $requestReview = false): void
     {
         $draft = self::normalizeDraft($draft);
         self::assertDraftRecorder($draft, $recordedByUserId);
-        $this->transaction(function () use ($encounterId, $draft, $recordedByUserId): void {
-            $this->lockOpenEncounter($encounterId);
-            $this->persistDraft($encounterId, $draft, $recordedByUserId);
+        $reviewRecorded = false;
+        $this->transaction(function () use ($encounterId, $draft, $recordedByUserId, $requestReview, &$reviewRecorded): void {
+            $encounter = $this->lockOpenEncounter($encounterId);
+            if ($draft !== []) {
+                $this->persistDraft($encounterId, $draft, $recordedByUserId);
+            }
+            if ($requestReview) {
+                $now = gmdate('Y-m-d H:i:s');
+                $hasReviewCols = \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'review_requested_at', 'clinic_encounters')
+                    && \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'review_requested_by_user_id', 'clinic_encounters');
+                if ($hasReviewCols) {
+                    if (!$this->encounterModel->scoped()->update($encounterId, [
+                        'review_requested_at'         => $now,
+                        'review_requested_by_user_id' => $recordedByUserId > 0 ? $recordedByUserId : null,
+                    ])) {
+                        throw new \RuntimeException('Could not flag encounter for attending review.');
+                    }
+                }
+                if (\App\Services\WorkflowNotifications::available($this->db)) {
+                    $occurrence = 'review_' . gmdate('YmdHis');
+                    if (!empty($encounter['review_requested_at'])) {
+                        $occurrence = 'review_' . preg_replace('/[^0-9]/', '', (string) $encounter['review_requested_at']);
+                    }
+                    \App\Services\WorkflowNotifications::record(
+                        $this->db,
+                        'clinic_encounter_review_requested',
+                        'clinic',
+                        $encounterId,
+                        $occurrence,
+                        $recordedByUserId > 0 ? $recordedByUserId : null
+                    );
+                    $reviewRecorded = true;
+                }
+            }
         });
+        if ($requestReview) {
+            \App\Services\DashboardCache::forgetClinic();
+            if ($reviewRecorded) {
+                \App\Services\WorkflowNotifications::dispatchBestEffort(20, $this->db);
+            }
+        }
+    }
+
+    /**
+     * Cancel an open encounter (wrong patient selected, walk-out before examination, etc.).
+     * Blocks cancellation if any un-reversed medicine dispensations exist on the encounter.
+     *
+     * @return array<string, mixed>
+     */
+    public function cancelEncounter(int $encounterId, string $reason, int $actorUserId): array
+    {
+        if ($actorUserId < 1) {
+            throw new \InvalidArgumentException('An authenticated clinician is required to cancel an encounter.', 422);
+        }
+        $cleanReason = trim($reason);
+        if ($cleanReason === '' || mb_strlen($cleanReason) > 1000) {
+            throw new \InvalidArgumentException('Cancellation reason must be between 1 and 1000 characters.', 422);
+        }
+
+        $this->transaction(function () use ($encounterId, $cleanReason, $actorUserId): void {
+            $encounter = $this->lockOpenEncounter($encounterId);
+            $tenant = CurrentTenant::id();
+
+            // Block cancellation while any un-reversed medicine dispensations exist on this encounter.
+            if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'clinic_dispensations')) {
+                $dispBuilder = $this->db->table('clinic_dispensations d')
+                    ->where('d.tenant_id', $tenant)
+                    ->where('d.encounter_id', $encounterId);
+                if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'inventory_operations')
+                    && \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'operation_id', 'clinic_dispensations')) {
+                    $dispBuilder
+                        ->join('inventory_operations rev', 'rev.reversal_of = d.operation_id AND rev.tenant_id = d.tenant_id', 'left')
+                        ->where('rev.id', null);
+                }
+                if ($dispBuilder->countAllResults() > 0) {
+                    throw new \RuntimeException(
+                        'Cannot cancel an encounter with active medicine dispensations. Reverse all dispensations first or seal the encounter.',
+                        409
+                    );
+                }
+            }
+
+            $existingNotes = trim((string) ($encounter['disposition_notes'] ?? ''));
+            $cancelLine = 'Cancelled: ' . $cleanReason;
+            $combinedNotes = $existingNotes !== '' ? $existingNotes . "\n" . $cancelLine : $cancelLine;
+            if (mb_strlen($combinedNotes) > self::TEXT_LIMITS['disposition_notes']) {
+                $combinedNotes = mb_substr($combinedNotes, 0, self::TEXT_LIMITS['disposition_notes']);
+            }
+
+            $update = [
+                'status'            => 'cancelled',
+                'disposition_notes' => $combinedNotes,
+                'completed_at'      => gmdate('Y-m-d H:i:s'),
+                'attending_user_id' => $actorUserId,
+            ];
+            if (!$this->encounterModel->scoped()->update($encounterId, $update)) {
+                throw new \RuntimeException('Could not cancel encounter.');
+            }
+
+            if (!empty($encounter['queue_entry_id'])) {
+                $this->queueService->cancelConsultation((int) $encounter['queue_entry_id'], 'clinic');
+            }
+        });
+
+        \App\Services\DashboardCache::forgetClinic();
+
+        return $this->getEncounterDetails($encounterId);
     }
 
     private static function assertDraftRecorder(array $draft, ?int $actorId): void
@@ -786,11 +889,22 @@ final class EncounterService
         $userIds = array_values(array_unique(array_filter([
             (int) ($encounter['attending_user_id'] ?? 0),
             (int) ($encounter['encoded_by_user_id'] ?? 0),
+            (int) ($encounter['review_requested_by_user_id'] ?? 0),
         ])));
         $userMap = [];
+        $displayMap = [];
         if ($userIds !== []) {
-            foreach ($this->db->table('users')->select('id, username')->where('tenant_id', $tenant)->whereIn('id', $userIds)->get()->getResultArray() as $uRow) {
-                $userMap[(int) $uRow['id']] = $uRow['username'];
+            $userRows = $this->db->table('users u')
+                ->select('u.id, u.username, p.first_name, p.last_name')
+                ->join('people p', 'p.id = u.person_id AND p.tenant_id = u.tenant_id AND p.deleted_at IS NULL', 'left')
+                ->where('u.tenant_id', $tenant)
+                ->whereIn('u.id', $userIds)
+                ->get()->getResultArray();
+            foreach ($userRows as $uRow) {
+                $uid = (int) $uRow['id'];
+                $userMap[$uid] = $uRow['username'];
+                $fullName = trim(((string) ($uRow['first_name'] ?? '')) . ' ' . ((string) ($uRow['last_name'] ?? '')));
+                $displayMap[$uid] = $fullName !== '' ? $fullName : (string) $uRow['username'];
             }
         }
         $visitCount = $this->db->table('clinic_encounters')
@@ -798,16 +912,19 @@ final class EncounterService
             ->where('deleted_at', null)->countAllResults();
 
         return [
-            'encounter'           => $encounter,
-            'patient'             => $patient,
-            'vitals'              => $vitals,
-            'treatment'           => $treatment,
-            'dispensations'       => $dispensations,
-            'addenda'             => $addenda,
-            'lab_results'         => $labResults,
-            'attending_user_name' => $userMap[(int) ($encounter['attending_user_id'] ?? 0)] ?? null,
-            'encoder_user_name'   => $userMap[(int) ($encounter['encoded_by_user_id'] ?? 0)] ?? null,
-            'patient_visit_count' => $visitCount,
+            'encounter'                => $encounter,
+            'patient'                  => $patient,
+            'vitals'                   => $vitals,
+            'treatment'                => $treatment,
+            'dispensations'            => $dispensations,
+            'addenda'                  => $addenda,
+            'lab_results'              => $labResults,
+            'attending_user_name'      => $userMap[(int) ($encounter['attending_user_id'] ?? 0)] ?? null,
+            'attending_display_name'   => $displayMap[(int) ($encounter['attending_user_id'] ?? 0)] ?? null,
+            'encoder_user_name'        => $userMap[(int) ($encounter['encoded_by_user_id'] ?? 0)] ?? null,
+            'encoder_display_name'     => $displayMap[(int) ($encounter['encoded_by_user_id'] ?? 0)] ?? null,
+            'review_requested_by_name' => $displayMap[(int) ($encounter['review_requested_by_user_id'] ?? 0)] ?? null,
+            'patient_visit_count'      => $visitCount,
         ];
     }
 }

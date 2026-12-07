@@ -39,6 +39,7 @@ final class WorkflowNotifications
         'queue_ticket_no_show' => ['queue_entries', 'patient', 'Queue ticket marked no-show', 'Your waiting ticket was marked no-show. Please check in at reception if you still need to be seen.'],
         'guidance_followup_due' => ['guidance_followups', 'counsellor', 'Follow-up due', 'An internal follow-up assigned to your case is due. Open Guidance cases.'],
         'guidance_followup_overdue' => ['guidance_followups', 'counsellor', 'Follow-up overdue', 'An internal follow-up remains pending. Review your Guidance cases.'],
+        'clinic_encounter_review_requested' => ['clinic_encounters', 'clinic_sealers', 'Clinical draft ready to seal', 'A student nurse saved a clinical draft awaiting attending review and seal.'],
         'inventory_low_stock' => ['clinic_medicines', 'inventory', 'Medicine stock low', 'An active medicine needs stock review. Open medicine inventory.'],
         'inventory_near_expiry' => ['clinic_medicine_batches', 'inventory', 'Medicine stock nearing expiry', 'Stock is approaching its expiration date. Open medicine inventory.'],
         'inventory_expired' => ['clinic_medicine_batches', 'inventory', 'Expired medicine stock', 'Expired stock remains on hand. Review it in medicine inventory.'],
@@ -86,7 +87,7 @@ final class WorkflowNotifications
             'referrals' => $kind === 'referral_overdue' ? ($source['target_module'] ?? null) : ($source['source_module'] ?? null),
             'guidance_followups', 'guidance_intake_referrals', 'guidance_safety_escalations', 'guidance_call_slips' => 'guidance',
             'queue_entries' => $source['unit'] ?? null,
-            'clinic_medicines', 'clinic_medicine_batches' => 'clinic',
+            'clinic_medicines', 'clinic_medicine_batches', 'clinic_encounters' => 'clinic',
             default => 'facilities',
         };
         if ($tenant < 1 || $sourceUnit !== $unit || ($actorId !== null
@@ -212,6 +213,7 @@ final class WorkflowNotifications
                 ? ['clinic_admin', 'clinic_staff', 'clinic_physician']
                 : ['guidance_admin', 'guidance_supervisor', 'counsellor'],
             'guidance_intake_staff' => ['guidance_admin', 'guidance_supervisor', 'counsellor'],
+            'clinic_sealers' => ['clinic_admin', 'clinic_physician', 'clinic_staff'],
             default => PortalContext::allowedRoles($event['unit'] === 'facilities' ? 'bmg' : $event['unit']),
         };
         $query = $this->db->table('users')->select('id,person_id')->where('tenant_id', $event['tenant_id'])
@@ -305,7 +307,7 @@ final class WorkflowNotifications
             $allowed = false;
             $unit = match ($audience) {
                 'counsellor', 'guidance_intake_staff', 'guidance_supervisors' => 'guidance',
-                'inventory' => 'clinic',
+                'inventory', 'clinic_sealers' => 'clinic',
                 'facilities', 'requester' => 'facilities',
                 default => null,
             };
@@ -385,6 +387,12 @@ final class WorkflowNotifications
                     ->where('workflow_case.counsellor_user_id', $user)->where('workflow_case.deleted_at', null)->where('workflow_case.status !=', 'closed')
                     ->where('ws.status', 'pending');
                 $kind === 'guidance_followup_due' ? $source->where('ws.due_date', substr($this->localNow(), 0, 10)) : $source->where('ws.due_date <', substr($this->localNow(), 0, 10));
+            } elseif ($audience === 'clinic_sealers') {
+                $allowed = $member('clinic') && $grant('clinic.encounters.read') && $grant('clinic.encounters.seal');
+                $source->where('ws.deleted_at', null)->where('ws.status', 'in_progress');
+                if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'review_requested_at', 'clinic_encounters')) {
+                    $source->where('ws.review_requested_at IS NOT NULL', null, false);
+                }
             } elseif ($audience === 'inventory') {
                 $allowed = $member('clinic') && $grant('clinic.inventory.read') && $grant('clinic.inventory.write');
                 if ($table === 'clinic_medicines') {
@@ -458,6 +466,7 @@ final class WorkflowNotifications
             'referral_receivers' => $unit . 'Referrals',
             'guidance_intake_staff', 'guidance_supervisors' => 'guidanceIntake',
             'counsellor' => 'guidanceCases',
+            'clinic_sealers' => 'clinicAwaitingSeal',
             'inventory' => 'clinicInventory',
             default => 'facilitiesOperations',
         };

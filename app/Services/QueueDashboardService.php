@@ -35,8 +35,14 @@ final class QueueDashboardService
             || !PortalContext::isRolePermitted($actor['role'] ?? '', $unit)) {
             throw new RuntimeException('Dashboard access forbidden.', 403);
         }
-        // Match the dashboard's combined-data access gate, not just the queue board gate.
-        if (DashboardAccess::missing($actor, $unit) !== []) {
+        // Clinic dashboard degrades per widget (queue counts only require clinic.queue.read);
+        // Guidance dashboard retains its combined dataset gate.
+        if ($unit === 'clinic') {
+            $perms = is_array($actor['permissions'] ?? null) ? $actor['permissions'] : [];
+            if (($actor['role'] ?? '') !== 'superadmin' && !in_array('clinic.queue.read', $perms, true)) {
+                throw new RuntimeException('Dashboard access forbidden.', 403);
+            }
+        } elseif (DashboardAccess::missing($actor, $unit) !== []) {
             throw new RuntimeException('Dashboard access forbidden.', 403);
         }
 

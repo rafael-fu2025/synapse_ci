@@ -397,7 +397,7 @@ final class IsolationTrackingService
     public static function conditionHmac(int $tenantId, string $conditionCode): string
     {
         $master = null;
-        foreach (['COUNSELLING_KEY', 'encryption.key'] as $var) {
+        foreach (['CLINIC_ISOLATION_KEY', 'COUNSELLING_KEY', 'encryption.key'] as $var) {
             $raw = env($var);
             if (is_string($raw) && trim($raw) !== '') {
                 $master = $raw;
@@ -413,6 +413,21 @@ final class IsolationTrackingService
         return hash_hmac('sha256', $tenantId . ':' . $conditionCode, $key);
     }
 
+    private static function matchConditionHmac(array $row, int $tenantId): ?string
+    {
+        $hmac = trim((string) ($row['condition_code_hmac'] ?? ''));
+        if ($hmac === '') {
+            return null;
+        }
+        foreach (array_keys(self::CONDITIONS) as $candidate) {
+            if (hash_equals(self::conditionHmac($tenantId, $candidate), $hmac)) {
+                return $candidate;
+            }
+        }
+
+        return null;
+    }
+
     /**
      * Resolves the canonical condition code from either a tenant-keyed HMAC blind index or a legacy
      * plaintext row.
@@ -421,13 +436,9 @@ final class IsolationTrackingService
      */
     public static function resolveConditionCode(array $row, int $tenantId): string
     {
-        $hmac = trim((string) ($row['condition_code_hmac'] ?? ''));
-        if ($hmac !== '') {
-            foreach (array_keys(self::CONDITIONS) as $candidate) {
-                if (hash_equals(self::conditionHmac($tenantId, $candidate), $hmac)) {
-                    return $candidate;
-                }
-            }
+        $matched = self::matchConditionHmac($row, $tenantId);
+        if ($matched !== null) {
+            return $matched;
         }
 
         $plain = trim((string) ($row['condition_code'] ?? ''));
@@ -447,12 +458,20 @@ final class IsolationTrackingService
      */
     public static function decryptRow(array $row, int $tenantId): array
     {
+        $row['decryption_failed'] = false;
         $hasCipher = ! empty($row['condition_code_cipher'])
             || ! empty($row['condition_other_cipher'])
             || ! empty($row['notes_cipher']);
         if (! $hasCipher) {
             if (! empty($row['condition_code_hmac'])) {
-                $row['condition_code'] = self::resolveConditionCode($row, $tenantId);
+                $matched = self::matchConditionHmac($row, $tenantId);
+                if ($matched !== null) {
+                    $row['condition_code'] = $matched;
+                } elseif (trim((string) ($row['condition_code'] ?? '')) === self::REDACTED_CONDITION_PLACEHOLDER) {
+                    $row['decryption_failed'] = true;
+                }
+            } elseif (trim((string) ($row['condition_code'] ?? '')) === self::REDACTED_CONDITION_PLACEHOLDER) {
+                $row['decryption_failed'] = true;
             }
 
             return $row;
@@ -483,7 +502,13 @@ final class IsolationTrackingService
             SafeExceptionLogger::log($e, 'clinic.isolation.decrypt', [
                 'case_id' => isset($row['id']) ? (int) $row['id'] : null,
             ], 'error');
-            $row['condition_code'] = self::resolveConditionCode($row, $tenantId);
+            $row['decryption_failed'] = true;
+            try {
+                $matched = self::matchConditionHmac($row, $tenantId);
+                $row['condition_code'] = $matched ?? self::REDACTED_CONDITION_PLACEHOLDER;
+            } catch (\Throwable) {
+                $row['condition_code'] = self::REDACTED_CONDITION_PLACEHOLDER;
+            }
         }
 
         unset($row['condition_code_cipher'], $row['condition_other_cipher'], $row['notes_cipher']);

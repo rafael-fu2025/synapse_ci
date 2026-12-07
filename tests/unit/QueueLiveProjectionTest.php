@@ -71,17 +71,34 @@ final class QueueLiveProjectionTest extends CIUnitTestCase
 
     public function testDashboardCannotBypassCombinedDatasetPermissionsOrDepartment(): void
     {
-        foreach (['clinic', 'guidance'] as $unit) {
-            $permissions = $unit === 'clinic' ? ['clinic.queue.read', 'clinic.encounters.read', 'clinic.appointments.read', 'clinic.inventory.read'] : ['guidance.cases.read', 'guidance.queue.read', 'referrals.read'];
-            $actor = array_replace($this->actor(), ['role' => $unit === 'clinic' ? 'clinic_staff' : 'counsellor', 'permissions' => $permissions]);
-            foreach (array_merge([null, ['tenant_id' => 8], ['role' => 'student'], ['logged_in' => false]], array_map(static fn ($permission) => ['permissions' => array_values(array_diff($permissions, [$permission]))], $permissions)) as $change) {
-                $identity = $change === null ? null : array_replace($actor, $change);
-                try {
-                    (new QueueDashboardService(null, static fn () => $identity, static fn () => 7))->snapshot($unit);
-                    self::fail('Invalid dashboard identity reached data access');
-                } catch (RuntimeException $failure) {
-                    self::assertSame($identity === null ? 401 : 403, $failure->getCode());
-                }
+        // Clinic dashboard degrades per widget, so queue-counts strictly requires clinic.queue.read
+        // (and permits a clinic actor holding 3 of 4 dashboard permissions when queue.read is present).
+        $clinicPerms = ['clinic.queue.read', 'clinic.encounters.read', 'clinic.appointments.read', 'clinic.inventory.read'];
+        $clinicActor = array_replace($this->actor(), ['role' => 'clinic_staff', 'permissions' => $clinicPerms]);
+        foreach ([null, ['tenant_id' => 8], ['role' => 'student'], ['logged_in' => false], ['permissions' => array_values(array_diff($clinicPerms, ['clinic.queue.read']))]] as $change) {
+            $identity = $change === null ? null : array_replace($clinicActor, $change);
+            try {
+                (new QueueDashboardService(null, static fn () => $identity, static fn () => 7))->snapshot('clinic');
+                self::fail('Invalid clinic dashboard identity reached data access');
+            } catch (RuntimeException $failure) {
+                self::assertSame($identity === null ? 401 : 403, $failure->getCode());
+            }
+        }
+        $db = $this->db();
+        $partialClinic = array_replace($clinicActor, ['permissions' => array_values(array_diff($clinicPerms, ['clinic.inventory.read']))]);
+        self::assertSame('clinic', (new QueueDashboardService($db, static fn () => $partialClinic, static fn () => 7))->snapshot('clinic')['unit']);
+        $db->close();
+
+        // Guidance dashboard retains its combined dataset gate.
+        $guidancePerms = ['guidance.cases.read', 'guidance.queue.read', 'referrals.read'];
+        $guidanceActor = array_replace($this->actor(), ['role' => 'counsellor', 'permissions' => $guidancePerms]);
+        foreach (array_merge([null, ['tenant_id' => 8], ['role' => 'student'], ['logged_in' => false]], array_map(static fn ($permission) => ['permissions' => array_values(array_diff($guidancePerms, [$permission]))], $guidancePerms)) as $change) {
+            $identity = $change === null ? null : array_replace($guidanceActor, $change);
+            try {
+                (new QueueDashboardService(null, static fn () => $identity, static fn () => 7))->snapshot('guidance');
+                self::fail('Invalid guidance dashboard identity reached data access');
+            } catch (RuntimeException $failure) {
+                self::assertSame($identity === null ? 401 : 403, $failure->getCode());
             }
         }
     }

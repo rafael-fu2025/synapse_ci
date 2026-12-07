@@ -25,11 +25,12 @@ final class ClinicPatientViewAssembler
      * @param array<string, mixed> $query
      * @return array{page: TablePage, data: array<string, mixed>}
      */
-    public function assembleDirectory(int $actorId, array $query, string $baseUrl, string $encountersUrl): array
+    public function assembleDirectory(int $actorId, array $query, string $baseUrl, string $encountersUrl, ?array $actor = null): array
     {
         $canStartVisit = $this->directoryService->assertAccess($actorId);
         $page = TablePage::fromQuery($query);
-        $directoryData = $this->directoryService->paginatePatients($page);
+        $actor ??= (new \App\Services\AuthenticatedUser())->current();
+        $directoryData = $this->directoryService->paginatePatients($page, $actor);
         $patientIds = array_column($directoryData['patients'], 'id');
         $openVisits = $patientIds === [] ? [] : $this->encounterModel->scoped()
             ->select('id, person_id')

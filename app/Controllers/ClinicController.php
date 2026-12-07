@@ -135,13 +135,22 @@ final class ClinicController extends BaseController
                 ->where('tenant_id', $tenantId)->where('deleted_at', null)
                 ->where('status', 'in_progress')->countAllResults();
 
+            $awaitingSealCount = 0;
+            if (\App\Services\Database\SchemaCapabilities::fieldExists($db, 'review_requested_at', 'clinic_encounters')) {
+                $awaitingSealCount = (int) $db->table('clinic_encounters')
+                    ->where('tenant_id', $tenantId)->where('deleted_at', null)
+                    ->where('status', 'in_progress')
+                    ->where('review_requested_at IS NOT NULL', null, false)
+                    ->countAllResults();
+            }
+
             $activeQueuePreview = $db->table('queue_entries qe')
                 ->join('people p', 'p.id = qe.person_id AND p.tenant_id = qe.tenant_id')
                 ->join('student_profiles sp', 'sp.person_id = p.id', 'left')
                 ->join('employee_profiles ep', 'ep.person_id = p.id', 'left')
                 ->where('qe.tenant_id', $tenantId)->where('qe.unit', 'clinic')->where('qe.queue_date', $today)
                 ->whereIn('qe.status', ['in_consultation', 'called', 'waiting'])
-                ->select('qe.id, qe.ticket_code, qe.status, qe.priority, qe.called_at, qe.started_at, p.first_name, p.last_name, p.mis_id, sp.program, sp.year_level, ep.department AS employee_dept')
+                ->select('qe.id, qe.person_id, qe.ticket_code, qe.status, qe.priority, qe.called_at, qe.started_at, p.first_name, p.last_name, p.mis_id, sp.program, sp.year_level, ep.department AS employee_dept')
                 ->orderBy("FIELD(qe.status, 'in_consultation', 'called', 'waiting')", '', false)
                 ->orderBy("FIELD(qe.priority, 'emergency', 'urgent', 'routine')", '', false)
                 ->orderBy('qe.ticket_no', 'ASC')
@@ -152,7 +161,7 @@ final class ClinicController extends BaseController
                 ->where('a.tenant_id', $tenantId)->where('a.deleted_at', null)
                 ->where('a.unit', 'clinic')->where('a.local_date', $today)
                 ->whereNotIn('a.status', ['cancelled', 'no_show'])
-                ->select('a.id, a.starts_at, a.ends_at, a.status, a.type, a.reason, p.first_name, p.last_name, p.mis_id')
+                ->select('a.id, a.person_id, a.starts_at, a.ends_at, a.status, a.type, a.reason, p.first_name, p.last_name, p.mis_id')
                 ->orderBy('a.starts_at', 'ASC')->limit(5)->get()->getResultArray();
 
             $pendingAppointmentsCount = (int) $db->table('appointments')
@@ -208,6 +217,7 @@ final class ClinicController extends BaseController
                 'triageCounts'             => $triageCounts,
                 'recentEncounters'         => $recentEncounters,
                 'openEncountersCount'      => $openEncountersCount,
+                'awaitingSealCount'        => $awaitingSealCount,
                 'activeQueuePreview'       => $activeQueuePreview,
                 'todaySchedule'            => $todaySchedule,
                 'pendingAppointmentsCount' => $pendingAppointmentsCount,
@@ -217,14 +227,64 @@ final class ClinicController extends BaseController
             ];
         });
 
-        $user = session()->get('user') ?? [];
+        $user = (new AuthenticatedUser())->current() ?? (session()->get('user') ?? []);
+        $dashGrants = \App\Services\DashboardAccess::grantedMap($user, 'clinic');
+        $canReadQueue = $dashGrants['clinic.queue.read'];
+        $canReadEncounters = $dashGrants['clinic.encounters.read'];
+        $canReadAppointments = $dashGrants['clinic.appointments.read'];
+        $canReadInventory = $dashGrants['clinic.inventory.read'];
+        $userPerms = is_array($user['permissions'] ?? null) ? $user['permissions'] : [];
+        $canReadIsolation = ($user['role'] ?? '') === 'superadmin' || in_array('clinic.isolation.read', $userPerms, true);
+
+        if (!$canReadQueue) {
+            $metrics['queueWaiting'] = 0;
+            $metrics['queueCalled'] = 0;
+            $metrics['queueCompleted'] = 0;
+            $metrics['triageCounts'] = ['emergency' => 0, 'urgent' => 0, 'routine' => 0];
+            $metrics['activeQueuePreview'] = [];
+        }
+        if (!$canReadEncounters) {
+            $metrics['encountersCount'] = 0;
+            $metrics['openEncountersCount'] = 0;
+            $metrics['awaitingSealCount'] = 0;
+            $metrics['recentEncounters'] = [];
+            $metrics['chartDays'] = [];
+            $metrics['chartSeries'] = [];
+        }
+        if (!$canReadAppointments) {
+            $metrics['appointmentsToday'] = 0;
+            $metrics['pendingAppointmentsCount'] = 0;
+            $metrics['todaySchedule'] = [];
+        }
+        if (!$canReadInventory) {
+            $metrics['medicinesCount'] = null;
+            $metrics['inventoryAlerts'] = ['low_stock' => 0, 'expired_batches' => 0, 'near_expiry_batches' => 0];
+        }
+        if (!$canReadIsolation) {
+            $metrics['activeIsolationCount'] = 0;
+            $metrics['isolationAlerts'] = [];
+        }
+
+        // Interns must never see their own rows in shared dashboard previews.
+        $selfPersonId = \App\Services\Access\InternRecordGuard::selfPersonId($user);
+        if ($selfPersonId !== null) {
+            $notSelf = static fn (array $row): bool => (int) ($row['person_id'] ?? 0) !== $selfPersonId;
+            $metrics['recentEncounters'] = array_values(array_filter($metrics['recentEncounters'] ?? [], $notSelf));
+            $metrics['activeQueuePreview'] = array_values(array_filter($metrics['activeQueuePreview'] ?? [], $notSelf));
+            $metrics['todaySchedule'] = array_values(array_filter($metrics['todaySchedule'] ?? [], $notSelf));
+        }
 
         return view('clinic/dashboard', $metrics + [
-            'title'       => 'Clinic Dashboard',
-            'pageTitle'   => 'Clinic Workstation Dashboard',
-            'user'        => $user,
-            'rangeKey'    => $rangeKey,
-            'breadcrumbs' => [
+            'title'               => 'Clinic Dashboard',
+            'pageTitle'           => 'Clinic Workstation Dashboard',
+            'user'                => $user,
+            'rangeKey'            => $rangeKey,
+            'canReadQueue'        => $canReadQueue,
+            'canReadEncounters'   => $canReadEncounters,
+            'canReadAppointments' => $canReadAppointments,
+            'canReadInventory'    => $canReadInventory,
+            'canReadIsolation'    => $canReadIsolation,
+            'breadcrumbs'         => [
                 ['label' => 'Clinic', 'url' => site_url('/clinic')],
                 ['label' => 'Dashboard', 'url' => ''],
             ],
@@ -344,8 +404,8 @@ final class ClinicController extends BaseController
         } catch (\InvalidArgumentException $e) {
             return $this->response->setStatusCode(422)->setBody(esc($e->getMessage()));
         }
-        $result = $this->encounterModel->getListPage($page, $status, $date, $filters);
         $actor = (new \App\Services\AuthenticatedUser())->current();
+        $result = $this->encounterModel->getListPage($page, $status, $date, $filters, $actor);
         $scope = is_array($actor) ? (new \App\Services\Archive\ArchiveAccessPolicy())->allowedScope($actor) : ['can_manage' => false, 'modules' => []];
         $canArchive = (bool) ($scope['can_manage'] ?? false) && in_array('clinic', $scope['modules'] ?? [], true);
 
@@ -434,6 +494,7 @@ final class ClinicController extends BaseController
             $status = $e instanceof \InvalidArgumentException && $e->getCode() === 0 ? 404 : $this->inventoryErrorStatus($e);
             return $this->response->setStatusCode($status)->setBody(esc($status === 500 ? 'Encounter request failed.' : $e->getMessage()));
         }
+        $inventoryInstalled = $inventory->isInstalled();
         $canDispense = false;
         if ($encounterPackage['encounter']['status'] === 'in_progress') {
             try {
@@ -496,6 +557,7 @@ final class ClinicController extends BaseController
             'schoolYear'         => PatientHistoryService::currentSchoolYear(),
             'dispenseKey'        => $dispenseKey,
             'canDispense'        => $canDispense,
+            'inventoryInstalled' => $inventoryInstalled,
             'canSeal'            => $canSeal,
             'canAddendum'        => $canAddendum,
             'canCreateReferral'  => $canCreateReferral,
@@ -750,18 +812,47 @@ final class ClinicController extends BaseController
         }
     }
 
+    /**
+     * Cancel an open encounter before sealing (requires clinic.encounters.seal and no active dispensations).
+     */
+    public function cancel(int $id)
+    {
+        try {
+            $actorId = $this->authorizeEncounter(write: true, seal: true);
+            $reason = trim($this->inventoryPostString('cancellation_reason'));
+            $this->encounterService->cancelEncounter($id, $reason, $actorId);
+
+            return $this->inventoryFormResponse(
+                true,
+                'Encounter cancelled.',
+                '/clinic/encounters/' . $id,
+                200,
+                [],
+                $this->navigationRefresh('/clinic/encounters/' . $id, 'clinic.encounter.' . $id)
+            );
+        } catch (\Throwable $e) {
+            return $this->inventoryFailure($e, '/clinic/encounters/' . $id);
+        }
+    }
+
     public function saveDraft(int $id)
     {
         try {
             $actorId = $this->authorizeEncounter(true);
-            $this->encounterService->saveDraft($id, $this->encounterDraftFields(), $actorId);
+            $requestReview = $this->request->getPost('request_review') === '1';
+            $this->encounterService->saveDraft($id, $this->encounterDraftFields(), $actorId, $requestReview);
+            $message = $requestReview
+                ? 'Clinical draft saved and flagged for attending review.'
+                : 'Encounter draft saved.';
             if ($this->request->isAJAX()) {
                 return $this->response->setHeader('Cache-Control', 'no-store')->setJSON([
-                    'success' => true, 'message' => 'Encounter draft saved.',
-                    'csrf' => ['name' => csrf_token(), 'hash' => csrf_hash()],
+                    'success'          => true,
+                    'message'          => $message,
+                    'review_requested' => $requestReview,
+                    'csrf'             => ['name' => csrf_token(), 'hash' => csrf_hash()],
                 ]);
             }
-            return redirect()->to('/clinic/encounters/' . $id)->with('success', 'Encounter draft saved.');
+            return redirect()->to('/clinic/encounters/' . $id)->with('success', $message);
         } catch (\Throwable $e) {
             return $this->inventoryFailure($e, '/clinic/encounters/' . $id);
         }
@@ -1148,19 +1239,36 @@ final class ClinicController extends BaseController
 
     public function encounterCertificate(int $id)
     {
+        $certService = new \App\Services\Clinic\ClinicCertificateService();
         try {
             $this->authorizeEncounter();
             $user = session()->get('user') ?? [];
-            $compiled = (new \App\Services\Clinic\ClinicCertificateService())->compileEncounterCertificate(
-                $this->encounterService,
-                $id,
-                (string) ($user['name'] ?? $user['username'] ?? 'University Clinic')
-            );
+            $signer = (string) ($user['name'] ?? $user['username'] ?? 'University Clinic');
+            if ($this->request->getGet('format') === 'print') {
+                $data = $certService->buildEncounterCertificateData($this->encounterService, $id, $signer);
+                return $this->response
+                    ->setHeader('Cache-Control', 'private, no-store')
+                    ->setBody(view('clinic/certificates/print', $data + [
+                        'fallbackFromPdf' => $this->request->getGet('fallback') === '1',
+                        'backUrl'         => site_url('/clinic/encounters/' . $id),
+                    ]));
+            }
+            $compiled = $certService->compileEncounterCertificate($this->encounterService, $id, $signer);
             return ExportPdf::response($this->response, $compiled['pdf'], $compiled['filename']);
         } catch (\Throwable $e) {
-            $status = in_array($e->getCode(), [403, 404, 422], true) ? $e->getCode() : 503;
+            $status = in_array($e->getCode(), [403, 404, 409, 422], true) ? $e->getCode() : 503;
             if (\App\Services\ErrorPageRenderer::wantsHtml($this->request)) {
-                return \App\Services\ErrorPageRenderer::htmlResponse($this->response, $status, $e->getMessage());
+                $options = $status === 503 ? [
+                    'heading'        => 'PDF certificate temporarily unavailable',
+                    'primaryHref'    => site_url('/clinic/encounters/' . $id . '/certificate?format=print&fallback=1'),
+                    'primaryLabel'   => 'Open Print-Friendly Certificate',
+                    'secondaryHref'  => site_url('/clinic/encounters/' . $id),
+                    'secondaryLabel' => 'Back to Encounter',
+                ] : [
+                    'primaryHref'    => site_url('/clinic/encounters/' . $id),
+                    'primaryLabel'   => 'Back to Encounter',
+                ];
+                return \App\Services\ErrorPageRenderer::htmlResponse($this->response, $status, $e->getMessage(), $options);
             }
             return $this->response->setStatusCode($status)->setBody(esc($e->getMessage()));
         }
@@ -1168,18 +1276,33 @@ final class ClinicController extends BaseController
 
     public function clearanceCertificate(int $clearanceId)
     {
+        $certService = new \App\Services\Clinic\ClinicCertificateService(personModel: $this->personModel);
         try {
             $this->authorizeClinicPermission('clinic.clearances.read');
             $user = session()->get('user') ?? [];
-            $compiled = (new \App\Services\Clinic\ClinicCertificateService(personModel: $this->personModel))->compileClearanceCertificate(
-                $clearanceId,
-                (string) ($user['name'] ?? $user['username'] ?? 'University Clinic')
-            );
+            $signer = (string) ($user['name'] ?? $user['username'] ?? 'University Clinic');
+            if ($this->request->getGet('format') === 'print') {
+                $data = $certService->buildClearanceCertificateData($clearanceId, $signer);
+                return $this->response
+                    ->setHeader('Cache-Control', 'private, no-store')
+                    ->setBody(view('clinic/certificates/print', $data + [
+                        'fallbackFromPdf' => $this->request->getGet('fallback') === '1',
+                        'backUrl'         => site_url('/clinic/patients/' . (int) ($data['person']['id'] ?? 0)),
+                    ]));
+            }
+            $compiled = $certService->compileClearanceCertificate($clearanceId, $signer);
             return ExportPdf::response($this->response, $compiled['pdf'], $compiled['filename']);
         } catch (\Throwable $e) {
-            $status = in_array($e->getCode(), [403, 404, 422], true) ? $e->getCode() : 503;
+            $status = in_array($e->getCode(), [403, 404, 409, 422], true) ? $e->getCode() : 503;
             if (\App\Services\ErrorPageRenderer::wantsHtml($this->request)) {
-                return \App\Services\ErrorPageRenderer::htmlResponse($this->response, $status, $e->getMessage());
+                $options = $status === 503 ? [
+                    'heading'        => 'PDF clearance temporarily unavailable',
+                    'primaryHref'    => site_url('/clinic/clearances/' . $clearanceId . '/certificate?format=print&fallback=1'),
+                    'primaryLabel'   => 'Open Print-Friendly Clearance',
+                    'secondaryHref'  => site_url('/clinic/patients'),
+                    'secondaryLabel' => 'Back to Patients',
+                ] : [];
+                return \App\Services\ErrorPageRenderer::htmlResponse($this->response, $status, $e->getMessage(), $options);
             }
             return $this->response->setStatusCode($status)->setBody(esc($e->getMessage()));
         }

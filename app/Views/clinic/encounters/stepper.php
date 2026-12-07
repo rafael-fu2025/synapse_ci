@@ -26,6 +26,8 @@ $dispensations = $encounter['dispensations'] ?? [];
 $health = $healthProfile ?? [];
 $canSeal = $canSeal ?? true;
 $canAddendum = $canAddendum ?? false;
+$canCreateReferral = $canCreateReferral ?? false;
+$linkedGuidanceReferral = $linkedGuidanceReferral ?? null;
 $complaintCatalog = $complaintCatalog ?? \App\Services\Clinic\EncounterService::COMPLAINT_CATALOG;
 $visitCount = (int) ($encounter['patient_visit_count'] ?? 1);
 $visitedRaw = (string) ($enc['visited_at'] ?? $enc['started_at'] ?? '');
@@ -144,11 +146,38 @@ $initialVitalsJson = (string) json_encode([
 
       <!-- Stepper Utility & Autosave Strip -->
       <div class="ce-stepper-utility">
+        <?php
+          $reviewRequestedAt = (string) ($enc['review_requested_at'] ?? '');
+          $reviewRequestedBy = (string) ($encounter['review_requested_by_name'] ?? $encounter['encoder_display_name'] ?? $encounter['encoder_user_name'] ?? 'Student Nurse');
+          $reviewRequestedLabel = '';
+          if ($reviewRequestedAt !== '') {
+              try {
+                  $reviewRequestedLabel = (new \DateTimeImmutable($reviewRequestedAt, new \DateTimeZone('UTC')))
+                      ->setTimezone(new \DateTimeZone('Asia/Manila'))
+                      ->format('M j, Y · g:i A');
+              } catch (\Throwable) {
+                  $reviewRequestedLabel = $reviewRequestedAt;
+              }
+          }
+        ?>
         <?php if (empty($canSeal)): ?>
           <div class="ce-notice ce-notice-sky" role="status">
             <div class="ce-notice-body">
               <i class="bi bi-info-circle ce-notice-icon" aria-hidden="true"></i>
               <div><strong>Student Nurse / Intern Mode:</strong> You can record vitals, structured complaints, and clinical draft notes. An attending nurse or physician must finalize dispensing and seal the encounter.</div>
+            </div>
+          </div>
+          <div class="ce-notice ce-notice-emerald" role="status" data-review-requested-banner<?= $reviewRequestedAt === '' ? ' hidden' : '' ?>>
+            <div class="ce-notice-body">
+              <i class="bi bi-bell-fill ce-notice-icon" aria-hidden="true"></i>
+              <div><strong>Flagged for Attending Review:</strong> Sealing clinicians have been notified and can open this draft from <em>Encounters &rarr; Awaiting Attending Seal</em><?= $reviewRequestedLabel !== '' ? ' (flagged ' . esc($reviewRequestedLabel) . ')' : '' ?>.</div>
+            </div>
+          </div>
+        <?php elseif ($reviewRequestedAt !== ''): ?>
+          <div class="ce-notice ce-notice-amber" role="status">
+            <div class="ce-notice-body">
+              <i class="bi bi-person-check-fill ce-notice-icon" aria-hidden="true"></i>
+              <div><strong>Intern Draft Ready for Attending Review:</strong> Encoded by <?= esc($reviewRequestedBy) ?><?= $reviewRequestedLabel !== '' ? ' · flagged ' . esc($reviewRequestedLabel) : '' ?>. Review Steps 1–2, dispense medicine on Step 3 if needed, and seal on Step 4.</div>
             </div>
           </div>
         <?php endif; ?>
@@ -502,10 +531,24 @@ $initialVitalsJson = (string) json_encode([
                         <?php foreach ($availableMedicines as $med): ?>
                           <?php
                             $usable = (int) ($med['usable_stock'] ?? 0);
+                            $expiredStock = (int) ($med['expired_stock'] ?? 0);
+                            $quarantinedStock = (int) ($med['quarantined_stock'] ?? 0);
                             $rawExpiry = (string) ($med['next_expiration_date'] ?? $med['next_expiry'] ?? '');
                             $nextExp = $rawExpiry !== '' ? date('M j, Y', strtotime($rawExpiry)) : null;
-                            $expDays = $rawExpiry !== '' ? (int) ((strtotime($rawExpiry) - strtotime(date('Y-m-d'))) / 86400) : null;
-                            $stockText = $usable <= 0 ? 'OUT OF STOCK' : 'Usable: ' . $usable . ' ' . $med['unit_of_measure'];
+                            $todayManila = \App\Services\Scheduling\SchedulingClock::today();
+                            $expDays = $rawExpiry !== '' ? (int) ((strtotime($rawExpiry) - strtotime($todayManila)) / 86400) : null;
+                            if ($usable <= 0) {
+                                $blockedParts = [];
+                                if ($expiredStock > 0) {
+                                    $blockedParts[] = $expiredStock . ' expired';
+                                }
+                                if ($quarantinedStock > 0) {
+                                    $blockedParts[] = $quarantinedStock . ' quarantined';
+                                }
+                                $stockText = 'OUT OF STOCK' . ($blockedParts !== [] ? ' (' . implode(', ', $blockedParts) . ')' : '');
+                            } else {
+                                $stockText = 'Usable: ' . $usable . ' ' . $med['unit_of_measure'];
+                            }
                             $expText = $usable > 0 && $nextExp !== null ? ($expDays !== null && $expDays <= 90 ? ' · Expiring ' . $nextExp : ' · Exp ' . $nextExp) : '';
                           ?>
                           <option value="<?= (int) $med['id'] ?>" <?= $usable <= 0 ? 'disabled' : '' ?> <?= $dispenseOldValue('medicine_id') === (string) $med['id'] ? 'selected' : '' ?>>
@@ -541,7 +584,11 @@ $initialVitalsJson = (string) json_encode([
                 <div class="alert ce-notice" data-banner-dismiss="off" role="status">
                   <div class="ce-notice-body">
                     <i class="bi bi-lock ce-notice-icon" aria-hidden="true"></i>
-                    <span>Dispensing is unavailable. The encounter must be open and your active account must have inventory write access.</span>
+                    <?php if (isset($inventoryInstalled) && !$inventoryInstalled): ?>
+                      <span>Medicine inventory setup is pending. Dispensing is unavailable until an administrator completes the inventory migration.</span>
+                    <?php else: ?>
+                      <span>Dispensing is unavailable. The encounter must be open and your active account must have inventory write access.</span>
+                    <?php endif; ?>
                   </div>
                 </div>
               <?php endif; ?>
@@ -656,9 +703,16 @@ $initialVitalsJson = (string) json_encode([
               </div>
 
               <div class="ce-step-footer">
-                <button type="button" class="btn btn-outline-secondary" data-save-draft-manual>
-                  <i class="bi bi-save" aria-hidden="true"></i> Save Draft Only
-                </button>
+                <div class="d-flex flex-wrap gap-2">
+                  <button type="button" class="btn btn-outline-secondary" data-save-draft-manual>
+                    <i class="bi bi-save" aria-hidden="true"></i> Save Draft Only
+                  </button>
+                  <button type="button" class="btn btn-outline-danger"
+                          data-cancel-encounter
+                          data-cancel-url="<?= esc(site_url('/clinic/encounters/' . $enc['id'] . '/cancel'), 'attr') ?>">
+                    <i class="bi bi-x-circle" aria-hidden="true"></i> Cancel Visit
+                  </button>
+                </div>
                 <button type="submit" class="btn btn-success">
                   <i class="bi bi-check-circle-fill" aria-hidden="true"></i> Save &amp; Complete Encounter
                 </button>
@@ -668,14 +722,14 @@ $initialVitalsJson = (string) json_encode([
                 <div class="ce-notice-body">
                   <i class="bi bi-lock ce-notice-icon" aria-hidden="true"></i>
                   <div>
-                    <strong>Attending Signature Required to Seal:</strong> Student nurse / intern accounts cannot finalize or seal encounters. Save your draft so the attending physician or nurse can review and complete this visit.
+                    <strong>Attending Signature Required to Seal:</strong> Student nurse / intern accounts cannot finalize or seal encounters. Save your draft to notify attending nurses and physicians so they can review, dispense, and seal this visit.
                   </div>
                 </div>
               </div>
 
               <div class="ce-step-footer">
-                <button type="button" class="btn btn-primary" data-save-draft-manual>
-                  <i class="bi bi-save" aria-hidden="true"></i> Save Clinical Draft for Attending Review
+                <button type="button" class="btn btn-primary" data-save-draft-manual data-request-review="1">
+                  <i class="bi bi-bell" aria-hidden="true"></i> Save Clinical Draft for Attending Review
                 </button>
               </div>
             <?php endif; ?>
@@ -684,6 +738,33 @@ $initialVitalsJson = (string) json_encode([
 
       </div>
     </div>
+
+    <?php if (!empty($canSeal)): ?>
+      <div class="modal fade" id="cancelEncounterModal" tabindex="-1" aria-labelledby="cancelEncounterModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+          <div class="modal-content">
+            <div class="modal-header">
+              <h5 class="modal-title" id="cancelEncounterModalLabel">Cancel Open Clinical Visit</h5>
+              <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+              <p class="small text-muted mb-3">
+                Use this only if the visit was started in error or the patient left before examination. Visits with un-reversed medicine dispensations cannot be cancelled.
+              </p>
+              <div class="alert alert-danger small py-2" data-cancel-error role="alert" hidden></div>
+              <label for="cancelEncounterReason" class="form-label">Cancellation Reason <span class="text-danger">*</span></label>
+              <textarea id="cancelEncounterReason" class="form-control" rows="3" maxlength="1000" data-cancel-reason placeholder="e.g. Wrong student opened / patient left before triage"></textarea>
+            </div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Keep Visit Open</button>
+              <button type="button" class="btn btn-danger btn-sm" data-confirm-cancel-encounter>
+                <i class="bi bi-x-circle" aria-hidden="true"></i> Confirm Cancellation
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    <?php endif; ?>
   <?php endif; ?>
 </section>
 <?= $this->endSection() ?>

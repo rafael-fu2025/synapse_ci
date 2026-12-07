@@ -78,6 +78,7 @@ foreach ($cases as $c) {
 $inspectorCases = [];
 foreach ($cases as $c) {
     $code = (string) ($c['condition_code'] ?? 'other');
+    $isUnreadable = !empty($c['decryption_failed']) || $code === \App\Services\Clinic\IsolationTrackingService::REDACTED_CONDITION_PLACEHOLDER;
     $cohort = !empty($c['program'])
         ? trim((string) $c['program'] . (!empty($c['year_level']) ? ' · ' . $c['year_level'] : ''))
         : (!empty($c['emp_dept']) ? (string) $c['emp_dept'] : ucfirst((string) ($c['kind'] ?? 'Campus')));
@@ -89,9 +90,9 @@ foreach ($cases as $c) {
         'name'          => (string) ($c['last_name'] . ', ' . $c['first_name']),
         'mis_id'        => (string) ($c['mis_id'] ?? ''),
         'cohort'        => $cohort,
-        'condition'     => (string) ($conditions[$code] ?? $code),
-        'condition_sub' => (string) ($c['condition_other'] ?? ''),
-        'tone'          => $conditionTones[$code] ?? 'zinc',
+        'condition'     => $isUnreadable ? 'Unreadable diagnosis (key mismatch)' : (string) ($conditions[$code] ?? $code),
+        'condition_sub' => $isUnreadable ? 'Contact administrator to verify encryption key.' : (string) ($c['condition_other'] ?? ''),
+        'tone'          => $isUnreadable ? 'crimson' : ($conditionTones[$code] ?? 'zinc'),
         'start'         => (string) $c['isolation_start_date'],
         'end'           => (string) $c['isolation_end_date'],
         'days'          => (int) $c['isolation_days'],
@@ -291,8 +292,9 @@ if (isset($casesByDay[$today])) {
                   <span class="iso-cal-events">
                     <?php foreach (array_slice($dayCases, 0, 2) as $dc):
                         $dcCode = (string) ($dc['condition_code'] ?? 'other');
-                        $dcTone = $conditionTones[$dcCode] ?? 'zinc';
-                        $dcShort = $shortConditionLabels[$dcCode] ?? ucfirst($dcCode);
+                        $dcUnreadable = !empty($dc['decryption_failed']) || $dcCode === \App\Services\Clinic\IsolationTrackingService::REDACTED_CONDITION_PLACEHOLDER;
+                        $dcTone = $dcUnreadable ? 'crimson' : ($conditionTones[$dcCode] ?? 'zinc');
+                        $dcShort = $dcUnreadable ? 'Unreadable' : ($shortConditionLabels[$dcCode] ?? ucfirst($dcCode));
                     ?>
                       <span class="iso-cal-event" data-tone="<?= esc($dcTone, 'attr') ?>">
                         <span class="iso-cal-event-name"><?= esc($dc['last_name']) ?></span>
@@ -374,8 +376,9 @@ if (isset($casesByDay[$today])) {
           <?php else: ?>
             <?php foreach ($cases as $c):
                 $code = (string) ($c['condition_code'] ?? 'other');
-                $tone = $conditionTones[$code] ?? 'zinc';
-                $condLabel = (string) ($conditions[$code] ?? $code);
+                $isUnreadable = !empty($c['decryption_failed']) || $code === \App\Services\Clinic\IsolationTrackingService::REDACTED_CONDITION_PLACEHOLDER;
+                $tone = $isUnreadable ? 'crimson' : ($conditionTones[$code] ?? 'zinc');
+                $condLabel = $isUnreadable ? 'Unreadable diagnosis' : (string) ($conditions[$code] ?? $code);
                 $statusVal = (string) ($c['clearance_status'] ?? 'active_isolation');
                 $statusLabel = match ($statusVal) {
                     'cleared'      => 'Cleared',
@@ -432,7 +435,9 @@ if (isset($casesByDay[$today])) {
                   <span class="iso-cond-dot" data-tone="<?= esc($tone, 'attr') ?>" aria-hidden="true"></span>
                   <span class="iso-cond-name"><?= esc($condLabel) ?></span>
                 </span>
-                <?php if (!empty($c['condition_other'])): ?>
+                <?php if ($isUnreadable): ?>
+                  <div class="iso-cond-other text-danger">Encryption key mismatch — contact administrator</div>
+                <?php elseif (!empty($c['condition_other'])): ?>
                   <div class="iso-cond-other"><?= esc($c['condition_other']) ?></div>
                 <?php endif; ?>
               </td>

@@ -112,8 +112,18 @@ final class WebAccessFilter implements FilterInterface
                 $area = $match[2] ?? null;
                 if (!PortalContext::isRolePermitted($actor['role'], $unit)) throw new RuntimeException('Department access forbidden.', 403);
                 if ($area === 'dashboard' || $path === $unit) {
-                    // These legacy dashboards query each dataset before rendering it.
-                    foreach (DashboardAccess::permissions($unit) as $permission) $this->permit($permission);
+                    if ($unit === 'clinic') {
+                        if (str_ends_with($path, '/intake-series')) {
+                            $this->permit('clinic.encounters.read');
+                        } elseif (str_ends_with($path, '/queue-counts')) {
+                            $this->permit('clinic.queue.read');
+                        } elseif (!DashboardAccess::hasAny($actor, 'clinic')) {
+                            throw new RuntimeException('Clinic dashboard read permission required.', 403);
+                        }
+                    } else {
+                        // Legacy guidance dashboard queries each dataset before rendering it.
+                        foreach (DashboardAccess::permissions($unit) as $permission) $this->permit($permission);
+                    }
                 } elseif ($area !== null) {
                     $permission = match ($area) {
                         'queue' => $unit . '.queue.' . ($write ? 'manage' : 'read'),
@@ -124,7 +134,7 @@ final class WebAccessFilter implements FilterInterface
                             ? 'archive.manage'
                             : (str_ends_with($path, '/addendum')
                                 ? 'clinic.encounters.addendum'
-                                : 'clinic.encounters.' . (str_contains($path, '/start-') ? 'create' : (str_ends_with($path, '/complete') ? 'seal' : ($write ? 'write' : 'read')))),
+                                : 'clinic.encounters.' . (str_contains($path, '/start-') ? 'create' : (preg_match('~/(?:complete|cancel)$~', $path) ? 'seal' : ($write ? 'write' : 'read')))),
                         'inventory' => preg_match('~/(?:archive|restore)$~', $path)
                             ? 'archive.manage'
                             : 'clinic.inventory.' . ($write ? 'write' : 'read'),

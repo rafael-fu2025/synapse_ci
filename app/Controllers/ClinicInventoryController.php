@@ -424,8 +424,15 @@ final class ClinicInventoryController extends BaseController
         if ($status === 503) {
             return $this->respond(false, InventoryService::SETUP_PENDING_MESSAGE, self::BASE, [], 503);
         }
+        $message = $status === 500 ? 'Inventory request failed.' : $e->getMessage();
+        if (in_array($status, [404, 409, 422], true) && \App\Services\ErrorPageRenderer::wantsHtml($this->request)) {
+            return \App\Services\ErrorPageRenderer::htmlResponse($this->response, $status, $message, [
+                'primaryHref'  => site_url(self::BASE),
+                'primaryLabel' => 'Back to Medicine Inventory',
+            ]);
+        }
         return $this->response->setStatusCode($status)->setHeader('Cache-Control', 'no-store')
-            ->setBody(esc($status === 500 ? 'Inventory request failed.' : $e->getMessage()));
+            ->setBody(esc($message));
     }
 
     private function mutationError(Throwable $e, string $form)

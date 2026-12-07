@@ -45,11 +45,18 @@ final class PatientDirectoryService
         return in_array('clinic.encounters.create', $codes, true);
     }
 
-    /** HTTP readers must call assertAccess before querying the directory. */
-    public function paginatePatients(TablePage $page): array
+    /**
+     * HTTP readers must call assertAccess before querying the directory.
+     *
+     * @param array<string, mixed>|null $actor
+     */
+    public function paginatePatients(TablePage $page, ?array $actor = null): array
     {
         $builder = $this->db->table('people p')->where('p.tenant_id', CurrentTenant::id())
             ->where('p.deleted_at', null);
+        if ($actor !== null) {
+            \App\Services\Access\InternRecordGuard::excludeSelf($builder, $actor, 'p.id');
+        }
         $total = (clone $builder)->countAllResults();
         if ($page->kind !== 'all') {
             $builder->where('p.kind', $page->kind);

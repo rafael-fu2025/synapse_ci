@@ -38,9 +38,11 @@ $toVal = ($filters['to'] ?? '') !== '' ? (string) $filters['to'] : (string) ($da
         <div>
           <select name="status" class="form-select form-select-sm w-100" aria-label="Filter by status">
             <option value="">All Statuses</option>
+            <option value="awaiting_seal" <?= ($status === 'awaiting_seal') ? 'selected' : '' ?>>Awaiting Attending Seal</option>
             <option value="in_progress" <?= ($status === 'in_progress') ? 'selected' : '' ?>>In Progress</option>
             <option value="completed" <?= ($status === 'completed') ? 'selected' : '' ?>>Completed</option>
             <option value="referred" <?= ($status === 'referred') ? 'selected' : '' ?>>Referred</option>
+            <option value="cancelled" <?= ($status === 'cancelled') ? 'selected' : '' ?>>Cancelled</option>
             <?php if (!empty($canArchive) || $status === 'archived'): ?>
               <option value="archived" <?= ($status === 'archived') ? 'selected' : '' ?>>Archived</option>
             <?php endif; ?>
@@ -179,10 +181,17 @@ $toVal = ($filters['to'] ?? '') !== '' ? (string) $filters['to'] : (string) ($da
                       <i class="bi bi-person-check" aria-hidden="true"></i>
                       <?= esc($enc['attending_name']) ?>
                     </span>
+                    <?php if (!empty($enc['encoder_name']) && $enc['encoder_name'] !== $enc['attending_name']): ?>
+                      <div class="ce-patient-sub">Encoded by <?= esc($enc['encoder_name']) ?></div>
+                    <?php elseif (($enc['encoder_role'] ?? '') === 'clinic_intern' && $enc['status'] === 'in_progress'): ?>
+                      <div class="ce-patient-sub">Intern draft</div>
+                    <?php endif; ?>
                   </td>
                   <td data-label="Status">
                     <?php if (!empty($enc['deleted_at'])): ?>
                       <span class="ce-status-dot ce-status-slate">Archived</span>
+                    <?php elseif ($enc['status'] === 'in_progress' && !empty($enc['review_requested_at'])): ?>
+                      <span class="ce-status-dot ce-status-sky">Awaiting Seal</span>
                     <?php elseif ($enc['status'] === 'in_progress'): ?>
                       <span class="ce-status-dot ce-status-amber">In Progress</span>
                     <?php elseif ($enc['status'] === 'completed'): ?>
