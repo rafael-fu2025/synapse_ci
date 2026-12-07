@@ -1,9 +1,3 @@
-<?php
-$domainKeys = [
-    'linguistic' => 'Linguistic', 'logical_mathematical' => 'Logical', 'spatial' => 'Spatial', 'bodily_kinesthetic' => 'Bodily',
-    'musical' => 'Musical', 'interpersonal' => 'Interpersonal', 'intrapersonal' => 'Intrapersonal', 'naturalist' => 'Naturalistic',
-];
-?>
 <section class="cp-record-section" aria-labelledby="guidance-client-surveys-title">
   <div class="cp-record-section-head">
     <h4 class="cp-record-section-title" id="guidance-client-surveys-title">

@@ -11,6 +11,7 @@ use App\Services\Guidance\GuidanceAppointmentService;
 use App\Services\Guidance\GuidanceCallSlipService;
 use App\Services\Guidance\GuidanceDocumentService;
 use App\Services\Guidance\GuidanceFormDefinitionService;
+use App\Services\Access\InternRecordGuard;
 use App\Services\Guidance\GuidanceFormService;
 use Config\Database;
 use DomainException;
@@ -71,6 +72,7 @@ final class GuidanceCallSlipController extends BaseController
                 ->where('cs.tenant_id', $tenantId)
                 ->where('cs.deleted_at', null)
                 ->where('p.deleted_at', null);
+            InternRecordGuard::excludeSelf($builder, $actor, 'cs.person_id');
 
             $total = (clone $builder)->countAllResults();
             if ($status !== '') {
@@ -90,6 +92,10 @@ final class GuidanceCallSlipController extends BaseController
             // Optional prefill when opened from an episode or case
             $prefillPerson = null;
             $prefillPersonId = (int) ($this->request->getGet('person_id') ?? 0);
+            $internSelfId = InternRecordGuard::selfPersonId($actor);
+            if ($prefillPersonId > 0 && $internSelfId !== null && $prefillPersonId === $internSelfId) {
+                $prefillPersonId = 0;
+            }
             if ($prefillPersonId > 0) {
                 $prefillPerson = $db->table('people')
                     ->select('id, mis_id, first_name, middle_name, last_name, kind')
@@ -133,6 +139,7 @@ final class GuidanceCallSlipController extends BaseController
             $tenantId = (int) $actor['tenant_id'];
             $personId = (int) $this->request->getPost('person_id');
             $episodeId = (int) ($this->request->getPost('episode_id') ?: 0);
+            InternRecordGuard::assertNotSelf($actor, $personId, 'Student interns cannot issue call slips for their own record.');
 
             $slip = $this->callSlipService->issueCallSlip([
                 'person_id'                => $personId,
@@ -158,6 +165,8 @@ final class GuidanceCallSlipController extends BaseController
         return $this->mutate(function (array $actor) use ($id): array {
             $tenantId = (int) $actor['tenant_id'];
             $status = trim((string) ($this->request->getPost('attendance_status') ?? $this->request->getPost('status') ?? ''));
+            $slip = $this->callSlipService->getCallSlip($id, $tenantId, $actor);
+            InternRecordGuard::assertNotSelf($actor, (int) ($slip['person_id'] ?? 0), 'Student interns cannot modify their own call slips on staff workstations.');
 
             $this->callSlipService->recordCallSlipStatus($id, $status, $tenantId, $actor);
 
@@ -175,6 +184,7 @@ final class GuidanceCallSlipController extends BaseController
             $actor = $this->resolveStaffActor();
             $tenantId = (int) $actor['tenant_id'];
             $slip = $this->callSlipService->getCallSlip($id, $tenantId, $actor);
+            InternRecordGuard::assertNotSelf($actor, (int) ($slip['person_id'] ?? 0), 'Student interns cannot view or export their own call slips on staff workstations.');
 
             $layout = $this->normalizedLayout();
             $mode = $this->normalizedMode();
@@ -229,6 +239,7 @@ final class GuidanceCallSlipController extends BaseController
             $actor = $this->resolveStaffActor();
             $tenantId = (int) $actor['tenant_id'];
             $appointment = $this->appointmentService->getAppointment($appointmentId, $tenantId, $actor);
+            InternRecordGuard::assertNotSelf($actor, (int) ($appointment['person_id'] ?? 0), 'Student interns cannot export their own appointments on staff workstations.');
 
             $layout = $this->normalizedLayout();
             $mode = $this->normalizedMode();

@@ -415,23 +415,27 @@ class GuidanceEpisodeService
             'guidance.episode.read', 'guidance_episodes', (string) $episodeId, 'read', [],
             (int) $authority['id'], (string) $authority['role']
         );
+        $closureNotesDecryptionFailed = false;
         $decryptedClosureNotes = !empty($episode['closure_notes_cipher'])
-            ? $this->decryptClosureNotesPayload((string) $episode['closure_notes_cipher']) : null;
+            ? $this->decryptClosureNotesPayload((string) $episode['closure_notes_cipher'], $closureNotesDecryptionFailed) : null;
         unset($episode['closure_notes_cipher']);
+        $episode['closure_notes'] = $decryptedClosureNotes;
+        $episode['closure_notes_decryption_failed'] = $closureNotesDecryptionFailed;
 
         return array_merge($episode, [
-            'episode'             => $episode,
-            'person'              => $person,
-            'primary_counselor'   => $primaryCounselor,
-            'intake_referral'     => $intakeReferral,
-            'appointments'        => $appointments,
-            'call_slips'          => $callSlips,
-            'case'                => $case,
-            'counseling_case'     => $case,
-            'sessions'            => $sessions,
-            'counseling_sessions' => $sessions,
-            'evaluations'         => $evaluations,
-            'closure_notes'       => $decryptedClosureNotes,
+            'episode'                         => $episode,
+            'person'                          => $person,
+            'primary_counselor'               => $primaryCounselor,
+            'intake_referral'                 => $intakeReferral,
+            'appointments'                    => $appointments,
+            'call_slips'                      => $callSlips,
+            'case'                            => $case,
+            'counseling_case'                 => $case,
+            'sessions'                        => $sessions,
+            'counseling_sessions'             => $sessions,
+            'evaluations'                     => $evaluations,
+            'closure_notes'                   => $decryptedClosureNotes,
+            'closure_notes_decryption_failed' => $closureNotesDecryptionFailed,
         ]);
     }
 
@@ -677,7 +681,7 @@ class GuidanceEpisodeService
     /**
      * Decrypt an encrypted closure notes JSON payload.
      */
-    private function decryptClosureNotesPayload(string $cipherPayload): ?string
+    private function decryptClosureNotesPayload(string $cipherPayload, bool &$failed = false): ?string
     {
         try {
             $decoded = json_decode($cipherPayload, true);
@@ -689,10 +693,12 @@ class GuidanceEpisodeService
                     (int) $decoded['key_version']
                 );
             }
+            $failed = true;
         } catch (Throwable $error) {
             // Decryption failure falls through to null. An unreadable closure note must stay
             // distinguishable from an absent one (CWE-390).
             \App\Services\Logging\SafeExceptionLogger::log($error, 'guidance.episode.decrypt_closure_notes', [], 'warning');
+            $failed = true;
         }
 
         return null;

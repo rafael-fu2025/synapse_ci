@@ -15,6 +15,12 @@ final class AuthFilter implements FilterInterface
     {
         $user = (new AuthenticatedUser())->current();
         if ($user === null) {
+            if (strtoupper($request->getMethod()) === 'GET') {
+                $path = '/' . ltrim($request->getUri()->getPath(), '/');
+                if ($path === '/portal/evaluations/redeem') {
+                    session()->set('auth_redirect_to', $path);
+                }
+            }
             return AuthenticatedUser::denied($request, false, 'Please sign in to continue.', '/auth/login');
         }
 

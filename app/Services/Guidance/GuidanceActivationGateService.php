@@ -62,6 +62,12 @@ final class GuidanceActivationGateService
         'simulated_guardian',
     ];
 
+    public const ENFORCED_GATES = [
+        self::GATE_CANONICAL_FORMS,
+        self::GATE_SAFETY_ESCALATION_SOP,
+        self::GATE_GUARDIAN_IDENTITY,
+    ];
+
     public const DEFAULT_GATES = [
         self::GATE_CANONICAL_FORMS => [
             'gate_key'    => self::GATE_CANONICAL_FORMS,
@@ -73,6 +79,11 @@ final class GuidanceActivationGateService
             'title'       => 'Safety, Abuse, and Self-Harm Escalation SOP Signoff',
             'description' => 'Official safety/abuse/self-harm escalation SOP, after-hours owner, deadlines, and permitted channels',
         ],
+        self::GATE_GUARDIAN_IDENTITY => [
+            'gate_key'    => self::GATE_GUARDIAN_IDENTITY,
+            'title'       => 'Guardian Identity Verification Workflow Signoff',
+            'description' => 'Verified digital guardian identity and authority workflow for external guardian attestations.',
+        ],
         self::GATE_PRACTITIONER_CREDENTIALS => [
             'gate_key'    => self::GATE_PRACTITIONER_CREDENTIALS,
             'title'       => 'Practitioner Credentials, Supervision, Co-Sign, and Closure Rules Signoff',
@@ -82,11 +93,6 @@ final class GuidanceActivationGateService
             'gate_key'    => self::GATE_PRIVACY_RETENTION_DPO,
             'title'       => 'Privacy Notices, Retention, Disclosures, and Guardian Identity DPO Signoff',
             'description' => 'Final privacy notices, legal bases, signer-capacity rules, retention periods, disclosure/printing policy, and guardian identity process',
-        ],
-        self::GATE_MI_REPRODUCTION => [
-            'gate_key'    => self::GATE_MI_REPRODUCTION,
-            'title'       => 'Multiple Intelligence Survey Reproduction and Interpretation Policy Signoff',
-            'description' => 'MI reproduction/adaptation authority, exact reviewed wording/mapping, intended population, interpretation copy, and result-release policy',
         ],
         self::GATE_EVALUATION_COHORT_POLICY => [
             'gate_key'    => self::GATE_EVALUATION_COHORT_POLICY,
@@ -117,7 +123,10 @@ final class GuidanceActivationGateService
         $tid = $tenantId ?? CurrentTenant::id();
         $this->ensureDefaultGatesSeeded($tid);
 
-        $rows = $this->gateModel->getAllGates($tid);
+        $rows = array_values(array_filter(
+            $this->gateModel->getAllGates($tid),
+            static fn (array $r): bool => (string) ($r['gate_key'] ?? '') !== self::GATE_MI_REPRODUCTION
+        ));
 
         return array_map([$this, 'formatGate'], $rows);
     }
@@ -281,6 +290,68 @@ final class GuidanceActivationGateService
     }
 
     /**
+     * Revoke / disable an activation gate, clearing recorded sign-offs and logging an audit reason.
+     *
+     * @param array<string, mixed>|null $actor
+     * @return array<string, mixed>
+     */
+    public function revokeGate(
+        string $gateKey,
+        string $reason,
+        ?int $tenantId = null,
+        ?array $actor = null
+    ): array {
+        $tid = $tenantId ?? CurrentTenant::id();
+        $cleanKey = trim($gateKey);
+        $cleanReason = trim($reason);
+        if ($cleanKey === '') {
+            throw new InvalidArgumentException('Activation gate key is required.', 422);
+        }
+        if ($cleanReason === '') {
+            throw new InvalidArgumentException('A reason is required to revoke an activation gate.', 422);
+        }
+
+        $this->ensureDefaultGatesSeeded($tid);
+        $row = $this->gateModel->findByGateKey($cleanKey, $tid);
+        if ($row === null) {
+            throw new InvalidArgumentException("Activation gate '{$cleanKey}' not found.", 404);
+        }
+
+        $this->gateModel->update((int) $row['id'], [
+            'recorded_signoffs_json' => json_encode([], JSON_UNESCAPED_SLASHES),
+            'is_enabled'             => 0,
+            'approved_at'            => null,
+        ]);
+
+        if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_activation_gate_signoffs')) {
+            $this->db->table('guidance_activation_gate_signoffs')
+                ->where('tenant_id', $tid)
+                ->where('gate_id', (int) $row['id'])
+                ->delete();
+        }
+
+        $actorUserId = $this->resolveActorUserId($actor);
+        if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'audit_events')) {
+            (new \App\Services\Audit\AuditService(null, $this->db))->log(
+                'guidance.governance.gate_revoked',
+                'guidance_activation_gates',
+                (string) $row['id'],
+                'revoked',
+                ['gate_key' => $cleanKey, 'reason' => $cleanReason],
+                $actorUserId,
+                is_array($actor) ? (string) ($actor['role'] ?? 'staff') : 'staff'
+            );
+        }
+
+        $updated = $this->gateModel->find((int) $row['id']);
+        if ($updated === null) {
+            throw new RuntimeException("Failed to reload activation gate '{$cleanKey}'.", 500);
+        }
+
+        return $this->formatGate($updated);
+    }
+
+    /**
      * Assert that an activation gate is enabled and approved.
      * Throws 403 DomainException when the gate is not yet approved/enabled.
      *
@@ -364,16 +435,25 @@ final class GuidanceActivationGateService
      */
     private function ensureDefaultGatesSeeded(int $tenantId): void
     {
-        $existingCount = $this->gateModel->scoped($tenantId)->countAllResults();
-        if ($existingCount > 0) {
-            return;
-        }
+        $existingKeys = array_flip(array_map(
+            'strval',
+            array_column(
+                $this->db->table('guidance_activation_gates')
+                    ->select('gate_key')
+                    ->where('tenant_id', $tenantId)
+                    ->get()->getResultArray(),
+                'gate_key'
+            )
+        ));
 
         $now              = date('Y-m-d H:i:s');
         $requiredSignoffs = json_encode(self::VALID_AUTHORITY_ROLES, JSON_UNESCAPED_SLASHES);
         $recordedSignoffs = json_encode([], JSON_UNESCAPED_SLASHES);
 
         foreach (self::DEFAULT_GATES as $gate) {
+            if (isset($existingKeys[$gate['gate_key']])) {
+                continue;
+            }
             $this->db->table('guidance_activation_gates')->insert([
                 'tenant_id'              => $tenantId,
                 'gate_key'               => $gate['gate_key'],
@@ -399,11 +479,12 @@ final class GuidanceActivationGateService
     {
         $required = $this->decodeRequiredSignoffs((string) ($row['required_signoffs_json'] ?? '[]'));
         $recorded = $this->loadGateSignoffs((int) ($row['tenant_id'] ?? 1), (int) ($row['id'] ?? 0), (string) ($row['recorded_signoffs_json'] ?? '[]'));
+        $gateKey  = (string) $row['gate_key'];
 
         return [
             'id'                     => (int) $row['id'],
             'tenant_id'              => (int) $row['tenant_id'],
-            'gate_key'               => (string) $row['gate_key'],
+            'gate_key'               => $gateKey,
             'title'                  => (string) $row['title'],
             'description'            => $row['description'] ?? null,
             'required_signoffs_json' => (string) $row['required_signoffs_json'],
@@ -411,6 +492,7 @@ final class GuidanceActivationGateService
             'required_signoffs'      => $required,
             'recorded_signoffs'      => $recorded,
             'is_enabled'             => (int) $row['is_enabled'],
+            'is_runtime_enforced'    => in_array($gateKey, self::ENFORCED_GATES, true),
             'approved_at'            => $row['approved_at'] ?? null,
             'created_at'             => $row['created_at'] ?? null,
             'updated_at'             => $row['updated_at'] ?? null,

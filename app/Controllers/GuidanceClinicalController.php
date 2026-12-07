@@ -277,8 +277,49 @@ final class GuidanceClinicalController extends BaseController
             $practitionerProfile = $this->practitionerService->getPractitionerProfile($actorId, $tenantId);
             $activeSupervision = $this->practitionerService->getActiveSupervision($actorId, $tenantId);
             $canFinalizeDirectly = $this->practitionerService->canFinalizeDirectly($actorId, $tenantId);
-            $isAssignedSupervisor = ((int) ($instance['assigned_supervisor_user_id'] ?? 0) === $actorId)
-                && $canFinalizeDirectly;
+            $authorId = (int) ($instance['created_by_user_id'] ?? 0);
+            $authorActiveSupervision = $authorId > 0
+                ? $this->practitionerService->getActiveSupervision($authorId, $tenantId)
+                : null;
+            $currentSupervisorId = (int) ($authorActiveSupervision['supervisor_user_id'] ?? $instance['assigned_supervisor_user_id'] ?? 0);
+            if ($currentSupervisorId > 0 && ($supervisorInfo === null || (int) ($supervisorInfo['id'] ?? 0) !== $currentSupervisorId)) {
+                $supervisorInfo = $this->loadUserSummary($currentSupervisorId, $tenantId);
+            }
+            $isAssignedSupervisor = ($currentSupervisorId > 0 && $currentSupervisorId === $actorId) && $canFinalizeDirectly;
+            $perms = $actor['permissions'] ?? [];
+            $hasCosignPerm = ($actor['role'] ?? '') === 'superadmin'
+                || in_array('guidance.clinical.cosign', $perms, true)
+                || in_array('guidance.counseling.cosign', $perms, true)
+                || in_array('guidance.psychosocial.cosign', $perms, true);
+            $canRecallPending = ($status === 'pending_cosign') && ($authorId === $actorId || $isAssignedSupervisor);
+            $canReturnForRevision = ($status === 'pending_cosign') && $hasCosignPerm && $canFinalizeDirectly;
+            $canReassignSupervisor = ($status === 'pending_cosign') && (
+                ($actor['role'] ?? '') === 'superadmin'
+                || in_array('guidance.governance.manage', $perms, true)
+                || in_array('guidance.forms.manage', $perms, true)
+                || $hasCosignPerm
+            );
+            $eligibleSupervisors = [];
+            if ($canReassignSupervisor) {
+                $eligibleSupervisors = array_values(array_filter(
+                    $this->practitionerService->getPractitionerDirectory($tenantId),
+                    static fn (array $entry): bool => !empty($entry['can_finalize_directly'])
+                        && (int) ($entry['user_id'] ?? 0) > 0
+                        && (int) ($entry['user_id'] ?? 0) !== $authorId
+                ));
+            }
+            if ($attestations !== []) {
+                foreach ($attestations as &$att) {
+                    $signerId = (int) ($att['signer_user_id'] ?? $att['attested_by_user_id'] ?? 0);
+                    if ($signerId > 0 && empty($att['signer_name'])) {
+                        $signer = $this->loadUserSummary($signerId, $tenantId);
+                        if ($signer !== null) {
+                            $att['signer_name'] = $signer['full_name'] ?: ($signer['username'] ?? ('User #' . $signerId));
+                        }
+                    }
+                }
+                unset($att);
+            }
 
             $schema = json_decode((string) ($defRevision['schema_json'] ?? $defRevision['field_schema_json'] ?? '{}'), true) ?: [];
             $attestationStatement = $this->buildFormAttestationStatement($actor, $definition, $defRevision, $instance);
@@ -319,6 +360,10 @@ final class GuidanceClinicalController extends BaseController
                 'activeSupervision'    => $activeSupervision,
                 'canFinalizeDirectly'  => $canFinalizeDirectly,
                 'isAssignedSupervisor' => $isAssignedSupervisor,
+                'canRecallPending'     => $canRecallPending,
+                'canReturnForRevision' => $canReturnForRevision,
+                'canReassignSupervisor'=> $canReassignSupervisor,
+                'eligibleSupervisors'  => $eligibleSupervisors,
                 'authorInfo'           => $authorInfo,
                 'supervisorInfo'       => $supervisorInfo,
                 'attestationStatement' => $attestationStatement,
@@ -427,6 +472,73 @@ final class GuidanceClinicalController extends BaseController
             return [
                 '/guidance/clinical/forms/' . $instanceId,
                 'Clinical form submitted to your supervisor for co-signature.',
+            ];
+        }, site_url('/guidance/clinical/forms/' . $instanceId));
+    }
+
+    /**
+     * Author or active supervisor recalls a pending_cosign form back to draft (POST).
+     */
+    public function recallPending(int $instanceId)
+    {
+        return $this->mutate(function (array $actor) use ($instanceId): array {
+            $tenantId = (int) $actor['tenant_id'];
+            $reason = trim((string) ($this->request->getPost('reason') ?? ''));
+            $this->clinicalFormService->recallPendingCoSign(
+                $instanceId,
+                $reason !== '' ? $reason : null,
+                $tenantId,
+                $actor
+            );
+
+            return [
+                '/guidance/clinical/forms/' . $instanceId,
+                'Clinical form recalled to draft for editing.',
+            ];
+        }, site_url('/guidance/clinical/forms/' . $instanceId));
+    }
+
+    /**
+     * Supervisor returns a pending_cosign form to draft with mandatory revision feedback (POST).
+     */
+    public function returnForRevision(int $instanceId)
+    {
+        return $this->mutate(function (array $actor) use ($instanceId): array {
+            $tenantId = (int) $actor['tenant_id'];
+            $reason = trim((string) ($this->request->getPost('reason') ?? $this->request->getPost('supervisor_notes') ?? ''));
+            $this->clinicalFormService->returnForRevision($instanceId, $reason, $tenantId, $actor);
+
+            return [
+                '/guidance/clinical/cosign-queue',
+                'Clinical form returned to associate draft with revision feedback.',
+            ];
+        }, site_url('/guidance/clinical/forms/' . $instanceId));
+    }
+
+    /**
+     * Reassigns supervision for a stalled pending_cosign form to an active covering supervisor (POST).
+     */
+    public function reassignSupervisor(int $instanceId)
+    {
+        return $this->mutate(function (array $actor) use ($instanceId): array {
+            $tenantId = (int) $actor['tenant_id'];
+            $newSupervisorId = (int) ($this->request->getPost('supervisor_user_id') ?? 0);
+            $reason = trim((string) ($this->request->getPost('reason') ?? ''));
+            if ($newSupervisorId <= 0) {
+                throw new InvalidArgumentException('Select an active covering supervisor.', 422);
+            }
+
+            $this->clinicalFormService->reassignPendingCoSignSupervisor(
+                $instanceId,
+                $newSupervisorId,
+                $reason,
+                $tenantId,
+                $actor
+            );
+
+            return [
+                '/guidance/clinical/forms/' . $instanceId,
+                'Co-sign supervision reassigned to the covering supervisor.',
             ];
         }, site_url('/guidance/clinical/forms/' . $instanceId));
     }
@@ -630,7 +742,7 @@ final class GuidanceClinicalController extends BaseController
             );
 
             $caseId = (int) ($result['case_id'] ?? 0);
-            $target = $caseId > 0 ? '/guidance/cases/' . $caseId : '/guidance/cases';
+            $target = ($accept && $caseId > 0) ? '/guidance/cases/' . $caseId : '/guidance/cases';
             $verb = $accept ? 'accepted' : 'declined';
 
             return [$target, 'Case transfer offer ' . $verb . '.'];
@@ -650,7 +762,8 @@ final class GuidanceClinicalController extends BaseController
                 throw new InvalidArgumentException('Please select a new assigned counselor.', 422);
             }
 
-            $this->transferService->reassignCase($caseId, $newUserId, $reason, $actor);
+            $forceActive = $this->request->getPost('force_active_session') === '1';
+            $this->transferService->reassignCase($caseId, $newUserId, $reason, $actor, $forceActive);
 
             return [
                 '/guidance/cases/' . $caseId,
@@ -959,7 +1072,8 @@ final class GuidanceClinicalController extends BaseController
                         'csrf'    => ['name' => csrf_token(), 'hash' => csrf_hash()],
                     ]);
             }
-            return ($status === 422 ? redirect()->back()->withInput() : redirect()->to($fallback))->with('error', $message);
+            // Do not flash request input: clinical form fields contain confidential narratives.
+            return redirect()->to($fallback)->with('error', $message);
         }
 
         $targetUrl = site_url($url);

@@ -218,6 +218,14 @@ class GuidanceSafetyService
             $trimmedPlan,
             $authority
         ): array {
+            $encryptedActions = SafetyNarrativeCodec::encrypt(
+                $this->encryptionService,
+                $immediateActions,
+                $tenantId,
+                'guidance_safety_assessments',
+                'immediate_actions_taken',
+                $personId
+            );
             $now = date('Y-m-d H:i:s');
             $data = [
                 'tenant_id'                => $tenantId,
@@ -232,7 +240,7 @@ class GuidanceSafetyService
                 'indicators_nonce'         => $encryptedIndicators['nonce'],
                 'indicators_tag'           => $encryptedIndicators['tag'],
                 'indicators_key_version'   => (int) $encryptedIndicators['key_version'],
-                'immediate_actions_taken'  => $immediateActions,
+                'immediate_actions_taken'  => $encryptedActions,
                 'safety_plan_cipher'       => $encryptedPlan['cipher'] ?? null,
                 'safety_plan_nonce'        => $encryptedPlan['nonce'] ?? null,
                 'safety_plan_tag'          => $encryptedPlan['tag'] ?? null,
@@ -258,8 +266,10 @@ class GuidanceSafetyService
             }
 
             // Expose decrypted convenience properties alongside raw cipher fields
+            $record['immediate_actions_taken'] = $immediateActions;
             $record['indicators'] = $indicators;
             $record['safety_plan'] = $trimmedPlan;
+            $record['decryption_failed'] = false;
             $record['escalations'] = [];
 
             return $record;
@@ -323,6 +333,14 @@ class GuidanceSafetyService
             $summary,
             $authority
         ): array {
+            $encryptedSummary = SafetyNarrativeCodec::encrypt(
+                $this->encryptionService,
+                $summary,
+                $tenantId,
+                'guidance_safety_escalations',
+                'summary_notes',
+                $safetyAssessmentId
+            );
             $now = date('Y-m-d H:i:s');
             $data = [
                 'tenant_id'                  => $tenantId,
@@ -330,7 +348,7 @@ class GuidanceSafetyService
                 'escalated_by_user_id'       => $escalatedByUserId,
                 'escalation_channel'         => $channel,
                 'recipient_agency_or_person' => $recipient,
-                'summary_notes'              => $summary,
+                'summary_notes'              => $encryptedSummary,
                 'acknowledged_at'            => null,
                 'acknowledged_by'            => null,
                 'occurred_at'                => $now,
@@ -359,6 +377,8 @@ class GuidanceSafetyService
             if ($record === null) {
                 throw new RuntimeException('Failed to retrieve newly inserted safety escalation.', 500);
             }
+            $record['summary_notes'] = $summary;
+            $record['decryption_failed'] = false;
 
             return $record;
         });
@@ -411,7 +431,7 @@ class GuidanceSafetyService
                 throw new RuntimeException('Failed to retrieve updated safety escalation.', 500);
             }
 
-            return $record;
+            return $this->decryptEscalationRow($record);
         });
     }
 
@@ -460,7 +480,8 @@ class GuidanceSafetyService
             $assessmentId = (int) $row['id'];
             $decrypted = $this->decryptAssessmentRow($row);
 
-            $escalations = $this->safetyEscalationModel->getByAssessmentId($assessmentId, $tenantId);
+            $rawEscalations = $this->safetyEscalationModel->getByAssessmentId($assessmentId, $tenantId);
+            $escalations = array_map(fn (array $esc): array => $this->decryptEscalationRow($esc), $rawEscalations);
             $decrypted['escalations'] = $escalations;
             $assessments[] = $decrypted;
 
@@ -474,6 +495,7 @@ class GuidanceSafetyService
                 'immediate_actions_taken' => $decrypted['immediate_actions_taken'],
                 'indicators'              => $decrypted['indicators'],
                 'safety_plan'             => $decrypted['safety_plan'],
+                'decryption_failed'       => !empty($decrypted['decryption_failed']),
             ];
 
             foreach ($escalations as $esc) {
@@ -486,6 +508,7 @@ class GuidanceSafetyService
                     'channel'              => $esc['escalation_channel'],
                     'recipient'            => $esc['recipient_agency_or_person'],
                     'summary_notes'        => $esc['summary_notes'],
+                    'decryption_failed'    => !empty($esc['decryption_failed']),
                     'acknowledged_at'      => $esc['acknowledged_at'],
                     'acknowledged_by'      => $esc['acknowledged_by'],
                 ];
@@ -612,10 +635,101 @@ class GuidanceSafetyService
      * @param array<string, mixed> $row
      * @return array<string, mixed>
      */
+    /**
+     * Checks whether any unacknowledged crisis safety escalation exists for a counseling case
+     * (either linked directly via case_id or via any intake referral linked to that case).
+     */
+    public function hasUnacknowledgedEscalationsForCase(int $caseId, ?int $tenantId = null): bool
+    {
+        $tid = $tenantId ?? CurrentTenant::id();
+        if ($caseId <= 0 || $tid <= 0
+            || !\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_safety_escalations')
+            || !\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_safety_assessments')) {
+            return false;
+        }
+
+        $linkedIntakeIds = [];
+        if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_intake_referrals')) {
+            $linkedIntakeIds = array_values(array_filter(array_map('intval', array_column(
+                $this->db->table('guidance_intake_referrals')
+                    ->select('id')
+                    ->where('tenant_id', $tid)
+                    ->where('linked_case_id', $caseId)
+                    ->get()->getResultArray(),
+                'id'
+            ))));
+        }
+
+        $builder = $this->db->table('guidance_safety_escalations e')
+            ->join('guidance_safety_assessments a', 'a.id = e.safety_assessment_id AND a.tenant_id = e.tenant_id')
+            ->where('e.tenant_id', $tid)
+            ->where('e.acknowledged_at', null)
+            ->groupStart()
+                ->where('a.case_id', $caseId);
+        if ($linkedIntakeIds !== []) {
+            $builder->orWhereIn('a.intake_referral_id', $linkedIntakeIds);
+        }
+        $builder->groupEnd();
+
+        return $builder->countAllResults() > 0;
+    }
+
+    /**
+     * Checks whether any unacknowledged crisis safety escalation exists for an intake referral.
+     */
+    public function hasUnacknowledgedEscalationsForIntake(int $intakeReferralId, ?int $tenantId = null): bool
+    {
+        $tid = $tenantId ?? CurrentTenant::id();
+        if ($intakeReferralId <= 0 || $tid <= 0
+            || !\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_safety_escalations')
+            || !\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_safety_assessments')) {
+            return false;
+        }
+
+        return $this->db->table('guidance_safety_escalations e')
+            ->join('guidance_safety_assessments a', 'a.id = e.safety_assessment_id AND a.tenant_id = e.tenant_id')
+            ->where('e.tenant_id', $tid)
+            ->where('e.acknowledged_at', null)
+            ->where('a.intake_referral_id', $intakeReferralId)
+            ->countAllResults() > 0;
+    }
+
+    private function decryptEscalationRow(array $row): array
+    {
+        $tenantId = (int) ($row['tenant_id'] ?? CurrentTenant::id());
+        $assessmentId = (int) ($row['safety_assessment_id'] ?? 0);
+        $decoded = SafetyNarrativeCodec::decrypt(
+            $this->encryptionService,
+            isset($row['summary_notes']) ? (string) $row['summary_notes'] : null,
+            $tenantId,
+            'guidance_safety_escalations',
+            'summary_notes',
+            $assessmentId
+        );
+        $row['summary_notes'] = $decoded['text'];
+        $row['decryption_failed'] = $decoded['decryption_failed'];
+
+        return $row;
+    }
+
     private function decryptAssessmentRow(array $row): array
     {
         $tenantId = (int) ($row['tenant_id'] ?? CurrentTenant::id());
         $personId = (int) ($row['person_id'] ?? 0);
+        $decryptionFailed = false;
+
+        $decodedActions = SafetyNarrativeCodec::decrypt(
+            $this->encryptionService,
+            isset($row['immediate_actions_taken']) ? (string) $row['immediate_actions_taken'] : null,
+            $tenantId,
+            'guidance_safety_assessments',
+            'immediate_actions_taken',
+            $personId
+        );
+        $row['immediate_actions_taken'] = $decodedActions['text'];
+        if ($decodedActions['decryption_failed']) {
+            $decryptionFailed = true;
+        }
 
         $indicators = [];
         if (!empty($row['indicators_cipher']) && !empty($row['indicators_nonce']) && !empty($row['indicators_tag'])) {
@@ -634,6 +748,7 @@ class GuidanceSafetyService
                     'assessment_id' => (int) ($row['id'] ?? 0),
                 ], 'error');
                 $indicators = [];
+                $decryptionFailed = true;
             }
         }
 
@@ -653,11 +768,13 @@ class GuidanceSafetyService
                     'assessment_id' => (int) ($row['id'] ?? 0),
                 ], 'error');
                 $safetyPlan = null;
+                $decryptionFailed = true;
             }
         }
 
         $row['indicators'] = $indicators;
         $row['safety_plan'] = $safetyPlan;
+        $row['decryption_failed'] = $decryptionFailed;
 
         return $row;
     }

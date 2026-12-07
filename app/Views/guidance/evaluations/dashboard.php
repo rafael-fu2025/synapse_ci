@@ -155,6 +155,13 @@ $renderAggregateCard = static function (
 
           <section class="gse-detail-section" aria-label="<?= esc($title . ' approved qualitative comments', 'attr') ?>">
             <div class="gse-section-heading"><h3>Approved Qualitative Comments</h3></div>
+            <?php $undecryptableCount = (int) ($agg['undecryptable_comments_count'] ?? 0); ?>
+            <?php if ($undecryptableCount > 0): ?>
+              <div class="alert alert-danger py-2 px-3 small mb-2" role="alert">
+                <i class="bi bi-exclamation-octagon-fill me-1" aria-hidden="true"></i>
+                <?= $undecryptableCount ?> moderator-approved encrypted comment<?= $undecryptableCount === 1 ? '' : 's' ?> could not be decrypted and <?= $undecryptableCount === 1 ? 'is' : 'are' ?> omitted below.
+              </div>
+            <?php endif; ?>
             <?php if ($comments === []): ?>
               <p class="gse-comments-empty"><i class="bi bi-chat-square-text" aria-hidden="true"></i>No moderator-approved qualitative comments for this cohort yet.</p>
             <?php else: ?>

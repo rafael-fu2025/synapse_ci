@@ -185,26 +185,60 @@ class GuidancePractitionerService
 
         $now = date('Y-m-d H:i:s');
 
-        // Close prior active supervision
-        $this->db->table('guidance_supervision_assignments')
-            ->where('tenant_id', $tenantId)
-            ->where('associate_user_id', $associateUserId)
-            ->where('status', 'active')
-            ->update([
-                'status' => 'completed',
-                'ends_at' => $now,
+        $ownsTx = $this->db->transDepth === 0;
+        if ($ownsTx) {
+            $this->db->resetTransStatus();
+            if (!$this->db->transBegin()) {
+                throw new RuntimeException('Unable to start supervision assignment transaction.', 503);
+            }
+        }
+        try {
+            // Close prior active supervision
+            $this->db->table('guidance_supervision_assignments')
+                ->where('tenant_id', $tenantId)
+                ->where('associate_user_id', $associateUserId)
+                ->where('status', 'active')
+                ->update([
+                    'status' => 'completed',
+                    'ends_at' => $now,
+                ]);
+
+            $assignmentId = (int) $this->supervisionModel->insert([
+                'tenant_id' => $tenantId,
+                'associate_user_id' => $associateUserId,
+                'supervisor_user_id' => $supervisorUserId,
+                'status' => 'active',
+                'co_sign_required' => $coSignRequired ? 1 : 0,
+                'starts_at' => $now,
+                'ends_at' => null,
+                'created_at' => $now,
             ]);
 
-        $assignmentId = (int) $this->supervisionModel->insert([
-            'tenant_id' => $tenantId,
-            'associate_user_id' => $associateUserId,
-            'supervisor_user_id' => $supervisorUserId,
-            'status' => 'active',
-            'co_sign_required' => $coSignRequired ? 1 : 0,
-            'starts_at' => $now,
-            'ends_at' => null,
-            'created_at' => $now,
-        ]);
+            // Keep any open pending_cosign clinical forms authored by this associate routed to their new supervisor
+            if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_form_instances')) {
+                $this->db->table('guidance_form_instances')
+                    ->where('tenant_id', $tenantId)
+                    ->where('created_by_user_id', $associateUserId)
+                    ->where('status', 'pending_cosign')
+                    ->update([
+                        'assigned_supervisor_user_id' => $supervisorUserId,
+                        'updated_at' => $now,
+                    ]);
+            }
+
+            if ($ownsTx && (!$this->db->transStatus() || !$this->db->transCommit())) {
+                throw new RuntimeException('Unable to commit supervision assignment transaction.', 503);
+            }
+        } catch (\Throwable $e) {
+            if ($ownsTx) {
+                try {
+                    $this->db->transRollback();
+                } finally {
+                    $this->db->resetTransStatus();
+                }
+            }
+            throw $e;
+        }
 
         return $this->supervisionModel->scoped($tenantId)->find($assignmentId) ?? [];
     }

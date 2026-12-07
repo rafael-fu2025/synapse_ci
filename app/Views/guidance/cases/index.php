@@ -35,6 +35,58 @@ $actor = $actor ?? [];
     </div>
   </div>
 
+  <?php $incomingTransfers = is_array($incomingTransfers ?? null) ? $incomingTransfers : []; ?>
+  <?php if ($incomingTransfers !== []): ?>
+    <div class="ce-card mb-3" aria-labelledby="incoming-transfers-heading">
+      <div class="ce-card-header">
+        <h2 id="incoming-transfers-heading" class="ce-card-title">
+          <i class="bi bi-arrow-left-right" aria-hidden="true"></i> Incoming Transfer &amp; Consultation Offers
+        </h2>
+        <span class="ce-tag ce-mono"><?= count($incomingTransfers) ?> pending</span>
+      </div>
+      <div class="p-3 d-flex flex-column gap-2">
+        <p class="small text-muted mb-1">
+          Client identity and confidential case records remain hidden until you accept the transfer or consultation offer.
+        </p>
+        <?php foreach ($incomingTransfers as $tr): ?>
+          <?php
+            $trId = (int) ($tr['id'] ?? 0);
+            $trType = ($tr['transfer_type'] ?? '') === 'consultation' ? 'Consultation (Read-Only)' : 'Full Case Transfer';
+          ?>
+          <div class="border rounded p-3 d-flex flex-wrap justify-content-between align-items-start gap-3">
+            <div>
+              <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                <span class="badge bg-warning-subtle text-warning-emphasis border"><?= esc($trType) ?></span>
+                <span class="fw-semibold font-monospace"><?= esc((string) ($tr['case_number'] ?? ('Case #' . (int) ($tr['case_id'] ?? 0)))) ?></span>
+                <span class="small text-muted">from <strong><?= esc((string) ($tr['from_counsellor_name'] ?? 'Counselor')) ?></strong></span>
+              </div>
+              <div class="small"><?= esc((string) ($tr['reason'] ?? '')) ?></div>
+              <?php if (!empty($tr['requested_at'])): ?>
+                <div class="small text-muted mt-1">Requested <?= esc(date('M j, Y g:i A', strtotime((string) $tr['requested_at']))) ?></div>
+              <?php endif; ?>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+              <form method="POST" action="<?= esc(site_url('/guidance/clinical/transfers/' . $trId . '/respond'), 'attr') ?>" data-background-submit class="d-inline">
+                <?= csrf_field() ?>
+                <input type="hidden" name="decision" value="accept">
+                <button type="submit" class="btn btn-success btn-sm">
+                  <i class="bi bi-check2-circle" aria-hidden="true"></i> Accept
+                </button>
+              </form>
+              <form method="POST" action="<?= esc(site_url('/guidance/clinical/transfers/' . $trId . '/respond'), 'attr') ?>" data-background-submit class="d-inline">
+                <?= csrf_field() ?>
+                <input type="hidden" name="decision" value="decline">
+                <button type="submit" class="btn btn-outline-danger btn-sm">
+                  <i class="bi bi-x-circle" aria-hidden="true"></i> Decline
+                </button>
+              </form>
+            </div>
+          </div>
+        <?php endforeach; ?>
+      </div>
+    </div>
+  <?php endif; ?>
+
   <!-- Filter Command Bar -->
   <div class="ce-toolbar-card">
     <form method="GET" action="<?= esc(site_url('/guidance/cases'), 'attr') ?>" class="gc-case-filter-form" data-filter-form>

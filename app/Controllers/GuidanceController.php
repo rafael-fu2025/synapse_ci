@@ -8,6 +8,8 @@ use App\Models\CounsellingCaseModel;
 use App\Models\CounsellingSessionModel;
 use App\Models\GuidanceEpisodeModel;
 use App\Models\UserModel;
+use App\Services\Access\InternRecordGuard;
+use App\Services\DashboardAccess;
 use App\Services\DashboardCache;
 use App\Services\Guidance\GuidanceCaseService;
 use App\Services\Guidance\GuidanceClinicalFormService;
@@ -45,8 +47,21 @@ final class GuidanceController extends BaseController
         }
         $tenantId = (int) $user['tenant_id'];
         $actorId = (int) ($user['id'] ?? 0);
-        $hasOversight = ($user['role'] ?? '') === 'superadmin'
-            || in_array('guidance.cases.read_any', $user['permissions'] ?? [], true);
+        $isSuper = ($user['role'] ?? '') === 'superadmin';
+        $perms = is_array($user['permissions'] ?? null) ? $user['permissions'] : [];
+        $hasOversight = $isSuper || in_array('guidance.cases.read_any', $perms, true);
+        $canReadCases = $isSuper || in_array('guidance.cases.read', $perms, true);
+        $canReadQueue = $isSuper || in_array('guidance.queue.read', $perms, true);
+        $canReadReferrals = $isSuper || in_array('referrals.read', $perms, true);
+        $canReadIntakes = $isSuper || in_array('guidance.intake.process', $perms, true) || $canReadCases;
+        $canReadSchedule = $isSuper || in_array('guidance.schedule.read', $perms, true) || $canReadCases;
+        $permMask = ($canReadCases ? '1' : '0')
+            . ($canReadQueue ? '1' : '0')
+            . ($canReadReferrals ? '1' : '0')
+            . ($canReadIntakes ? '1' : '0')
+            . ($canReadSchedule ? '1' : '0');
+        $internSelfId = InternRecordGuard::selfPersonId($user);
+        $internTag = $internSelfId !== null ? '.i' . $internSelfId : '';
 
         $rangeKey = (string) ($this->request->getGet('range') ?? '7d');
         if (!in_array($rangeKey, ['7d', '30d', 'sy'], true)) {
@@ -57,61 +72,79 @@ final class GuidanceController extends BaseController
         $today = SchedulingClock::today();
 
         // Case counts are scoped to the counsellor unless the actor holds oversight,
-        // so the cache key must carry that discriminator: one shared key would leak
-        // a caseload's numbers into another counsellor's dashboard.
+        // so the cache key must carry that discriminator plus widget permissions & intern self scope.
         $scope = 'guidance.dashboard.' . ($hasOversight ? '0' : (string) $actorId)
+            . '.p' . $permMask . $internTag
             . ($rangeKey === '7d' ? '' : '.' . $rangeKey);
 
         $controller = $this;
-        $metrics = DashboardCache::remember($scope, DashboardCache::TTL, static function () use ($controller, $db, $tenantId, $actorId, $hasOversight, $today, $rangeKey): array {
-            $cases = $controller->scopedCasesBuilder($db, $tenantId, $actorId, $hasOversight);
-            $sessions = $controller->scopedSessionsBuilder($cases, $tenantId);
+        $metrics = DashboardCache::remember($scope, DashboardCache::TTL, static function () use (
+            $controller, $db, $tenantId, $actorId, $hasOversight, $today, $rangeKey,
+            $user, $canReadCases, $canReadQueue, $canReadReferrals, $canReadIntakes, $canReadSchedule
+        ): array {
+            $excludeSelf = static function (\CodeIgniter\Database\BaseBuilder $builder, string $col) use ($user): \CodeIgniter\Database\BaseBuilder {
+                InternRecordGuard::excludeSelf($builder, $user, $col);
+                return $builder;
+            };
+
+            $cases = $canReadCases ? $controller->scopedCasesBuilder($db, $tenantId, $actorId, $hasOversight) : null;
+            $sessions = $cases !== null ? $controller->scopedSessionsBuilder($cases, $tenantId) : null;
 
             // 1. Case counts
-            $activeCases = (clone $cases)->whereIn('counselling_cases.status', ['open', 'active', 'monitoring'])->countAllResults();
-            $closedCases = (clone $cases)->where('counselling_cases.status', 'closed')->countAllResults();
+            $activeCases = $cases !== null ? (clone $cases)->whereIn('counselling_cases.status', ['open', 'active', 'monitoring'])->countAllResults() : 0;
+            $closedCases = $cases !== null ? (clone $cases)->where('counselling_cases.status', 'closed')->countAllResults() : 0;
 
             // 2. Queue today
-            $queueWaiting = $db->table('queue_entries')
+            $queueWaiting = $canReadQueue ? $excludeSelf($db->table('queue_entries'), 'person_id')
                 ->where('tenant_id', $tenantId)->where('unit', 'guidance')->where('queue_date', $today)
-                ->where('status', 'waiting')->countAllResults();
-            $queueCalled = $db->table('queue_entries')
+                ->where('status', 'waiting')->countAllResults() : 0;
+            $queueCalled = $canReadQueue ? $excludeSelf($db->table('queue_entries'), 'person_id')
                 ->where('tenant_id', $tenantId)->where('unit', 'guidance')->where('queue_date', $today)
-                ->where('status', 'called')->countAllResults();
+                ->where('status', 'called')->countAllResults() : 0;
 
             // 3. Pending incoming referrals to guidance
-            $pendingReferrals = $db->table('referrals')
+            $pendingReferrals = $canReadReferrals ? $excludeSelf($db->table('referrals'), 'patient_person_id')
                 ->where('tenant_id', $tenantId)->where('target_module', 'guidance')
-                ->whereIn('status', ['submitted', 'acknowledged'])->countAllResults();
+                ->whereIn('status', ['submitted', 'acknowledged'])->countAllResults() : 0;
 
             // 4. Sessions (completed + in-progress)
-            $completedSessions = (clone $sessions)->where('counselling_sessions.status', 'completed')->countAllResults();
-            $inProgressSessions = (clone $sessions)->where('counselling_sessions.status', 'in_progress')->countAllResults();
+            $completedSessions = $sessions !== null ? (clone $sessions)->where('counselling_sessions.status', 'completed')->countAllResults() : 0;
+            $inProgressSessions = $sessions !== null ? (clone $sessions)->where('counselling_sessions.status', 'in_progress')->countAllResults() : 0;
 
             // 5. Category breakdown
             $categoryCounts = array_fill_keys(['academic', 'personal', 'career', 'crisis', 'behavioral', 'family'], 0);
-            foreach ((clone $cases)->select('counselling_cases.category, COUNT(*) AS total')
-                ->groupBy('counselling_cases.category')->get()->getResultArray() as $categoryRow) {
-                if (isset($categoryCounts[$categoryRow['category']])) {
-                    $categoryCounts[$categoryRow['category']] = (int) $categoryRow['total'];
+            if ($cases !== null) {
+                foreach ((clone $cases)->select('counselling_cases.category, COUNT(*) AS total')
+                    ->groupBy('counselling_cases.category')->get()->getResultArray() as $categoryRow) {
+                    if (isset($categoryCounts[$categoryRow['category']])) {
+                        $categoryCounts[$categoryRow['category']] = (int) $categoryRow['total'];
+                    }
                 }
             }
 
             // 6. Recent cases
-            $recentCases = (clone $cases)
-                ->join('users', 'users.id = counselling_cases.counsellor_user_id AND users.tenant_id = counselling_cases.tenant_id')
-                ->select('counselling_cases.id, counselling_cases.person_id, counselling_cases.case_number, counselling_cases.category, counselling_cases.status, counselling_cases.opened_at')
-                ->select('people.first_name, people.last_name, people.mis_id, users.username as counsellor_name')
-                ->orderBy('counselling_cases.opened_at', 'DESC')->limit(6)->get()->getResultArray();
+            $recentCases = $cases !== null
+                ? (clone $cases)
+                    ->join('users', 'users.id = counselling_cases.counsellor_user_id AND users.tenant_id = counselling_cases.tenant_id')
+                    ->select('counselling_cases.id, counselling_cases.person_id, counselling_cases.case_number, counselling_cases.category, counselling_cases.status, counselling_cases.opened_at')
+                    ->select('people.first_name, people.last_name, people.mis_id, users.username as counsellor_name')
+                    ->orderBy('counselling_cases.opened_at', 'DESC')->limit(6)->get()->getResultArray()
+                : [];
+
+            // 8. Session activity trajectory (7d default preserved; supports 30d & sy)
+            $trajectory = $sessions !== null
+                ? $controller->sessionTrajectory($sessions, $rangeKey)
+                : ['schoolYear' => '', 'days' => [], 'series' => []];
 
             // 7. Operational queue / intake / cosign / appointment enrichments (defensive against partial test schemas)
             $pendingIntakes = 0;
-            if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'guidance_intake_referrals')) {
+            if ($canReadIntakes && \App\Services\Database\SchemaCapabilities::tableExists($db, 'guidance_intake_referrals')) {
                 try {
-                    $pendingIntakes = (int) $db->table('guidance_intake_referrals')
+                    $intakeBuilder = $db->table('guidance_intake_referrals')
                         ->where('tenant_id', $tenantId)
-                        ->whereIn('status', ['submitted', 'received', 'triaged'])
-                        ->countAllResults();
+                        ->whereIn('status', ['submitted', 'received', 'triaged']);
+                    InternRecordGuard::excludeSelf($intakeBuilder, $user, 'subject_person_id');
+                    $pendingIntakes = (int) $intakeBuilder->countAllResults();
                 } catch (\Throwable $error) {
                     // A query fault must not be indistinguishable from "no pending intakes" (CWE-390).
                     \App\Services\Logging\SafeExceptionLogger::log($error, 'guidance.dashboard.pending_intakes', [
@@ -122,11 +155,12 @@ final class GuidanceController extends BaseController
             }
 
             $pendingCosigns = 0;
-            if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'guidance_form_instances')) {
+            if ($canReadCases && \App\Services\Database\SchemaCapabilities::tableExists($db, 'guidance_form_instances')) {
                 try {
                     $cosignQuery = $db->table('guidance_form_instances')
                         ->where('tenant_id', $tenantId)
                         ->where('status', 'pending_cosign');
+                    InternRecordGuard::excludeSelf($cosignQuery, $user, 'person_id');
                     if (!$hasOversight) {
                         $cosignQuery->where('assigned_supervisor_user_id', $actorId);
                     }
@@ -142,7 +176,7 @@ final class GuidanceController extends BaseController
             $appointmentsToday = 0;
             $pendingAppointmentsCount = 0;
             $todaySchedule = [];
-            if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'appointments')) {
+            if ($canReadSchedule && \App\Services\Database\SchemaCapabilities::tableExists($db, 'appointments')) {
                 try {
                     $apptCountQuery = $db->table('appointments a')
                         ->where('a.tenant_id', $tenantId)->where('a.deleted_at', null)
@@ -155,6 +189,9 @@ final class GuidanceController extends BaseController
                         ->where('a.tenant_id', $tenantId)->where('a.deleted_at', null)
                         ->where('a.unit', 'guidance')->where('a.local_date', $today)
                         ->whereNotIn('a.status', ['cancelled', 'no_show']);
+                    InternRecordGuard::excludeSelf($apptCountQuery, $user, 'a.person_id');
+                    InternRecordGuard::excludeSelf($pendingApptQuery, $user, 'a.person_id');
+                    InternRecordGuard::excludeSelf($schedQuery, $user, 'a.person_id');
                     if (!$hasOversight) {
                         $apptCountQuery->where('a.provider_user_id', $actorId);
                         $pendingApptQuery->where('a.provider_user_id', $actorId);
@@ -176,12 +213,13 @@ final class GuidanceController extends BaseController
             }
 
             $activeQueuePreview = [];
-            if (\App\Services\Database\SchemaCapabilities::fieldExists($db, 'ticket_code', 'queue_entries') && \App\Services\Database\SchemaCapabilities::fieldExists($db, 'person_id', 'queue_entries')) {
+            if ($canReadQueue && \App\Services\Database\SchemaCapabilities::fieldExists($db, 'ticket_code', 'queue_entries') && \App\Services\Database\SchemaCapabilities::fieldExists($db, 'person_id', 'queue_entries')) {
                 try {
                     $qPreview = $db->table('queue_entries qe')
                         ->join('people p', 'p.id = qe.person_id AND p.tenant_id = qe.tenant_id AND p.deleted_at IS NULL')
                         ->where('qe.tenant_id', $tenantId)->where('qe.unit', 'guidance')->where('qe.queue_date', $today)
                         ->whereIn('qe.status', ['in_consultation', 'called', 'waiting']);
+                    InternRecordGuard::excludeSelf($qPreview, $user, 'qe.person_id');
 
                     $selectCols = 'qe.id, qe.ticket_code, qe.status, qe.priority, qe.called_at, qe.started_at, p.first_name, p.last_name, p.mis_id';
                     if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'student_profiles')) {
@@ -213,9 +251,6 @@ final class GuidanceController extends BaseController
                 }
             }
 
-            // 8. Session activity trajectory (7d default preserved; supports 30d & sy)
-            $trajectory = $controller->sessionTrajectory($sessions, $rangeKey);
-
             return [
                 'activeCases'              => $activeCases,
                 'closedCases'              => $closedCases,
@@ -240,11 +275,18 @@ final class GuidanceController extends BaseController
         });
 
         return view('guidance/dashboard', $metrics + [
-            'title'       => 'Guidance Dashboard',
-            'pageTitle'   => 'Guidance Workstation Dashboard',
-            'user'        => $user,
-            'rangeKey'    => $rangeKey,
-            'breadcrumbs' => [
+            'title'           => 'Guidance Dashboard',
+            'pageTitle'       => 'Guidance Workstation Dashboard',
+            'user'            => $user,
+            'rangeKey'        => $rangeKey,
+            'dashboardAccess' => [
+                'cases'     => $canReadCases,
+                'queue'     => $canReadQueue,
+                'referrals' => $canReadReferrals,
+                'intakes'   => $canReadIntakes,
+                'schedule'  => $canReadSchedule,
+            ],
+            'breadcrumbs'     => [
                 ['label' => 'Guidance', 'url' => site_url('/guidance')],
                 ['label' => 'Dashboard', 'url' => ''],
             ],
@@ -472,11 +514,13 @@ final class GuidanceController extends BaseController
 
         $page = filter_var($this->request->getGet('page'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 1;
         $cases = $this->caseModel->getListWithPatients($status, $category, 25, $page);
+        $incomingTransfers = (new GuidanceTransferService(db: $db))->getIncomingPendingTransfers($actorId, $tenantId);
 
         return view('guidance/cases/index', [
             'title'                 => 'Counseling Cases',
             'pageTitle'             => 'Counseling Cases',
             'cases'                 => $cases,
+            'incomingTransfers'     => $incomingTransfers,
             'actor'                 => $actor,
             'practitionerDirectory' => $practitionerDirectory,
             'pager'                 => $this->caseModel->pager,
@@ -826,59 +870,82 @@ final class GuidanceController extends BaseController
                 }
             }
 
-            $this->caseService()->closeSession($sessionId, $actor);
             $message = 'Session closed successfully.';
-
             if ($attachSheet) {
-                $ccfPayload = [];
-                foreach ([
-                    'department',
-                    'time_started',
-                    'time_ended',
-                    'referral_source',
-                    'session_type',
-                    'presenting_concerns',
-                    'predisposing_factors',
-                    'precipitating_factors',
-                    'perpetuating_factors',
-                    'protective_risk_factors',
-                    'intervention_plan',
-                    'follow_up_plan',
-                    'next_session_schedule',
-                    'submission_notes',
-                    'attestation_statement',
-                ] as $field) {
-                    $val = $this->request->getPost($field);
-                    if (is_string($val) && trim($val) !== '') {
-                        $ccfPayload[$field] = trim($val);
+                $db = \Config\Database::connect();
+                $ownsTx = $db->transDepth === 0;
+                if ($ownsTx) {
+                    $db->resetTransStatus();
+                    if (!$db->transBegin()) {
+                        throw new \RuntimeException('Unable to start atomic session close transaction.', 503);
                     }
                 }
-                if ($this->request->getPost('privacy_consent_acknowledged') !== null) {
-                    $ccfPayload['privacy_consent_acknowledged'] = in_array(
-                        (string) $this->request->getPost('privacy_consent_acknowledged'),
-                        ['1', 'true', 'on'],
-                        true
-                    );
-                }
-                if ($this->request->getPost('finalize') === '1') {
-                    $ccfPayload['finalize'] = true;
-                    if (empty($ccfPayload['attestation_statement'])) {
-                        $ccfPayload['attestation_statement'] = 'Counseling contact sheet verified and digitally attested upon session closure.';
+                try {
+                    $this->caseService()->closeSession($sessionId, $actor);
+                    $ccfPayload = [];
+                    foreach ([
+                        'department',
+                        'time_started',
+                        'time_ended',
+                        'referral_source',
+                        'session_type',
+                        'presenting_concerns',
+                        'predisposing_factors',
+                        'precipitating_factors',
+                        'perpetuating_factors',
+                        'protective_risk_factors',
+                        'intervention_plan',
+                        'follow_up_plan',
+                        'next_session_schedule',
+                        'submission_notes',
+                        'attestation_statement',
+                    ] as $field) {
+                        $val = $this->request->getPost($field);
+                        if (is_string($val) && trim($val) !== '') {
+                            $ccfPayload[$field] = trim($val);
+                        }
                     }
-                }
+                    if ($this->request->getPost('privacy_consent_acknowledged') !== null) {
+                        $ccfPayload['privacy_consent_acknowledged'] = in_array(
+                            (string) $this->request->getPost('privacy_consent_acknowledged'),
+                            ['1', 'true', 'on'],
+                            true
+                        );
+                    }
+                    if ($this->request->getPost('finalize') === '1') {
+                        $ccfPayload['finalize'] = true;
+                        if (empty($ccfPayload['attestation_statement'])) {
+                            $ccfPayload['attestation_statement'] = 'Counseling contact sheet verified and digitally attested upon session closure.';
+                        }
+                    }
 
-                $attached = (new GuidanceClinicalFormService())->attachContactSheetToSession(
-                    $sessionId,
-                    $ccfPayload,
-                    $tenantId,
-                    $actor
-                );
-                $statusLabel = (string) ($attached['status'] ?? 'draft');
-                $message = match ($statusLabel) {
-                    'finalized'      => 'Session closed and Counseling Contact Sheet (CCF-009) finalized.',
-                    'pending_cosign' => 'Session closed and Counseling Contact Sheet (CCF-009) submitted for supervisor co-sign.',
-                    default          => 'Session closed and Counseling Contact Sheet (CCF-009) draft attached.',
-                };
+                    $attached = (new GuidanceClinicalFormService(db: $db))->attachContactSheetToSession(
+                        $sessionId,
+                        $ccfPayload,
+                        $tenantId,
+                        $actor
+                    );
+                    if ($ownsTx && (!$db->transStatus() || !$db->transCommit())) {
+                        throw new \RuntimeException('Unable to commit session close and contact sheet.', 503);
+                    }
+                    $statusLabel = (string) ($attached['status'] ?? 'draft');
+                    $message = match ($statusLabel) {
+                        'finalized'      => 'Session closed and Counseling Contact Sheet (CCF-009) finalized.',
+                        'pending_cosign' => 'Session closed and Counseling Contact Sheet (CCF-009) submitted for supervisor co-sign.',
+                        default          => 'Session closed and Counseling Contact Sheet (CCF-009) draft attached.',
+                    };
+                } catch (\Throwable $e) {
+                    if ($ownsTx) {
+                        try {
+                            $db->transRollback();
+                        } finally {
+                            $db->resetTransStatus();
+                        }
+                    }
+                    throw $e;
+                }
+            } else {
+                $this->caseService()->closeSession($sessionId, $actor);
             }
 
             return ['/guidance/cases/' . $session['case_id'], $message, $this->caseRefresh((int) $session['case_id'])];
@@ -1018,6 +1085,12 @@ final class GuidanceController extends BaseController
                 'exception_class' => get_class($error),
                 'error_code' => $error->getCode(),
             ]);
+        }
+        if ($error instanceof \App\Services\Guidance\GuidanceNoteTooLongException) {
+            return [422, 'Session notes exceed the 8,192-byte UTF-8 limit. Shorten the entry and submit again.'];
+        }
+        if ($error instanceof \App\Services\Guidance\UnacknowledgedEscalationException) {
+            return [409, 'This case cannot be closed while a crisis safety escalation remains unacknowledged by a supervisor.'];
         }
         return [$status, match ($status) {
             403 => 'You are not authorized to perform this action.',

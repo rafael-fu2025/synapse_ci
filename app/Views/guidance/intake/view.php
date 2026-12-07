@@ -143,6 +143,12 @@ $initials = strtoupper(
             <span class="ce-tag ce-mono">Catalog v<?= esc($referral['concern_catalog_version'] ?? '1.0.0') ?></span>
           </div>
           <div class="ce-card-body">
+            <?php if (!empty($referral['decryption_failed'])): ?>
+              <div class="alert alert-danger border-0 small mb-3" role="alert">
+                <i class="bi bi-exclamation-octagon-fill me-1" aria-hidden="true"></i>
+                <strong>Encrypted referral payload unreadable:</strong> One or more confidential sections of this intake referral failed AES-256-GCM decryption. Do not treat blank fields as absent; notify the Guidance Supervisor and IT administrator.
+              </div>
+            <?php endif; ?>
             <div class="mb-3">
               <div class="ce-kv-label mb-2">Reason for Referral Selections</div>
               <?php if ($concernKeys === []): ?>
@@ -536,6 +542,9 @@ $initials = strtoupper(
                         <option value="<?= esc($ch, 'attr') ?>"><?= esc(ucwords(str_replace('_', ' ', $ch))) ?></option>
                       <?php endforeach; ?>
                     </select>
+                    <div class="form-text text-danger">
+                      Logs the escalation for internal Guidance supervisor review and acknowledgment only. External channels (Dean, Physician, Emergency, Guardian) are <strong>not</strong> contacted automatically — initiate phone/in-person campus emergency SOP immediately.
+                    </div>
                   </div>
 
                   <div class="mb-2">
@@ -587,6 +596,12 @@ $initials = strtoupper(
                         </div>
                       <?php endif; ?>
                       <div class="ce-entry-body"><strong>Immediate Actions:</strong> <?= esc($ev['immediate_actions_taken']) ?></div>
+                      <?php if (!empty($ev['decryption_failed'])): ?>
+                        <div class="alert alert-danger py-1 px-2 small mt-2 mb-1" role="alert">
+                          <i class="bi bi-exclamation-octagon-fill me-1" aria-hidden="true"></i>
+                          Encrypted safety indicators, action notes, or safety plan could not be decrypted. Do not assume none exist.
+                        </div>
+                      <?php endif; ?>
                       <?php if (!empty($ev['indicators'])): ?>
                         <div class="ce-entry-notes"><strong>Indicators:</strong> <?= esc(implode(', ', (array) $ev['indicators'])) ?></div>
                       <?php endif; ?>
@@ -603,7 +618,14 @@ $initials = strtoupper(
                         <span class="ce-mono small text-muted"><?= esc(date('M j, Y g:i A', strtotime((string) $ev['timestamp']))) ?></span>
                       </div>
                       <div class="ce-entry-body"><strong>Recipient:</strong> <?= esc($ev['recipient']) ?></div>
-                      <div class="ce-entry-notes"><strong>Summary:</strong> <?= esc($ev['summary_notes']) ?></div>
+                      <?php if (!empty($ev['decryption_failed'])): ?>
+                        <div class="alert alert-danger py-1 px-2 small mt-1 mb-1" role="alert">
+                          <i class="bi bi-exclamation-octagon-fill me-1" aria-hidden="true"></i>
+                          Encrypted handover summary could not be decrypted.
+                        </div>
+                      <?php else: ?>
+                        <div class="ce-entry-notes"><strong>Summary:</strong> <?= esc($ev['summary_notes']) ?></div>
+                      <?php endif; ?>
                       <?php if (!empty($ev['acknowledged_at'])): ?>
                         <div class="ce-entry-foot">
                           <span class="ce-status-dot ce-status-emerald">

@@ -137,7 +137,13 @@ final class AuthController extends BaseController
         $this->recordAuthAudit('auth.login_succeeded', (string) ($sessionData['id'] ?? '0'), 'login', [
             'portal' => PortalContext::current(),
         ], $sessionData['id'] ?? null, $role);
-        return redirect()->to(PortalContext::loginLanding($role))
+        $landing = PortalContext::loginLanding($role);
+        $intended = session()->get('auth_redirect_to');
+        session()->remove('auth_redirect_to');
+        if (is_string($intended) && $intended === '/portal/evaluations/redeem' && PortalContext::current() === PortalContext::PORTAL_MAIN) {
+            $landing = $intended;
+        }
+        return redirect()->to($landing)
             ->setHeader('Cache-Control', 'private, no-store')
             ->with('success', 'Welcome back, ' . $sessionData['name'] . '!');
     }

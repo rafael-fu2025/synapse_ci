@@ -777,6 +777,7 @@ class GuidanceServiceEvaluationService
         $visitDistribution = array_fill_keys(self::PSYCHOSOCIAL_VISIT_TYPES, 0);
         $approvedComments = [];
 
+        $undecryptableCommentsCount = 0;
         $ratingsByEval = $this->loadRatingsBatch($tid, array_map(static fn (array $r): int => (int) $r['id'], $rows));
         foreach ($rows as $row) {
             $ratings = $ratingsByEval[(int) $row['id']]
@@ -797,7 +798,9 @@ class GuidanceServiceEvaluationService
             // Strictly include ONLY 'approved' qualitative comments
             if (($row['comment_moderation_status'] ?? '') === 'approved' && !empty($row['comments_cipher'])) {
                 $decrypted = $this->decryptComment((string) $row['comments_cipher']);
-                if ($decrypted !== null && $decrypted !== '') {
+                if ($decrypted === null) {
+                    $undecryptableCommentsCount++;
+                } elseif ($decrypted !== '') {
                     $approvedComments[] = $decrypted;
                 }
             }
@@ -814,20 +817,21 @@ class GuidanceServiceEvaluationService
         $booleanRate = round($trueCount / $count, 4);
 
         return [
-            'cohort_met'              => true,
-            'total_responses'         => $count,
-            'minimum_required'        => self::MIN_COHORT_SIZE,
-            'evaluation_type'         => $canonicalType,
-            'form_code'               => $formCode,
-            'provider_user_id'        => $providerUserId,
-            'academic_term'           => $filters['academic_term'] ?? null,
-            'academic_year'           => $filters['academic_year'] ?? null,
-            'averages'                => $averages,
-            'boolean_rate'            => $booleanRate,
-            'boolean_percentage'      => round(($trueCount / $count) * 100, 2),
-            'boolean_positive_count'  => $trueCount,
-            'visit_type_distribution' => $visitDistribution,
-            'comments'                => $approvedComments,
+            'cohort_met'                   => true,
+            'total_responses'              => $count,
+            'minimum_required'             => self::MIN_COHORT_SIZE,
+            'evaluation_type'              => $canonicalType,
+            'form_code'                    => $formCode,
+            'provider_user_id'             => $providerUserId,
+            'academic_term'                => $filters['academic_term'] ?? null,
+            'academic_year'                => $filters['academic_year'] ?? null,
+            'averages'                     => $averages,
+            'boolean_rate'                 => $booleanRate,
+            'boolean_percentage'           => round(($trueCount / $count) * 100, 2),
+            'boolean_positive_count'       => $trueCount,
+            'visit_type_distribution'      => $visitDistribution,
+            'comments'                     => $approvedComments,
+            'undecryptable_comments_count' => $undecryptableCommentsCount,
         ];
     }
 

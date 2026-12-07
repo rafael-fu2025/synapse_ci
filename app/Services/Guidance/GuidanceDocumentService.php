@@ -461,7 +461,7 @@ class GuidanceDocumentService
             );
         }
 
-        $pdf = $this->compileLatex($source);
+        $pdf = $this->compileOrFail($source, (string) ($key !== '' ? $key : 'draft_preview'));
 
         return [
             'latex' => $source,
@@ -499,7 +499,7 @@ class GuidanceDocumentService
     public function renderCallSlipPdf(array $snapshot, array $options = []): array
     {
         $source = GuidanceFormLatex::renderCallSlip($snapshot, $options);
-        $pdf = $this->compileLatex($source);
+        $pdf = $this->compileOrFail($source, 'call_slip');
 
         return [
             'latex' => $source,
@@ -518,7 +518,7 @@ class GuidanceDocumentService
     public function renderPsychosocialInterviewPdf(array $snapshot, array $options = []): array
     {
         $source = GuidanceFormLatex::renderPsychosocialInterview($snapshot, $options);
-        $pdf = $this->compileLatex($source);
+        $pdf = $this->compileOrFail($source, 'psychosocial_interview');
 
         return [
             'latex' => $source,
@@ -537,7 +537,7 @@ class GuidanceDocumentService
     public function renderPsychosocialContactPdf(array $snapshot, array $options = []): array
     {
         $source = GuidanceFormLatex::renderPsychosocialContact($snapshot, $options);
-        $pdf = $this->compileLatex($source);
+        $pdf = $this->compileOrFail($source, 'psychosocial_contact');
 
         return [
             'latex' => $source,
@@ -556,7 +556,7 @@ class GuidanceDocumentService
     public function renderCounselingContactPdf(array $snapshot, array $options = []): array
     {
         $source = GuidanceFormLatex::renderCounselingContact($snapshot, $options);
-        $pdf = $this->compileLatex($source);
+        $pdf = $this->compileOrFail($source, 'counseling_contact');
 
         return [
             'latex' => $source,

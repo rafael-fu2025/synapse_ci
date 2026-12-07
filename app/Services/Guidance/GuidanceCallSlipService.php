@@ -173,38 +173,7 @@ final class GuidanceCallSlipService
             $courseYear = 'N/A';
         }
 
-        // 8. Create controlled form instance for guidance_call_slip (F-OGC-GSP-CSP-007-00)
-        $formDraftData = [
-            'call_slip_number' => $callSlipNumber,
-            'student_name' => $studentName,
-            'student_id' => $studentMisId,
-            'course_year' => $courseYear,
-            'call_date' => $callDate,
-            'call_time' => $callTime,
-            'purpose' => $purpose,
-            'issuing_counselor_name' => $counselorName,
-        ];
-        if ($purposeOther !== null && $purposeOther !== '') {
-            $formDraftData['purpose_other'] = $purposeOther;
-        }
-        if ($deliveryNotes !== null && $deliveryNotes !== '') {
-            $formDraftData['note'] = $deliveryNotes;
-        }
-
-        $formInstance = $this->formService->createDraft(
-            $personId,
-            'guidance_call_slip',
-            $formDraftData,
-            null,
-            null,
-            null,
-            null,
-            $authority
-        );
-
-        $formInstanceId = isset($formInstance['id']) ? (int) $formInstance['id'] : null;
-
-        // 9. Insert call slip record + audit + in-app workflow notification atomically
+        // 8-9. Create controlled form instance + call slip record + audit + workflow notification atomically
         $ownsTransaction = $this->db->transDepth === 0;
         if ($ownsTransaction) {
             $this->db->resetTransStatus();
@@ -214,6 +183,36 @@ final class GuidanceCallSlipService
         }
         $workflowRecorded = false;
         try {
+            $formDraftData = [
+                'call_slip_number' => $callSlipNumber,
+                'student_name' => $studentName,
+                'student_id' => $studentMisId,
+                'course_year' => $courseYear,
+                'call_date' => $callDate,
+                'call_time' => $callTime,
+                'purpose' => $purpose,
+                'issuing_counselor_name' => $counselorName,
+            ];
+            if ($purposeOther !== null && $purposeOther !== '') {
+                $formDraftData['purpose_other'] = $purposeOther;
+            }
+            if ($deliveryNotes !== null && $deliveryNotes !== '') {
+                $formDraftData['note'] = $deliveryNotes;
+            }
+
+            $formInstance = $this->formService->createDraft(
+                $personId,
+                'guidance_call_slip',
+                $formDraftData,
+                null,
+                null,
+                null,
+                null,
+                $authority
+            );
+
+            $formInstanceId = isset($formInstance['id']) ? (int) $formInstance['id'] : null;
+
             $insertData = [
                 'tenant_id' => $tid,
                 'episode_id' => $episodeId,
@@ -335,6 +334,26 @@ final class GuidanceCallSlipService
 
         if (!in_array($status, self::VALID_STATUSES, true)) {
             throw new InvalidArgumentException("Invalid call slip status '{$status}'. Allowed: " . implode(', ', self::VALID_STATUSES), 422);
+        }
+
+        $currentStatus = (string) ($slip['attendance_status'] ?? 'pending');
+        if ($isTargetStudent) {
+            if ($currentStatus === 'acknowledged') {
+                return $this->getCallSlip($callSlipId, $tid, $authority);
+            }
+            if ($currentStatus !== 'pending') {
+                throw new DomainException("Call slip cannot be acknowledged because its status is '{$currentStatus}'.", 409);
+            }
+        } else {
+            $allowedNext = match ($currentStatus) {
+                'pending'      => ['acknowledged', 'attended', 'missed', 'cancelled'],
+                'acknowledged' => ['attended', 'missed', 'cancelled'],
+                'missed'       => ['attended'],
+                default        => [],
+            };
+            if ($status !== $currentStatus && !in_array($status, $allowedNext, true)) {
+                throw new DomainException("Cannot transition call slip from '{$currentStatus}' to '{$status}'.", 409);
+            }
         }
 
         $now = date('Y-m-d H:i:s');

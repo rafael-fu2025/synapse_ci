@@ -89,7 +89,7 @@ $statusTone = static fn (string $status): string => match ($status) {
                 </button>
               </div>
               <p class="rf-field-note">
-                Add up to <?= \App\Services\Guidance\GuidanceIntakeService::MAX_PORTAL_STUDENTS ?> students by exact MIS ID. Directory browsing and wildcard queries (<code>%</code>, <code>*</code>, <code>?</code>) remain disabled for privacy.
+                Add up to <?= \App\Services\Guidance\GuidanceIntakeService::MAX_PORTAL_STUDENTS ?> students by exact MIS ID. Directory browsing and wildcard queries (<code>%</code>, <code>*</code>, <code>?</code>) remain disabled for privacy. Don't have the student's MIS ID? Copy it from your EMS class list or contact the Guidance Center directly for urgent walk-in referrals.
               </p>
               <div id="subjectResolveStatus" class="rf-lookup-status" role="status" aria-live="polite"></div>
 

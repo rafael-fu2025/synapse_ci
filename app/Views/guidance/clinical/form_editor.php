@@ -659,6 +659,66 @@ $encounterSections = $isInterview ? $interviewSections : ($isContactWorkspace ? 
     </div>
 <?php endif; ?>
 
+<?php if ($instanceId > 0 && $status === 'pending_cosign' && (!empty($canRecallPending) || !empty($canReturnForRevision) || !empty($canReassignSupervisor))): ?>
+    <!-- Co-Sign Recovery Controls (Recall / Return for Revision / Covering Supervisor Reassignment) -->
+    <div class="<?= $isEncounterWorkspace ? 'ce-card ' . $wsPrefix . '-workflow-card' : 'card border-warning shadow-sm mb-3' ?>">
+        <div class="<?= $isEncounterWorkspace ? 'ce-card-header' : 'card-header bg-warning-subtle border-0 py-2' ?>">
+            <h6 class="<?= $isEncounterWorkspace ? 'ce-card-title' : 'card-title mb-0 p-0 text-warning-emphasis' ?>">
+                <i class="bi bi-arrow-counterclockwise me-2" aria-hidden="true"></i>Co-Sign Queue Recovery Options
+            </h6>
+        </div>
+        <div class="card-body d-flex flex-column gap-3">
+            <?php if (!empty($canRecallPending)): ?>
+                <form method="post" action="<?= site_url('guidance/clinical/forms/' . $instanceId . '/recall') ?>" data-background-submit class="d-flex flex-wrap gap-2 align-items-center justify-content-between">
+                    <?= csrf_field() ?>
+                    <span class="small text-muted">Need to revise before co-sign? Recall this submission back to editable draft.</span>
+                    <button type="submit" class="btn btn-outline-secondary btn-sm">
+                        <i class="bi bi-arrow-counterclockwise me-1" aria-hidden="true"></i>Recall to Draft
+                    </button>
+                </form>
+            <?php endif; ?>
+
+            <?php if (!empty($canReturnForRevision)): ?>
+                <form method="post" action="<?= site_url('guidance/clinical/forms/' . $instanceId . '/return-draft') ?>" data-background-submit class="border-top pt-3">
+                    <?= csrf_field() ?>
+                    <label for="returnRevisionReason" class="form-label small fw-semibold">Return to Associate Draft for Revision</label>
+                    <div class="input-group input-group-sm">
+                        <input type="text" id="returnRevisionReason" name="reason" class="form-control" required maxlength="500"
+                               placeholder="Required feedback for the associate counselor...">
+                        <button type="submit" class="btn btn-outline-warning">Return to Draft</button>
+                    </div>
+                </form>
+            <?php endif; ?>
+
+            <?php if (!empty($canReassignSupervisor) && !empty($eligibleSupervisors)): ?>
+                <form method="post" action="<?= site_url('guidance/clinical/forms/' . $instanceId . '/reassign-supervisor') ?>" data-background-submit class="border-top pt-3">
+                    <?= csrf_field() ?>
+                    <label for="coveringSupervisorSelect" class="form-label small fw-semibold">Reassign Covering Supervisor (if assigned supervisor is unavailable)</label>
+                    <div class="row g-2">
+                        <div class="col-md-5">
+                            <select id="coveringSupervisorSelect" name="supervisor_user_id" class="form-select form-select-sm" required>
+                                <option value="">Select active licensed supervisor…</option>
+                                <?php foreach ($eligibleSupervisors as $sup): ?>
+                                    <option value="<?= (int) $sup['user_id'] ?>">
+                                        <?= esc((string) ($sup['name'] ?? ('User #' . (int) $sup['user_id']))) ?> (<?= esc((string) ($sup['tier_label'] ?? 'Licensed')) ?>)
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div class="col-md-5">
+                            <input type="text" name="reason" class="form-control form-control-sm" required maxlength="300"
+                                   placeholder="Reason (e.g., assigned supervisor on leave)">
+                        </div>
+                        <div class="col-md-2 d-grid">
+                            <button type="submit" class="btn btn-outline-primary btn-sm">Reassign</button>
+                        </div>
+                    </div>
+                </form>
+            <?php endif; ?>
+        </div>
+    </div>
+<?php endif; ?>
+
 <?php if ($status === 'finalized' && ! empty($attestations)): ?>
     <!-- Finalized Attestation Ledger -->
     <div class="<?= $isEncounterWorkspace ? 'ce-card ' . $wsPrefix . '-attestation-ledger' : 'card border-0 shadow-sm' ?>">
@@ -674,32 +734,38 @@ $encounterSections = $isInterview ? $interviewSections : ($isContactWorkspace ? 
                         <tr>
                             <th>Role</th>
                             <th>Practitioner / Attestor</th>
-                            <th>Statement</th>
+                            <th>Statement Hash</th>
                             <th>Attested At</th>
-                            <th>Signature Hash</th>
+                            <th>Snapshot Hash</th>
                         </tr>
                     </thead>
                     <tbody>
                         <?php foreach ($attestations as $att): ?>
                             <?php
-                            $attName = trim((string) (($att['first_name'] ?? '') . ' ' . ($att['last_name'] ?? '')));
+                            $signerId = (int) ($att['signer_user_id'] ?? $att['attested_by_user_id'] ?? 0);
+                            $attName = trim((string) ($att['signer_name'] ?? (($att['first_name'] ?? '') . ' ' . ($att['last_name'] ?? ''))));
                             if ($attName === '') {
-                                $attName = (string) ($att['username'] ?? ('User #' . (int) ($att['attested_by_user_id'] ?? 0)));
+                                $attName = (string) ($att['username'] ?? ('User #' . $signerId));
                             }
+                            $attRole = (string) ($att['signer_role'] ?? $att['attestation_role'] ?? 'author');
+                            $stmtHash = (string) ($att['attestation_statement_hash'] ?? $att['attestation_statement'] ?? '');
+                            $snapHash = (string) ($att['snapshot_hash'] ?? $att['signature_hash'] ?? '');
                             ?>
                             <tr>
                                 <td data-label="Role">
                                     <span class="badge bg-light text-dark border">
-                                        <?= esc(ucwords(str_replace('_', ' ', (string) ($att['attestation_role'] ?? 'author')))) ?>
+                                        <?= esc(ucwords(str_replace('_', ' ', $attRole))) ?>
                                     </span>
                                 </td>
                                 <td data-label="Practitioner / Attestor" class="small fw-semibold"><?= esc($attName) ?></td>
-                                <td data-label="Statement" class="small"><?= esc((string) ($att['attestation_statement'] ?? '')) ?></td>
+                                <td data-label="Statement Hash" class="small font-monospace text-muted">
+                                    <?= $stmtHash !== '' ? esc(substr($stmtHash, 0, 16)) . '…' : '—' ?>
+                                </td>
                                 <td data-label="Attested At" class="small text-muted text-md-nowrap">
                                     <?= ! empty($att['attested_at']) ? esc(date('M d, Y g:i A', strtotime((string) $att['attested_at']))) : '—' ?>
                                 </td>
-                                <td data-label="Signature Hash" class="small font-monospace text-muted">
-                                    <?= esc(substr((string) ($att['signature_hash'] ?? ''), 0, 16)) ?>...
+                                <td data-label="Snapshot Hash" class="small font-monospace text-muted">
+                                    <?= $snapHash !== '' ? esc(substr($snapHash, 0, 16)) . '…' : '—' ?>
                                 </td>
                             </tr>
                         <?php endforeach; ?>

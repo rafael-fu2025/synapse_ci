@@ -86,6 +86,7 @@ final class GuidanceCaseViewAssembler
         }
 
         $safetyHistory = null;
+        $safetyHistoryUnavailable = false;
         if (SchemaCapabilities::tableExists($this->db, 'guidance_safety_assessments')) {
             try {
                 $safetyHistory = (new GuidanceSafetyService())->getSafetyHistory((int) $case['person_id'], $actor);
@@ -97,16 +98,23 @@ final class GuidanceCaseViewAssembler
                     'tenant_id' => $tenantId,
                 ]);
                 $safetyHistory = null;
+                $safetyHistoryUnavailable = true;
             }
         }
 
         $practitionerProfile = null;
         $canFinalizeDirectly = false;
+        $hasEligibleClinicalProfile = false;
         if (SchemaCapabilities::tableExists($this->db, 'guidance_practitioner_profiles')) {
             try {
                 $practitionerService = new GuidancePractitionerService();
                 $practitionerProfile = $practitionerService->getPractitionerProfile((int) $actor['id'], $tenantId);
                 $canFinalizeDirectly = $practitionerService->canFinalizeDirectly((int) $actor['id'], $tenantId);
+                $hasEligibleClinicalProfile = $practitionerProfile !== null
+                    && ($practitionerProfile['professional_standing'] ?? '') === 'active'
+                    && (int) ($practitionerProfile['is_active'] ?? 0) === 1
+                    && in_array((string) ($practitionerProfile['credential_tier'] ?? ''), ['counselor_associate', 'licensed_counselor', 'guidance_supervisor'], true)
+                    && (empty($practitionerProfile['credential_expiry']) || (string) $practitionerProfile['credential_expiry'] >= \App\Services\Scheduling\SchedulingClock::today());
             } catch (\Throwable $error) {
                 SafeExceptionLogger::log($error, 'guidance.case.practitioner_profile', [
                     'case_id'   => $caseId,
@@ -114,6 +122,7 @@ final class GuidanceCaseViewAssembler
                 ], 'warning');
                 $practitionerProfile = null;
                 $canFinalizeDirectly = false;
+                $hasEligibleClinicalProfile = false;
             }
         }
 
@@ -160,9 +169,13 @@ final class GuidanceCaseViewAssembler
         }
 
         $isConsultationPartner = false;
+        $canWriteCasePolicy = false;
         try {
-            $isConsultationPartner = (new GuidanceAccessPolicy(db: $this->db))
-                ->isConsultationPartner($case, $actor);
+            $accessPolicy = new GuidanceAccessPolicy(db: $this->db);
+            $isConsultationPartner = $accessPolicy->isConsultationPartner($case, $actor);
+            $canWriteCasePolicy = !$isConsultationPartner
+                && (($actor['role'] ?? '') === 'superadmin' || in_array('guidance.cases.write', $actor['permissions'] ?? [], true))
+                && $accessPolicy->canWriteCase($case, $actor);
         } catch (\Throwable $error) {
             // Defaulting to false silently removes a legitimate access path; the fault must be
             // distinguishable from "not a consultation partner" (CWE-390).
@@ -171,20 +184,24 @@ final class GuidanceCaseViewAssembler
                 'tenant_id' => $tenantId,
             ], 'warning');
             $isConsultationPartner = false;
+            $canWriteCasePolicy = false;
         }
 
         return [
-            'clinicalHistory'       => $clinicalHistory,
-            'episode'               => $episode,
-            'assignments'           => $assignments,
-            'transfers'             => $transfers,
-            'safetyHistory'         => $safetyHistory,
-            'practitionerProfile'   => $practitionerProfile,
-            'practitionerDirectory' => $practitionerDirectory,
-            'canFinalizeDirectly'   => $canFinalizeDirectly,
-            'isConsultationPartner' => $isConsultationPartner,
-            'counselors'            => $counselorRows,
-            'userDirectory'         => $userDirectory,
+            'clinicalHistory'            => $clinicalHistory,
+            'episode'                    => $episode,
+            'assignments'                => $assignments,
+            'transfers'                  => $transfers,
+            'safetyHistory'              => $safetyHistory,
+            'safetyHistoryUnavailable'   => $safetyHistoryUnavailable,
+            'practitionerProfile'        => $practitionerProfile,
+            'practitionerDirectory'      => $practitionerDirectory,
+            'canFinalizeDirectly'        => $canFinalizeDirectly,
+            'hasEligibleClinicalProfile' => $hasEligibleClinicalProfile,
+            'isConsultationPartner'      => $isConsultationPartner,
+            'canWriteCasePolicy'         => $canWriteCasePolicy,
+            'counselors'                 => $counselorRows,
+            'userDirectory'              => $userDirectory,
         ];
     }
 }

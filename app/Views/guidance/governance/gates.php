@@ -65,12 +65,18 @@ $pendingCount = $totalGates - $enabledCount;
             $required  = $gate['required_signoffs'] ?? $authorityRoles;
             $recorded  = $gate['recorded_signoffs'] ?? [];
             $signedCnt = count(array_intersect($required, array_keys($recorded)));
+            $isRuntimeEnforced = !empty($gate['is_runtime_enforced']);
             ?>
             <article class="gg-gate" aria-labelledby="gg-gate-title-<?= $gateNumber ?>">
               <header class="gg-band gg-gate-head">
                 <div class="gg-gate-heading">
                   <h3 id="gg-gate-title-<?= $gateNumber ?>" class="gg-gate-title"><?= esc($gate['title']) ?></h3>
-                  <code class="gg-gate-key"><?= esc($gateKey) ?></code>
+                  <div class="d-flex flex-wrap align-items-center gap-2 mt-1">
+                    <code class="gg-gate-key"><?= esc($gateKey) ?></code>
+                    <span class="badge <?= $isRuntimeEnforced ? 'bg-primary-subtle text-primary-emphasis border' : 'bg-light text-muted border' ?>">
+                      <?= $isRuntimeEnforced ? 'Runtime Enforced' : 'Policy Checklist (Informational)' ?>
+                    </span>
+                  </div>
                   <?php if (!empty($gate['description'])): ?><p class="gg-gate-description"><?= esc($gate['description']) ?></p><?php endif; ?>
                 </div>
                 <div class="gg-gate-state">
@@ -133,6 +139,23 @@ $pendingCount = $totalGates - $enabledCount;
                     </div>
                     <div class="gg-form-action"><button type="submit" class="btn btn-outline-primary btn-sm"><i class="bi bi-pen me-1" aria-hidden="true"></i> Record Sign-Off</button></div>
                   </form>
+                  <?php if ($isEnabled || $recorded !== []): ?>
+                    <form action="<?= esc(site_url('/guidance/governance/gates/' . rawurlencode($gateKey) . '/revoke'), 'attr') ?>"
+                          method="POST"
+                          data-background-submit
+                          data-confirm="<?= esc("Revoke and disable activation gate '" . $gate['title'] . "'? All recorded sign-offs will be cleared.", 'attr') ?>"
+                          data-confirm-title="Revoke Activation Gate"
+                          data-confirm-label="Revoke Gate"
+                          data-confirm-tone="danger"
+                          class="mt-3 pt-3 border-top d-flex flex-wrap gap-2 align-items-center">
+                      <?= csrf_field() ?>
+                      <input type="hidden" name="confirmed" value="1">
+                      <input type="text" name="reason" class="form-control form-control-sm flex-grow-1" style="max-width: 340px;" required maxlength="500" placeholder="Reason for revoking gate / resetting sign-offs">
+                      <button type="submit" class="btn btn-outline-danger btn-sm">
+                        <i class="bi bi-shield-x me-1" aria-hidden="true"></i> Revoke Gate
+                      </button>
+                    </form>
+                  <?php endif; ?>
                 </div>
               <?php endif; ?>
             </article>

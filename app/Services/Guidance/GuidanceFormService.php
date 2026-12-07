@@ -420,44 +420,66 @@ class GuidanceFormService
             $schemaVersion
         );
 
-        $revisionId = (int) $this->revisionModel->insert([
-            'tenant_id' => $tid,
-            'form_instance_id' => $instanceId,
-            'revision_number' => $revisionNumber,
-            'revision_type' => 'initial',
-            'snapshot_hash' => $snapshotHash,
-            'snapshot_cipher' => $encrypted['cipher'],
-            'snapshot_nonce' => $encrypted['nonce'],
-            'snapshot_tag' => $encrypted['tag'],
-            'snapshot_key_version' => $encrypted['key_version'],
-            'schema_version' => $schemaVersion,
-            'definition_revision_id' => (int) $instance['definition_revision_id'],
-            'created_by_user_id' => (int) $authority['id'],
-        ]);
+        $ownsTx = $this->db->transDepth === 0;
+        if ($ownsTx) {
+            $this->db->resetTransStatus();
+            if (!$this->db->transBegin()) {
+                throw new \RuntimeException('Unable to start form finalization transaction.', 503);
+            }
+        }
+        try {
+            $revisionId = (int) $this->revisionModel->insert([
+                'tenant_id' => $tid,
+                'form_instance_id' => $instanceId,
+                'revision_number' => $revisionNumber,
+                'revision_type' => 'initial',
+                'snapshot_hash' => $snapshotHash,
+                'snapshot_cipher' => $encrypted['cipher'],
+                'snapshot_nonce' => $encrypted['nonce'],
+                'snapshot_tag' => $encrypted['tag'],
+                'snapshot_key_version' => $encrypted['key_version'],
+                'schema_version' => $schemaVersion,
+                'definition_revision_id' => (int) $instance['definition_revision_id'],
+                'created_by_user_id' => (int) $authority['id'],
+            ]);
 
-        // Record digital attestation
-        $attestation = $this->attestationService->recordAttestation(
-            $authority,
-            $instance,
-            $revRow,
-            $revisionId,
-            $snapshotHash,
-            options: $options
-        );
+            // Record digital attestation
+            $attestation = $this->attestationService->recordAttestation(
+                $authority,
+                $instance,
+                $revRow,
+                $revisionId,
+                $snapshotHash,
+                options: $options
+            );
 
-        // Calculate retention due date (5 years default)
-        $retentionDue = date('Y-m-d H:i:s', strtotime('+5 years'));
+            // Calculate retention due date (5 years default)
+            $retentionDue = date('Y-m-d H:i:s', strtotime('+5 years'));
 
-        // Update instance to finalized
-        $this->instanceModel->update($instanceId, [
-            'status' => 'finalized',
-            'finalized_by_user_id' => (int) $authority['id'],
-            'finalized_at' => date('Y-m-d H:i:s'),
-            'retention_due_at' => $retentionDue,
-        ]);
+            // Update instance to finalized
+            $this->instanceModel->update($instanceId, [
+                'status' => 'finalized',
+                'finalized_by_user_id' => (int) $authority['id'],
+                'finalized_at' => date('Y-m-d H:i:s'),
+                'retention_due_at' => $retentionDue,
+            ]);
 
-        // Clean up mutable draft
-        $this->draftModel->where('form_instance_id', $instanceId)->delete();
+            // Clean up mutable draft
+            $this->draftModel->where('form_instance_id', $instanceId)->delete();
+
+            if ($ownsTx && (!$this->db->transStatus() || !$this->db->transCommit())) {
+                throw new \RuntimeException('Unable to commit form finalization transaction.', 503);
+            }
+        } catch (\Throwable $e) {
+            if ($ownsTx) {
+                try {
+                    $this->db->transRollback();
+                } finally {
+                    $this->db->resetTransStatus();
+                }
+            }
+            throw $e;
+        }
 
         // Documents are issued on demand by GuidanceDocumentService::issueDocument(); no queue row is
         // enqueued here. The former 'final_issuance' job had zero consumers anywhere in the codebase

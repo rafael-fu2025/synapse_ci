@@ -10,6 +10,8 @@ use App\Models\GuidanceCaseTransferModel;
 use App\Models\UserModel;
 use App\Services\Audit\AuditService;
 use App\Services\CurrentTenant;
+use App\Services\Database\SchemaCapabilities;
+use App\Services\WorkflowNotifications;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
 use DomainException;
@@ -111,7 +113,8 @@ final class GuidanceTransferService
             throw new InvalidArgumentException('Target counselor not found in active tenant.', 404);
         }
 
-        return $this->transaction(function () use ($caseId, $toCounsellorUserId, $type, $reason, $authority, $tenantId): array {
+        $workflowRecorded = false;
+        $created = $this->transaction(function () use ($caseId, $toCounsellorUserId, $type, $reason, $authority, $tenantId, &$workflowRecorded): array {
             $now = date('Y-m-d H:i:s');
             $transferData = [
                 'tenant_id' => $tenantId,
@@ -137,8 +140,26 @@ final class GuidanceTransferService
                 'transfer_type' => $type,
             ]);
 
+            if (WorkflowNotifications::available($this->db)) {
+                WorkflowNotifications::record(
+                    $this->db,
+                    'guidance_case_transfer_requested',
+                    'guidance',
+                    (int) $transferId,
+                    'requested',
+                    (int) $authority['id']
+                );
+                $workflowRecorded = true;
+            }
+
             return $created;
         });
+
+        if ($workflowRecorded && $this->db->transDepth === 0) {
+            WorkflowNotifications::dispatchBestEffort(20, $this->db);
+        }
+
+        return $created;
     }
 
     /**
@@ -179,7 +200,8 @@ final class GuidanceTransferService
             throw new InvalidArgumentException('Counseling case not found.', 404);
         }
 
-        return $this->transaction(function () use ($transferId, $accept, $notes, $authority, $tenantId, $caseId): array {
+        $workflowRecorded = false;
+        $updated = $this->transaction(function () use ($transferId, $accept, $notes, $authority, $tenantId, $caseId, &$workflowRecorded): array {
             $now = date('Y-m-d H:i:s');
             $newAssignmentId = null;
 
@@ -220,6 +242,9 @@ final class GuidanceTransferService
                         'counsellor_user_id' => (int) $authority['id'],
                     ]);
 
+                    // Keep linked active episode primary_counselor_user_id synchronized
+                    $this->syncLinkedEpisodeOwner($tenantId, $caseId, (int) $authority['id'], $now);
+
                     // Close previous assignment row(s)
                     $this->assignmentModel->db->table('guidance_case_assignments')
                         ->where('tenant_id', $tenantId)
@@ -259,6 +284,18 @@ final class GuidanceTransferService
                 'notes' => $notes,
             ]);
 
+            if (WorkflowNotifications::available($this->db)) {
+                WorkflowNotifications::record(
+                    $this->db,
+                    'guidance_case_transfer_responded',
+                    'guidance',
+                    $transferId,
+                    $status,
+                    (int) $authority['id']
+                );
+                $workflowRecorded = true;
+            }
+
             $updated = $this->transferModel->scoped($tenantId)->find($transferId);
             if ($newAssignmentId !== null && $newAssignmentId !== false) {
                 $updated['assignment_id'] = $newAssignmentId;
@@ -267,6 +304,12 @@ final class GuidanceTransferService
 
             return $updated;
         });
+
+        if ($workflowRecorded && $this->db->transDepth === 0) {
+            WorkflowNotifications::dispatchBestEffort(20, $this->db);
+        }
+
+        return $updated;
     }
 
     /**
@@ -282,7 +325,8 @@ final class GuidanceTransferService
         int $caseId,
         int $newCounsellorUserId,
         string $reason,
-        ?array $actor = null
+        ?array $actor = null,
+        bool $forceActiveSession = false
     ): array {
         $reason = trim($reason);
         if ($reason === '') {
@@ -306,6 +350,21 @@ final class GuidanceTransferService
             throw new InvalidArgumentException('Target counselor not found in active tenant.', 404);
         }
 
+        if (!$forceActiveSession && SchemaCapabilities::tableExists($this->db, 'counselling_sessions')) {
+            $activeSessions = $this->db->table('counselling_sessions')
+                ->where('tenant_id', $tenantId)
+                ->where('case_id', $caseId)
+                ->where('status', 'in_progress')
+                ->where('deleted_at', null)
+                ->countAllResults();
+            if ($activeSessions > 0) {
+                throw new DomainException(
+                    'Cannot reassign case while a counseling session is actively in progress. Close the active session first or confirm forced reassignment.',
+                    409
+                );
+            }
+        }
+
         return $this->transaction(function () use ($caseId, $newCounsellorUserId, $reason, $authority, $tenantId): array {
             $now = date('Y-m-d H:i:s');
 
@@ -313,6 +372,9 @@ final class GuidanceTransferService
             $this->caseModel->update($caseId, [
                 'counsellor_user_id' => $newCounsellorUserId,
             ]);
+
+            // Keep linked active episode primary_counselor_user_id synchronized
+            $this->syncLinkedEpisodeOwner($tenantId, $caseId, $newCounsellorUserId, $now);
 
             // Cancel any pending transfer offers from prior owner(s)
             $this->cancelPendingTransfers($tenantId, $caseId, $now);
@@ -627,6 +689,61 @@ final class GuidanceTransferService
             }
             throw $e;
         }
+    }
+
+    /**
+     * Non-clinical inbox of pending incoming transfer or consultation requests for a counselor.
+     * Deliberately omits client identity, case title, and session content prior to acceptance.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function getIncomingPendingTransfers(int $userId, ?int $tenantId = null): array
+    {
+        $tid = $tenantId ?? CurrentTenant::id();
+        if ($userId <= 0 || $tid <= 0 || !SchemaCapabilities::tableExists($this->db, 'guidance_case_transfers')) {
+            return [];
+        }
+
+        $rows = $this->db->table('guidance_case_transfers t')
+            ->select('t.id, t.case_id, t.from_counsellor_user_id, t.to_counsellor_user_id, t.transfer_type, t.status, t.reason, t.requested_at')
+            ->select('c.case_number, c.category, c.status AS case_status')
+            ->select('u.username AS from_username, p.first_name AS from_first_name, p.last_name AS from_last_name')
+            ->join('counselling_cases c', 'c.id = t.case_id AND c.tenant_id = t.tenant_id AND c.deleted_at IS NULL')
+            ->join('users u', 'u.id = t.from_counsellor_user_id AND u.tenant_id = t.tenant_id', 'left')
+            ->join('people p', 'p.id = u.person_id AND p.tenant_id = u.tenant_id AND p.deleted_at IS NULL', 'left')
+            ->where('t.tenant_id', $tid)
+            ->where('t.to_counsellor_user_id', $userId)
+            ->where('t.status', 'pending')
+            ->orderBy('t.requested_at', 'DESC')
+            ->orderBy('t.id', 'DESC')
+            ->get()
+            ->getResultArray();
+
+        foreach ($rows as &$row) {
+            $full = trim(((string) ($row['from_first_name'] ?? '')) . ' ' . ((string) ($row['from_last_name'] ?? '')));
+            $row['from_counsellor_name'] = $full !== '' ? $full : (string) ($row['from_username'] ?? ('Counselor #' . (int) $row['from_counsellor_user_id']));
+        }
+        unset($row);
+
+        return $rows;
+    }
+
+    /**
+     * Keep linked open/active/monitoring guidance_episodes aligned when a case owner changes.
+     */
+    private function syncLinkedEpisodeOwner(int $tenantId, int $caseId, int $newCounselorUserId, string $now): void
+    {
+        if (!SchemaCapabilities::tableExists($this->db, 'guidance_episodes')) {
+            return;
+        }
+        $this->db->table('guidance_episodes')
+            ->where('tenant_id', $tenantId)
+            ->where('case_id', $caseId)
+            ->whereIn('status', ['open', 'active', 'monitoring'])
+            ->update([
+                'primary_counselor_user_id' => $newCounselorUserId,
+                'updated_at'                => $now,
+            ]);
     }
 
     /**

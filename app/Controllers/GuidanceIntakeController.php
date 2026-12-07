@@ -524,15 +524,20 @@ final class GuidanceIntakeController extends BaseController
                 ->get()
                 ->getResultArray();
 
-            $existingCases = $this->db->table('counselling_cases')
-                ->select('id, case_number, title, status, category, opened_at')
+            $candidateCases = $this->db->table('counselling_cases')
+                ->select('id, tenant_id, person_id, counsellor_user_id, case_number, title, status, category, opened_at')
                 ->where('tenant_id', $tenantId)
                 ->where('person_id', (int) $referral['subject_person_id'])
                 ->where('deleted_at', null)
                 ->orderBy('id', 'DESC')
-                ->limit(10)
+                ->limit(25)
                 ->get()
                 ->getResultArray();
+
+            $existingCases = array_values(array_slice(array_filter(
+                $candidateCases,
+                fn (array $caseRow): bool => $this->accessPolicy->canReadCase($caseRow, $actor)
+            ), 0, 10));
 
             $permissions        = $actor['permissions'] ?? [];
             $isSuper            = ($actor['role'] ?? '') === 'superadmin';
@@ -1003,10 +1008,26 @@ final class GuidanceIntakeController extends BaseController
         }
 
         if ($status === 403 && $error instanceof DomainException && str_contains($error->getMessage(), 'Activation gate')) {
-            return [403, $error->getMessage()];
+            $rawMsg = $error->getMessage();
+            if (str_contains($rawMsg, 'safety_escalation_sop_signoff')) {
+                return [403, 'Crisis safety escalation logging is currently paused pending governance sign-off. Follow offline campus crisis SOP immediately.'];
+            }
+            if (str_contains($rawMsg, 'canonical_forms_signoff')) {
+                return [403, 'Guidance intake referral submissions are currently paused pending required governance sign-offs.'];
+            }
+            return [403, 'This Guidance workflow is currently paused pending required governance sign-off.'];
         }
         if ($status === 403 && $error instanceof DomainException && str_contains($error->getMessage(), 'Professional eligibility')) {
             return [403, 'Clinical safety triage requires an active qualified guidance practitioner profile.'];
+        }
+        if ($status === 403 && $error instanceof DomainException && str_contains($error->getMessage(), 'withdrawn prior to triage')) {
+            return [403, 'Referrals can only be withdrawn before Guidance triage begins. Contact the Guidance Center to update or cancel a triaged referral.'];
+        }
+        if ($status === 403 && $error instanceof DomainException && str_contains($error->getMessage(), 'original referrer')) {
+            return [403, 'Only the original referrer may update or submit this draft referral.'];
+        }
+        if ($error instanceof \App\Services\Guidance\UnacknowledgedEscalationException) {
+            return [409, 'This intake referral cannot be closed or declined while a crisis safety escalation remains unacknowledged by a supervisor.'];
         }
         if ($status === 422 && ($error instanceof InvalidArgumentException || $error instanceof DomainException)) {
             $msg = trim($error->getMessage());

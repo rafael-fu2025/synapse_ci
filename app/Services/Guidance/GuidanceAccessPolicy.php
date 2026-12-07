@@ -202,6 +202,22 @@ final class GuidanceAccessPolicy
     }
 
     /**
+     * Boolean wrapper around assertCanReadCase() for safe UI/list filtering.
+     *
+     * @param array<string, mixed> $case
+     * @param array<string, mixed> $actor
+     */
+    public function canReadCase(array $case, array $actor): bool
+    {
+        try {
+            $this->assertCanReadCase($case, $actor);
+            return true;
+        } catch (DomainException) {
+            return false;
+        }
+    }
+
+    /**
      * Checks whether the actor has read-only consultation access granted via an accepted consultation transfer.
      *
      * @param array<string, mixed> $case
@@ -258,6 +274,11 @@ final class GuidanceAccessPolicy
     public function assertCanWriteCase(array $case, array $actor): void
     {
         $this->assertCaseTenant($case, $actor);
+        InternRecordGuard::assertNotSelf(
+            $actor,
+            (int) ($case['person_id'] ?? 0),
+            'Student interns cannot modify their own guidance records on staff workstations.'
+        );
         $counsellorId = (int) ($case['counsellor_user_id'] ?? 0);
         $actorId = (int) ($actor['id'] ?? 0);
         if ($counsellorId !== $actorId) {
@@ -274,6 +295,22 @@ final class GuidanceAccessPolicy
             if ($supervision === null && !($hasCosign && $this->canFinalizeDirectly($actorId, $tenantId))) {
                 throw new DomainException('Case mutation forbidden.', 403);
             }
+        }
+    }
+
+    /**
+     * Boolean wrapper around assertCanWriteCase() for UI and HTTP filter alignment.
+     *
+     * @param array<string, mixed> $case
+     * @param array<string, mixed> $actor
+     */
+    public function canWriteCase(array $case, array $actor): bool
+    {
+        try {
+            $this->assertCanWriteCase($case, $actor);
+            return true;
+        } catch (DomainException) {
+            return false;
         }
     }
 

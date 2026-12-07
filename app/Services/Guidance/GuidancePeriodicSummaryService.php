@@ -105,16 +105,6 @@ final class GuidancePeriodicSummaryService
                 ->countAllResults()
             : 0;
 
-        $miCompleted = SchemaCapabilities::tableExists($this->db, 'guidance_mi_submissions')
-            ? (int) $this->db->table('guidance_mi_submissions')
-                ->where('tenant_id', $tenantId)
-                ->where('deleted_at IS NULL')
-                ->where('status', 'finalized')
-                ->where('created_at >=', $fromUtc)
-                ->where('created_at <=', $toUtc)
-                ->countAllResults()
-            : 0;
-
         $surveysSubmitted = SchemaCapabilities::tableExists($this->db, 'survey_responses')
             ? (int) $this->db->table('survey_responses')
                 ->where('tenant_id', $tenantId)
@@ -133,7 +123,6 @@ final class GuidancePeriodicSummaryService
             'counseling_sessions_completed' => $counselingSessionsCompleted,
             'intakes_submitted'             => $intakesSubmitted,
             'call_slips_issued'             => $callSlipsIssued,
-            'mi_assessments_completed'      => $miCompleted,
             'surveys_submitted'             => $surveysSubmitted,
         ];
     }
@@ -154,7 +143,6 @@ final class GuidancePeriodicSummaryService
             [$from, $to, 'counseling_sessions_completed', (string) ($summary['counseling_sessions_completed'] ?? 0)],
             [$from, $to, 'intakes_submitted', (string) ($summary['intakes_submitted'] ?? 0)],
             [$from, $to, 'call_slips_issued', (string) ($summary['call_slips_issued'] ?? 0)],
-            [$from, $to, 'mi_assessments_completed', (string) ($summary['mi_assessments_completed'] ?? 0)],
             [$from, $to, 'surveys_submitted', (string) ($summary['surveys_submitted'] ?? 0)],
         ];
 

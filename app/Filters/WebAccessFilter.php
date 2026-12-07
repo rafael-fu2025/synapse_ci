@@ -121,8 +121,13 @@ final class WebAccessFilter implements FilterInterface
                             throw new RuntimeException('Clinic dashboard read permission required.', 403);
                         }
                     } else {
-                        // Legacy guidance dashboard queries each dataset before rendering it.
-                        foreach (DashboardAccess::permissions($unit) as $permission) $this->permit($permission);
+                        if (str_ends_with($path, '/session-series')) {
+                            $this->permit('guidance.cases.read');
+                        } elseif (str_ends_with($path, '/queue-counts')) {
+                            $this->permit('guidance.queue.read');
+                        } elseif (!DashboardAccess::hasAny($actor, 'guidance')) {
+                            throw new RuntimeException('Guidance dashboard read permission required.', 403);
+                        }
                     }
                 } elseif ($area !== null) {
                     $permission = match ($area) {
@@ -219,7 +224,13 @@ final class WebAccessFilter implements FilterInterface
                 db: Database::connect()
             ))->readCase($case, $this->actor);
         } elseif ((int) $case['counsellor_user_id'] !== $this->actor['id']) {
-            throw new RuntimeException('This case is assigned to another counselor.', 403);
+            $policy = new GuidanceAccessPolicy(
+                identitySource: static fn (): ?array => (new AuthenticatedUser())->current(),
+                db: Database::connect()
+            );
+            if (!$policy->canWriteCase($case, $this->actor)) {
+                throw new RuntimeException('This case is assigned to another counselor.', 403);
+            }
         }
         return $case;
     }
@@ -292,6 +303,11 @@ final class WebAccessFilter implements FilterInterface
         if (preg_match('~^guidance/followups/(\d+)(?:/|$)~', $path, $m)) {
             $followup = $this->record('guidance_followups', (int) $m[1]);
             $this->caseAccess((int) $followup['case_id'], $write);
+        }
+        if (preg_match('~^guidance/call-slips/(\d+)(?:/|$)~', $path, $m)) {
+            $slip = $this->record('guidance_call_slips', (int) $m[1], true);
+            $this->record('people', (int) $slip['person_id'], true);
+            $this->assertNotInternSelfRecord((int) $slip['person_id']);
         }
         // Intake referrals expose decrypted narratives and crisis safety history, so an intern must
         // never reach their own referral through the staff console. bridge-clinic addresses the

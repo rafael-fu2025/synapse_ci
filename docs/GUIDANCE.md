@@ -9,8 +9,8 @@ import people from MIS, register a second identity, or use Clinic health tables.
 
 Open a client at `/guidance/clients/{personId}`. Existing
 `/guidance/students/{personId}/cumulative` links remain compatible. The read-only
-record organizes authorized cases/episodes, sessions/follow-ups, MI assessments
-and surveys, referrals/coordination, forms, and appointments/call slips. Each
+record organizes authorized cases/episodes, sessions/follow-ups, surveys and
+routine interviews, referrals/coordination, forms, and appointments/call slips. Each
 history is separately paginated; only the selected section's rows are loaded.
 Counts cover all permitted records rather than only the displayed page.
 
