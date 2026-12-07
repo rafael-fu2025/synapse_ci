@@ -338,19 +338,42 @@ final class BackendRoleAuthorizationTest extends CIUnitTestCase
 
     public function testRevokedDashboardDatasetPermissionsCannotBeBypassedViaHomeAliases(): void
     {
-        foreach (['clinic_staff' => ['clinic', 'clinic.queue.read', 'clinic.encounters.read', 'clinic.appointments.read', 'clinic.inventory.read'],
-            'counsellor' => ['guidance', 'guidance.cases.read', 'guidance.queue.read', 'referrals.read']] as $role => $spec) {
-            $unit = array_shift($spec);
-            foreach ($spec as $permission) {
-                $this->assertNull($this->boundary($role, 'GET', $unit));
-                $this->revoke($role, $permission);
-                foreach ([$unit, $unit . '/dashboard'] as $path) {
-                    $result = $this->requestAs($role, 'GET', $path);
-                    $result->assertStatus(403);
-                    $this->assertStringContainsString($permission, $result->getBody());
-                }
-                (new PermissionsAndRolesSeeder(config('Database')))->run();
+        // Clinic dashboard degrades per widget: holding 3 of 4 clinic read grants is permitted at
+        // /clinic and /clinic/dashboard, while dataset-specific JSON endpoints still enforce their
+        // exact grant and revoking all four denies the dashboard with 403.
+        $clinicPerms = ['clinic.queue.read', 'clinic.encounters.read', 'clinic.appointments.read', 'clinic.inventory.read'];
+        foreach ($clinicPerms as $permission) {
+            $this->assertNull($this->boundary('clinic_staff', 'GET', 'clinic'));
+            $this->revoke('clinic_staff', $permission);
+            $this->assertNull($this->boundary('clinic_staff', 'GET', 'clinic'));
+            $this->assertNull($this->boundary('clinic_staff', 'GET', 'clinic/dashboard'));
+            if ($permission === 'clinic.encounters.read') {
+                $this->assertSame(403, $this->boundary('clinic_staff', 'GET', 'clinic/dashboard/intake-series')->getStatusCode());
             }
+            if ($permission === 'clinic.queue.read') {
+                $this->assertSame(403, $this->boundary('clinic_staff', 'GET', 'clinic/dashboard/queue-counts')->getStatusCode());
+            }
+            (new PermissionsAndRolesSeeder(config('Database')))->run();
+        }
+        foreach ($clinicPerms as $permission) {
+            $this->revoke('clinic_staff', $permission);
+        }
+        foreach (['clinic', 'clinic/dashboard'] as $path) {
+            $result = $this->requestAs('clinic_staff', 'GET', $path);
+            $result->assertStatus(403);
+        }
+        (new PermissionsAndRolesSeeder(config('Database')))->run();
+
+        // Guidance dashboard retains its combined 3-of-3 dataset gate.
+        foreach (['guidance.cases.read', 'guidance.queue.read', 'referrals.read'] as $permission) {
+            $this->assertNull($this->boundary('counsellor', 'GET', 'guidance'));
+            $this->revoke('counsellor', $permission);
+            foreach (['guidance', 'guidance/dashboard'] as $path) {
+                $result = $this->requestAs('counsellor', 'GET', $path);
+                $result->assertStatus(403);
+                $this->assertStringContainsString($permission, $result->getBody());
+            }
+            (new PermissionsAndRolesSeeder(config('Database')))->run();
         }
     }
 

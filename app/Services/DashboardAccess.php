@@ -44,4 +44,37 @@ final class DashboardAccess
             static fn (string $permission): bool => !in_array($permission, $granted, true)
         ));
     }
+
+    /** True when the actor holds at least one read permission for this unit's dashboard. */
+    public static function hasAny(array $actor, string $unit): bool
+    {
+        if (($actor['role'] ?? '') === 'superadmin') {
+            return true;
+        }
+        $granted = $actor['permissions'] ?? [];
+        foreach (self::permissions($unit) as $permission) {
+            if (in_array($permission, $granted, true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Per-permission grant map for progressive dashboard widget rendering.
+     *
+     * @return array<string, bool>
+     */
+    public static function grantedMap(array $actor, string $unit): array
+    {
+        $isSuperadmin = ($actor['role'] ?? '') === 'superadmin';
+        $granted = is_array($actor['permissions'] ?? null) ? $actor['permissions'] : [];
+        $map = [];
+        foreach (self::permissions($unit) as $permission) {
+            $map[$permission] = $isSuperadmin || in_array($permission, $granted, true);
+        }
+
+        return $map;
+    }
 }

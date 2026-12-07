@@ -24,7 +24,8 @@ final class QueueController extends BaseController
         $unit = ($unit === 'guidance') ? 'guidance' : 'clinic';
         try {
             $queueDate = $this->queueDate();
-            $summary = $this->queueService->getBoardSummary($unit, $queueDate);
+            $actor = (new \App\Services\AuthenticatedUser())->current() ?? (session()->get('user') ?? null);
+            $summary = $this->queueService->getBoardSummary($unit, $queueDate, is_array($actor) ? $actor : null);
         } catch (\InvalidArgumentException $e) {
             return $this->queueError($unit, $e);
         }
@@ -50,7 +51,8 @@ final class QueueController extends BaseController
         $unit = ($unit === 'guidance') ? 'guidance' : 'clinic';
         try {
             $queueDate = $this->queueDate();
-            $summary = $this->queueService->getBoardSummary($unit, $queueDate);
+            $actor = (new \App\Services\AuthenticatedUser())->current() ?? (session()->get('user') ?? null);
+            $summary = $this->queueService->getBoardSummary($unit, $queueDate, is_array($actor) ? $actor : null);
         } catch (\InvalidArgumentException $e) {
             return $this->queueError($unit, $e);
         }

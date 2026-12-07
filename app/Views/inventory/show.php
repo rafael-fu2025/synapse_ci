@@ -18,8 +18,8 @@ $batchNumbers = [];
 foreach ($batches as $batch) {
     $batchNumbers[(int) $batch['id']] = $batch['batch_number'];
 }
-$batchToday = date('Y-m-d');
-$batchNear = date('Y-m-d', strtotime('+90 days'));
+$batchToday = \App\Services\Scheduling\SchedulingClock::today();
+$batchNear = \App\Services\Scheduling\SchedulingClock::now()->modify('+90 days')->format('Y-m-d');
 $stockMetrics = [
     'usable_stock' => ['label' => 'Usable stock', 'icon' => 'bi-check2-circle', 'tone' => !empty($medicine['low_stock']) ? 'amber' : 'emerald'],
     'total_stock' => ['label' => 'Physical on hand', 'icon' => 'bi-box-seam', 'tone' => 'slate'],
@@ -86,6 +86,9 @@ $stockMetrics = [
 
       <div class="inv-detail-hero-foot">
         Every quantity below is a whole stock unit (<?= esc($medicine['unit_of_measure']) ?>), not a fractional dose. Archived medicines cannot be received or dispensed.
+        <?php if ($canWrite && !$canManage): ?>
+          Stock write-offs, batch quarantines, and dispensation reversals require a Clinic Admin account.
+        <?php endif; ?>
       </div>
     </div>
 

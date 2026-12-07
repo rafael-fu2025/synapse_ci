@@ -52,8 +52,12 @@
     const backupBanner = root.querySelector('[data-local-backup-banner]');
     const discardBackupBtn = root.querySelector('[data-discard-local-backup]');
     const saveDraftManualBtn = root.querySelector('[data-save-draft-manual]');
-    const encounterId = root.dataset.encounterId || '';
-    const storageKey = encounterId ? 'synapse.encounter.draft.' + encounterId : null;
+    const reviewRequestedBanner = root.querySelector('[data-review-requested-banner]');
+    const cancelTriggerBtn = root.querySelector('[data-cancel-encounter]');
+    const cancelModalEl = document.getElementById('cancelEncounterModal');
+    const cancelReasonEl = cancelModalEl?.querySelector('[data-cancel-reason]');
+    const cancelConfirmBtn = cancelModalEl?.querySelector('[data-confirm-cancel-encounter]');
+    const cancelErrorEl = cancelModalEl?.querySelector('[data-cancel-error]');
     let complaintCatalog = {};
     try {
       complaintCatalog = JSON.parse(root.dataset.complaintCatalog || '{}');
@@ -80,21 +84,20 @@
 
     let saved = (syncGuidanceReferralPanel(), snapshot()), busy = false, leaving = false, allowedTab = null, dispensed = false;
     let autosaveTimer = null;
+    let lastAttemptComplete = false;
+    let lastAttemptRequestReview = false;
 
-    function persistLocalBackup() {
-      if (!storageKey) return;
-      try {
-        const diff = patch();
-        if (Object.keys(diff).length) window.localStorage.setItem(storageKey, JSON.stringify(diff));
-        else window.localStorage.removeItem(storageKey);
-      } catch {}
-    }
-
-    function clearLocalBackup() {
-      if (!storageKey) return;
-      try { window.localStorage.removeItem(storageKey); } catch {}
-      if (backupBanner) backupBanner.hidden = true;
-    }
+    // Never persist clinical text in browser localStorage on shared workstations;
+    // purge any legacy keys left behind by earlier client versions.
+    try {
+      const staleKeys = [];
+      for (let i = 0; i < window.localStorage.length; i += 1) {
+        const key = window.localStorage.key(i);
+        if (key && key.startsWith('synapse.encounter.draft.')) staleKeys.push(key);
+      }
+      staleKeys.forEach(key => window.localStorage.removeItem(key));
+    } catch {}
+    if (backupBanner) backupBanner.hidden = true;
 
     function syncQualifierOptions(preserveExisting = true) {
       const catEl = root.querySelector('[data-complaint-category]');
@@ -142,29 +145,6 @@
       }
     };
     syncAlpineVitals();
-
-    // Recover unsaved draft after sudden brownout/reload if localStorage holds fresher edits.
-    if (storageKey) {
-      try {
-        const raw = window.localStorage.getItem(storageKey);
-        if (raw) {
-          const cached = JSON.parse(raw);
-          let restored = false;
-          for (const [name, value] of Object.entries(cached || {})) {
-            const field = fields.find(f => f.name === name);
-            if (field && typeof value === 'string' && field.value !== value) {
-              field.value = value;
-              if (field.tagName === 'SELECT') field.dispatchEvent(new Event('bd-select:sync'));
-              restored = true;
-            }
-          }
-          if (restored) {
-            syncAlpineVitals();
-            if (backupBanner) backupBanner.hidden = false;
-          }
-        }
-      } catch {}
-    }
     syncQualifierOptions(true);
     syncGuidanceReferralPanel();
 
@@ -230,7 +210,12 @@
         window.SynapseCsrf?.fromResponse(response);
         const result = await response.json();
         window.SynapseCsrf?.sync(result.csrf);
-        if (!response.ok || !result.success) throw new Error(result.message || 'Unable to save the encounter.');
+        if (!response.ok || !result.success) {
+          const err = new Error(result.message || 'Unable to save the encounter.');
+          err.status = response.status;
+          err.csrfRefreshed = response.status === 403 && Boolean(result.reload && result.csrf?.hash);
+          throw err;
+        }
         return result;
       } catch (error) {
         if (error.name === 'AbortError') throw new Error('Saving timed out. Your entries are still here; retry saving before leaving.');
@@ -238,7 +223,7 @@
         throw error;
       } finally { clearTimeout(timer); }
     }
-    async function save(complete = false) {
+    async function save(complete = false, requestReview = false) {
       if (busy) return false;
       if (complete && (!medicineReady() || !validateAll())) return false;
       if (!complete) {
@@ -253,23 +238,34 @@
         }
       }
       const values = complete ? snapshot() : patch();
-      if (!complete && !Object.keys(values).length) return true;
+      if (!complete && !requestReview && !Object.keys(values).length) return true;
+      if (!complete && requestReview) {
+        values.request_review = '1';
+      }
+      lastAttemptComplete = complete;
+      lastAttemptRequestReview = requestReview;
       clearTimeout(autosaveTimer);
       busy = true;
       root.inert = true;
       root.setAttribute('aria-busy', 'true');
-      announce(complete ? 'Saving and completing encounter…' : 'Saving…');
+      announce(complete ? 'Saving and completing encounter…' : (requestReview ? 'Saving draft and notifying attending staff…' : 'Saving…'));
       try {
         const result = await post(complete ? root.querySelector('[data-complete-encounter]').action : root.dataset.draftUrl, values);
-        Object.assign(saved, values);
-        clearLocalBackup();
+        const persisted = { ...values };
+        delete persisted.request_review;
+        Object.assign(saved, persisted);
         forms.forEach(form => {
           const owned = fields.filter(field => field.form === form);
-          if (owned.some(field => Object.hasOwn(values, field.name)) && owned.every(field => field.disabled || field.value === saved[field.name])) {
+          if (owned.some(field => Object.hasOwn(persisted, field.name)) && owned.every(field => field.disabled || field.value === saved[field.name])) {
             window.SynapseNavigation?.markSaved(form);
           }
         });
-        announce('Saved');
+        if (retry) retry.textContent = 'Retry saving draft';
+        if (review) review.hidden = true;
+        if (result.review_requested && reviewRequestedBanner) {
+          reviewRequestedBanner.hidden = false;
+        }
+        announce(result.review_requested ? 'Draft saved & flagged for attending review' : 'Saved');
         if (complete) {
           leaving = true;
           window.location.assign(result.redirect);
@@ -277,6 +273,12 @@
         return true;
       } catch (error) {
         const message = error.message || 'Saving failed. Your entries are still here; retry before leaving.';
+        if (error.csrfRefreshed) {
+          if (retry) retry.textContent = complete ? 'Retry completing encounter' : (requestReview ? 'Retry attending handoff' : 'Retry saving draft');
+          announce('Your security token expired and has been refreshed. Your entries are still here—click Retry to continue.', true, true);
+          if (review) review.hidden = true;
+          return false;
+        }
         announce(complete ? 'Completion could not be confirmed. Check the saved encounter in a new tab before retrying. ' + message : message, true);
         if (complete && review) review.hidden = false;
         if (complete) retry.hidden = true;
@@ -290,7 +292,6 @@
     }
 
     function scheduleAutosave() {
-      persistLocalBackup();
       clearTimeout(autosaveTimer);
       if (!dirty()) {
         announce('Saved');
@@ -325,10 +326,49 @@
       scheduleAutosave();
     });
     if (discardBackupBtn && backupBanner) {
-      on(discardBackupBtn, 'click', () => { clearLocalBackup(); });
+      on(discardBackupBtn, 'click', () => { backupBanner.hidden = true; });
     }
     if (saveDraftManualBtn) {
-      on(saveDraftManualBtn, 'click', () => { void save(false); });
+      on(saveDraftManualBtn, 'click', () => {
+        const requestReview = saveDraftManualBtn.dataset.requestReview === '1';
+        void save(false, requestReview);
+      });
+    }
+    if (cancelTriggerBtn && cancelModalEl && cancelConfirmBtn) {
+      const showCancelError = (msg) => {
+        if (!cancelErrorEl) return;
+        cancelErrorEl.textContent = msg || '';
+        cancelErrorEl.hidden = !msg;
+      };
+      on(cancelTriggerBtn, 'click', () => {
+        showCancelError('');
+        if (cancelReasonEl) cancelReasonEl.value = '';
+        window.bootstrap?.Modal.getOrCreateInstance(cancelModalEl).show();
+      });
+      on(cancelConfirmBtn, 'click', async () => {
+        if (busy) return;
+        const reason = (cancelReasonEl?.value || '').trim();
+        if (!reason) {
+          showCancelError('Please enter a brief cancellation reason (for example, wrong patient selected or patient left).');
+          cancelReasonEl?.focus();
+          return;
+        }
+        const cancelUrl = cancelTriggerBtn.dataset.cancelUrl || '';
+        if (!cancelUrl) return;
+        showCancelError('');
+        busy = true;
+        cancelConfirmBtn.disabled = true;
+        try {
+          const result = await post(cancelUrl, { cancellation_reason: reason });
+          leaving = true;
+          window.location.assign(result.redirect || location.href);
+        } catch (error) {
+          showCancelError(error.message || 'Unable to cancel this encounter.');
+        } finally {
+          busy = false;
+          cancelConfirmBtn.disabled = false;
+        }
+      });
     }
     on(root, 'show.bs.tab', event => {
       if (event.target === allowedTab) return;
@@ -381,7 +421,7 @@
         finally { busy = false; root.inert = false; root.removeAttribute('inert'); }
       });
     });
-    on(retry, 'click', () => { void save(); });
+    on(retry, 'click', () => { void save(lastAttemptComplete, lastAttemptRequestReview); });
     on(root.querySelector('[data-continue-outcome]'), 'click', () => {
       if (medicineReady()) void save().then(ok => { if (ok) showStep('#step-outcome'); });
     });

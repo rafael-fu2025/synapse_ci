@@ -533,6 +533,7 @@ $routes->group('', ['filter' => ['auth', 'web_csrf', 'portal_host', 'web_access'
         $routes->post('clinic/encounters/(:num)/draft', 'ClinicController::saveDraft/$1', ['filter' => 'inventory_csrf']);
         $routes->post('clinic/encounters/(:num)/dispense', 'ClinicController::dispense/$1', ['filter' => 'inventory_csrf']);
         $routes->post('clinic/encounters/(:num)/complete', 'ClinicController::complete/$1', ['filter' => 'inventory_csrf']);
+        $routes->post('clinic/encounters/(:num)/cancel', 'ClinicController::cancel/$1', ['filter' => 'inventory_csrf']);
         $routes->post('clinic/encounters/(:num)/addendum', 'ClinicController::saveAddendum/$1');
         $routes->post('clinic/encounters/(:num)/archive', 'ClinicController::archiveEncounter/$1');
         $routes->post('clinic/encounters/(:num)/restore', 'ClinicController::restoreEncounter/$1');

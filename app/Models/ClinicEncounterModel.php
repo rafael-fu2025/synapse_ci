@@ -30,6 +30,8 @@ final class ClinicEncounterModel extends TenantModel
         'started_at',
         'visited_at',
         'completed_at',
+        'review_requested_at',
+        'review_requested_by_user_id',
     ];
 
     protected $useTimestamps = true;
@@ -37,13 +39,16 @@ final class ClinicEncounterModel extends TenantModel
     protected $updatedField = 'updated_at';
     protected $deletedField = 'deleted_at';
 
-    /** @param array{q?: string, from?: string, to?: string, complaint?: string, disposition?: string} $filters */
-    public function getListPage(\App\Libraries\TablePage $page, ?string $status = null, ?string $date = null, array $filters = []): array
+    /**
+     * @param array{q?: string, from?: string, to?: string, complaint?: string, disposition?: string} $filters
+     * @param array<string, mixed>|null $actor
+     */
+    public function getListPage(\App\Libraries\TablePage $page, ?string $status = null, ?string $date = null, array $filters = [], ?array $actor = null): array
     {
-        $total = $this->listQuery($status === 'archived' ? 'archived' : null)->countAllResults();
-        $filtered = $this->listQuery($status, $date, $filters)->countAllResults();
+        $total = $this->listQuery($status === 'archived' ? 'archived' : null, null, [], $actor)->countAllResults();
+        $filtered = $this->listQuery($status, $date, $filters, $actor)->countAllResults();
         $pagination = $page->metadata($total, $filtered);
-        $encounters = $this->listQuery($status, $date, $filters)
+        $encounters = $this->listQuery($status, $date, $filters, $actor)
             ->orderBy('COALESCE(clinic_encounters.visited_at, clinic_encounters.started_at)', 'DESC', false)
             ->orderBy('clinic_encounters.id', 'DESC')
             ->findAll($page->perPage, ($pagination['page'] - 1) * $page->perPage);
@@ -53,26 +58,49 @@ final class ClinicEncounterModel extends TenantModel
     /**
      * Get encounters list with joined patient information.
      *
+     * @param array<string, mixed>|null $actor
      * @return array<int, array<string, mixed>>
      */
-    public function getListWithPatients(?string $status = null, ?string $date = null, int $limit = 50): array
+    public function getListWithPatients(?string $status = null, ?string $date = null, int $limit = 50, ?array $actor = null): array
     {
-        return $this->listQuery($status, $date)
+        return $this->listQuery($status, $date, [], $actor)
             ->orderBy('COALESCE(clinic_encounters.visited_at, clinic_encounters.started_at)', 'DESC', false)
             ->orderBy('clinic_encounters.id', 'DESC')->findAll($limit);
     }
 
-    /** @param array{q?: string, from?: string, to?: string, complaint?: string, disposition?: string} $filters */
-    private function listQuery(?string $status = null, ?string $date = null, array $filters = []): self
+    /**
+     * @param array{q?: string, from?: string, to?: string, complaint?: string, disposition?: string} $filters
+     * @param array<string, mixed>|null $actor
+     */
+    private function listQuery(?string $status = null, ?string $date = null, array $filters = [], ?array $actor = null): self
     {
+        $hasReviewCols = \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'review_requested_at', 'clinic_encounters')
+            && \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'review_requested_by_user_id', 'clinic_encounters');
+        $select = 'clinic_encounters.*, p.first_name, p.last_name, p.mis_id, p.kind, u.username as attending_name, enc_u.username as encoder_name, enc_u.role as encoder_role';
+        if ($hasReviewCols) {
+            $select .= ', rev_u.username as review_requested_by_name';
+        }
         $builder = $this->scoped()
-            ->select('clinic_encounters.*, p.first_name, p.last_name, p.mis_id, p.kind, u.username as attending_name, enc_u.username as encoder_name')
+            ->select($select)
             ->join('people p', 'p.id = clinic_encounters.person_id AND p.tenant_id = clinic_encounters.tenant_id AND p.deleted_at IS NULL')
             ->join('users u', 'u.id = clinic_encounters.attending_user_id AND u.tenant_id = clinic_encounters.tenant_id', 'left')
             ->join('users enc_u', 'enc_u.id = clinic_encounters.encoded_by_user_id AND enc_u.tenant_id = clinic_encounters.tenant_id', 'left');
+        if ($hasReviewCols) {
+            $builder->join('users rev_u', 'rev_u.id = clinic_encounters.review_requested_by_user_id AND rev_u.tenant_id = clinic_encounters.tenant_id', 'left');
+        }
+        if ($actor !== null) {
+            \App\Services\Access\InternRecordGuard::excludeSelf($builder->builder(), $actor, 'clinic_encounters.person_id');
+        }
 
         if ($status === 'archived') {
             $builder->onlyDeleted();
+        } elseif ($status === 'awaiting_seal') {
+            $builder->where('clinic_encounters.status', 'in_progress');
+            if ($hasReviewCols) {
+                $builder->where('clinic_encounters.review_requested_at IS NOT NULL', null, false);
+            } else {
+                $builder->where('enc_u.role', 'clinic_intern');
+            }
         } elseif ($status !== null && $status !== '') {
             $builder->where('clinic_encounters.status', $status);
         }

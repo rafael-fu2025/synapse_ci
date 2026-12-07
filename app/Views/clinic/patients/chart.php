@@ -276,8 +276,12 @@ $allergiesText = trim((string) ($health['allergies'] ?? ''));
                 <?php if ($isolationCases === []): ?><li class="text-muted small">No isolation history recorded.</li><?php endif; ?>
                 <?php foreach ($isolationCases as $iso): ?>
                   <?php
-                    $condLabel = \App\Services\Clinic\IsolationTrackingService::CONDITIONS[$iso['condition_code']]
-                        ?? ucwords(str_replace('_', ' ', (string) $iso['condition_code']));
+                    $isoCode = (string) ($iso['condition_code'] ?? '');
+                    $isoUnreadable = !empty($iso['decryption_failed']) || $isoCode === \App\Services\Clinic\IsolationTrackingService::REDACTED_CONDITION_PLACEHOLDER;
+                    $condLabel = $isoUnreadable
+                        ? 'Unreadable diagnosis (key mismatch)'
+                        : (\App\Services\Clinic\IsolationTrackingService::CONDITIONS[$isoCode]
+                            ?? ucwords(str_replace('_', ' ', $isoCode)));
                     $isoStatus = (string) ($iso['clearance_status'] ?? '');
                     $isoTone = match ($isoStatus) {
                         'cleared' => 'cp-status-inline--active',

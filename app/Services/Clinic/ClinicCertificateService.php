@@ -56,25 +56,73 @@ final class ClinicCertificateService
     }
 
     /**
+     * Validated, Manila-formatted encounter certificate data shared by PDF and print-fallback views.
+     *
+     * @return array<string, mixed>
+     */
+    public function buildEncounterCertificateData(EncounterService $encounterService, int $encounterId, string $signerName): array
+    {
+        $details = $encounterService->getEncounterDetails($encounterId);
+        $enc = $details['encounter'] ?? [];
+        if (! in_array((string) ($enc['status'] ?? ''), ['completed', 'referred'], true)) {
+            throw new \RuntimeException('Medical certificates can only be issued for sealed encounters.', 409);
+        }
+
+        $p = $details['patient'] ?? [];
+        $treat = $details['treatment'] ?? [];
+        $fullName = trim(((string) ($p['last_name'] ?? '')) . ', ' . ((string) ($p['first_name'] ?? '')) . ' ' . ((string) ($p['middle_name'] ?? '')));
+        $visitTime = ClinicMedicalCertificateLatex::formatManilaTimestamp((string) ($enc['visited_at'] ?? $enc['started_at'] ?? ''));
+        $resolvedSigner = (string) ($details['attending_display_name'] ?? $details['attending_user_name'] ?? $signerName);
+        if (trim($resolvedSigner) === '') {
+            $resolvedSigner = $signerName;
+        }
+        $disposition = ucwords(str_replace('_', ' ', (string) ($enc['disposition'] ?? 'discharged')));
+        $notes = trim((string) ($enc['disposition_notes'] ?? ''));
+
+        return [
+            'details'          => $details,
+            'title'            => 'Medical Certificate · CLINIC-ENC-' . $encounterId,
+            'heading'          => 'Medical Consultation Certificate',
+            'referenceCode'    => 'CLINIC-ENC-' . $encounterId,
+            'fullName'         => $fullName,
+            'misId'            => (string) ($p['mis_id'] ?? '--'),
+            'introHtml'        => 'This is to certify that <strong>' . esc($fullName) . '</strong> (University ID: <strong>' . esc((string) ($p['mis_id'] ?? '--')) . '</strong>) was seen and evaluated at the Foundation University Clinic.',
+            'rows'             => [
+                'Reference No.'               => 'CLINIC-ENC-' . $encounterId,
+                'Visit Date / Time (Manila)'  => $visitTime,
+                'Chief Complaint'             => (string) ($enc['chief_complaint'] ?? 'Consultation'),
+                'Clinical Impression'         => (string) ($treat['diagnosis'] ?? 'Clinically evaluated at University Clinic'),
+                'Disposition / Recommendation' => $disposition . ' — ' . ($notes !== '' ? $notes : 'Advised rest / medical follow-up as indicated.'),
+            ],
+            'signerName'       => $resolvedSigner,
+            'signerTitle'      => 'University Clinic Personnel / Attending Clinician',
+            'verificationNote' => 'This certificate reflects sealed clinical encounter record #' . $encounterId . ' and is intended for academic excuse or return-to-class verification.',
+        ];
+    }
+
+    /**
      * @return array{pdf: string, filename: string}
      */
     public function compileEncounterCertificate(EncounterService $encounterService, int $encounterId, string $signerName): array
     {
-        $details = $encounterService->getEncounterDetails($encounterId);
-        $tex = ClinicMedicalCertificateLatex::forEncounter($details, $signerName);
+        $data = $this->buildEncounterCertificateData($encounterService, $encounterId, $signerName);
+        $tex = ClinicMedicalCertificateLatex::forEncounter($data['details'], $data['signerName']);
         $pdf = LatexReportCompiler::compile($tex);
 
         return ['pdf' => $pdf, 'filename' => 'clinic-certificate-enc-' . $encounterId . '.pdf'];
     }
 
     /**
-     * @return array{pdf: string, filename: string}
+     * Validated clearance certificate data shared by PDF and print-fallback views.
+     *
+     * @return array<string, mixed>
      */
-    public function compileClearanceCertificate(int $clearanceId, string $signerName): array
+    public function buildClearanceCertificateData(int $clearanceId, string $signerName): array
     {
         $clearance = $this->db->table('clinic_enrollment_clearances c')
-            ->select('c.*, u.username AS cleared_by_name')
+            ->select('c.*, u.username AS cleared_by_name, p_staff.first_name AS cleared_first, p_staff.last_name AS cleared_last')
             ->join('users u', 'u.id = c.cleared_by_user_id AND u.tenant_id = c.tenant_id', 'left')
+            ->join('people p_staff', 'p_staff.id = u.person_id AND p_staff.tenant_id = u.tenant_id AND p_staff.deleted_at IS NULL', 'left')
             ->where('c.tenant_id', CurrentTenant::id())
             ->where('c.id', $clearanceId)
             ->where('c.deleted_at', null)
@@ -89,7 +137,40 @@ final class ClinicCertificateService
             throw new InvalidArgumentException('Patient not found.', 404);
         }
 
-        $tex = ClinicMedicalCertificateLatex::forClearance($person, $clearance, $signerName);
+        $fullName = trim(((string) ($person['last_name'] ?? '')) . ', ' . ((string) ($person['first_name'] ?? '')) . ' ' . ((string) ($person['middle_name'] ?? '')));
+        $staffFull = trim(((string) ($clearance['cleared_first'] ?? '')) . ' ' . ((string) ($clearance['cleared_last'] ?? '')));
+        $resolvedSigner = $staffFull !== '' ? $staffFull : ((string) ($clearance['cleared_by_name'] ?? '') !== '' ? (string) $clearance['cleared_by_name'] : $signerName);
+        $clearance['cleared_by_display_name'] = $resolvedSigner;
+        $statusLabel = strtoupper(str_replace('_', ' ', (string) ($clearance['clearance_status'] ?? 'pending')));
+
+        return [
+            'person'           => $person,
+            'clearance'        => $clearance,
+            'title'            => 'Health Clearance · CLINIC-CLR-' . $clearanceId,
+            'heading'          => 'Annual / Enrollment Health Clearance',
+            'referenceCode'    => 'CLINIC-CLR-' . $clearanceId,
+            'fullName'         => $fullName,
+            'misId'            => (string) ($person['mis_id'] ?? '--'),
+            'introHtml'        => 'This is to certify the University Clinic health examination record of <strong>' . esc($fullName) . '</strong> (University ID: <strong>' . esc((string) ($person['mis_id'] ?? '--')) . '</strong>).',
+            'rows'             => [
+                'Clearance Ref.'      => 'CLINIC-CLR-' . $clearanceId,
+                'School Year / Term'  => (string) ($clearance['school_year'] ?? '') . ' (' . (string) ($clearance['semester'] ?? '') . ')',
+                'Clearance Status'    => $statusLabel,
+                'Remarks'             => (string) ($clearance['remarks'] ?? 'Required enrollment health examination and laboratories reviewed.'),
+            ],
+            'signerName'       => $resolvedSigner,
+            'signerTitle'      => 'University Clinic Health Officer / Attending Nurse',
+            'verificationNote' => 'Issued for University enrollment and annual health clearance verification.',
+        ];
+    }
+
+    /**
+     * @return array{pdf: string, filename: string}
+     */
+    public function compileClearanceCertificate(int $clearanceId, string $signerName): array
+    {
+        $data = $this->buildClearanceCertificateData($clearanceId, $signerName);
+        $tex = ClinicMedicalCertificateLatex::forClearance($data['person'], $data['clearance'], $data['signerName']);
         $pdf = LatexReportCompiler::compile($tex);
 
         return ['pdf' => $pdf, 'filename' => 'clinic-clearance-' . $clearanceId . '.pdf'];

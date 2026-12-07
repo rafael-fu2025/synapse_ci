@@ -13,15 +13,22 @@
 
 <?= $this->section('content') ?>
 <?php
+$canReadQueue = !isset($canReadQueue) || (bool) $canReadQueue;
+$canReadEncounters = !isset($canReadEncounters) || (bool) $canReadEncounters;
+$canReadAppointments = !isset($canReadAppointments) || (bool) $canReadAppointments;
+$canReadInventory = !isset($canReadInventory) || (bool) $canReadInventory;
+$canReadIsolation = !isset($canReadIsolation) || (bool) $canReadIsolation;
+
 $curRange = $rangeKey ?? '7d';
 $lowStock = (int) ($inventoryAlerts['low_stock'] ?? 0);
 $expiredBatches = (int) ($inventoryAlerts['expired_batches'] ?? 0);
 $nearExpiryBatches = (int) ($inventoryAlerts['near_expiry_batches'] ?? 0);
-$hasInventoryWatch = !empty($inventoryInstalled) && ($lowStock > 0 || $expiredBatches > 0 || $nearExpiryBatches > 0);
-$hasIsolationWatch = !empty($inventoryInstalled) && (($activeIsolationCount ?? 0) > 0 || !empty($isolationAlerts));
+$hasInventoryWatch = $canReadInventory && !empty($inventoryInstalled) && ($lowStock > 0 || $expiredBatches > 0 || $nearExpiryBatches > 0);
+$hasIsolationWatch = $canReadIsolation && (($activeIsolationCount ?? 0) > 0 || !empty($isolationAlerts));
 $reviewStatus = $lowStock > 0 ? 'low_stock' : ($expiredBatches > 0 ? 'expired' : 'expiring_soon');
 
 $openEncountersCount = (int) ($openEncountersCount ?? 0);
+$awaitingSealCount = (int) ($awaitingSealCount ?? 0);
 $activeQueuePreview = is_array($activeQueuePreview ?? null) ? $activeQueuePreview : [];
 $todaySchedule = is_array($todaySchedule ?? null) ? $todaySchedule : [];
 $pendingAppointmentsCount = (int) ($pendingAppointmentsCount ?? 0);
@@ -85,6 +92,11 @@ $shiftNow = method_exists(\App\Services\Scheduling\SchedulingClock::class, 'now'
     </div>
 
     <div class="cdc-shift-right">
+      <?php if ($canReadEncounters && $awaitingSealCount > 0): ?>
+        <a href="<?= site_url('/clinic/encounters?status=awaiting_seal') ?>" class="cdc-status-link cdc-status-link--amber">
+          <span class="cdc-mono"><?= $awaitingSealCount ?></span> Awaiting Seal
+        </a>
+      <?php endif; ?>
       <?php if ($hasIsolationWatch): ?>
         <a href="<?= site_url('/clinic/isolation') ?>" class="cdc-status-link cdc-status-link--crimson">
           <span class="cdc-mono"><?= (int) ($activeIsolationCount ?? 0) ?></span> Active Isolations
@@ -110,6 +122,7 @@ $shiftNow = method_exists(\App\Services\Scheduling\SchedulingClock::class, 'now'
   <!-- 2. Unified 4-Column Asymmetric Live Telemetry Deck -->
   <section class="cdc-deck" aria-label="Live clinic shift telemetry">
     <!-- Hero Cell: Live Patient Queue -->
+    <?php if ($canReadQueue): ?>
     <article class="cdc-deck-cell cdc-deck-cell--hero">
       <div class="cdc-deck-head">
         <span class="cdc-deck-label">Today's Patient Queue</span>
@@ -127,8 +140,10 @@ $shiftNow = method_exists(\App\Services\Scheduling\SchedulingClock::class, 'now'
         <a href="<?= site_url('/clinic/queue') ?>" class="cdc-micro-link">Board <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
       </div>
     </article>
+    <?php endif; ?>
 
     <!-- Cell 2: Consultations -->
+    <?php if ($canReadEncounters): ?>
     <article class="cdc-deck-cell">
       <div class="cdc-deck-head">
         <span class="cdc-deck-label">Consultations Completed</span>
@@ -139,7 +154,13 @@ $shiftNow = method_exists(\App\Services\Scheduling\SchedulingClock::class, 'now'
         <span class="cdc-deck-unit">sealed charts</span>
       </div>
       <div class="cdc-deck-foot">
-        <?php if ($openEncountersCount > 0): ?>
+        <?php if ($awaitingSealCount > 0): ?>
+          <span class="cdc-deck-foot-info warn">
+            <i class="bi bi-person-check" aria-hidden="true"></i>
+            <span><span class="cdc-mono"><?= $awaitingSealCount ?></span> awaiting seal</span>
+          </span>
+          <a href="<?= site_url('/clinic/encounters?status=awaiting_seal') ?>" class="cdc-micro-link">Review <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        <?php elseif ($openEncountersCount > 0): ?>
           <span class="cdc-deck-foot-info warn">
             <i class="bi bi-pencil-square" aria-hidden="true"></i>
             <span><span class="cdc-mono"><?= $openEncountersCount ?></span> in progress</span>
@@ -154,8 +175,10 @@ $shiftNow = method_exists(\App\Services\Scheduling\SchedulingClock::class, 'now'
         <?php endif; ?>
       </div>
     </article>
+    <?php endif; ?>
 
     <!-- Cell 3: Appointments Today -->
+    <?php if ($canReadAppointments): ?>
     <article class="cdc-deck-cell">
       <div class="cdc-deck-head">
         <span class="cdc-deck-label">Appointments Today</span>
@@ -177,8 +200,10 @@ $shiftNow = method_exists(\App\Services\Scheduling\SchedulingClock::class, 'now'
         <a href="<?= site_url('/clinic/appointments') ?>" class="cdc-micro-link">Calendar <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
       </div>
     </article>
+    <?php endif; ?>
 
     <!-- Cell 4: Pharmacy & FEFO Stock -->
+    <?php if ($canReadInventory): ?>
     <article class="cdc-deck-cell">
       <div class="cdc-deck-head">
         <span class="cdc-deck-label">Active Medicines</span>
@@ -217,25 +242,27 @@ $shiftNow = method_exists(\App\Services\Scheduling\SchedulingClock::class, 'now'
         <?php endif; ?>
       </div>
     </article>
+    <?php endif; ?>
   </section>
 
-  <!-- 3. Operational Watch Strip (Only shown when setup pending or alerts exist) -->
-  <?php if (empty($inventoryInstalled)): ?>
-    <div class="cdc-watch" role="status">
-      <div class="cdc-watch-copy">
-        <div class="cdc-watch-title">
-          <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
-          <span>Medicine inventory unavailable.</span>
+  <!-- 3. Operational Watch Strip (Inventory status and Communicable Isolation watch are independent) -->
+  <?php $showInventoryPending = $canReadInventory && empty($inventoryInstalled); ?>
+  <?php if ($showInventoryPending || $hasInventoryWatch || $hasIsolationWatch): ?>
+    <div class="cdc-watch-grid <?= (($showInventoryPending || $hasInventoryWatch) && $hasIsolationWatch) ? '' : 'cdc-watch-grid--single' ?>">
+      <?php if ($showInventoryPending): ?>
+        <div class="cdc-watch" role="status">
+          <div class="cdc-watch-copy">
+            <div class="cdc-watch-title">
+              <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
+              <span>Medicine inventory unavailable.</span>
+            </div>
+            <div class="cdc-watch-desc">
+              <?= esc(\App\Services\Clinic\InventoryService::SETUP_PENDING_MESSAGE) ?>
+              Queue, appointments and consultation statistics remain available below.
+            </div>
+          </div>
         </div>
-        <div class="cdc-watch-desc">
-          <?= esc(\App\Services\Clinic\InventoryService::SETUP_PENDING_MESSAGE) ?>
-          Queue, appointments and consultation statistics remain available below.
-        </div>
-      </div>
-    </div>
-  <?php elseif ($hasInventoryWatch || $hasIsolationWatch): ?>
-    <div class="cdc-watch-grid <?= ($hasInventoryWatch && $hasIsolationWatch) ? '' : 'cdc-watch-grid--single' ?>">
-      <?php if ($hasInventoryWatch): ?>
+      <?php elseif ($hasInventoryWatch): ?>
         <div class="cdc-watch">
           <div class="cdc-watch-copy">
             <div class="cdc-watch-title">
@@ -283,8 +310,10 @@ $shiftNow = method_exists(\App\Services\Scheduling\SchedulingClock::class, 'now'
   <?php endif; ?>
 
   <!-- 4. Asymmetric Bento Row 2: Clinical Intake Analytics (7) + Active Queue & Triage Radar (5) -->
+  <?php if ($canReadEncounters || $canReadQueue): ?>
   <section class="cdc-bento-row">
     <!-- Left: Intake Velocity & Computed Period Stats -->
+    <?php if ($canReadEncounters): ?>
     <div class="card cdc-panel cdc-intake-panel"
          data-cdc-intake-panel
          data-intake-url="<?= site_url('/clinic/dashboard/intake-series') ?>">
@@ -338,8 +367,10 @@ $shiftNow = method_exists(\App\Services\Scheduling\SchedulingClock::class, 'now'
         <div id="clinicActivityChart" class="nd-chart-canvas" role="img" tabindex="0" aria-label="Patient intake activity trajectory"></div>
       </div>
     </div>
+    <?php endif; ?>
 
     <!-- Right: Active Queue Triage Breakdown + Live Up Next Queue Feed -->
+    <?php if ($canReadQueue): ?>
     <div class="card cdc-panel">
       <div class="cdc-panel-head">
         <div class="cdc-panel-title-wrap">
@@ -438,11 +469,15 @@ $shiftNow = method_exists(\App\Services\Scheduling\SchedulingClock::class, 'now'
         <?php endif; ?>
       </div>
     </div>
+    <?php endif; ?>
   </section>
+  <?php endif; ?>
 
   <!-- 5. Asymmetric Bento Row 3: Actionable Recent Encounters (7) + Today's Schedule (5) -->
+  <?php if ($canReadEncounters || $canReadAppointments): ?>
   <section class="cdc-bento-row">
     <!-- Left: Actionable Clinical Worklist -->
+    <?php if ($canReadEncounters): ?>
     <div class="card cdc-panel">
       <div class="cdc-panel-head">
         <div class="cdc-panel-title-wrap">
@@ -528,8 +563,10 @@ $shiftNow = method_exists(\App\Services\Scheduling\SchedulingClock::class, 'now'
         </div>
       </div>
     </div>
+    <?php endif; ?>
 
     <!-- Right: Today's Clinic Schedule & Quick Tools Footer -->
+    <?php if ($canReadAppointments): ?>
     <div class="card cdc-panel">
       <div class="cdc-panel-head">
         <div class="cdc-panel-title-wrap">
@@ -589,21 +626,27 @@ $shiftNow = method_exists(\App\Services\Scheduling\SchedulingClock::class, 'now'
           <i class="bi bi-person-lines-fill" aria-hidden="true"></i>
           <span>Patients</span>
         </a>
+        <?php if ($canReadInventory): ?>
         <a href="<?= site_url('/clinic/inventory') ?>" class="cdc-tool-link">
           <i class="bi bi-capsule" aria-hidden="true"></i>
           <span>Inventory</span>
         </a>
+        <?php endif; ?>
+        <?php if ($canReadIsolation): ?>
         <a href="<?= site_url('/clinic/isolation') ?>" class="cdc-tool-link">
           <i class="bi bi-shield-exclamation" aria-hidden="true"></i>
           <span>Isolation</span>
         </a>
+        <?php endif; ?>
         <a href="<?= site_url('/clinic/reports') ?>" class="cdc-tool-link">
           <i class="bi bi-file-earmark-bar-graph" aria-hidden="true"></i>
           <span>Reports</span>
         </a>
       </nav>
     </div>
+    <?php endif; ?>
   </section>
+  <?php endif; ?>
 </div>
 <?= $this->endSection() ?>
 

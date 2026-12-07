@@ -7,6 +7,21 @@ namespace App\Services\Reporting;
 /** Clinic Medical Certificate / Excuse & Enrollment Clearance Slip PDF. */
 final class ClinicMedicalCertificateLatex
 {
+    public static function formatManilaTimestamp(string $utcTimestamp): string
+    {
+        $raw = trim($utcTimestamp);
+        if ($raw === '') {
+            return '--';
+        }
+        try {
+            return (new \DateTimeImmutable($raw, new \DateTimeZone('UTC')))
+                ->setTimezone(new \DateTimeZone('Asia/Manila'))
+                ->format('M j, Y g:i A') . ' PHT';
+        } catch (\Throwable) {
+            return $raw;
+        }
+    }
+
     public static function forEncounter(array $details, string $issuedBy): string
     {
         $e = static fn (string $v): string => LatexReportCompiler::escapeLatex($v);
@@ -18,12 +33,12 @@ final class ClinicMedicalCertificateLatex
             '__ENC_ID__'     => (string) (int) $enc['id'],
             '__FULL_NAME__'  => $e(trim(($p['last_name'] ?? '') . ', ' . ($p['first_name'] ?? '') . ' ' . ($p['middle_name'] ?? ''))),
             '__MIS_ID__'     => $e((string) ($p['mis_id'] ?? '--')),
-            '__VISIT_AT__'   => $e((string) ($enc['visited_at'] ?? $enc['started_at'] ?? '--') . ' UTC'),
+            '__VISIT_AT__'   => $e(self::formatManilaTimestamp((string) ($enc['visited_at'] ?? $enc['started_at'] ?? ''))),
             '__COMPLAINT__'  => $e((string) ($enc['chief_complaint'] ?? 'Consultation')),
             '__DIAGNOSIS__'  => $e((string) ($treat['diagnosis'] ?? 'Clinically evaluated at University Clinic')),
             '__DISPOSITION__' => $e(ucwords(str_replace('_', ' ', (string) ($enc['disposition'] ?? 'discharged')))),
             '__NOTES__'      => $e((string) ($enc['disposition_notes'] ?? 'Advised rest / medical follow-up as indicated.')),
-            '__SIGNER__'     => $e((string) ($details['attending_user_name'] ?? $issuedBy)),
+            '__SIGNER__'     => $e((string) ($details['attending_display_name'] ?? $details['attending_user_name'] ?? $issuedBy)),
         ];
 
         $colors = DocumentHeaderLatex::colorDefinitions();
@@ -109,7 +124,7 @@ TEX;
             '__TERM__'      => $e((string) ($clearance['semester'] ?? '')),
             '__STATUS__'    => $e(strtoupper(str_replace('_', ' ', (string) ($clearance['clearance_status'] ?? 'pending')))),
             '__REMARKS__'   => $e((string) ($clearance['remarks'] ?? 'Required enrollment health examination and laboratories reviewed.')),
-            '__SIGNER__'    => $e((string) ($clearance['cleared_by_name'] ?? $issuedBy)),
+            '__SIGNER__'    => $e((string) ($clearance['cleared_by_display_name'] ?? $clearance['cleared_by_name'] ?? $issuedBy)),
         ];
 
         $colors = DocumentHeaderLatex::colorDefinitions();

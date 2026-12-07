@@ -321,6 +321,56 @@ final class QueueService
     }
 
     /**
+     * Close a queue ticket whose linked clinical encounter was cancelled before completion.
+     * Joins the caller's encounter transaction so ticket and encounter stay consistent.
+     *
+     * @return array<string, mixed>
+     */
+    public function cancelConsultation(int $queueEntryId, ?string $unit = null): array
+    {
+        return $this->transaction(function () use ($queueEntryId, $unit): array {
+            $candidate = $this->queueModel->scoped()->find($queueEntryId);
+            if ($candidate === null || ($unit !== null && $candidate['unit'] !== $unit)) {
+                throw new \InvalidArgumentException('Queue ticket not found.', 404);
+            }
+
+            $appointment = null;
+            if (!empty($candidate['appointment_id'])) {
+                $table = $this->db->prefixTable('appointments');
+                $appointment = $this->db->query("SELECT * FROM {$table}
+                    WHERE id = ? AND tenant_id = ? AND unit = ? AND deleted_at IS NULL FOR UPDATE",
+                    [$candidate['appointment_id'], CurrentTenant::id(), $candidate['unit']])->getRowArray();
+            }
+
+            $entry = $this->lockEntry($queueEntryId, $unit);
+            if (in_array($entry['status'], ['done', 'no_show'], true)) {
+                return $entry;
+            }
+            if (!in_array($entry['status'], ['waiting', 'called', 'in_consultation', 'skipped'], true)) {
+                throw new \RuntimeException('Queue ticket state changed. Reload the board before trying again.', 409);
+            }
+            if ($appointment !== null && $appointment['status'] === 'checked_in') {
+                $this->db->table('appointments')
+                    ->where('tenant_id', CurrentTenant::id())
+                    ->where('id', $appointment['id'])
+                    ->where('unit', $entry['unit'])
+                    ->where('status', 'checked_in')
+                    ->where('version', $appointment['version'])
+                    ->update([
+                        'status'     => 'cancelled',
+                        'version'    => (int) $appointment['version'] + 1,
+                        'updated_at' => SchedulingClock::timestamp(),
+                    ]);
+            }
+
+            return $this->updateLockedEntry($entry, [
+                'status'       => 'no_show',
+                'completed_at' => SchedulingClock::timestamp(),
+            ]);
+        });
+    }
+
+    /**
      * Skip a called patient who is momentarily absent (60-minute recall window).
      *
      * @return array<string, mixed>
@@ -732,11 +782,18 @@ final class QueueService
      *     counts: array<string, int>
      * }
      */
-    public function getBoardSummary(string $unit, ?string $queueDate = null): array
+    public function getBoardSummary(string $unit, ?string $queueDate = null, ?array $actor = null): array
     {
         $this->assertUnit($unit);
         $date = $queueDate ?? SchedulingClock::today();
         $all = $this->queueModel->getDailyQueueWithPatients($unit, $date);
+        $selfPersonId = \App\Services\Access\InternRecordGuard::selfPersonId($actor);
+        if ($selfPersonId !== null) {
+            $all = array_values(array_filter(
+                $all,
+                static fn (array $row): bool => (int) ($row['person_id'] ?? 0) !== $selfPersonId
+            ));
+        }
 
         $buckets = [
             'waiting'         => [],
