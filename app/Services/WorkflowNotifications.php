@@ -29,6 +29,14 @@ final class WorkflowNotifications
         'referral_reviewed' => ['referrals', 'issuer', 'Referral under review', 'The receiving department started reviewing a referral you sent.'],
         'referral_handoff' => ['referrals', 'issuer', 'Referral handoff completed', 'Receiving care was linked to a referral you sent.'],
         'referral_closed' => ['referrals', 'issuer', 'Referral closed', 'The receiving department closed a referral you sent.'],
+        'referral_declined' => ['referrals', 'issuer', 'Referral declined', 'The receiving department declined a referral you sent. Open Referrals to review.'],
+        'referral_overdue' => ['referrals', 'referral_receivers', 'Referral awaiting acknowledgment', 'An incoming referral has exceeded its acknowledgment window. Open Incoming Referrals.'],
+        'guidance_intake_overdue' => ['guidance_intake_referrals', 'guidance_intake_staff', 'Intake referral awaiting triage', 'A submitted Guidance intake referral is awaiting review. Open Guidance Intake.'],
+        'guidance_safety_escalation' => ['guidance_safety_escalations', 'guidance_supervisors', 'Crisis safety escalation logged', 'A practitioner logged a crisis safety escalation requiring supervisor review and acknowledgment.'],
+        'guidance_safety_escalation_overdue' => ['guidance_safety_escalations', 'guidance_supervisors', 'Safety escalation unacknowledged', 'A logged crisis safety escalation has not yet been acknowledged. Review immediately in Guidance Intake.'],
+        'guidance_call_slip_issued' => ['guidance_call_slips', 'patient', 'Guidance Call Slip', 'You have an official Guidance Call Slip awaiting acknowledgment. Open Call Slips to respond.'],
+        'queue_ticket_skipped' => ['queue_entries', 'patient', 'Queue ticket on hold', 'Your waiting ticket was placed on hold. Speak to reception before the recall window expires to rejoin the line.'],
+        'queue_ticket_no_show' => ['queue_entries', 'patient', 'Queue ticket marked no-show', 'Your waiting ticket was marked no-show. Please check in at reception if you still need to be seen.'],
         'guidance_followup_due' => ['guidance_followups', 'counsellor', 'Follow-up due', 'An internal follow-up assigned to your case is due. Open Guidance cases.'],
         'guidance_followup_overdue' => ['guidance_followups', 'counsellor', 'Follow-up overdue', 'An internal follow-up remains pending. Review your Guidance cases.'],
         'inventory_low_stock' => ['clinic_medicines', 'inventory', 'Medicine stock low', 'An active medicine needs stock review. Open medicine inventory.'],
@@ -75,8 +83,9 @@ final class WorkflowNotifications
         $tenant = (int) ($source['tenant_id'] ?? 0);
         $sourceUnit = match ($table) {
             'appointments' => $source['unit'] ?? null,
-            'referrals' => $source['source_module'] ?? null,
-            'guidance_followups' => 'guidance',
+            'referrals' => $kind === 'referral_overdue' ? ($source['target_module'] ?? null) : ($source['source_module'] ?? null),
+            'guidance_followups', 'guidance_intake_referrals', 'guidance_safety_escalations', 'guidance_call_slips' => 'guidance',
+            'queue_entries' => $source['unit'] ?? null,
             'clinic_medicines', 'clinic_medicine_batches' => 'clinic',
             default => 'facilities',
         };
@@ -181,11 +190,33 @@ final class WorkflowNotifications
         return $result;
     }
 
+    /** Best-effort post-commit dispatch so bells and emails fire immediately without waiting for cron. */
+    public static function dispatchBestEffort(int $limit = 20, ?BaseConnection $db = null): void
+    {
+        $conn = $db ?? Database::connect();
+        if ($conn->transDepth !== 0 || !self::available($conn)) {
+            return;
+        }
+        try {
+            (new self($conn))->dispatch($limit);
+        } catch (Throwable $e) {
+            SafeExceptionLogger::log($e, 'workflow.notifications.dispatch_best_effort', [], 'warning');
+        }
+    }
+
     private function candidates(array $event, string $audience): array
     {
+        $roles = match ($audience) {
+            'guidance_supervisors' => ['guidance_supervisor', 'guidance_admin'],
+            'referral_receivers' => $event['unit'] === 'clinic'
+                ? ['clinic_admin', 'clinic_staff', 'clinic_physician']
+                : ['guidance_admin', 'guidance_supervisor', 'counsellor'],
+            'guidance_intake_staff' => ['guidance_admin', 'guidance_supervisor', 'counsellor'],
+            default => PortalContext::allowedRoles($event['unit'] === 'facilities' ? 'bmg' : $event['unit']),
+        };
         $query = $this->db->table('users')->select('id,person_id')->where('tenant_id', $event['tenant_id'])
             ->where('status', 'active')->where('deleted_at', null)
-            ->whereIn('role', PortalContext::allowedRoles($event['unit'] === 'facilities' ? 'bmg' : $event['unit']));
+            ->whereIn('role', $roles);
         if (in_array($audience, ['issuer', 'counsellor', 'requester'], true)) {
             $source = $this->db->table($event['subject_kind'])->where('tenant_id', $event['tenant_id'])->where('id', $event['subject_id'])->get()->getRowArray();
             $owner = match ($audience) {
@@ -211,6 +242,25 @@ final class WorkflowNotifications
 
     private function personalRecipient(array $event): ?int
     {
+        if ($event['subject_kind'] === 'guidance_call_slips') {
+            if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_call_slips')) return null;
+            $source = $this->db->table('guidance_call_slips')->where('tenant_id', $event['tenant_id'])->where('id', $event['subject_id'])
+                ->where('deleted_at', null)->get()->getRowArray();
+            if ($source === null || !in_array((string) ($source['attendance_status'] ?? ''), ['pending', 'acknowledged'], true)) return null;
+            $id = (int) $source['person_id'];
+            if ($this->db->table('people')->where('tenant_id', $event['tenant_id'])->where('id', $id)->where('deleted_at', null)->countAllResults() !== 1) return null;
+            return $id;
+        }
+        if ($event['subject_kind'] === 'queue_entries') {
+            if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'queue_entries')) return null;
+            $source = $this->db->table('queue_entries')->where('tenant_id', $event['tenant_id'])->where('id', $event['subject_id'])
+                ->where('unit', $event['unit'])->get()->getRowArray();
+            $expectedStatus = $event['event_kind'] === 'queue_ticket_skipped' ? 'skipped' : 'no_show';
+            if ($source === null || ($source['status'] ?? null) !== $expectedStatus) return null;
+            $id = (int) $source['person_id'];
+            if ($this->db->table('people')->where('tenant_id', $event['tenant_id'])->where('id', $id)->where('deleted_at', null)->countAllResults() !== 1) return null;
+            return $id;
+        }
         $source = $this->db->table('appointments')->where('tenant_id', $event['tenant_id'])->where('id', $event['subject_id'])
             ->where('unit', $event['unit'])->where('deleted_at', null)->get()->getRowArray();
         if ($source === null || !$this->appointmentCurrent($event['event_kind'], $source)) return null;
@@ -247,10 +297,18 @@ final class WorkflowNotifications
         $member = static fn (string $unit): bool => in_array($actor['role'], PortalContext::allowedRoles($unit === 'facilities' ? 'bmg' : $unit), true);
         $query->groupStart()->where('1=0', null, false);
         foreach (self::EVENTS as $kind => [$table, $audience]) {
+            if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, $table)) {
+                continue;
+            }
             $source = $this->db->table($table . ' ws')->select('1', false)
                 ->where('ws.tenant_id=we.tenant_id AND ws.id=we.subject_id', null, false);
             $allowed = false;
-            $unit = match ($audience) { 'counsellor' => 'guidance', 'inventory' => 'clinic', 'facilities', 'requester' => 'facilities', default => null };
+            $unit = match ($audience) {
+                'counsellor', 'guidance_intake_staff', 'guidance_supervisors' => 'guidance',
+                'inventory' => 'clinic',
+                'facilities', 'requester' => 'facilities',
+                default => null,
+            };
             if ($unit !== null) $source->where('we.unit', $unit);
             if ($table === 'appointments') {
                 $source->where('ws.unit=we.unit', null, false)->where('ws.deleted_at', null)
@@ -280,14 +338,46 @@ final class WorkflowNotifications
                         ->where('we.occurrence_key=' . $occurrence, null, false);
                 }
                 else $source->where('ws.status', 'cancelled');
+            } elseif ($table === 'guidance_call_slips') {
+                $allowed = $person > 0 && $grant('portal.appointments.read');
+                $source->where('we.unit', 'guidance')->where('ws.deleted_at', null)
+                    ->where('ws.person_id', $person)
+                    ->whereIn('ws.attendance_status', ['pending', 'acknowledged'])
+                    ->join('people workflow_patient', 'workflow_patient.tenant_id=ws.tenant_id AND workflow_patient.id=ws.person_id AND workflow_patient.deleted_at IS NULL');
+                if ($notificationTable !== null) $source->where("{$notificationTable}.recipient_person_id", $person)->where("{$notificationTable}.recipient_user_id", null);
+            } elseif ($table === 'queue_entries') {
+                $allowed = $person > 0 && $grant('portal.records.read');
+                $source->where('ws.unit=we.unit', null, false)->where('ws.person_id', $person)
+                    ->where('ws.status', $kind === 'queue_ticket_skipped' ? 'skipped' : 'no_show')
+                    ->join('people workflow_patient', 'workflow_patient.tenant_id=ws.tenant_id AND workflow_patient.id=ws.person_id AND workflow_patient.deleted_at IS NULL');
+                if ($notificationTable !== null) $source->where("{$notificationTable}.recipient_person_id", $person)->where("{$notificationTable}.recipient_user_id", null);
             } elseif ($table === 'referrals') {
-                $allowed = $grant('referrals.read');
-                $source->join('people workflow_patient', 'workflow_patient.tenant_id=ws.tenant_id AND workflow_patient.id=ws.patient_person_id AND workflow_patient.deleted_at IS NULL')
-                    ->where('ws.source_module=we.unit', null, false)->where('ws.issuer_user_id', $user)->groupStart()->where('1=0', null, false);
-                foreach (['clinic', 'guidance'] as $department) if ($member($department)) $source->orWhere('we.unit', $department);
-                $source->groupEnd();
-                if ($kind === 'referral_closed') $source->where('ws.status', 'closed');
-                else $source->where('ws.status !=', 'closed');
+                $source->join('people workflow_patient', 'workflow_patient.tenant_id=ws.tenant_id AND workflow_patient.id=ws.patient_person_id AND workflow_patient.deleted_at IS NULL');
+                if ($audience === 'referral_receivers') {
+                    $allowed = $grant('referrals.read') && $grant('referrals.acknowledge');
+                    $source->where('ws.target_module=we.unit', null, false)->where('ws.status', 'submitted')
+                        ->groupStart()->where('1=0', null, false);
+                    foreach (['clinic', 'guidance'] as $department) if ($member($department)) $source->orWhere('we.unit', $department);
+                    $source->groupEnd();
+                } else {
+                    $allowed = $grant('referrals.read');
+                    $source->where('ws.source_module=we.unit', null, false)->where('ws.issuer_user_id', $user)->groupStart()->where('1=0', null, false);
+                    foreach (['clinic', 'guidance'] as $department) if ($member($department)) $source->orWhere('we.unit', $department);
+                    $source->groupEnd();
+                    if ($kind === 'referral_closed') $source->where('ws.status', 'closed');
+                    elseif ($kind === 'referral_declined') $source->where('ws.status', 'declined');
+                    else $source->whereNotIn('ws.status', ['closed', 'declined']);
+                }
+            } elseif ($table === 'guidance_intake_referrals') {
+                $allowed = $member('guidance') && $grant('guidance.intake.process');
+                $source->join('people workflow_patient', 'workflow_patient.tenant_id=ws.tenant_id AND workflow_patient.id=ws.subject_person_id AND workflow_patient.deleted_at IS NULL')
+                    ->where('ws.status', 'submitted');
+            } elseif ($table === 'guidance_safety_escalations') {
+                $allowed = in_array($actor['role'], ['guidance_supervisor', 'guidance_admin', 'superadmin'], true)
+                    && $grant('guidance.safety.triage');
+                if ($kind === 'guidance_safety_escalation_overdue') {
+                    $source->where('ws.acknowledged_at', null);
+                }
             } elseif ($audience === 'counsellor') {
                 $allowed = $member('guidance') && $grant('guidance.cases.read');
                 $source->join('counselling_cases workflow_case', 'workflow_case.tenant_id=ws.tenant_id AND workflow_case.id=ws.case_id')
@@ -358,9 +448,15 @@ final class WorkflowNotifications
         $definition = self::EVENTS[$kind] ?? null;
         if ($definition === null || !in_array($unit, ['clinic', 'guidance', 'facilities'], true)) throw new RuntimeException('Unknown workflow notification.');
         $destination = match ($definition[1]) {
-            'patient' => 'portal',
+            'patient' => match ($kind) {
+                'guidance_call_slip_issued' => 'callSlips',
+                'queue_ticket_skipped', 'queue_ticket_no_show' => 'portalQueue',
+                default => 'portal',
+            },
             'schedulers' => $unit . 'Appointments',
-            'issuer' => $unit . ($kind === 'referral_closed' ? 'ReferralHistory' : 'ReferralSent'),
+            'issuer' => $unit . (in_array($kind, ['referral_closed', 'referral_declined'], true) ? 'ReferralHistory' : 'ReferralSent'),
+            'referral_receivers' => $unit . 'Referrals',
+            'guidance_intake_staff', 'guidance_supervisors' => 'guidanceIntake',
             'counsellor' => 'guidanceCases',
             'inventory' => 'clinicInventory',
             default => 'facilitiesOperations',
@@ -401,6 +497,16 @@ final class WorkflowNotifications
                     ->getRowArray();
                 if (is_array($ref) && !empty($ref['referral_code'])) {
                     $meta['reference_code'] = (string) $ref['referral_code'];
+                }
+            } elseif ($event['subject_kind'] === 'guidance_intake_referrals' && \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'referral_number', 'guidance_intake_referrals')) {
+                $ref = $this->db->table('guidance_intake_referrals')
+                    ->select('referral_number')
+                    ->where('tenant_id', $tenant)
+                    ->where('id', $subjectId)
+                    ->get()
+                    ->getRowArray();
+                if (is_array($ref) && !empty($ref['referral_number'])) {
+                    $meta['reference_code'] = (string) $ref['referral_number'];
                 }
             }
         } catch (Throwable $e) {

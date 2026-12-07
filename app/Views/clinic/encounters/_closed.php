@@ -54,6 +54,20 @@ $statusDotClass = match ($statusRaw) {
     </a>
   </div>
 
+  <?php if (($enc['disposition'] ?? '') === 'referred_to_guidance' && empty($linkedGuidanceReferral) && !empty($canCreateReferral)): ?>
+    <div class="alert alert-warning d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3" role="alert">
+      <div>
+        <i class="bi bi-exclamation-triangle-fill me-1" aria-hidden="true"></i>
+        <strong>Guidance referral not yet submitted:</strong> This encounter was sealed with a Guidance referral disposition, but no linked referral record was found.
+      </div>
+      <a href="<?= esc(site_url('/clinic/referrals/create?' . http_build_query(['person_id' => (int) ($encounter['patient']['id'] ?? 0), 'source_encounter_id' => (int) $enc['id']]))) ?>"
+         class="btn btn-warning btn-sm text-nowrap"
+         data-app-modal-open>
+        <i class="bi bi-send" aria-hidden="true"></i> Submit Missing Guidance Referral
+      </a>
+    </div>
+  <?php endif; ?>
+
   <!-- Sealed Encounter Clinical Record Card -->
   <div class="ce-card">
     <!-- Audit & Clinician Attribution Strip -->

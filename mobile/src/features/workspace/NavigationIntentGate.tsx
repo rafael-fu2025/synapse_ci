@@ -52,6 +52,8 @@ export function navigateAuthorizedIntent(
       navigationRef.navigate('AnnouncementDetail', { id: intent.id });
     } else if (intent.kind === 'survey') {
       navigationRef.navigate('SurveyForm', { id: intent.id });
+    } else if (intent.kind === 'call_slip') {
+      navigationRef.navigate('CallSlips', { highlightId: intent.id });
     }
   };
   if (requestDiscard) { return requestDiscard(open) !== false; }

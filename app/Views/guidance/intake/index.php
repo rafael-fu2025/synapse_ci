@@ -457,6 +457,26 @@ $statusDot = static fn (string $status): string => match ($status) {
       if (!btn || !input || !hidden || !status || boundNodes.has(btn)) return;
       boundNodes.add(btn);
 
+      var form = btn.closest('form');
+      if (form && !boundNodes.has(form)) {
+        boundNodes.add(form);
+        form.addEventListener('submit', function (event) {
+          if (!hidden.value) {
+            event.preventDefault();
+            status.textContent = 'Resolve an exact MIS ID before submitting so your notes are not lost.';
+            input.focus();
+            return;
+          }
+          var checkedReasons = form.querySelectorAll('input[type="checkbox"][name="reasons[]"]:checked');
+          if (checkedReasons.length === 0) {
+            event.preventDefault();
+            status.textContent = 'Select at least one Reason for Referral before submitting.';
+            var firstBox = form.querySelector('input[type="checkbox"][name="reasons[]"]');
+            if (firstBox) { firstBox.focus(); }
+          }
+        });
+      }
+
       btn.addEventListener('click', function () {
         var misId = (input.value || '').trim();
         if (!misId) {

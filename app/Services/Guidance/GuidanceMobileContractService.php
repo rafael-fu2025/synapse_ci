@@ -129,12 +129,14 @@ final class GuidanceMobileContractService
         $this->assertStudentActorMatchesPerson($personId, $tid, $actor);
 
         // 1. Upcoming / active appointments (strictly stripped of notes_cipher / clinical notes)
-        $rawAppointments = $this->appointmentModel->scoped($tid)
-            ->where('person_id', $personId)
-            ->whereNotIn('status', ['cancelled'])
-            ->orderBy('scheduled_date', 'ASC')
-            ->orderBy('scheduled_time', 'ASC')
-            ->findAll();
+        $rawAppointments = \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_appointments')
+            ? $this->appointmentModel->scoped($tid)
+                ->where('person_id', $personId)
+                ->whereNotIn('status', ['cancelled'])
+                ->orderBy('scheduled_date', 'ASC')
+                ->orderBy('scheduled_time', 'ASC')
+                ->findAll()
+            : [];
 
         $appointments = [];
         foreach ($rawAppointments as $apt) {
@@ -181,11 +183,13 @@ final class GuidanceMobileContractService
         }
 
         // 3. Active / assigned MI assessments
-        $rawMiAssignments = $this->miAssignmentModel->scoped($tid)
-            ->where('person_id', $personId)
-            ->whereIn('status', ['assigned', 'in_progress'])
-            ->orderBy('id', 'DESC')
-            ->findAll();
+        $rawMiAssignments = \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_mi_assignments')
+            ? $this->miAssignmentModel->scoped($tid)
+                ->where('person_id', $personId)
+                ->whereIn('status', ['assigned', 'in_progress'])
+                ->orderBy('id', 'DESC')
+                ->findAll()
+            : [];
 
         $miAssignments = [];
         foreach ($rawMiAssignments as $assign) {
@@ -202,10 +206,12 @@ final class GuidanceMobileContractService
         }
 
         // 4. Available (issued, unexpired) evaluation tokens matching student's eligibility HMAC
-        $issuedTokenRows = $this->evaluationTokenModel->scoped($tid)
-            ->where('status', 'issued')
-            ->orderBy('id', 'DESC')
-            ->findAll();
+        $issuedTokenRows = \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_evaluation_tokens')
+            ? $this->evaluationTokenModel->scoped($tid)
+                ->where('status', 'issued')
+                ->orderBy('id', 'DESC')
+                ->findAll()
+            : [];
 
         $evaluationTokens = [];
         foreach ($issuedTokenRows as $tokenRow) {
@@ -251,12 +257,43 @@ final class GuidanceMobileContractService
             }
         }
 
+        // 5. Neutral care-coordination referrals (strictly zero clinical reasons, notes, or cross-unit IDs)
+        $referrals = [];
+        if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'referrals')) {
+            $cutoff = gmdate('Y-m-d H:i:s', strtotime('-14 days'));
+            $rawReferrals = $this->db->table('referrals')
+                ->select('id, referral_code, target_module, status, created_at')
+                ->where('tenant_id', $tid)
+                ->where('patient_person_id', $personId)
+                ->groupStart()
+                    ->whereNotIn('status', ['closed', 'declined'])
+                    ->orGroupStart()
+                        ->whereIn('status', ['closed', 'declined'])
+                        ->where('updated_at >=', $cutoff)
+                    ->groupEnd()
+                ->groupEnd()
+                ->orderBy('id', 'DESC')
+                ->limit(5)
+                ->get()
+                ->getResultArray();
+            foreach ($rawReferrals as $refRow) {
+                $referrals[] = [
+                    'id'            => (int) $refRow['id'],
+                    'referral_code' => (string) ($refRow['referral_code'] ?? ''),
+                    'target_module' => (string) ($refRow['target_module'] ?? 'guidance'),
+                    'status'        => (string) ($refRow['status'] ?? 'submitted'),
+                    'created_at'    => (string) ($refRow['created_at'] ?? ''),
+                ];
+            }
+        }
+
         return [
             'person_id'         => $personId,
             'tenant_id'         => $tid,
             'surface'           => 'mobile_student',
             'appointments'      => $appointments,
             'call_slips'        => $callSlips,
+            'referrals'         => $referrals,
             'mi_assignments'    => $miAssignments,
             'evaluation_tokens' => $evaluationTokens,
         ];

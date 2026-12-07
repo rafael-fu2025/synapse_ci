@@ -17,6 +17,8 @@ use App\Services\CurrentTenant;
 use App\Services\Database\SchemaCapabilities;
 use App\Services\Email\TransactionalEmailService;
 use App\Services\Logging\SafeExceptionLogger;
+use App\Services\Referrals\ReferralService;
+use App\Services\WorkflowNotifications;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
 use DomainException;
@@ -77,6 +79,7 @@ final class GuidanceIntakeService
     private BaseConnection $db;
     /** @var list<array{tenant_id: int, referral_id: int, referral_number: string, actor_user_id: int}> */
     private array $pendingSubmittedEmails = [];
+    private bool $workflowEventsRecorded = false;
 
     public function __construct(
         ?GuidanceIntakeReferralModel $referralModel = null,
@@ -562,6 +565,7 @@ final class GuidanceIntakeService
             ]);
 
             $record = $this->referralModel->scoped($tenantId)->find($referralId);
+            $this->syncBridgedClinicReferral($record, 'receive', $authority);
             $this->audit('guidance.intake.received', $referralId, $authority);
 
             return $this->decryptPayload($record);
@@ -614,6 +618,7 @@ final class GuidanceIntakeService
             ]);
 
             $record = $this->referralModel->scoped($tenantId)->find($referralId);
+            $this->syncBridgedClinicReferral($record, 'triage', $authority);
             $this->audit('guidance.intake.triaged', $referralId, $authority, ['priority_hint' => $priorityHint]);
 
             return $this->decryptPayload($record);
@@ -669,6 +674,7 @@ final class GuidanceIntakeService
 
             $this->referralModel->update($referralId, $update);
             $record = $this->referralModel->scoped($tenantId)->find($referralId);
+            $this->syncBridgedClinicReferral($record, 'accept', $authority);
             $this->audit('guidance.intake.accepted', $referralId, $authority);
 
             return $this->decryptPayload($record);
@@ -716,6 +722,7 @@ final class GuidanceIntakeService
             ]);
 
             $record = $this->referralModel->scoped($tenantId)->find($referralId);
+            $this->syncBridgedClinicReferral($record, 'decline', $authority);
             $this->audit('guidance.intake.declined', $referralId, $authority, ['reason' => $cleanReason]);
 
             return $this->decryptPayload($record);
@@ -794,6 +801,7 @@ final class GuidanceIntakeService
             ]);
 
             $record = $this->referralModel->scoped($tenantId)->find($referralId);
+            $this->syncBridgedClinicReferral($record, 'link_case', $authority, $caseId);
             $this->audit('guidance.intake.case_linked', $referralId, $authority, ['linked_case_id' => $caseId]);
 
             return $this->decryptPayload($record);
@@ -835,6 +843,7 @@ final class GuidanceIntakeService
 
             $this->referralModel->update($referralId, $update);
             $record = $this->referralModel->scoped($tenantId)->find($referralId);
+            $this->syncBridgedClinicReferral($record, 'close', $authority);
             $this->audit('guidance.intake.closed', $referralId, $authority);
 
             return $this->decryptPayload($record);
@@ -950,6 +959,7 @@ final class GuidanceIntakeService
             ]);
 
             $record = $this->referralModel->scoped($tenantId)->find($referralId);
+            $this->syncBridgedClinicReferral($record, 'external_handoff', $authority);
             $this->audit('guidance.intake.external_handoff', $referralId, $authority, ['facility' => $facilityName]);
 
             return $this->decryptPayload($record);
@@ -1226,6 +1236,7 @@ final class GuidanceIntakeService
         $ownsTransaction = $this->db->transDepth === 0;
         if ($ownsTransaction) {
             $this->pendingSubmittedEmails = [];
+            $this->workflowEventsRecorded = false;
             $this->db->resetTransStatus();
             if ($this->db->DBDriver === 'MySQLi') {
                 $this->db->query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
@@ -1244,11 +1255,16 @@ final class GuidanceIntakeService
             }
             if ($ownsTransaction) {
                 $this->flushPendingSubmittedEmails();
+                if ($this->workflowEventsRecorded) {
+                    $this->workflowEventsRecorded = false;
+                    WorkflowNotifications::dispatchBestEffort(20, $this->db);
+                }
             }
             return $result;
         } catch (Throwable $e) {
             if ($ownsTransaction) {
                 $this->pendingSubmittedEmails = [];
+                $this->workflowEventsRecorded = false;
                 try {
                     $this->db->transRollback();
                 } finally {
@@ -1316,6 +1332,36 @@ final class GuidanceIntakeService
                     'referral_id' => $item['referral_id'],
                 ], 'warning');
             }
+        }
+    }
+
+    /**
+     * Propagate bridged Guidance intake lifecycle states back to the parent Clinic referral row.
+     *
+     * @param array<string, mixed>|null $record
+     * @param array<string, mixed> $authority
+     */
+    private function syncBridgedClinicReferral(?array $record, string $action, array $authority, ?int $linkedCaseId = null): void
+    {
+        $clinicReferralId = (int) ($record['clinic_referral_id'] ?? 0);
+        if ($clinicReferralId < 1) {
+            return;
+        }
+        try {
+            $synced = (new ReferralService(db: $this->db))->syncFromBridgedIntake(
+                $clinicReferralId,
+                $action,
+                $authority,
+                $linkedCaseId
+            );
+            if ($synced) {
+                $this->workflowEventsRecorded = true;
+            }
+        } catch (Throwable $e) {
+            SafeExceptionLogger::log($e, 'guidance.intake.clinic_referral_sync', [
+                'clinic_referral_id' => $clinicReferralId,
+                'action'             => $action,
+            ], 'warning');
         }
     }
 

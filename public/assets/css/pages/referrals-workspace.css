@@ -637,6 +637,8 @@ html body section.rw-workspace[data-refresh-owner] .table.rw-table > thead > tr 
 .rw-pill--status[data-tone="review"] .rw-dot::before { content: var(--status-icon-progress, "\f41f"); }
 .rw-pill--status[data-tone="linked"] { color: var(--rw-emerald); }
 .rw-pill--status[data-tone="linked"] .rw-dot::before { content: var(--status-icon-ok, "\f26a"); }
+.rw-pill--status[data-tone="declined"] { color: var(--rw-crimson, #b91c1c); }
+.rw-pill--status[data-tone="declined"] .rw-dot::before { content: var(--status-icon-error, "\f622"); }
 .rw-pill--status[data-tone="closed"] { color: var(--rw-muted-fg); font-weight: 500; }
 .rw-pill--status[data-tone="closed"] .rw-dot::before { content: var(--status-icon-muted, "\f2e5"); }
 

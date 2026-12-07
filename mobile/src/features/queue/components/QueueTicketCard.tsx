@@ -7,12 +7,13 @@ import { unitLabel } from '../../appointments/status';
 import { PlaceholderCard } from '../../../components/PlaceholderCard';
 import { CardOutline } from '../../../components/CardOutline';
 import { Skeleton } from '../../../components/Skeleton';
+import { formatTime } from '../../../lib/format';
 import { font, palette, type } from '../../../theme/tokens';
 import { useTheme } from '../../../theme/ThemeProvider';
 
 /** Presentation strings shared with the web waiting-room card (portal/_queue_tickets.php). */
 export function ticketPresentation(ticket: QueueTicket) {
-  const { status, position, people_ahead: ahead, estimated_wait_minutes: minutes } = ticket;
+  const { status, position, people_ahead: ahead, estimated_wait_minutes: minutes, skip_until: skipUntil } = ticket;
   const statusLabel = status === 'in_consultation' ? 'In consultation' : status === 'called' ? 'Now calling' : status === 'skipped' ? 'On hold' : 'Waiting';
 
   const place =
@@ -26,10 +27,14 @@ export function ticketPresentation(ticket: QueueTicket) {
     : status === 'called' || status === 'in_consultation' ? '0'
     : typeof ahead === 'number' && ahead >= 0 ? String(ahead) : '—';
 
+  const holdUntilLabel = status === 'skipped' && typeof skipUntil === 'string' && skipUntil.trim() !== ''
+    ? `Until ${formatTime(skipUntil)}`
+    : null;
+
   const wait =
     status === 'called' ? 'Now'
     : status === 'in_consultation' ? 'In progress'
-    : status === 'skipped' ? 'Ask reception'
+    : status === 'skipped' ? (holdUntilLabel ?? 'Ask reception')
     : minutes === 0 ? 'You’re next'
     : typeof minutes === 'number' && minutes > 0 ? `~${minutes} min`
     : 'Not enough data';

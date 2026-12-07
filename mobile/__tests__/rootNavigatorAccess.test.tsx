@@ -51,6 +51,7 @@ jest.mock('../src/features/announcements/screens/AnnouncementsScreen', () => ({ 
 jest.mock('../src/features/announcements/screens/AnnouncementDetailScreen', () => ({ AnnouncementDetailScreen: MockFeatureScreen }));
 jest.mock('../src/features/surveys/screens/SurveysScreen', () => ({ SurveysScreen: MockFeatureScreen }));
 jest.mock('../src/features/surveys/screens/SurveyFormScreen', () => ({ SurveyFormScreen: MockSurveyForm }));
+jest.mock('../src/features/guidance/screens/CallSlipsScreen', () => ({ CallSlipsScreen: MockFeatureScreen }));
 jest.mock('../src/features/notifications/screens/NotificationsScreen', () => ({ NotificationsScreen: MockFeatureScreen }));
 jest.mock('../src/features/profile/screens/SettingsScreen', () => ({ SettingsScreen: MockFeatureScreen }));
 jest.mock('../src/features/profile/screens/AppearanceScreen', () => ({ AppearanceScreen: MockFeatureScreen }));
@@ -134,6 +135,7 @@ const personalRoutes = [
   { name: 'AnnouncementDetail', params: { id: 11 } },
   { name: 'Surveys', params: undefined },
   { name: 'SurveyForm', params: { id: 12 } },
+  { name: 'CallSlips', params: { highlightId: 7 } },
 ];
 const sharedRoutes = ['AppTabs', 'Notifications', 'AccountSettings'];
 let renderer: ReactTestRenderer | undefined;

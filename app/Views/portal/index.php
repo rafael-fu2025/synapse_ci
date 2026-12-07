@@ -430,6 +430,7 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
             'recentAnnouncements' => $recentAnnouncements ?? [],
             'activeMiAssignments' => $activeMiAssignments ?? [],
             'callSlipsList' => $callSlipsList,
+            'activeReferrals' => $activeReferrals ?? [],
             'callSlipsCount' => $callSlipsCount,
             'unacknowledgedCallSlipsCount' => $unacknowledgedCallSlipsCount,
             'unreadAnnouncementsCount' => $unreadAnnouncementsCount,

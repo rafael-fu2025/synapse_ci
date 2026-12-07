@@ -14,6 +14,7 @@ export const queryKeys = {
   announcement: (id: number) => ['announcements', 'detail', id] as const,
   surveys: (filters: { status: string; q: string }) => ['surveys', filters] as const,
   survey: (id: number) => ['surveys', 'detail', id] as const,
+  guidanceDashboard: ['guidance', 'dashboard'] as const,
   notifications: ['notifications'] as const,
   notificationHistory: (page: number, filter: string) => ['notifications', 'history', page, filter] as const,
   staffQueue: (unit: string) => ['staff-queue', unit] as const,

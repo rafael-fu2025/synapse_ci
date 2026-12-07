@@ -45,7 +45,12 @@ final class TransactionalEmailService
     public const EVENT_REFERRAL_REVIEWED             = 'referral_reviewed';
     public const EVENT_REFERRAL_HANDOFF              = 'referral_handoff';
     public const EVENT_REFERRAL_CLOSED               = 'referral_closed';
+    public const EVENT_REFERRAL_DECLINED             = 'referral_declined';
+    public const EVENT_REFERRAL_OVERDUE              = 'referral_overdue';
     public const EVENT_GUIDANCE_INTAKE_SUBMITTED     = 'guidance_intake_referral_submitted';
+    public const EVENT_GUIDANCE_INTAKE_OVERDUE       = 'guidance_intake_overdue';
+    public const EVENT_GUIDANCE_SAFETY_ESCALATION    = 'guidance_safety_escalation';
+    public const EVENT_GUIDANCE_SAFETY_ESCALATION_OVERDUE = 'guidance_safety_escalation_overdue';
     public const EVENT_GUIDANCE_FOLLOWUP_DUE         = 'guidance_followup_due';
     public const EVENT_GUIDANCE_FOLLOWUP_OVERDUE     = 'guidance_followup_overdue';
     public const EVENT_GUIDANCE_COSIGN_REQUESTED     = 'guidance_clinical_cosign_requested';
@@ -75,7 +80,12 @@ final class TransactionalEmailService
         self::EVENT_REFERRAL_REVIEWED,
         self::EVENT_REFERRAL_HANDOFF,
         self::EVENT_REFERRAL_CLOSED,
+        self::EVENT_REFERRAL_DECLINED,
+        self::EVENT_REFERRAL_OVERDUE,
         self::EVENT_GUIDANCE_INTAKE_SUBMITTED,
+        self::EVENT_GUIDANCE_INTAKE_OVERDUE,
+        self::EVENT_GUIDANCE_SAFETY_ESCALATION,
+        self::EVENT_GUIDANCE_SAFETY_ESCALATION_OVERDUE,
         self::EVENT_GUIDANCE_FOLLOWUP_DUE,
         self::EVENT_GUIDANCE_FOLLOWUP_OVERDUE,
         self::EVENT_GUIDANCE_COSIGN_REQUESTED,
@@ -108,6 +118,11 @@ final class TransactionalEmailService
         self::EVENT_REFERRAL_REVIEWED,
         self::EVENT_REFERRAL_HANDOFF,
         self::EVENT_REFERRAL_CLOSED,
+        self::EVENT_REFERRAL_DECLINED,
+        self::EVENT_REFERRAL_OVERDUE,
+        self::EVENT_GUIDANCE_INTAKE_OVERDUE,
+        self::EVENT_GUIDANCE_SAFETY_ESCALATION,
+        self::EVENT_GUIDANCE_SAFETY_ESCALATION_OVERDUE,
         self::EVENT_GUIDANCE_FOLLOWUP_DUE,
         self::EVENT_GUIDANCE_FOLLOWUP_OVERDUE,
         self::EVENT_INVENTORY_LOW_STOCK,
@@ -887,6 +902,28 @@ HTML;
                 'path'           => "{$unitPathPrefix}/referrals?tab=history",
                 'reference_note' => $refCode !== null ? "Reference: {$refCode}" : null,
             ],
+            self::EVENT_REFERRAL_DECLINED => [
+                'subject'        => $refCode !== null
+                    ? "SYNAPSE — Referral Declined ({$refCode})"
+                    : 'SYNAPSE — Referral Declined',
+                'headline'       => 'Referral Declined',
+                'summary'        => 'The receiving department declined a referral you sent. Sign in to SYNAPSE to review your referral history and coordinate follow-up if needed.',
+                'cta_label'      => 'View Referral History',
+                'portal'         => $unit === 'guidance' ? PortalContext::PORTAL_GUIDANCE : PortalContext::PORTAL_CLINIC,
+                'path'           => "{$unitPathPrefix}/referrals?tab=history",
+                'reference_note' => $refCode !== null ? "Reference: {$refCode}" : null,
+            ],
+            self::EVENT_REFERRAL_OVERDUE => [
+                'subject'        => $refCode !== null
+                    ? "SYNAPSE — Referral Awaiting Acknowledgment ({$refCode})"
+                    : 'SYNAPSE — Referral Awaiting Acknowledgment',
+                'headline'       => 'Incoming Referral Awaiting Acknowledgment',
+                'summary'        => "An incoming referral in your {$unitPhrase} queue has exceeded its acknowledgment window. Sign in to SYNAPSE to review and acknowledge it.",
+                'cta_label'      => 'Open Incoming Referrals',
+                'portal'         => $unit === 'guidance' ? PortalContext::PORTAL_GUIDANCE : PortalContext::PORTAL_CLINIC,
+                'path'           => "{$unitPathPrefix}/referrals?tab=incoming",
+                'reference_note' => $refCode !== null ? "Reference: {$refCode}" : null,
+            ],
             self::EVENT_GUIDANCE_INTAKE_SUBMITTED => [
                 'subject'        => $refCode !== null
                     ? "SYNAPSE — New Guidance Intake Referral ({$refCode})"
@@ -897,6 +934,35 @@ HTML;
                 'portal'         => PortalContext::PORTAL_GUIDANCE,
                 'path'           => 'guidance/intake',
                 'reference_note' => $refCode !== null ? "Reference: {$refCode}" : null,
+            ],
+            self::EVENT_GUIDANCE_INTAKE_OVERDUE => [
+                'subject'        => $refCode !== null
+                    ? "SYNAPSE — Guidance Intake Referral Overdue ({$refCode})"
+                    : 'SYNAPSE — Guidance Intake Referral Overdue',
+                'headline'       => 'Guidance Intake Referral Awaiting Triage',
+                'summary'        => 'A submitted Guidance intake referral has exceeded its review window. Sign in to SYNAPSE to triage it.',
+                'cta_label'      => 'Open Guidance Intake',
+                'portal'         => PortalContext::PORTAL_GUIDANCE,
+                'path'           => 'guidance/intake',
+                'reference_note' => $refCode !== null ? "Reference: {$refCode}" : null,
+            ],
+            self::EVENT_GUIDANCE_SAFETY_ESCALATION => [
+                'subject'        => 'SYNAPSE — Crisis Safety Escalation Logged',
+                'headline'       => 'Crisis Safety Escalation Requires Supervisor Review',
+                'summary'        => 'A Guidance practitioner logged a crisis safety escalation requiring internal supervisor review and acknowledgment. Sign in to SYNAPSE immediately.',
+                'cta_label'      => 'Open Guidance Intake',
+                'portal'         => PortalContext::PORTAL_GUIDANCE,
+                'path'           => 'guidance/intake',
+                'reference_note' => null,
+            ],
+            self::EVENT_GUIDANCE_SAFETY_ESCALATION_OVERDUE => [
+                'subject'        => 'SYNAPSE — Unacknowledged Crisis Safety Escalation',
+                'headline'       => 'Crisis Safety Escalation Still Unacknowledged',
+                'summary'        => 'A logged crisis safety escalation has not yet been acknowledged in SYNAPSE. Sign in immediately to review and confirm response.',
+                'cta_label'      => 'Open Guidance Intake',
+                'portal'         => PortalContext::PORTAL_GUIDANCE,
+                'path'           => 'guidance/intake',
+                'reference_note' => null,
             ],
 
             // Phase 2 — Guidance Counselor Follow-Ups & Intern Co-Sign

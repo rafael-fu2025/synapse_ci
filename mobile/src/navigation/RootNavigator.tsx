@@ -7,6 +7,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useNetInfo } from '@react-native-community/netinfo';
 import { AnnouncementsScreen } from '../features/announcements/screens/AnnouncementsScreen';
 import { AnnouncementDetailScreen } from '../features/announcements/screens/AnnouncementDetailScreen';
+import { CallSlipsScreen } from '../features/guidance/screens/CallSlipsScreen';
 import { NotificationsScreen } from '../features/notifications/screens/NotificationsScreen';
 import { SurveyFormScreen } from '../features/surveys/screens/SurveyFormScreen';
 import { SurveysScreen } from '../features/surveys/screens/SurveysScreen';
@@ -35,6 +36,7 @@ const GuardedAnnouncementsScreen = withErrorBoundary(AnnouncementsScreen, 'annou
 const GuardedAnnouncementDetailScreen = withErrorBoundary(AnnouncementDetailScreen, 'announcement');
 const GuardedSurveysScreen = withErrorBoundary(SurveysScreen, 'surveys');
 const GuardedSurveyFormScreen = withErrorBoundary(SurveyFormScreen, 'survey');
+const GuardedCallSlipsScreen = withErrorBoundary(CallSlipsScreen, 'call slips');
 const GuardedNotificationsScreen = withErrorBoundary(NotificationsScreen, 'notifications');
 const GuardedAccountStack = withErrorBoundary(AccountStack, 'account settings');
 
@@ -96,6 +98,7 @@ export function RootNavigator() {
                 <Stack.Screen name="AnnouncementDetail" component={GuardedAnnouncementDetailScreen} />
                 <Stack.Screen name="Surveys" component={GuardedSurveysScreen} />
                 <Stack.Screen name="SurveyForm" component={GuardedSurveyFormScreen} options={{ gestureEnabled: false }} />
+                <Stack.Screen name="CallSlips" component={GuardedCallSlipsScreen} />
               </Stack.Group>
             ) : null}
             <Stack.Screen

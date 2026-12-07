@@ -27,6 +27,7 @@ export function pushNavigationIntent(message: PushMessage | null): NavigationInt
   if (type === 'appointment_confirmed') { return { kind: 'appointment', id }; }
   if (type === 'announcement_published') { return { kind: 'announcement', id }; }
   if (type === 'survey_published') { return { kind: 'survey', id }; }
+  if (type === 'guidance_call_slip_issued') { return { kind: 'call_slip', id }; }
   const kind = PUSH_TEAM_TYPES[type as keyof typeof PUSH_TEAM_TYPES];
   const unit = message.data.unit;
   if (!kind || !TEAM_UNITS.includes(unit as TeamUnit)) { return null; }

@@ -292,6 +292,23 @@ $initials = strtoupper(
                     </div>
                   </div>
                 </form>
+              <?php elseif (!empty($subjectPerson['id']) && in_array($status, ['accepted', 'case_linked'], true)): ?>
+                <div class="ce-notice ce-notice-emerald mb-3" role="status">
+                  <div class="ce-notice-body d-flex flex-wrap align-items-center justify-content-between gap-2">
+                    <div>
+                      <i class="bi bi-megaphone ce-notice-icon" aria-hidden="true"></i>
+                      <strong>Next step — contact the student:</strong> Opening or linking a case does not schedule a session or notify the student automatically. Issue a Call Slip or schedule an Appointment so the student receives an actionable next step.
+                    </div>
+                    <div class="d-flex flex-wrap gap-2">
+                      <a href="<?= esc(site_url('/guidance/call-slips?' . http_build_query(['person_id' => (int) $subjectPerson['id']]))) ?>" class="btn btn-primary btn-sm text-nowrap">
+                        <i class="bi bi-ticket-perforated" aria-hidden="true"></i> Issue Call Slip
+                      </a>
+                      <a href="<?= esc(site_url('/guidance/appointments?' . http_build_query(['person_id' => (int) $subjectPerson['id']]))) ?>" class="btn btn-outline-primary btn-sm text-nowrap">
+                        <i class="bi bi-calendar-plus" aria-hidden="true"></i> Schedule Appointment
+                      </a>
+                    </div>
+                  </div>
+                </div>
               <?php endif; ?>
 
               <!-- Decline or External Handoff -->
@@ -478,12 +495,20 @@ $initials = strtoupper(
 
               <!-- Record Crisis Escalation (Requires existing assessment + SOP gate) -->
               <?php if ($assessments !== []): ?>
+                <?php if (!$safetyGateOpen): ?>
+                  <div class="ce-notice ce-notice-amber mb-2" role="status">
+                    <div class="ce-notice-body">
+                      <i class="bi bi-lock ce-notice-icon" aria-hidden="true"></i>
+                      <span><strong>Safety Escalation Gate Pending:</strong> Recording crisis escalations is disabled until <code>safety_escalation_sop_signoff</code> is enabled. Follow offline campus crisis SOP immediately.</span>
+                    </div>
+                  </div>
+                <?php endif; ?>
                 <form action="<?= esc(site_url('/guidance/safety/escalate'), 'attr') ?>"
                       method="POST"
                       data-background-submit
-                      data-confirm="Log and route this crisis safety escalation?"
+                      data-confirm="Log this crisis safety escalation and alert internal Guidance supervisors? Confirm any required external/offline SOP contact directly."
                       data-confirm-title="Record Crisis Escalation"
-                      data-confirm-label="Dispatch Escalation"
+                      data-confirm-label="Log &amp; Notify Supervisors"
                       data-confirm-tone="danger"
                       class="ce-dispense-panel mb-3"
                       style="border-left: 3px solid var(--ce-crimson);">

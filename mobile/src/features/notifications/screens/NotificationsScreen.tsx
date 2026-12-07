@@ -5,7 +5,7 @@ import { Skeleton } from '../../../components/Skeleton';
 import { loadingState } from '../../../lib/loadingState';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { Bell, BellRing, CalendarCheck2, ClipboardList, Megaphone } from 'lucide-react-native';
+import { Bell, BellRing, CalendarCheck2, ClipboardList, Megaphone, Ticket } from 'lucide-react-native';
 import { Action } from '../../../components/Action';
 import { EmptyState } from '../../../components/EmptyState';
 import { Screen } from '../../../components/Screen';
@@ -203,6 +203,7 @@ interface NotificationVisual {
 
 const VISUALS: Record<string, NotificationVisual> = {
   'Appointment confirmed': { icon: CalendarCheck2 },
+  'Guidance Call Slip': { icon: Ticket, color: palette.brand700 },
   'New announcement': { icon: Megaphone, color: palette.gold600 },
   'New survey': { icon: ClipboardList, color: palette.violet600 },
 };
