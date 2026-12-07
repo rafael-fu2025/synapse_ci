@@ -4,16 +4,13 @@ declare(strict_types=1);
 
 namespace App\Controllers\Api\V1;
 
-use App\Services\Guidance\GuidanceActivationGateService;
 use App\Services\Guidance\GuidanceMobileContractService;
-use App\Services\Guidance\GuidanceMultipleIntelligenceService;
 use App\Services\Guidance\GuidanceServiceEvaluationService;
 use CodeIgniter\HTTP\ResponseInterface;
-use Config\Database;
 use DomainException;
 
 /**
- * Mobile API V1 Guidance Student Surveys & Boundary Controller.
+ * Mobile API V1 Guidance Student Self-Service & Boundary Controller.
  *
  * Strictly exposes student-safe mobile contracts and blocks workstation-only
  * clinical authoring, co-signing, safety triage, and case transfer actions with 403.
@@ -21,20 +18,14 @@ use DomainException;
 final class GuidanceMobileController extends ApiV1Controller
 {
     private GuidanceMobileContractService $mobileContractService;
-    private GuidanceMultipleIntelligenceService $miService;
     private GuidanceServiceEvaluationService $evaluationService;
-    private GuidanceActivationGateService $gateService;
 
     public function __construct(
         ?GuidanceMobileContractService $mobileContractService = null,
-        ?GuidanceMultipleIntelligenceService $miService = null,
-        ?GuidanceServiceEvaluationService $evaluationService = null,
-        ?GuidanceActivationGateService $gateService = null
+        ?GuidanceServiceEvaluationService $evaluationService = null
     ) {
         $this->mobileContractService = $mobileContractService ?? new GuidanceMobileContractService();
-        $this->miService = $miService ?? new GuidanceMultipleIntelligenceService();
         $this->evaluationService = $evaluationService ?? new GuidanceServiceEvaluationService();
-        $this->gateService = $gateService ?? new GuidanceActivationGateService();
     }
 
     /**
@@ -73,165 +64,6 @@ final class GuidanceMobileController extends ApiV1Controller
             );
 
             return $this->ok(['data' => $acknowledged]);
-        });
-    }
-
-    /**
-     * GET api/v1/guidance/assessments/mi
-     */
-    public function miIndex(): ResponseInterface
-    {
-        return $this->run(function (): ResponseInterface {
-            $this->mobileContractService->assertMobileActionPermitted('take_mi_survey');
-            $identity = $this->requireStudentIdentity();
-            $tenantId = (int) $identity['tenant_id'];
-            $personId = (int) $identity['person_id'];
-
-            $assignments = Database::connect()->table('guidance_mi_assignments a')
-                ->select('a.id, a.person_id, a.status, a.academic_term, a.academic_year, a.assigned_at, a.due_at, a.completed_at, s.id AS submission_id, s.status AS submission_status, s.attested_at')
-                ->join('guidance_mi_submissions s', 's.assignment_id = a.id AND s.tenant_id = a.tenant_id AND s.deleted_at IS NULL', 'left')
-                ->where('a.tenant_id', $tenantId)
-                ->where('a.person_id', $personId)
-                ->where('a.deleted_at', null)
-                ->orderBy('a.id', 'DESC')
-                ->get()
-                ->getResultArray();
-
-            return $this->ok([
-                'data' => [
-                    'assignments'                  => $assignments,
-                    'catalog'                      => $this->miService->getSurveyCatalog(),
-                    'mi_reproduction_gate_enabled' => $this->gateService->isGateEnabled(
-                        GuidanceActivationGateService::GATE_MI_REPRODUCTION,
-                        $tenantId
-                    ),
-                ],
-            ]);
-        });
-    }
-
-    /**
-     * GET|POST api/v1/guidance/assessments/mi/(:num)/draft
-     */
-    public function miDraft(int $assignmentId): ResponseInterface
-    {
-        return $this->run(function () use ($assignmentId): ResponseInterface {
-            $this->mobileContractService->assertMobileActionPermitted('take_mi_survey');
-            $identity = $this->requireStudentIdentity();
-            $tenantId = (int) $identity['tenant_id'];
-
-            if (strtolower($this->request->getMethod()) === 'get') {
-                $draft = $this->miService->getDraft($assignmentId, $tenantId, $identity) ?? [];
-                return $this->ok([
-                    'data' => [
-                        'assignment_id'   => $assignmentId,
-                        'saved_count'     => count($draft),
-                        'draft_responses' => $draft,
-                        'catalog'         => $this->miService->getSurveyCatalog(),
-                    ],
-                ]);
-            }
-
-            $payload = $this->jsonBody(32768);
-            $this->assertNoBlockedActionInPayload($payload);
-
-            $responses = $this->normalizeResponsesInput($payload['responses'] ?? null);
-            if (!is_array($responses)) {
-                return $this->fail(422, 'validation_failed', 'Survey draft responses are required.', [
-                    'responses' => ['Provide an object mapping item numbers 1..80 to scores 0..4.'],
-                ]);
-            }
-
-            $saved = $this->miService->saveDraft($assignmentId, $responses, $tenantId, $identity);
-            $draftResponses = $saved['draft_responses'] ?? [];
-
-            return $this->ok([
-                'data' => [
-                    'assignment_id'   => $assignmentId,
-                    'saved_count'     => count($draftResponses),
-                    'draft_responses' => $draftResponses,
-                ],
-            ]);
-        });
-    }
-
-    /**
-     * POST api/v1/guidance/assessments/mi/(:num)/finalize
-     */
-    public function miFinalize(int $assignmentId): ResponseInterface
-    {
-        return $this->run(function () use ($assignmentId): ResponseInterface {
-            $this->mobileContractService->assertMobileActionPermitted('take_mi_survey');
-            $identity = $this->requireStudentIdentity();
-            $tenantId = (int) $identity['tenant_id'];
-
-            $this->gateService->assertGateEnabled(GuidanceActivationGateService::GATE_MI_REPRODUCTION, $tenantId);
-
-            $payload = $this->jsonBody(32768);
-            $this->assertNoBlockedActionInPayload($payload);
-
-            $signerCapacity = strtolower(trim((string) ($payload['signer_capacity'] ?? 'student')));
-            $this->gateService->assertSignerCapacityAllowed($signerCapacity);
-            if ($signerCapacity !== 'student') {
-                throw new DomainException('Student mobile MI attestation must be executed by the student account holder.', 403);
-            }
-
-            $fields = [];
-            $responses = $this->normalizeResponsesInput($payload['responses'] ?? null);
-            if (!is_array($responses)) {
-                $fields['responses'] = ['All 80 item responses (0..4) are required.'];
-            }
-
-            $statement = trim((string) ($payload['attestation_statement'] ?? ''));
-            if ($statement === '') {
-                $fields['attestation_statement'] = ['Student digital attestation statement is required.'];
-            }
-
-            if (array_key_exists('attestation_confirmed', $payload) && !$payload['attestation_confirmed']) {
-                $fields['attestation_confirmed'] = ['Student digital attestation confirmation is required.'];
-            }
-
-            if ($fields !== []) {
-                return $this->fail(422, 'validation_failed', 'Please complete all 80 items and digital attestation.', $fields);
-            }
-
-            $submission = $this->miService->finalizeAssessment(
-                $assignmentId,
-                $responses,
-                $statement,
-                $tenantId,
-                $identity
-            );
-
-            return $this->ok([
-                'data' => [
-                    'submission_id' => (int) $submission['id'],
-                    'assignment_id' => $assignmentId,
-                    'status'        => (string) $submission['status'],
-                    'domain_scores' => $submission['domain_scores'],
-                    'attested_at'   => $submission['attested_at'] ?? null,
-                    'snapshot_hash' => $submission['snapshot_hash'] ?? null,
-                ],
-            ]);
-        });
-    }
-
-    /**
-     * GET api/v1/guidance/assessments/mi/results/(:num)
-     */
-    public function miResults(int $submissionId): ResponseInterface
-    {
-        return $this->run(function () use ($submissionId): ResponseInterface {
-            $this->mobileContractService->assertMobileActionPermitted('view_mi_results');
-            $identity = $this->requireStudentIdentity();
-
-            $results = $this->miService->getResults(
-                $submissionId,
-                (int) $identity['tenant_id'],
-                $identity
-            );
-
-            return $this->ok(['data' => $results]);
         });
     }
 
@@ -290,12 +122,6 @@ final class GuidanceMobileController extends ApiV1Controller
             $this->mobileContractService->assertMobileActionPermitted($requested);
             return $this->fail(403, 'forbidden', 'Clinical authoring and safety triage workflows are restricted to the web workstation.');
         });
-    }
-
-    /** Convert shallow-decoded stdClass objects (e.g. {"1": 3}) into associative arrays. */
-    private function normalizeResponsesInput(mixed $responses): mixed
-    {
-        return $responses instanceof \stdClass ? (array) $responses : $responses;
     }
 
     /** @return array<string, mixed> */

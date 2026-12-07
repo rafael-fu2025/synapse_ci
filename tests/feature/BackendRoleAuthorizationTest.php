@@ -364,17 +364,30 @@ final class BackendRoleAuthorizationTest extends CIUnitTestCase
         }
         (new PermissionsAndRolesSeeder(config('Database')))->run();
 
-        // Guidance dashboard retains its combined 3-of-3 dataset gate.
-        foreach (['guidance.cases.read', 'guidance.queue.read', 'referrals.read'] as $permission) {
+        // G11: Guidance dashboard mirrors Clinic's per-widget degradation: revoking 1 of 3 dataset
+        // permissions still allows /guidance (and restricts sub-endpoints), while revoking all 3 returns 403.
+        $guidancePerms = ['guidance.cases.read', 'guidance.queue.read', 'referrals.read'];
+        foreach ($guidancePerms as $permission) {
             $this->assertNull($this->boundary('counsellor', 'GET', 'guidance'));
             $this->revoke('counsellor', $permission);
-            foreach (['guidance', 'guidance/dashboard'] as $path) {
-                $result = $this->requestAs('counsellor', 'GET', $path);
-                $result->assertStatus(403);
-                $this->assertStringContainsString($permission, $result->getBody());
+            $this->assertNull($this->boundary('counsellor', 'GET', 'guidance'));
+            $this->assertNull($this->boundary('counsellor', 'GET', 'guidance/dashboard'));
+            if ($permission === 'guidance.cases.read') {
+                $this->assertSame(403, $this->boundary('counsellor', 'GET', 'guidance/dashboard/session-series')->getStatusCode());
+            }
+            if ($permission === 'guidance.queue.read') {
+                $this->assertSame(403, $this->boundary('counsellor', 'GET', 'guidance/dashboard/queue-counts')->getStatusCode());
             }
             (new PermissionsAndRolesSeeder(config('Database')))->run();
         }
+        foreach ($guidancePerms as $permission) {
+            $this->revoke('counsellor', $permission);
+        }
+        foreach (['guidance', 'guidance/dashboard'] as $path) {
+            $result = $this->requestAs('counsellor', 'GET', $path);
+            $result->assertStatus(403);
+        }
+        (new PermissionsAndRolesSeeder(config('Database')))->run();
     }
 
     public function testOpeningSessionRequiresCreateNotMerelyWriteAndStillChecksOwnership(): void

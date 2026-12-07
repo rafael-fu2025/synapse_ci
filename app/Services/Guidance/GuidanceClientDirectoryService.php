@@ -6,6 +6,7 @@ namespace App\Services\Guidance;
 
 use App\Libraries\LikePattern;
 use App\Libraries\TablePage;
+use App\Services\Access\InternRecordGuard;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
 use InvalidArgumentException;
@@ -32,6 +33,7 @@ final class GuidanceClientDirectoryService
             ->where('p.tenant_id', (int) $authority['tenant_id'])
             ->where('p.deleted_at', null)
             ->whereIn('p.kind', ['student', 'employee']);
+        InternRecordGuard::excludeSelf($builder, $authority, 'p.id');
         $total = (clone $builder)->countAllResults(false);
         if ($page->kind !== 'all') {
             $builder->where('p.kind', $page->kind);

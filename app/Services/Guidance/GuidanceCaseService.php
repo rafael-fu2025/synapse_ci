@@ -287,9 +287,17 @@ final class GuidanceCaseService
             $case = $this->caseRow((int) $candidate['case_id'], true);
             $this->accessPolicy->writeCase($authority, $case, 'guidance.cases.write', $userId, true);
             $counsellorId = (int) ($case['counsellor_user_id'] ?? 0);
+            $actorUserId = (int) ($authority['id'] ?? 0);
             if ($counsellorId > 0) {
                 $pTable = $this->table('guidance_practitioner_profiles');
-                $hasProfile = $this->db->query("SELECT id FROM {$pTable} WHERE tenant_id = ? AND user_id = ? AND is_active = 1", [CurrentTenant::id(), $counsellorId])->getRowArray();
+                // Check ANY profile record (including deactivated/expired) so an inactive or expired
+                // credential cannot silently bypass practitioner finalization eligibility checks.
+                $lookupIds = array_values(array_unique(array_filter([$counsellorId, $actorUserId], static fn (int $v): bool => $v > 0)));
+                $placeholders = implode(',', array_fill(0, count($lookupIds), '?'));
+                $hasProfile = $this->db->query(
+                    "SELECT id FROM {$pTable} WHERE tenant_id = ? AND user_id IN ({$placeholders}) LIMIT 1",
+                    array_merge([CurrentTenant::id()], $lookupIds)
+                )->getRowArray();
                 if ($hasProfile !== null) {
                     $this->accessPolicy->assertCanFinalizeNote($authority, $counsellorId, CurrentTenant::id());
                 }
@@ -416,6 +424,12 @@ final class GuidanceCaseService
             $case = $this->caseRow($caseId, true);
             $this->accessPolicy->writeCase($authority, $case, 'guidance.cases.write', null, true);
             $this->assertNoActiveSessions($caseId);
+            if ((new GuidanceSafetyService(db: $this->db))->hasUnacknowledgedEscalationsForCase($caseId, CurrentTenant::id())) {
+                throw new UnacknowledgedEscalationException(
+                    'Cannot close counseling case while a crisis safety escalation remains unacknowledged by a supervisor.',
+                    409
+                );
+            }
             if ($case['status'] !== 'closed') {
                 // summaryNotes remains a compatible legacy argument, never an intake overwrite.
                 $changes = ['status' => 'closed', 'closed_at' => date('Y-m-d H:i:s'), 'closed_by' => (int) $authority['id']]
@@ -798,7 +812,7 @@ final class GuidanceCaseService
     {
         $plaintext = trim($plaintext);
         if (strlen($plaintext) > 8192) {
-            throw new InvalidArgumentException('Session notes must not exceed 8192 bytes.', 422);
+            throw new GuidanceNoteTooLongException('Session notes must not exceed 8192 bytes.', 422);
         }
         $encrypted = $this->encryptionService->encrypt($plaintext);
         return [

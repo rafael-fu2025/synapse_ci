@@ -123,6 +123,35 @@ final class GuidanceGovernanceController extends BaseController
     }
 
     /**
+     * POST guidance/governance/gates/(:segment)/revoke
+     * Disables an activation gate and clears recorded sign-offs with an audited reason.
+     */
+    public function revokeGate(string $gateKey)
+    {
+        return $this->mutate(function (array $actor) use ($gateKey): array {
+            $this->requireConfirmation();
+
+            $reason = trim((string) ($this->request->getPost('reason') ?? ''));
+            if ($reason === '' || mb_strlen($reason) > 500) {
+                throw new InvalidArgumentException('Provide a revocation reason (1 to 500 characters).', 422);
+            }
+
+            $updated = $this->gateService->revokeGate(
+                $gateKey,
+                $reason,
+                (int) $actor['tenant_id'],
+                $actor
+            );
+
+            return [
+                '/guidance/governance/gates',
+                "Activation gate '{$updated['gate_key']}' has been revoked and reset to pending.",
+                $this->workspaceRefresh('/guidance/governance/gates', 'guidance.governance.gates'),
+            ];
+        }, '/guidance/governance/gates', 'guidance.forms.manage');
+    }
+
+    /**
      * GET guidance/governance/practitioners
      * Lists practitioner credential profiles and active supervision assignments.
      */

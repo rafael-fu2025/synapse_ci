@@ -69,25 +69,33 @@ $ownerId = (int) ($case['counsellor_user_id'] ?? 0);
 $ownerInfo = $practitionerDirectory[$ownerId] ?? null;
 $isConsultationPartner = !empty($isConsultationPartner);
 $isOversightReader = !empty($oversightMode) || ($ownerId > 0 && $actorId > 0 && $ownerId !== $actorId);
-$canWriteCase = !$isConsultationPartner
-    && !$isOversightReader
-    && ($ownerId === 0 || in_array('guidance.cases.write', $actorPerms, true));
+$caseStatus = (string) ($case['status'] ?? 'open');
+$isCaseClosed = $caseStatus === 'closed';
+$canWriteCase = isset($canWriteCasePolicy)
+    ? ((bool) $canWriteCasePolicy && !$isCaseClosed)
+    : (!$isConsultationPartner
+        && !$isOversightReader
+        && !$isCaseClosed
+        && ($ownerId === 0 || in_array('guidance.cases.write', $actorPerms, true)));
 $safetyAssessments = $safetyHistory['assessments'] ?? [];
 $latestSafety = $safetyAssessments[0] ?? null;
+$safetyHistoryUnavailable = !empty($safetyHistoryUnavailable);
+$safetyDecryptionFailed = $latestSafety !== null && !empty($latestSafety['decryption_failed']);
 $pendingIncomingTransfers = array_values(array_filter(
     $transfers,
     static fn (array $t): bool => ($t['status'] ?? '') === 'pending' && (int) ($t['to_counsellor_user_id'] ?? 0) === $actorId
 ));
 $canRequestTransfer = (int) ($case['counsellor_user_id'] ?? 0) === $actorId
-    && ($case['status'] ?? '') !== 'closed'
+    && !$isCaseClosed
     && (in_array('guidance.cases.transfer', $actorPerms, true) || in_array('guidance.cases.write', $actorPerms, true) || ($actor['role'] ?? '') === 'superadmin');
 $canReassign = in_array('guidance.cases.reassign', $actorPerms, true) || ($actor['role'] ?? '') === 'superadmin';
-$canAuthorClinical = in_array('guidance.clinical.author', $actorPerms, true)
+$hasClinicalAuthorPerm = in_array('guidance.clinical.author', $actorPerms, true)
     || in_array('guidance.counseling.author', $actorPerms, true)
     || in_array('guidance.psychosocial.author', $actorPerms, true);
+$hasEligibleClinicalProfile = isset($hasEligibleClinicalProfile) ? (bool) $hasEligibleClinicalProfile : true;
+$canAuthorClinical = $hasClinicalAuthorPerm && $hasEligibleClinicalProfile && $canWriteCase;
 // Outcome plaintext is optional: only the authorized, audited read supplies it.
 $outcomes = $outcomes ?? ['closure_disposition' => null, 'completion_notes' => []];
-$caseStatus = (string) ($case['status'] ?? 'open');
 $statusDotClass = match ($caseStatus) {
     'closed'     => 'ce-status-slate',
     'monitoring' => 'ce-status-amber',
@@ -168,7 +176,12 @@ $statusDotClass = match ($caseStatus) {
         </div>
 
         <div class="d-flex flex-wrap align-items-center gap-2">
-          <?php if ($latestSafety !== null): ?>
+          <?php if ($safetyHistoryUnavailable || $safetyDecryptionFailed): ?>
+            <span class="ce-tag text-danger border-danger" role="alert">
+              <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
+              <?= $safetyHistoryUnavailable ? 'Safety history unavailable — do not assume no risk' : 'Safety record decryption warning — verify with supervisor' ?>
+            </span>
+          <?php elseif ($latestSafety !== null): ?>
             <?php
               $risk = (string) ($latestSafety['risk_level'] ?? 'low');
               $riskDotClass = match ($risk) {
@@ -645,7 +658,7 @@ $statusDotClass = match ($caseStatus) {
                       </div>
                       <div class="col-md-6 pt-md-4">
                         <div class="form-check">
-                          <input class="form-check-input" type="checkbox" name="privacy_consent_acknowledged" value="1" id="ccf-privacy-consent" checked required>
+                          <input class="form-check-input" type="checkbox" name="privacy_consent_acknowledged" value="1" id="ccf-privacy-consent" required>
                           <label class="form-check-label small" for="ccf-privacy-consent">
                             RA 10173 Privacy Notice &amp; Consent acknowledged
                           </label>
@@ -668,38 +681,52 @@ $statusDotClass = match ($caseStatus) {
               </div>
             <?php endif; ?>
 
-            <!-- Notes editor form -->
-            <form action="<?= site_url('/guidance/sessions/' . $activeSession['id'] . '/notes') ?>" method="POST" data-background-submit>
-              <?= csrf_field() ?>
-              <div class="mb-3">
-                <label for="sessionNotes" class="form-label">Confidential Session Notes</label>
-                <textarea name="notes"
-                          id="sessionNotes"
-                          rows="8"
-                          class="form-control"
-                          placeholder="Type counselor observations, client reflection, discussion points..."
-                          required><?= esc($decryptedNote['text'] ?? '') ?></textarea>
-                <div class="form-text">
-                  Notes are encrypted with AES-256-GCM before database write. Assigned counselors and authorized oversight staff can decrypt.
+            <?php if ($canWriteCase): ?>
+              <!-- Notes editor form -->
+              <form action="<?= site_url('/guidance/sessions/' . $activeSession['id'] . '/notes') ?>" method="POST" data-background-submit>
+                <?= csrf_field() ?>
+                <div class="mb-3">
+                  <div class="d-flex justify-content-between align-items-center">
+                    <label for="sessionNotes" class="form-label mb-1">Confidential Session Notes</label>
+                    <small id="sessionNotesByteCount" class="text-muted font-monospace" aria-live="polite">0 / 8,192 bytes</small>
+                  </div>
+                  <textarea name="notes"
+                            id="sessionNotes"
+                            rows="8"
+                            class="form-control"
+                            data-max-utf8-bytes="8192"
+                            placeholder="Type counselor observations, client reflection, discussion points..."
+                            required><?= esc($decryptedNote['text'] ?? '') ?></textarea>
+                  <div class="form-text">
+                    Notes are encrypted with AES-256-GCM before database write (8,192 UTF-8 byte maximum). For privacy, failed non-JS form posts do not echo plaintext back via session flash.
+                  </div>
                 </div>
-              </div>
 
-              <div class="d-flex flex-wrap gap-3 justify-content-between align-items-center pt-3 border-top">
-                <div class="text-muted small">
-                  <?php if (!empty($decryptedNote)): ?>
-                    Last saved version: <strong>v<?= esc($decryptedNote['version']) ?></strong> (<?= date('M j, h:i A', strtotime((string) $decryptedNote['created_at'])) ?>)
-                  <?php endif; ?>
+                <div class="d-flex flex-wrap gap-3 justify-content-between align-items-center pt-3 border-top">
+                  <div class="text-muted small">
+                    <?php if (!empty($decryptedNote)): ?>
+                      Last saved version: <strong>v<?= esc($decryptedNote['version']) ?></strong> (<?= date('M j, h:i A', strtotime((string) $decryptedNote['created_at'])) ?>)
+                    <?php endif; ?>
+                  </div>
+                  <div class="d-flex flex-wrap gap-2 gc-editor-buttons">
+                    <button type="submit" name="action" value="draft" formaction="<?= site_url('/guidance/sessions/' . $activeSession['id'] . '/notes') ?>" class="btn btn-outline-secondary">
+                      <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Save Draft
+                    </button>
+                    <button type="submit" name="action" value="finalize" formaction="<?= site_url('/guidance/sessions/' . $activeSession['id'] . '/notes') ?>" class="btn btn-primary">
+                      <i class="bi bi-lock-fill" aria-hidden="true"></i> Finalize Notes (New Version)
+                    </button>
+                  </div>
                 </div>
-                <div class="d-flex flex-wrap gap-2 gc-editor-buttons">
-                  <button type="submit" name="action" value="draft" formaction="<?= site_url('/guidance/sessions/' . $activeSession['id'] . '/notes') ?>" class="btn btn-outline-secondary">
-                    <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Save Draft
-                  </button>
-                  <button type="submit" name="action" value="finalize" formaction="<?= site_url('/guidance/sessions/' . $activeSession['id'] . '/notes') ?>" class="btn btn-primary">
-                    <i class="bi bi-lock-fill" aria-hidden="true"></i> Finalize Notes (New Version)
-                  </button>
-                </div>
+              </form>
+            <?php else: ?>
+              <div class="alert alert-light border small mb-0">
+                <i class="bi bi-lock me-1" aria-hidden="true"></i>
+                <strong>Read-only view:</strong> Session notes cannot be edited in oversight, consultation, or closed-case mode.
+                <?php if (!empty($decryptedNote['text'])): ?>
+                  <div class="mt-2 p-2 rounded bg-body-tertiary font-monospace" style="white-space: pre-wrap;"><?= esc($decryptedNote['text']) ?></div>
+                <?php endif; ?>
               </div>
-            </form>
+            <?php endif; ?>
           </div>
         <?php endif; ?>
 
@@ -755,11 +782,14 @@ $statusDotClass = match ($caseStatus) {
             <h6 class="ce-section-heading mb-0">
               <i class="bi bi-check2-square" aria-hidden="true"></i> Commitments &amp; Action Items
             </h6>
-            <button type="button" class="btn btn-outline-primary btn-sm" data-bs-toggle="collapse" data-bs-target="#newFollowupForm">
-              <i class="bi bi-plus-circle" aria-hidden="true"></i> Add Commitment
-            </button>
+            <?php if ($canWriteCase): ?>
+              <button type="button" class="btn btn-outline-primary btn-sm" data-bs-toggle="collapse" data-bs-target="#newFollowupForm">
+                <i class="bi bi-plus-circle" aria-hidden="true"></i> Add Commitment
+              </button>
+            <?php endif; ?>
           </div>
 
+          <?php if ($canWriteCase): ?>
           <div class="collapse mb-4" id="newFollowupForm">
             <div class="ce-dispense-panel">
               <form action="<?= site_url('/guidance/cases/' . $case['id'] . '/followups') ?>" method="POST" data-background-submit>
@@ -791,6 +821,7 @@ $statusDotClass = match ($caseStatus) {
               </form>
             </div>
           </div>
+          <?php endif; ?>
 
           <?php if (empty($followups)): ?>
             <div class="ce-empty-row">
@@ -822,7 +853,7 @@ $statusDotClass = match ($caseStatus) {
                     <?php endif; ?>
                   </div>
 
-                  <?php if ($fStatus === 'pending'): ?>
+                  <?php if ($fStatus === 'pending' && $canWriteCase): ?>
                     <div class="gc-followup-actions">
                       <form action="<?= site_url('/guidance/followups/' . $f['id'] . '/missed') ?>"
                             method="POST"
@@ -888,6 +919,8 @@ $statusDotClass = match ($caseStatus) {
                   <i class="bi bi-plus-circle" aria-hidden="true"></i> New CCF-009
                 </a>
               </div>
+            <?php elseif ($hasClinicalAuthorPerm && !$hasEligibleClinicalProfile && !$isCaseClosed): ?>
+              <span class="badge bg-light text-muted border">Active practitioner credential required to author controlled forms</span>
             <?php endif; ?>
           </div>
 
@@ -1030,6 +1063,30 @@ $statusDotClass = match ($caseStatus) {
       pane?.classList.toggle('show', active);
     });
   });
+  const bindByteCounter = () => {
+    const textarea = document.getElementById('sessionNotes');
+    const counter = document.getElementById('sessionNotesByteCount');
+    if (!textarea || !counter || textarea.dataset.byteCounterBound) return;
+    textarea.dataset.byteCounterBound = '1';
+    const maxBytes = parseInt(textarea.dataset.maxUtf8Bytes || '8192', 10);
+    const encoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+    const update = () => {
+      const bytes = encoder ? encoder.encode(textarea.value).length : textarea.value.length;
+      counter.textContent = bytes.toLocaleString() + ' / ' + maxBytes.toLocaleString() + ' bytes';
+      counter.classList.toggle('text-danger', bytes > maxBytes);
+      counter.classList.toggle('fw-bold', bytes > maxBytes);
+      counter.classList.toggle('text-muted', bytes <= maxBytes);
+      if (bytes > maxBytes) {
+        textarea.setCustomValidity('Session notes exceed the ' + maxBytes.toLocaleString() + '-byte UTF-8 limit.');
+      } else {
+        textarea.setCustomValidity('');
+      }
+    };
+    textarea.addEventListener('input', update);
+    update();
+  };
+  bindByteCounter();
+  document.addEventListener('synapse:after-swap', bindByteCounter);
 })();
 </script>
 <?= $this->endSection() ?>

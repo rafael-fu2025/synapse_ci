@@ -426,6 +426,7 @@ $routes->group('', ['filter' => ['auth', 'web_csrf', 'portal_host', 'web_access'
         // Guidance Governance & Practitioner Eligibility
         $routes->get('guidance/governance/gates', 'GuidanceGovernanceController::gates');
         $routes->post('guidance/governance/gates/(:segment)/signoff', 'GuidanceGovernanceController::signOffGate/$1');
+        $routes->post('guidance/governance/gates/(:segment)/revoke', 'GuidanceGovernanceController::revokeGate/$1');
         $routes->get('guidance/governance/practitioners', 'GuidanceGovernanceController::practitioners');
         $routes->post('guidance/governance/practitioners/register', 'GuidanceGovernanceController::registerPractitioner');
         $routes->post('guidance/governance/practitioners/supervision', 'GuidanceGovernanceController::assignSupervisor');
@@ -469,14 +470,15 @@ $routes->group('', ['filter' => ['auth', 'web_csrf', 'portal_host', 'web_access'
         $routes->get('guidance/clinical/forms/(:num)', 'GuidanceClinicalController::editForm/$1');
         $routes->post('guidance/clinical/forms/(:num)/save', 'GuidanceClinicalController::saveDraft/$1');
         $routes->post('guidance/clinical/forms/(:num)/submit-cosign', 'GuidanceClinicalController::submitForCoSign/$1');
+        $routes->post('guidance/clinical/forms/(:num)/recall', 'GuidanceClinicalController::recallPending/$1');
+        $routes->post('guidance/clinical/forms/(:num)/return-draft', 'GuidanceClinicalController::returnForRevision/$1');
+        $routes->post('guidance/clinical/forms/(:num)/reassign-supervisor', 'GuidanceClinicalController::reassignSupervisor/$1');
         $routes->post('guidance/clinical/forms/(:num)/cosign', 'GuidanceClinicalController::coSignFinalize/$1');
         $routes->post('guidance/clinical/forms/(:num)/finalize', 'GuidanceClinicalController::finalizeDirect/$1');
         $routes->get('guidance/clinical/forms/(:num)/pdf', 'GuidanceClinicalController::pdf/$1');
         $routes->post('guidance/clinical/cases/(:num)/transfer/request', 'GuidanceClinicalController::requestTransfer/$1');
         $routes->post('guidance/clinical/transfers/(:num)/respond', 'GuidanceClinicalController::respondTransfer/$1');
         $routes->post('guidance/clinical/cases/(:num)/reassign', 'GuidanceClinicalController::reassignCase/$1');
-
-        // Multiple Intelligence (Counselor Console)
 
         // Pseudonymous Service Evaluations (Supervisor / Admin Console)
         $routes->get('guidance/evaluations/dashboard', 'GuidanceEvaluationController::dashboard');

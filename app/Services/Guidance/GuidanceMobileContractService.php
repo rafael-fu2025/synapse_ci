@@ -7,7 +7,6 @@ namespace App\Services\Guidance;
 use App\Models\GuidanceAppointmentModel;
 use App\Models\GuidanceCallSlipModel;
 use App\Models\GuidanceEvaluationTokenModel;
-use App\Models\GuidanceMultipleIntelligenceAssignmentModel;
 use App\Models\PersonModel;
 use App\Models\UserModel;
 use App\Services\CurrentTenant;
@@ -28,14 +27,11 @@ final class GuidanceMobileContractService
     public const ALLOWED_MOBILE_ACTIONS = [
         'view_appointments',
         'acknowledge_call_slip',
-        'take_mi_survey',
-        'view_mi_results',
         'submit_service_evaluation',
     ];
 
     private GuidanceAppointmentModel $appointmentModel;
     private GuidanceCallSlipModel $callSlipModel;
-    private GuidanceMultipleIntelligenceAssignmentModel $miAssignmentModel;
     private GuidanceEvaluationTokenModel $evaluationTokenModel;
     private GuidanceCallSlipService $callSlipService;
     private GuidanceServiceEvaluationService $evaluationService;
@@ -46,7 +42,6 @@ final class GuidanceMobileContractService
     public function __construct(
         ?GuidanceAppointmentModel $appointmentModel = null,
         ?GuidanceCallSlipModel $callSlipModel = null,
-        ?GuidanceMultipleIntelligenceAssignmentModel $miAssignmentModel = null,
         ?GuidanceEvaluationTokenModel $evaluationTokenModel = null,
         ?GuidanceCallSlipService $callSlipService = null,
         ?GuidanceServiceEvaluationService $evaluationService = null,
@@ -57,7 +52,6 @@ final class GuidanceMobileContractService
         $this->db                   = $db ?? Database::connect();
         $this->appointmentModel     = $appointmentModel ?? new GuidanceAppointmentModel($this->db);
         $this->callSlipModel        = $callSlipModel ?? new GuidanceCallSlipModel($this->db);
-        $this->miAssignmentModel    = $miAssignmentModel ?? new GuidanceMultipleIntelligenceAssignmentModel($this->db);
         $this->evaluationTokenModel = $evaluationTokenModel ?? new GuidanceEvaluationTokenModel($this->db);
         $this->callSlipService      = $callSlipService ?? new GuidanceCallSlipService(
             callSlipModel: $this->callSlipModel,
@@ -182,30 +176,7 @@ final class GuidanceMobileContractService
             ];
         }
 
-        // 3. Active / assigned MI assessments
-        $rawMiAssignments = \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_mi_assignments')
-            ? $this->miAssignmentModel->scoped($tid)
-                ->where('person_id', $personId)
-                ->whereIn('status', ['assigned', 'in_progress'])
-                ->orderBy('id', 'DESC')
-                ->findAll()
-            : [];
-
-        $miAssignments = [];
-        foreach ($rawMiAssignments as $assign) {
-            $miAssignments[] = [
-                'id'            => (int) $assign['id'],
-                'person_id'     => (int) $assign['person_id'],
-                'status'        => (string) $assign['status'],
-                'academic_term' => $assign['academic_term'] ?? null,
-                'academic_year' => $assign['academic_year'] ?? null,
-                'assigned_at'   => (string) $assign['assigned_at'],
-                'due_at'        => $assign['due_at'] ?? null,
-                'completed_at'  => $assign['completed_at'] ?? null,
-            ];
-        }
-
-        // 4. Available (issued, unexpired) evaluation tokens matching student's eligibility HMAC
+        // 3. Available (issued, unexpired) evaluation tokens matching student's eligibility HMAC
         $issuedTokenRows = \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_evaluation_tokens')
             ? $this->evaluationTokenModel->scoped($tid)
                 ->where('status', 'issued')
@@ -294,7 +265,6 @@ final class GuidanceMobileContractService
             'appointments'      => $appointments,
             'call_slips'        => $callSlips,
             'referrals'         => $referrals,
-            'mi_assignments'    => $miAssignments,
             'evaluation_tokens' => $evaluationTokens,
         ];
     }

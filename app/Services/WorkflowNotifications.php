@@ -39,6 +39,8 @@ final class WorkflowNotifications
         'queue_ticket_no_show' => ['queue_entries', 'patient', 'Queue ticket marked no-show', 'Your waiting ticket was marked no-show. Please check in at reception if you still need to be seen.'],
         'guidance_followup_due' => ['guidance_followups', 'counsellor', 'Follow-up due', 'An internal follow-up assigned to your case is due. Open Guidance cases.'],
         'guidance_followup_overdue' => ['guidance_followups', 'counsellor', 'Follow-up overdue', 'An internal follow-up remains pending. Review your Guidance cases.'],
+        'guidance_case_transfer_requested' => ['guidance_case_transfers', 'transfer_recipient', 'Incoming case transfer or consultation', 'A counselor sent you a case transfer or consultation offer. Open Guidance Cases to accept or decline.'],
+        'guidance_case_transfer_responded' => ['guidance_case_transfers', 'transfer_requester', 'Case transfer offer updated', 'The receiving counselor responded to your case transfer or consultation request. Open Guidance Cases to review.'],
         'clinic_encounter_review_requested' => ['clinic_encounters', 'clinic_sealers', 'Clinical draft ready to seal', 'A student nurse saved a clinical draft awaiting attending review and seal.'],
         'inventory_low_stock' => ['clinic_medicines', 'inventory', 'Medicine stock low', 'An active medicine needs stock review. Open medicine inventory.'],
         'inventory_near_expiry' => ['clinic_medicine_batches', 'inventory', 'Medicine stock nearing expiry', 'Stock is approaching its expiration date. Open medicine inventory.'],
@@ -85,7 +87,7 @@ final class WorkflowNotifications
         $sourceUnit = match ($table) {
             'appointments' => $source['unit'] ?? null,
             'referrals' => $kind === 'referral_overdue' ? ($source['target_module'] ?? null) : ($source['source_module'] ?? null),
-            'guidance_followups', 'guidance_intake_referrals', 'guidance_safety_escalations', 'guidance_call_slips' => 'guidance',
+            'guidance_followups', 'guidance_intake_referrals', 'guidance_safety_escalations', 'guidance_call_slips', 'guidance_case_transfers' => 'guidance',
             'queue_entries' => $source['unit'] ?? null,
             'clinic_medicines', 'clinic_medicine_batches', 'clinic_encounters' => 'clinic',
             default => 'facilities',
@@ -219,11 +221,13 @@ final class WorkflowNotifications
         $query = $this->db->table('users')->select('id,person_id')->where('tenant_id', $event['tenant_id'])
             ->where('status', 'active')->where('deleted_at', null)
             ->whereIn('role', $roles);
-        if (in_array($audience, ['issuer', 'counsellor', 'requester'], true)) {
+        if (in_array($audience, ['issuer', 'counsellor', 'requester', 'transfer_recipient', 'transfer_requester'], true)) {
             $source = $this->db->table($event['subject_kind'])->where('tenant_id', $event['tenant_id'])->where('id', $event['subject_id'])->get()->getRowArray();
             $owner = match ($audience) {
                 'issuer' => $source['issuer_user_id'] ?? null,
                 'requester' => $source['created_by_user_id'] ?? null,
+                'transfer_recipient' => $source['to_counsellor_user_id'] ?? null,
+                'transfer_requester' => $source['from_counsellor_user_id'] ?? null,
                 default => $source === null ? null : $this->db->table('counselling_cases')->where('tenant_id', $event['tenant_id'])
                     ->where('id', $source['case_id'])->get()->getRow('counsellor_user_id'),
             };
@@ -306,7 +310,7 @@ final class WorkflowNotifications
                 ->where('ws.tenant_id=we.tenant_id AND ws.id=we.subject_id', null, false);
             $allowed = false;
             $unit = match ($audience) {
-                'counsellor', 'guidance_intake_staff', 'guidance_supervisors' => 'guidance',
+                'counsellor', 'guidance_intake_staff', 'guidance_supervisors', 'transfer_recipient', 'transfer_requester' => 'guidance',
                 'inventory', 'clinic_sealers' => 'clinic',
                 'facilities', 'requester' => 'facilities',
                 default => null,
@@ -379,6 +383,15 @@ final class WorkflowNotifications
                     && $grant('guidance.safety.triage');
                 if ($kind === 'guidance_safety_escalation_overdue') {
                     $source->where('ws.acknowledged_at', null);
+                }
+            } elseif ($audience === 'transfer_recipient' || $audience === 'transfer_requester') {
+                $allowed = $member('guidance') && $grant('guidance.cases.read');
+                $source->join('counselling_cases workflow_case', 'workflow_case.tenant_id=ws.tenant_id AND workflow_case.id=ws.case_id')
+                    ->where('workflow_case.deleted_at', null);
+                if ($audience === 'transfer_recipient') {
+                    $source->where('ws.to_counsellor_user_id', $user)->where('ws.status', 'pending');
+                } else {
+                    $source->where('ws.from_counsellor_user_id', $user)->whereIn('ws.status', ['accepted', 'declined']);
                 }
             } elseif ($audience === 'counsellor') {
                 $allowed = $member('guidance') && $grant('guidance.cases.read');
@@ -465,7 +478,7 @@ final class WorkflowNotifications
             'issuer' => $unit . (in_array($kind, ['referral_closed', 'referral_declined'], true) ? 'ReferralHistory' : 'ReferralSent'),
             'referral_receivers' => $unit . 'Referrals',
             'guidance_intake_staff', 'guidance_supervisors' => 'guidanceIntake',
-            'counsellor' => 'guidanceCases',
+            'counsellor', 'transfer_recipient', 'transfer_requester' => 'guidanceCases',
             'clinic_sealers' => 'clinicAwaitingSeal',
             'inventory' => 'clinicInventory',
             default => 'facilitiesOperations',

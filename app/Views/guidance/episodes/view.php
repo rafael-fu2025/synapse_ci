@@ -127,14 +127,19 @@ $kindMeta = [
       </div>
     </div>
 
-    <?php if (! empty($episode['closure_reason']) || ! empty($episode['closure_notes'])): ?>
+    <?php if (! empty($episode['closure_reason']) || ! empty($episode['closure_notes']) || ! empty($episode['closure_notes_decryption_failed'])): ?>
       <div class="ce-card-body border-top">
         <div class="ce-kv-box">
           <div class="ce-kv-label">Closure Summary</div>
           <?php if (! empty($episode['closure_reason'])): ?>
             <div class="small"><strong>Reason:</strong> <?= esc((string) $episode['closure_reason']) ?></div>
           <?php endif; ?>
-          <?php if (! empty($episode['closure_notes'])): ?>
+          <?php if (! empty($episode['closure_notes_decryption_failed'])): ?>
+            <div class="alert alert-danger py-2 px-3 small mt-2 mb-0" role="alert">
+              <i class="bi bi-exclamation-octagon-fill me-1" aria-hidden="true"></i>
+              <strong>Encrypted closure notes unreadable:</strong> Decryption failed for this episode's closure summary. Do not treat closure notes as absent.
+            </div>
+          <?php elseif (! empty($episode['closure_notes'])): ?>
             <div class="small mt-1"><?= nl2br(esc((string) $episode['closure_notes'])) ?></div>
           <?php endif; ?>
         </div>

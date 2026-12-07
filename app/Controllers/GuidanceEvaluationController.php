@@ -206,7 +206,9 @@ final class GuidanceEvaluationController extends BaseController
         int $tenantId,
         string $rawToken,
         ?array $tokenRow,
-        bool $hadInput
+        bool $hadInput,
+        ?string $validationError = null,
+        int $statusCode = 200
     ) {
         $tokenState = $hadInput ? 'not_found' : 'empty';
         $evaluationType = GuidanceServiceEvaluationService::TYPE_PSYCHOSOCIAL;
@@ -246,10 +248,11 @@ final class GuidanceEvaluationController extends BaseController
             }
         }
 
-        $this->response->setHeader('Cache-Control', 'private, no-store');
+        $this->response->setStatusCode($statusCode)->setHeader('Cache-Control', 'private, no-store');
 
         return view('portal/evaluations/submit', [
             'pendingEvaluations' => $pendingEvaluations,
+            'validationError'    => $validationError,
             'title'            => $isPsychosocial ? 'Psychosocial Support Evaluation' : 'Counseling Evaluation',
             'pageTitle'        => $isPsychosocial ? 'Psychosocial Support Evaluation Form' : 'Counseling Evaluation Form',
             'tokenState'       => $tokenState,
@@ -333,6 +336,13 @@ final class GuidanceEvaluationController extends BaseController
 
             return redirect()->to($redirectUrl)->with('success', $message);
         } catch (Throwable $e) {
+            if (!$this->wantsJson() && (int) $e->getCode() === 422 && isset($rawToken) && is_string($rawToken) && $rawToken !== '') {
+                $candidateRow = $this->tokenModel->findByTokenHash(hash('sha256', $rawToken), $tenantId);
+                if ($candidateRow !== null && $this->enforceTokenViewerBinding($actor, $candidateRow) === null) {
+                    $errMsg = trim($e->getMessage()) !== '' ? trim($e->getMessage()) : 'Please complete all required evaluation fields.';
+                    return $this->renderEvaluationForm($actor, $tenantId, $rawToken, $candidateRow, true, $errMsg, 422);
+                }
+            }
             return $this->handleFailure($e, site_url('/portal/evaluations/redeem'));
         }
     }

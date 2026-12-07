@@ -489,57 +489,79 @@ class GuidanceClinicalFormService
             $schemaVersion
         );
 
-        $revisionId = (int) $this->revisionModel->insert([
-            'tenant_id'              => $tid,
-            'form_instance_id'       => $formInstanceId,
-            'revision_number'        => $revisionNumber,
-            'revision_type'          => 'initial',
-            'snapshot_hash'          => $snapshotHash,
-            'snapshot_cipher'        => $encrypted['cipher'],
-            'snapshot_nonce'         => $encrypted['nonce'],
-            'snapshot_tag'           => $encrypted['tag'],
-            'snapshot_key_version'   => $encrypted['key_version'],
-            'schema_version'         => $schemaVersion,
-            'definition_revision_id' => (int) $instance['definition_revision_id'],
-            'created_by_user_id'     => $actorId,
-        ]);
+        $ownsTx = $this->db->transDepth === 0;
+        if ($ownsTx) {
+            $this->db->resetTransStatus();
+            if (!$this->db->transBegin()) {
+                throw new \RuntimeException('Unable to start co-sign finalization transaction.', 503);
+            }
+        }
+        try {
+            $revisionId = (int) $this->revisionModel->insert([
+                'tenant_id'              => $tid,
+                'form_instance_id'       => $formInstanceId,
+                'revision_number'        => $revisionNumber,
+                'revision_type'          => 'initial',
+                'snapshot_hash'          => $snapshotHash,
+                'snapshot_cipher'        => $encrypted['cipher'],
+                'snapshot_nonce'         => $encrypted['nonce'],
+                'snapshot_tag'           => $encrypted['tag'],
+                'snapshot_key_version'   => $encrypted['key_version'],
+                'schema_version'         => $schemaVersion,
+                'definition_revision_id' => (int) $instance['definition_revision_id'],
+                'created_by_user_id'     => $actorId,
+            ]);
 
-        $statementHash = hash('sha256', trim($attestationStatement));
-        $now = date('Y-m-d H:i:s');
+            $statementHash = hash('sha256', trim($attestationStatement));
+            $now = date('Y-m-d H:i:s');
 
-        // Create supervisor attestation with role 'cosigner'
-        $attestationId = (int) $this->attestationModel->insert([
-            'tenant_id'                  => $tid,
-            'form_instance_id'           => $formInstanceId,
-            'form_revision_id'           => $revisionId,
-            'signer_user_id'             => $actorId,
-            'signer_person_id'           => !empty($authority['person_id']) ? (int) $authority['person_id'] : null,
-            'signer_role'                => 'cosigner',
-            'signer_auth_version'        => (int) ($authority['auth_version'] ?? 1),
-            'credential_snapshot'        => json_encode([
-                'supervisor_user_id' => $actorId,
-                'associate_user_id'  => $authorUserId,
-                'role'               => 'cosigner',
-            ], JSON_UNESCAPED_SLASHES),
-            'attestation_statement_hash' => $statementHash,
-            'snapshot_hash'              => $snapshotHash,
-            'attested_at'                => $now,
-            'attestation_method'         => 'account_attestation',
-        ]);
+            // Create supervisor attestation with role 'cosigner'
+            $attestationId = (int) $this->attestationModel->insert([
+                'tenant_id'                  => $tid,
+                'form_instance_id'           => $formInstanceId,
+                'form_revision_id'           => $revisionId,
+                'signer_user_id'             => $actorId,
+                'signer_person_id'           => !empty($authority['person_id']) ? (int) $authority['person_id'] : null,
+                'signer_role'                => 'cosigner',
+                'signer_auth_version'        => (int) ($authority['auth_version'] ?? 1),
+                'credential_snapshot'        => json_encode([
+                    'supervisor_user_id' => $actorId,
+                    'associate_user_id'  => $authorUserId,
+                    'role'               => 'cosigner',
+                ], JSON_UNESCAPED_SLASHES),
+                'attestation_statement_hash' => $statementHash,
+                'snapshot_hash'              => $snapshotHash,
+                'attested_at'                => $now,
+                'attestation_method'         => 'account_attestation',
+            ]);
 
-        $retentionDue = date('Y-m-d H:i:s', strtotime('+5 years'));
+            $retentionDue = date('Y-m-d H:i:s', strtotime('+5 years'));
 
-        $this->instanceModel->update($formInstanceId, [
-            'status'               => 'finalized',
-            'finalized_by_user_id' => $actorId,
-            'finalized_at'         => $now,
-            'supervisor_notes'     => $supervisorNotes,
-            'retention_due_at'     => $retentionDue,
-            'updated_at'           => $now,
-        ]);
+            $this->instanceModel->update($formInstanceId, [
+                'status'               => 'finalized',
+                'finalized_by_user_id' => $actorId,
+                'finalized_at'         => $now,
+                'supervisor_notes'     => $supervisorNotes,
+                'retention_due_at'     => $retentionDue,
+                'updated_at'           => $now,
+            ]);
 
-        // Clean up mutable draft
-        $this->draftModel->where('form_instance_id', $formInstanceId)->delete();
+            // Clean up mutable draft
+            $this->draftModel->where('form_instance_id', $formInstanceId)->delete();
+
+            if ($ownsTx && (!$this->db->transStatus() || !$this->db->transCommit())) {
+                throw new \RuntimeException('Unable to commit co-sign finalization transaction.', 503);
+            }
+        } catch (\Throwable $e) {
+            if ($ownsTx) {
+                try {
+                    $this->db->transRollback();
+                } finally {
+                    $this->db->resetTransStatus();
+                }
+            }
+            throw $e;
+        }
 
         $attestation = $this->attestationModel->find($attestationId);
         $finalizedInstance = $this->instanceModel->scoped($tid)->find($formInstanceId);
@@ -553,6 +575,155 @@ class GuidanceClinicalFormService
             'attestation'    => $attestation,
             'cosigned'       => true,
         ];
+    }
+
+    /**
+     * Author or active supervisor recalls a pending_cosign form back to draft for edits.
+     *
+     * @return array<string, mixed>
+     */
+    public function recallPendingCoSign(
+        int $formInstanceId,
+        ?string $reason = null,
+        ?int $tenantId = null,
+        ?array $actor = null
+    ): array {
+        $authority = $this->resolveActorIdentity($actor, $tenantId);
+        $tid = (int) $authority['tenant_id'];
+        $actorId = (int) $authority['id'];
+
+        $instance = $this->instanceModel->scoped($tid)->find($formInstanceId);
+        if ($instance === null) {
+            throw new InvalidArgumentException('Clinical form instance not found.', 404);
+        }
+
+        $context = $this->assertInstanceCaseAccess($instance, $authority, true, true);
+        $authority = $context['authority'];
+
+        if (($instance['status'] ?? '') !== 'pending_cosign') {
+            throw new DomainException('Only forms awaiting supervisor co-sign can be recalled to draft.', 409);
+        }
+
+        $isAuthor = (int) ($instance['created_by_user_id'] ?? 0) === $actorId;
+        if (!$isAuthor && !$context['is_current_supervisor']) {
+            throw new DomainException('Only the associate author or their active supervisor may recall a pending co-sign form.', 403);
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $note = trim((string) ($reason ?? ''));
+        $update = [
+            'status'                  => 'draft',
+            'submitted_for_cosign_at' => null,
+            'updated_at'              => $now,
+        ];
+        if ($note !== '') {
+            $update['supervisor_notes'] = $note;
+        }
+        $this->instanceModel->update($formInstanceId, $update);
+        $this->auditRead('guidance.clinical_form.recalled_to_draft', 'guidance_form_instances', $formInstanceId, $authority);
+
+        return $this->instanceModel->scoped($tid)->find($formInstanceId) ?? [];
+    }
+
+    /**
+     * Assigned supervisor or covering supervisor with co-sign authority returns a pending_cosign form to draft.
+     *
+     * @return array<string, mixed>
+     */
+    public function returnForRevision(
+        int $formInstanceId,
+        string $reason,
+        ?int $tenantId = null,
+        ?array $actor = null
+    ): array {
+        $reason = trim($reason);
+        if ($reason === '') {
+            throw new InvalidArgumentException('A revision reason is required when returning a form to draft.', 422);
+        }
+
+        $authority = $this->resolveActorIdentity($actor, $tenantId);
+        $tid = (int) $authority['tenant_id'];
+        $actorId = (int) $authority['id'];
+
+        $instance = $this->instanceModel->scoped($tid)->find($formInstanceId);
+        if ($instance === null) {
+            throw new InvalidArgumentException('Clinical form instance not found.', 404);
+        }
+
+        if (($instance['status'] ?? '') !== 'pending_cosign') {
+            throw new DomainException('Only forms awaiting supervisor co-sign can be returned for revision.', 409);
+        }
+
+        $perms = $authority['permissions'] ?? [];
+        $hasCosign = ($authority['role'] ?? '') === 'superadmin'
+            || in_array('guidance.clinical.cosign', $perms, true)
+            || in_array('guidance.counseling.cosign', $perms, true)
+            || in_array('guidance.psychosocial.cosign', $perms, true);
+        if (!$hasCosign || !$this->practitionerService->canFinalizeDirectly($actorId, $tid)) {
+            throw new DomainException('Returning a clinical form for revision requires active supervisor co-sign standing.', 403);
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $this->instanceModel->update($formInstanceId, [
+            'status'                  => 'draft',
+            'submitted_for_cosign_at' => null,
+            'supervisor_notes'        => $reason,
+            'updated_at'              => $now,
+        ]);
+        $this->auditRead('guidance.clinical_form.returned_for_revision', 'guidance_form_instances', $formInstanceId, $authority);
+
+        return $this->instanceModel->scoped($tid)->find($formInstanceId) ?? [];
+    }
+
+    /**
+     * Reassigns supervision for the associate author of a stalled pending_cosign form to an active eligible supervisor,
+     * atomically routing all of the associate's pending_cosign forms to the covering supervisor.
+     *
+     * @return array<string, mixed>
+     */
+    public function reassignPendingCoSignSupervisor(
+        int $formInstanceId,
+        int $newSupervisorUserId,
+        string $reason,
+        ?int $tenantId = null,
+        ?array $actor = null
+    ): array {
+        $reason = trim($reason);
+        if ($reason === '') {
+            throw new InvalidArgumentException('A reason is required to reassign supervisor coverage.', 422);
+        }
+
+        $authority = $this->resolveActorIdentity($actor, $tenantId);
+        $tid = (int) $authority['tenant_id'];
+        $perms = $authority['permissions'] ?? [];
+        $allowed = ($authority['role'] ?? '') === 'superadmin'
+            || in_array('guidance.governance.manage', $perms, true)
+            || in_array('guidance.forms.manage', $perms, true)
+            || in_array('guidance.clinical.cosign', $perms, true);
+        if (!$allowed) {
+            throw new DomainException('Reassigning co-sign supervision requires supervisor or governance authority.', 403);
+        }
+
+        $instance = $this->instanceModel->scoped($tid)->find($formInstanceId);
+        if ($instance === null) {
+            throw new InvalidArgumentException('Clinical form instance not found.', 404);
+        }
+        if (($instance['status'] ?? '') !== 'pending_cosign') {
+            throw new DomainException('Only forms awaiting supervisor co-sign can be reassigned.', 409);
+        }
+        if (!$this->practitionerService->canFinalizeDirectly($newSupervisorUserId, $tid)) {
+            throw new InvalidArgumentException('Selected covering supervisor must hold active licensed/supervisor standing.', 422);
+        }
+
+        $authorUserId = (int) ($instance['created_by_user_id'] ?? 0);
+        if ($authorUserId <= 0 || $authorUserId === $newSupervisorUserId) {
+            throw new InvalidArgumentException('Covering supervisor must differ from the associate author.', 422);
+        }
+
+        $this->practitionerService->assignSupervisor($authorUserId, $newSupervisorUserId, true, $authority);
+        $this->auditRead('guidance.clinical_form.cosign_supervisor_reassigned', 'guidance_form_instances', $formInstanceId, $authority);
+
+        return $this->instanceModel->scoped($tid)->find($formInstanceId) ?? [];
     }
 
     /**
@@ -678,56 +849,78 @@ class GuidanceClinicalFormService
             $schemaVersion
         );
 
-        $revisionId = (int) $this->revisionModel->insert([
-            'tenant_id'              => $tid,
-            'form_instance_id'       => $formInstanceId,
-            'revision_number'        => $revisionNumber,
-            'revision_type'          => 'initial',
-            'snapshot_hash'          => $snapshotHash,
-            'snapshot_cipher'        => $encrypted['cipher'],
-            'snapshot_nonce'         => $encrypted['nonce'],
-            'snapshot_tag'           => $encrypted['tag'],
-            'snapshot_key_version'   => $encrypted['key_version'],
-            'schema_version'         => $schemaVersion,
-            'definition_revision_id' => (int) $instance['definition_revision_id'],
-            'created_by_user_id'     => $actorId,
-        ]);
+        $ownsTx = $this->db->transDepth === 0;
+        if ($ownsTx) {
+            $this->db->resetTransStatus();
+            if (!$this->db->transBegin()) {
+                throw new \RuntimeException('Unable to start direct finalization transaction.', 503);
+            }
+        }
+        try {
+            $revisionId = (int) $this->revisionModel->insert([
+                'tenant_id'              => $tid,
+                'form_instance_id'       => $formInstanceId,
+                'revision_number'        => $revisionNumber,
+                'revision_type'          => 'initial',
+                'snapshot_hash'          => $snapshotHash,
+                'snapshot_cipher'        => $encrypted['cipher'],
+                'snapshot_nonce'         => $encrypted['nonce'],
+                'snapshot_tag'           => $encrypted['tag'],
+                'snapshot_key_version'   => $encrypted['key_version'],
+                'schema_version'         => $schemaVersion,
+                'definition_revision_id' => (int) $instance['definition_revision_id'],
+                'created_by_user_id'     => $actorId,
+            ]);
 
-        $statementHash = hash('sha256', trim($attestationStatement));
-        $now = date('Y-m-d H:i:s');
+            $statementHash = hash('sha256', trim($attestationStatement));
+            $now = date('Y-m-d H:i:s');
 
-        // Create author attestation with role 'primary_counselor'
-        $attestationId = (int) $this->attestationModel->insert([
-            'tenant_id'                  => $tid,
-            'form_instance_id'           => $formInstanceId,
-            'form_revision_id'           => $revisionId,
-            'signer_user_id'             => $actorId,
-            'signer_person_id'           => !empty($authority['person_id']) ? (int) $authority['person_id'] : null,
-            'signer_role'                => 'primary_counselor',
-            'signer_auth_version'        => (int) ($authority['auth_version'] ?? 1),
-            'credential_snapshot'        => json_encode([
-                'tier'           => $tier,
-                'license_number' => $profile['license_number'] ?? null,
-                'role'           => 'primary_counselor',
-            ], JSON_UNESCAPED_SLASHES),
-            'attestation_statement_hash' => $statementHash,
-            'snapshot_hash'              => $snapshotHash,
-            'attested_at'                => $now,
-            'attestation_method'         => 'account_attestation',
-        ]);
+            // Create author attestation with role 'primary_counselor'
+            $attestationId = (int) $this->attestationModel->insert([
+                'tenant_id'                  => $tid,
+                'form_instance_id'           => $formInstanceId,
+                'form_revision_id'           => $revisionId,
+                'signer_user_id'             => $actorId,
+                'signer_person_id'           => !empty($authority['person_id']) ? (int) $authority['person_id'] : null,
+                'signer_role'                => 'primary_counselor',
+                'signer_auth_version'        => (int) ($authority['auth_version'] ?? 1),
+                'credential_snapshot'        => json_encode([
+                    'tier'           => $tier,
+                    'license_number' => $profile['license_number'] ?? null,
+                    'role'           => 'primary_counselor',
+                ], JSON_UNESCAPED_SLASHES),
+                'attestation_statement_hash' => $statementHash,
+                'snapshot_hash'              => $snapshotHash,
+                'attested_at'                => $now,
+                'attestation_method'         => 'account_attestation',
+            ]);
 
-        $retentionDue = date('Y-m-d H:i:s', strtotime('+5 years'));
+            $retentionDue = date('Y-m-d H:i:s', strtotime('+5 years'));
 
-        $this->instanceModel->update($formInstanceId, [
-            'status'               => 'finalized',
-            'finalized_by_user_id' => $actorId,
-            'finalized_at'         => $now,
-            'retention_due_at'     => $retentionDue,
-            'updated_at'           => $now,
-        ]);
+            $this->instanceModel->update($formInstanceId, [
+                'status'               => 'finalized',
+                'finalized_by_user_id' => $actorId,
+                'finalized_at'         => $now,
+                'retention_due_at'     => $retentionDue,
+                'updated_at'           => $now,
+            ]);
 
-        // Clean up mutable draft
-        $this->draftModel->where('form_instance_id', $formInstanceId)->delete();
+            // Clean up mutable draft
+            $this->draftModel->where('form_instance_id', $formInstanceId)->delete();
+
+            if ($ownsTx && (!$this->db->transStatus() || !$this->db->transCommit())) {
+                throw new \RuntimeException('Unable to commit direct finalization transaction.', 503);
+            }
+        } catch (\Throwable $e) {
+            if ($ownsTx) {
+                try {
+                    $this->db->transRollback();
+                } finally {
+                    $this->db->resetTransStatus();
+                }
+            }
+            throw $e;
+        }
 
         $attestation = $this->attestationModel->find($attestationId);
         $finalizedInstance = $this->instanceModel->scoped($tid)->find($formInstanceId);

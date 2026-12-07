@@ -128,7 +128,7 @@ $pendingEvaluations = is_array($pendingEvaluations ?? null) ? $pendingEvaluation
         <?= csrf_field() ?>
         <input type="hidden" name="raw_token" value="<?= esc($rawToken, 'attr') ?>">
 
-        <div id="eval-error-banner" class="alert alert-danger pe-eval-error d-none" role="alert"></div>
+        <div id="eval-error-banner" class="alert alert-danger pe-eval-error<?= !empty($validationError) ? '' : ' d-none' ?>" role="alert"><?= !empty($validationError) ? esc((string) $validationError) : '' ?></div>
 
         <section class="pe-eval-band">
           <fieldset class="pe-eval-fieldset mb-4">

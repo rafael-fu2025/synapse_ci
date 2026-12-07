@@ -506,6 +506,10 @@ final class GuidanceIntakeService
             throw new RuntimeException("Only draft referrals can be submitted. Current status: {$referral['status']}.", 409);
         }
 
+        if (!empty($referral['referrer_user_id']) && (int) $referral['referrer_user_id'] !== (int) $authority['id']) {
+            throw new DomainException('Only the original referrer may update or submit this draft.', 403);
+        }
+
         return $this->transaction(function () use ($referralId, $tenantId, $authority, $extraUpdate): array {
             $now = date('Y-m-d H:i:s');
             $update = array_merge($extraUpdate, [
@@ -711,6 +715,13 @@ final class GuidanceIntakeService
             throw new RuntimeException("Referral is already inactive or linked. Current status: {$referral['status']}.", 409);
         }
 
+        if ((new GuidanceSafetyService(db: $this->db))->hasUnacknowledgedEscalationsForIntake($referralId, $tenantId)) {
+            throw new UnacknowledgedEscalationException(
+                'Cannot decline intake referral while a crisis safety escalation remains unacknowledged by a supervisor.',
+                409
+            );
+        }
+
         return $this->transaction(function () use ($referralId, $tenantId, $cleanReason, $authority): array {
             $now = date('Y-m-d H:i:s');
             $this->referralModel->update($referralId, [
@@ -828,6 +839,13 @@ final class GuidanceIntakeService
         }
 
         $this->assertNotInternSelfPerson((int) ($referral['subject_person_id'] ?? 0), $actor);
+
+        if ((new GuidanceSafetyService(db: $this->db))->hasUnacknowledgedEscalationsForIntake($referralId, $tenantId)) {
+            throw new UnacknowledgedEscalationException(
+                'Cannot close intake referral while a crisis safety escalation remains unacknowledged by a supervisor.',
+                409
+            );
+        }
 
         return $this->transaction(function () use ($referralId, $tenantId, $notes, $authority): array {
             $now = date('Y-m-d H:i:s');

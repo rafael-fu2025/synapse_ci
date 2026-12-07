@@ -89,6 +89,7 @@ final class GuidanceIntakePayloadCodec
     {
         $decrypted = $referral;
 
+        $decryptionFailed = false;
         if (! empty($referral['selections_cipher'])
             && ! empty($referral['selections_nonce'])
             && ! empty($referral['selections_tag'])) {
@@ -105,6 +106,7 @@ final class GuidanceIntakePayloadCodec
                     'referral_id' => (int) ($referral['id'] ?? 0),
                 ], 'error');
                 $decrypted['selections'] = [];
+                $decryptionFailed = true;
             }
         } else {
             $decrypted['selections'] = [];
@@ -125,6 +127,7 @@ final class GuidanceIntakePayloadCodec
                     'referral_id' => (int) ($referral['id'] ?? 0),
                 ], 'error');
                 $decrypted['narrative'] = '';
+                $decryptionFailed = true;
             }
         } else {
             $decrypted['narrative'] = '';
@@ -145,10 +148,12 @@ final class GuidanceIntakePayloadCodec
                     'referral_id' => (int) ($referral['id'] ?? 0),
                 ], 'error');
                 $decrypted['prior_actions'] = null;
+                $decryptionFailed = true;
             }
         } else {
             $decrypted['prior_actions'] = null;
         }
+        $decrypted['decryption_failed'] = $decryptionFailed;
 
         unset(
             $decrypted['selections_cipher'],
