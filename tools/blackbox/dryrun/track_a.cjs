@@ -336,7 +336,7 @@ async function runTrackA(browser, byId, fixtures) {
     const submitBtn = page.locator('button[value="submit"]');
     const isDisabled = await submitBtn.isDisabled();
     if (isDisabled) {
-      throw new Error('BLOCKER FOR ADVISERS: "Submit Live Referral" button is DISABLED because Guidance rollout gate "canonical_forms_signoff" is not signed off in DB!');
+      throw new Error('BLOCKER FOR ADVISERS: "Submit Live Referral" button is unexpectedly disabled!');
     }
     await page.locator('#exactMisIdInput').fill('HUMUS-TEST-STUDENT');
     await Promise.all([

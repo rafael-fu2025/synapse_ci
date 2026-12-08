@@ -6,7 +6,6 @@ namespace Tests\Unit;
 
 use App\Database\Seeds\PermissionsAndRolesSeeder;
 use App\Services\CurrentTenant;
-use App\Services\Guidance\GuidanceActivationGateService;
 use App\Services\Guidance\GuidanceCallSlipService;
 use App\Services\Guidance\GuidanceEpisodeService;
 use App\Services\Guidance\GuidanceFormDefinitionService;
@@ -32,7 +31,6 @@ final class GuidanceMiAndEvalWebWorkflowTest extends FreshDatabaseTestCase
         $this->suffix = bin2hex(random_bytes(4));
         (new PermissionsAndRolesSeeder(new Database()))->run();
         (new GuidanceFormDefinitionService())->syncManifestToDatabase(1);
-        $this->resetActivationGates();
         CurrentTenant::set(1);
 
         $this->studentUser    = $this->createUserFixture('mistudent', 'student');
@@ -42,7 +40,6 @@ final class GuidanceMiAndEvalWebWorkflowTest extends FreshDatabaseTestCase
 
     protected function tearDown(): void
     {
-        $this->resetActivationGates();
         $_SESSION = [];
         CurrentTenant::reset();
         parent::tearDown();
@@ -94,19 +91,7 @@ final class GuidanceMiAndEvalWebWorkflowTest extends FreshDatabaseTestCase
             $responses[$i] = ($i % 5);
         }
 
-        // Gate OFF -> finalize MUST fail closed with 403
-        $blockedFinalize = $this->postAs($this->studentUser, "portal/assessments/mi/{$assignmentId}/finalize", [
-            'signer_capacity'       => 'student',
-            'attestation_confirmed' => '1',
-            'attestation_statement' => 'I attest these responses are my own.',
-            'responses'             => $responses,
-        ], true);
-        $this->assertSame(403, $blockedFinalize->response()->getStatusCode());
-
-        // Enable MI Reproduction gate (3 required authority signoffs)
-        $this->enableGate(GuidanceActivationGateService::GATE_MI_REPRODUCTION);
-
-        // Gate ON -> finalize succeeds
+        // Finalize succeeds
         $finalizeResp = $this->postAs($this->studentUser, "portal/assessments/mi/{$assignmentId}/finalize", [
             'signer_capacity'       => 'student',
             'attestation_confirmed' => '1',
@@ -625,15 +610,6 @@ final class GuidanceMiAndEvalWebWorkflowTest extends FreshDatabaseTestCase
         $this->assertSame(422, $tooLong->response()->getStatusCode());
     }
 
-    private function enableGate(string $gateKey): void
-    {
-        $svc = new GuidanceActivationGateService(db: $this->db);
-        foreach (GuidanceActivationGateService::VALID_AUTHORITY_ROLES as $role) {
-            $svc->recordSignoff($gateKey, $role, 'Approved in web workflow test', 1, $this->supervisorUser);
-        }
-        $this->assertTrue($svc->isGateEnabled($gateKey, 1));
-    }
-
     private function postAs(array $user, string $uri, array $params = [], bool $ajaxJson = false)
     {
         $security = Services::security();
@@ -752,19 +728,5 @@ final class GuidanceMiAndEvalWebWorkflowTest extends FreshDatabaseTestCase
             'role'         => $role,
             'auth_version' => 1,
         ];
-    }
-
-    private function resetActivationGates(): void
-    {
-        if ($this->db->tableExists('guidance_activation_gates')) {
-            $this->db->table('guidance_activation_gates')
-                ->where('tenant_id', 1)
-                ->update([
-                    'is_enabled'             => 0,
-                    'recorded_signoffs_json' => '{}',
-                    'approved_at'            => null,
-                    'updated_at'    => date('Y-m-d H:i:s'),
-                ]);
-        }
     }
 }

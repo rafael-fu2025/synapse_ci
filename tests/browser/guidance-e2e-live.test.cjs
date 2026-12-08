@@ -37,22 +37,6 @@ function findChromiumExecutable() {
   return found;
 }
 
-function resetActivationGatesToDefault() {
-  const php = `
-    $env = [];
-    foreach (file('.env', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $line) {
-        $line = trim($line);
-        if ($line === '' || $line[0] === '#' || !str_contains($line, '=')) continue;
-        [$k, $v] = array_map('trim', explode('=', $line, 2));
-        $env[$k] = trim($v, "'\\"");
-    }
-    $dsn = sprintf('mysql:host=%s;port=%s;dbname=%s;charset=utf8mb4', $env['database.default.hostname'] ?? '127.0.0.1', $env['database.default.port'] ?? '3306', $env['database.default.database'] ?? 'humus_db');
-    $pdo = new PDO($dsn, $env['database.default.username'] ?? 'root', $env['database.default.password'] ?? '');
-    $pdo->exec("UPDATE guidance_activation_gates SET recorded_signoffs_json = '[]', is_enabled = 0, approved_at = NULL");
-  `;
-  execFileSync('php', ['-r', php], { cwd: root });
-}
-
 async function createTrackedContext(browser) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await context.newPage();
@@ -185,16 +169,6 @@ test('Live E2E Guidance Walkthrough with Real Database Accounts', { timeout: 300
         await supForm.locator('select[name="supervisor_user_id"]').selectOption(supervisorOpt);
         await submitAndVerify(page, supForm.locator('button[type="submit"]'), '/guidance/governance/practitioners/supervision');
 
-        // Sign off canonical_forms_signoff, safety_escalation_sop_signoff, mi_reproduction_signoff cleanly
-        await assertCleanPage(page, '/guidance/governance/gates', 'Rollout Activation Gates');
-        for (const gateKey of ['canonical_forms_signoff', 'safety_escalation_sop_signoff', 'mi_reproduction_signoff']) {
-          for (const authRole of ['guidance_head', 'qa_office', 'dpo']) {
-            const gateForm = page.locator(`form[action*="/guidance/governance/gates/${gateKey}/signoff"]`);
-            await gateForm.locator('select[name="authority_role"]').selectOption(authRole);
-            await submitAndVerify(page, gateForm.locator('button[type="submit"]'), `/guidance/governance/gates/${gateKey}/signoff`);
-          }
-        }
-
         await assertCleanPage(page, '/guidance/evaluations/dashboard', 'Evaluation');
         await assertCleanPage(page, '/guidance/evaluations/moderate', 'Moderation');
 
@@ -216,9 +190,9 @@ test('Live E2E Guidance Walkthrough with Real Database Accounts', { timeout: 300
         await assertCleanPage(page, '/portal', 'Guidance referral');
         await assertCleanPage(page, '/portal/referrals/create', 'Guidance General Referral Form');
 
-        // Ensure canonical_forms_signoff enabled the Submit button
+        // Ensure the Submit Live Referral button is enabled out of the box
         const submitBtn = page.locator('button[value="submit"]');
-        assert.equal(await submitBtn.isDisabled(), false, 'Submit Live Referral button must be enabled after gate signoff');
+        assert.equal(await submitBtn.isDisabled(), false, 'Submit Live Referral button must be enabled');
 
         // Narrow exact-ID lookup
         await page.locator('#exactMisIdInput').fill('HUMUS-TEST-STUDENT');
@@ -509,7 +483,7 @@ test('Live E2E Guidance Walkthrough with Real Database Accounts', { timeout: 300
       const supCtx = await createTrackedContext(browser);
       try {
         await loginAs(supCtx.page, 'test.superadmin', '/');
-        await assertCleanPage(supCtx.page, '/guidance/governance/gates', 'Rollout Activation Gates');
+        await assertCleanPage(supCtx.page, '/guidance/governance/practitioners', 'Practitioner');
         const clinicalRes = await supCtx.page.goto(`${BASE_URL}/guidance/clinical/forms/new/psychosocial_support_interview`, { waitUntil: 'domcontentloaded' });
         assert.notEqual(clinicalRes.status(), 500, 'Superadmin clinical new form must not return 500');
         assert.deepEqual(supCtx.failed500s, [], 'No HTTP 500 errors for superadmin');
@@ -519,6 +493,5 @@ test('Live E2E Guidance Walkthrough with Real Database Accounts', { timeout: 300
     });
   } finally {
     await browser.close();
-    resetActivationGatesToDefault();
   }
 });

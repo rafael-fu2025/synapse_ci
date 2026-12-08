@@ -11,8 +11,6 @@
 $catalog            = $catalog ?? [];
 $catalogItems       = $catalog['items'] ?? [];
 $priorityHints      = $priorityHints ?? ['routine', 'urgent', 'crisis'];
-$canonicalFormsGate = $canonicalFormsGate ?? null;
-$canonicalFormsOpen = !empty($canonicalFormsOpen);
 $myReferrals        = $myReferrals ?? [];
 $user               = $user ?? [];
 
@@ -44,16 +42,6 @@ $statusTone = static fn (string $status): string => match ($status) {
               <i class="bi bi-lock-fill" aria-hidden="true"></i>Confidential
             </span>
           </div>
-
-          <?php if (!$canonicalFormsOpen): ?>
-            <div class="rf-gate-notice" role="status">
-              <i class="bi bi-shield-exclamation" aria-hidden="true"></i>
-              <div>
-                <strong>Activation Gate Pending (<code>canonical_forms_signoff</code>):</strong>
-                Live General Referral submission is currently disabled until Guidance Head, QA Office, and DPO complete canonical form sign-off. You may still resolve a subject and save a referral <strong>as a draft</strong>.
-              </div>
-            </div>
-          <?php endif; ?>
         </div>
 
         <form id="portalReferralForm"
@@ -189,8 +177,7 @@ $statusTone = static fn (string $status): string => match ($status) {
               <button type="submit"
                       name="action"
                       value="submit"
-                      class="btn btn-primary rf-btn"
-                      <?= !$canonicalFormsOpen ? 'disabled title="Disabled until canonical_forms_signoff gate is enabled"' : '' ?>>
+                      class="btn btn-primary rf-btn">
                 <i class="bi bi-send-check" aria-hidden="true"></i>Submit Live Referral
               </button>
             </div>
@@ -228,7 +215,7 @@ $statusTone = static fn (string $status): string => match ($status) {
                 <div class="rf-history-bottom">
                   <span class="rf-history-hint">Hint: <?= esc($ref['priority_hint']) ?></span>
                   <div class="rf-history-actions">
-                    <?php if ($ref['status'] === 'draft' && $canonicalFormsOpen): ?>
+                    <?php if ($ref['status'] === 'draft'): ?>
                       <form action="<?= esc(site_url('/portal/referrals/store'), 'attr') ?>" method="POST" data-background-submit class="m-0">
                         <?= csrf_field() ?>
                         <input type="hidden" name="referral_id" value="<?= (int) $ref['id'] ?>">

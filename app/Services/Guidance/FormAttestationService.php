@@ -20,17 +20,73 @@ use RuntimeException;
  */
 final class FormAttestationService
 {
+    public const ALLOWED_V1_SIGNER_CAPACITIES = [
+        'student',
+        'staff',
+        'practitioner',
+        'counselor',
+        'counsellor',
+        'counselor_associate',
+        'licensed_counselor',
+        'supervisor',
+        'guidance_supervisor',
+        'guidance_admin',
+        'qualified_assessor',
+        'employee',
+        'faculty',
+        'superadmin',
+    ];
+
+    public const GUARDIAN_SIGNER_CAPACITIES = [
+        'guardian',
+        'parent',
+        'parent_guardian',
+        'legal_guardian',
+        'simulated_guardian',
+    ];
+
     private GuidanceFormAttestationModel $attestationModel;
-    private GuidanceActivationGateService $activationGateService;
 
     public function __construct(
         ?GuidanceFormAttestationModel $attestationModel = null,
-        ?GuidanceActivationGateService $activationGateService = null,
         ?BaseConnection $db = null
     ) {
-        $conn                        = $db ?? ($attestationModel !== null ? $attestationModel->db : Database::connect());
-        $this->attestationModel      = $attestationModel ?? new GuidanceFormAttestationModel($conn);
-        $this->activationGateService = $activationGateService ?? new GuidanceActivationGateService(db: $conn);
+        $conn                   = $db ?? ($attestationModel !== null ? $attestationModel->db : Database::connect());
+        $this->attestationModel = $attestationModel ?? new GuidanceFormAttestationModel($conn);
+    }
+
+    /**
+     * Enforce v1 signer capacity policy:
+     * - Authenticated 'student' and 'staff' (or 'practitioner', 'counselor', 'supervisor', etc.) are supported.
+     * - 'guardian' (or 'parent') is strictly rejected with 403 DomainException in v1.
+     *
+     * @throws DomainException
+     */
+    public static function assertSignerCapacityAllowed(string $signerCapacity): void
+    {
+        $normalized = strtolower(trim($signerCapacity));
+
+        if ($normalized === '') {
+            throw new DomainException('Signer capacity is required for digital account attestation.', 403);
+        }
+
+        $isGuardian = in_array($normalized, self::GUARDIAN_SIGNER_CAPACITIES, true)
+            || str_contains($normalized, 'guardian')
+            || str_contains($normalized, 'parent');
+
+        if ($isGuardian) {
+            throw new DomainException(
+                'Digital guardian attestation is not supported in v1.',
+                403
+            );
+        }
+
+        if (!in_array($normalized, self::ALLOWED_V1_SIGNER_CAPACITIES, true)) {
+            throw new DomainException(
+                sprintf("Signer capacity '%s' is not permitted for digital account attestation in v1.", $signerCapacity),
+                403
+            );
+        }
     }
 
     /**
@@ -92,7 +148,7 @@ final class FormAttestationService
             ? (string) $explicitCapacity
             : ((string) ($actor['role'] ?? '') !== '' ? (string) $actor['role'] : 'staff');
 
-        $this->activationGateService->assertSignerCapacityAllowed($signerCapacity, $tenantId);
+        self::assertSignerCapacityAllowed($signerCapacity);
 
         $signerUserId   = (int) ($actor['id'] ?? $actor['user_id'] ?? 0);
         $signerPersonId = !empty($actor['person_id']) ? (int) $actor['person_id'] : null;

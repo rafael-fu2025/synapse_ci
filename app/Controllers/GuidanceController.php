@@ -512,6 +512,23 @@ final class GuidanceController extends BaseController
         $canArchive = ($actor['role'] ?? '') === 'superadmin'
             || in_array('archive.manage', $actor['permissions'] ?? [], true);
 
+        $actorRole = (string) ($actor['role'] ?? '');
+        $actorPerms = is_array($actor['permissions'] ?? null) ? $actor['permissions'] : [];
+        $canCoSign = in_array($actorRole, ['superadmin', 'guidance_admin', 'guidance_supervisor'], true)
+            && ($actorRole === 'superadmin' || in_array('guidance.clinical.cosign', $actorPerms, true));
+        $pendingCosigns = 0;
+        if ($canCoSign && \App\Services\Database\SchemaCapabilities::tableExists($db, 'guidance_form_instances')) {
+            $hasOversight = $actorRole === 'superadmin' || in_array('guidance.cases.read_any', $actorPerms, true);
+            $cosignQuery = $db->table('guidance_form_instances')
+                ->where('tenant_id', $tenantId)
+                ->where('status', 'pending_cosign');
+            InternRecordGuard::excludeSelf($cosignQuery, $actor, 'person_id');
+            if (!$hasOversight) {
+                $cosignQuery->where('assigned_supervisor_user_id', $actorId);
+            }
+            $pendingCosigns = (int) $cosignQuery->countAllResults();
+        }
+
         $page = filter_var($this->request->getGet('page'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 1;
         $cases = $this->caseModel->getListWithPatients($status, $category, 25, $page);
         $incomingTransfers = (new GuidanceTransferService(db: $db))->getIncomingPendingTransfers($actorId, $tenantId);
@@ -528,6 +545,8 @@ final class GuidanceController extends BaseController
             'category'              => $category,
             'canArchive'            => $canArchive,
             'canViewArchived'       => $canViewArchived,
+            'canCoSign'             => $canCoSign,
+            'pendingCosigns'        => $pendingCosigns,
             'breadcrumbs'           => [
                 ['label' => 'Guidance', 'url' => site_url('/guidance/cases')],
                 ['label' => 'Cases', 'url' => ''],

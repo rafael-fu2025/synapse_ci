@@ -34,7 +34,6 @@ final class PortalSurveyController extends BaseController
             }
 
             $miAssignments = [];
-            $miGateEnabled = false;
             $miUnavailable = false;
 
             $filters['page'] = $page;
@@ -57,7 +56,6 @@ final class PortalSurveyController extends BaseController
                 'filters'       => $filters,
                 'hasProfile'    => $hasProfile,
                 'nowUtc'        => $generalSummary['nowUtc'] ?? gmdate('Y-m-d H:i:s'),
-                'miGateEnabled' => $miGateEnabled,
             ];
             if ($miUnavailable) {
                 $viewData['miAssignmentsUnavailable'] = true;

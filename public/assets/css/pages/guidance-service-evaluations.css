@@ -29,17 +29,6 @@
   overflow-wrap: anywhere;
 }
 
-.gse-policy {
-  flex: 0 1 300px;
-  min-width: 0;
-}
-
-.gse-policy .ce-tag,
-.gse-policy .ce-status-dot {
-  white-space: normal;
-  line-height: 1.5;
-}
-
 .gse-caption {
   margin: 0.3rem 0 0;
   color: var(--ce-muted-fg);

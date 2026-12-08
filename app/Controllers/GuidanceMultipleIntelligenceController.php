@@ -8,7 +8,7 @@ use App\Libraries\LikePattern;
 use App\Models\GuidanceMultipleIntelligenceAssignmentModel;
 use App\Models\GuidanceMultipleIntelligenceSubmissionModel;
 use App\Services\AuthenticatedUser;
-use App\Services\Guidance\GuidanceActivationGateService;
+use App\Services\Guidance\FormAttestationService;
 use App\Services\Guidance\GuidanceDocumentService;
 use App\Services\Guidance\GuidanceMultipleIntelligenceService;
 use App\Services\PortalContext;
@@ -25,7 +25,6 @@ final class GuidanceMultipleIntelligenceController extends BaseController
 
     private GuidanceMultipleIntelligenceService $miService;
     private GuidanceDocumentService $documentService;
-    private GuidanceActivationGateService $gateService;
     private GuidanceMultipleIntelligenceAssignmentModel $assignmentModel;
     private GuidanceMultipleIntelligenceSubmissionModel $submissionModel;
     private ?Closure $actorResolver;
@@ -33,14 +32,12 @@ final class GuidanceMultipleIntelligenceController extends BaseController
     public function __construct(
         ?GuidanceMultipleIntelligenceService $miService = null,
         ?GuidanceDocumentService $documentService = null,
-        ?GuidanceActivationGateService $gateService = null,
         ?GuidanceMultipleIntelligenceAssignmentModel $assignmentModel = null,
         ?GuidanceMultipleIntelligenceSubmissionModel $submissionModel = null,
         ?callable $actorResolver = null
     ) {
         $this->miService = $miService ?? new GuidanceMultipleIntelligenceService();
         $this->documentService = $documentService ?? new GuidanceDocumentService();
-        $this->gateService = $gateService ?? new GuidanceActivationGateService();
         $this->assignmentModel = $assignmentModel ?? new GuidanceMultipleIntelligenceAssignmentModel();
         $this->submissionModel = $submissionModel ?? new GuidanceMultipleIntelligenceSubmissionModel();
         $this->actorResolver = $actorResolver !== null ? Closure::fromCallable($actorResolver) : null;
@@ -174,9 +171,6 @@ final class GuidanceMultipleIntelligenceController extends BaseController
             $activeRows
         )));
 
-        $miGate = $this->gateService->getGate(GuidanceActivationGateService::GATE_MI_REPRODUCTION, $tenantId);
-        $miGateEnabled = $miGate !== null && (int) ($miGate['is_enabled'] ?? 0) === 1;
-
         $this->response->setHeader('Cache-Control', 'private, no-store');
 
         return view('guidance/assessments/mi_index', [
@@ -197,8 +191,6 @@ final class GuidanceMultipleIntelligenceController extends BaseController
                 'pages'    => $totalPages,
                 'page'     => $page,
             ],
-            'miGate'          => $miGate,
-            'miGateEnabled'   => $miGateEnabled,
             'canAssign'       => $actor['role'] === 'superadmin' || in_array('guidance.assessments.assign', $actor['permissions'] ?? [], true),
             'breadcrumbs'     => [
                 ['label' => 'Guidance', 'url' => site_url('/guidance')],
@@ -450,8 +442,6 @@ final class GuidanceMultipleIntelligenceController extends BaseController
 
         $catalog = $this->miService->getSurveyCatalog();
         $draft = $this->miService->getDraft($assignmentId, $tenantId, $actor) ?? [];
-        $miGate = $this->gateService->getGate(GuidanceActivationGateService::GATE_MI_REPRODUCTION, $tenantId);
-        $miGateEnabled = $miGate !== null && (int) ($miGate['is_enabled'] ?? 0) === 1;
 
         $this->response->setHeader('Cache-Control', 'private, no-store');
 
@@ -461,8 +451,6 @@ final class GuidanceMultipleIntelligenceController extends BaseController
             'assignment'          => $assignment,
             'catalog'             => $catalog,
             'draft'               => $draft,
-            'miGate'              => $miGate,
-            'miGateEnabled'       => $miGateEnabled,
             'attestationDefault'  => self::DEFAULT_STUDENT_ATTESTATION,
             'draftUrl'            => site_url('/portal/assessments/mi/' . $assignmentId . '/draft'),
             'finalizeUrl'         => site_url('/portal/assessments/mi/' . $assignmentId . '/finalize'),
@@ -545,16 +533,13 @@ final class GuidanceMultipleIntelligenceController extends BaseController
         $tenantId = (int) $actor['tenant_id'];
 
         try {
-            // Enforce mi_reproduction_signoff activation gate for live production finalization
-            $this->gateService->assertGateEnabled(GuidanceActivationGateService::GATE_MI_REPRODUCTION, $tenantId);
-
             $this->assertOwnMiAssignment($assignmentId, $actor, $tenantId);
 
             $input = $this->requestInput();
 
             // Enforce v1 signer capacity policy: never permit simulated guardian signatures
             $signerCapacity = strtolower(trim((string) ($input['signer_capacity'] ?? 'student')));
-            $this->gateService->assertSignerCapacityAllowed($signerCapacity);
+            FormAttestationService::assertSignerCapacityAllowed($signerCapacity);
             if ($signerCapacity !== 'student') {
                 throw new DomainException('Multiple Intelligence student attestation must be submitted by the student account holder.', 403);
             }

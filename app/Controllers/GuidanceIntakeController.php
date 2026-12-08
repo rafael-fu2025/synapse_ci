@@ -8,7 +8,6 @@ use App\Libraries\TablePage;
 use App\Services\Access\InternRecordGuard;
 use App\Services\AuthenticatedUser;
 use App\Services\Guidance\GuidanceAccessPolicy;
-use App\Services\Guidance\GuidanceActivationGateService;
 use App\Services\Guidance\GuidanceIntakeService;
 use App\Services\Guidance\GuidanceSafetyService;
 use App\Services\PortalContext;
@@ -24,7 +23,6 @@ final class GuidanceIntakeController extends BaseController
 {
     private GuidanceIntakeService $intakeService;
     private GuidanceSafetyService $safetyService;
-    private GuidanceActivationGateService $gateService;
     private GuidanceAccessPolicy $accessPolicy;
     private BaseConnection $db;
     private ?Closure $actorResolver = null;
@@ -33,7 +31,6 @@ final class GuidanceIntakeController extends BaseController
     public function __construct(
         ?GuidanceIntakeService $intakeService = null,
         ?GuidanceSafetyService $safetyService = null,
-        ?GuidanceActivationGateService $gateService = null,
         ?GuidanceAccessPolicy $accessPolicy = null,
         ?BaseConnection $db = null,
         ?callable $actorResolver = null,
@@ -42,7 +39,6 @@ final class GuidanceIntakeController extends BaseController
         $this->db                  = $db ?? Database::connect();
         $this->intakeService       = $intakeService ?? new GuidanceIntakeService(db: $this->db);
         $this->safetyService       = $safetyService ?? new GuidanceSafetyService(db: $this->db);
-        $this->gateService         = $gateService ?? new GuidanceActivationGateService(db: $this->db);
         $this->accessPolicy        = $accessPolicy ?? new GuidanceAccessPolicy(db: $this->db);
         $this->actorResolver       = $actorResolver !== null ? Closure::fromCallable($actorResolver) : null;
         $this->portalActorResolver = $portalActorResolver !== null ? Closure::fromCallable($portalActorResolver) : null;
@@ -64,8 +60,6 @@ final class GuidanceIntakeController extends BaseController
             $user     = $this->employeePortalActor();
             $tenantId = (int) $user['tenant_id'];
             $catalog  = $this->intakeService->getConcernCatalog();
-            $gate     = $this->gateService->getGate(GuidanceActivationGateService::GATE_CANONICAL_FORMS, $tenantId);
-            $gateOpen = $gate !== null && (int) ($gate['is_enabled'] ?? 0) === 1;
 
             // Referrer's own recent referrals (non-clinical metadata only)
             $myReferrals = $this->db->table('guidance_intake_referrals gir')
@@ -83,8 +77,6 @@ final class GuidanceIntakeController extends BaseController
                 'pageTitle'           => 'Submit Guidance Referral',
                 'catalog'             => $catalog,
                 'priorityHints'       => GuidanceIntakeService::PRIORITY_HINTS,
-                'canonicalFormsGate'  => $gate,
-                'canonicalFormsOpen'  => $gateOpen,
                 'myReferrals'         => $myReferrals,
                 'user'                => $user,
                 'breadcrumbs'         => [
@@ -160,7 +152,7 @@ final class GuidanceIntakeController extends BaseController
 
     /**
      * POST portal/referrals/store
-     * Creates a draft referral and optionally submits it live (gated by canonical_forms_signoff).
+     * Creates a draft referral or submits it live to Guidance.
      */
     public function portalStore()
     {
@@ -177,7 +169,6 @@ final class GuidanceIntakeController extends BaseController
                     if ((int) $existing['referrer_user_id'] !== (int) $actor['id']) {
                         throw new DomainException('Only the original referrer may submit this draft.', 403);
                     }
-                    $this->gateService->assertGateEnabled(GuidanceActivationGateService::GATE_CANONICAL_FORMS, $tenantId);
                     $submitted = $this->intakeService->submitReferral($existingId, $actor);
 
                     return [
@@ -188,10 +179,6 @@ final class GuidanceIntakeController extends BaseController
                 }
 
                 [$sourceType, $subjectPersonIds, $selections, $narrative, $priorActions, $priorityHint] = $this->parseValidatedEmployeeIntakeInput();
-
-                if (!$keepDraft) {
-                    $this->gateService->assertGateEnabled(GuidanceActivationGateService::GATE_CANONICAL_FORMS, $tenantId);
-                }
 
                 $referrals = $this->intakeService->createEmployeeReferrals(
                     $subjectPersonIds,
@@ -239,10 +226,6 @@ final class GuidanceIntakeController extends BaseController
                     && !empty($actor['person_id'])
                     && $subjectPersonId === (int) $actor['person_id']) {
                     throw new DomainException('Student interns cannot process their own intake record.', 403);
-                }
-
-                if (!$keepDraft) {
-                    $this->gateService->assertGateEnabled(GuidanceActivationGateService::GATE_CANONICAL_FORMS, $tenantId);
                 }
 
                 $draft = $this->intakeService->createDraft(
@@ -455,11 +438,6 @@ final class GuidanceIntakeController extends BaseController
                 ->get()
                 ->getResultArray();
 
-            $canonicalGateEnabled = $this->gateService->isGateEnabled(
-                GuidanceActivationGateService::GATE_CANONICAL_FORMS,
-                $tenantId
-            );
-
             return view('guidance/intake/index', [
                 'title'                => 'Guidance Intake & Safety Queue',
                 'pageTitle'            => 'Guidance Intake Queue',
@@ -470,7 +448,6 @@ final class GuidanceIntakeController extends BaseController
                 'statuses'             => GuidanceIntakeService::STATUSES,
                 'priorityHints'        => GuidanceIntakeService::PRIORITY_HINTS,
                 'concernCatalog'       => $this->intakeService->getConcernCatalog(),
-                'canonicalGateEnabled' => $canonicalGateEnabled,
                 'statusFilter'         => $statusFilter,
                 'priorityFilter'       => $priorityFilter,
                 'actor'                => $actor,
@@ -543,8 +520,6 @@ final class GuidanceIntakeController extends BaseController
             $isSuper            = ($actor['role'] ?? '') === 'superadmin';
             $hasSafetyTriage    = $isSuper || in_array('guidance.safety.triage', $permissions, true);
             $isQualifiedSafety  = $hasSafetyTriage && $this->safetyService->canPerformSafetyAssessment((int) $actor['id'], $tenantId);
-            $safetyGate         = $this->gateService->getGate(GuidanceActivationGateService::GATE_SAFETY_ESCALATION_SOP, $tenantId);
-            $safetyGateOpen     = $safetyGate !== null && (int) ($safetyGate['is_enabled'] ?? 0) === 1;
 
             $safetyHistory = null;
             $safetyDenied  = false;
@@ -571,8 +546,6 @@ final class GuidanceIntakeController extends BaseController
                 'safetyHistory'     => $safetyHistory,
                 'safetyDenied'      => $safetyDenied,
                 'isQualifiedSafety' => $isQualifiedSafety,
-                'safetyGate'        => $safetyGate,
-                'safetyGateOpen'    => $safetyGateOpen,
                 'canLinkCase'       => $isSuper || in_array('guidance.cases.write', $permissions, true),
                 'actor'             => $actor,
                 'breadcrumbs'       => [
@@ -846,7 +819,7 @@ final class GuidanceIntakeController extends BaseController
 
     /**
      * POST guidance/safety/escalate
-     * Dispatches a crisis escalation event (enforces practitioner eligibility and safety_escalation_sop_signoff gate).
+     * Dispatches a crisis escalation event (enforces practitioner eligibility).
      */
     public function recordEscalation()
     {
@@ -859,9 +832,8 @@ final class GuidanceIntakeController extends BaseController
         return $this->mutateGuidance(function (array $actor) use ($intakeReferralId, $fallback): array {
             $tenantId = (int) $actor['tenant_id'];
 
-            // Enforce practitioner eligibility and live safety escalation SOP activation gate
+            // Enforce practitioner eligibility
             $this->safetyService->assertProfessionalEligibility((int) $actor['id'], $tenantId);
-            $this->gateService->assertGateEnabled(GuidanceActivationGateService::GATE_SAFETY_ESCALATION_SOP, $tenantId);
 
             $assessmentId = (int) ($this->request->getPost('safety_assessment_id') ?? 0);
             if ($assessmentId <= 0) {
@@ -1007,16 +979,6 @@ final class GuidanceIntakeController extends BaseController
             ]);
         }
 
-        if ($status === 403 && $error instanceof DomainException && str_contains($error->getMessage(), 'Activation gate')) {
-            $rawMsg = $error->getMessage();
-            if (str_contains($rawMsg, 'safety_escalation_sop_signoff')) {
-                return [403, 'Crisis safety escalation logging is currently paused pending governance sign-off. Follow offline campus crisis SOP immediately.'];
-            }
-            if (str_contains($rawMsg, 'canonical_forms_signoff')) {
-                return [403, 'Guidance intake referral submissions are currently paused pending required governance sign-offs.'];
-            }
-            return [403, 'This Guidance workflow is currently paused pending required governance sign-off.'];
-        }
         if ($status === 403 && $error instanceof DomainException && str_contains($error->getMessage(), 'Professional eligibility')) {
             return [403, 'Clinical safety triage requires an active qualified guidance practitioner profile.'];
         }

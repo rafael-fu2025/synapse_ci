@@ -2,6 +2,11 @@
 
 <?= $this->section('page_actions') ?>
 <div class="ce-page-actions">
+  <?php if (!empty($canCoSign)): ?>
+    <a href="<?= site_url('/guidance/clinical/cosign-queue') ?>" class="btn btn-outline-secondary btn-sm">
+      <i class="bi bi-pen" aria-hidden="true"></i> Co-Sign Queue<?php if (!empty($pendingCosigns)): ?> <span class="badge text-bg-warning ms-1"><?= (int) $pendingCosigns ?></span><?php endif; ?>
+    </a>
+  <?php endif; ?>
   <a href="<?= site_url('/guidance/queue') ?>" class="btn btn-outline-secondary btn-sm">
     <i class="bi bi-clock-history" aria-hidden="true"></i> Guidance Queue
   </a>

@@ -70,7 +70,6 @@
       "bmg.build.source_verification",
       "bmg.build.envelope_verify"
     ],
-    "app/Services/Guidance/GuidanceActivationGateService.php": ["guidance.activation_gate.actor_session"],
     "app/Services/Guidance/GuidanceAppointmentService.php": [
       "guidance.appointment.decrypt_notes",
       "guidance.audit.appointment"
@@ -201,7 +200,6 @@
     "app/Services/Carousel/CarouselService.php",
     "app/Services/DashboardCache.php",
     "app/Services/Facilities/BmgBuildService.php",
-    "app/Services/Guidance/GuidanceActivationGateService.php",
     "app/Services/Guidance/GuidanceCaseService.php",
     "app/Services/Guidance/GuidanceCaseViewAssembler.php",
     "app/Services/Guidance/GuidanceEpisodeService.php",

@@ -90,7 +90,7 @@ if ($pathOnly === '/clinic/patients/88') {
         $items[] = ['id' => 94000 + $i, 'title' => 'Synthetic general survey ' . $i, 'description' => 'Invented survey for pagination tests.', 'submitted' => false, 'closed' => false, 'external_url' => '', 'ends_at' => null];
     }
     echo view('surveys/portal_index', [
-        'baseUrl' => $origin . '/portal/surveys', 'items' => $items, 'miAssignments' => $mi, 'pagination' => $meta, 'miGateEnabled' => false, 'hasProfile' => true,
+        'baseUrl' => $origin . '/portal/surveys', 'items' => $items, 'miAssignments' => $mi, 'pagination' => $meta, 'hasProfile' => true,
         'filters' => ['q' => $query['q'] ?? '', 'status' => $query['status'] ?? 'all', 'page' => $meta['page'], 'per_page' => $meta['per_page']],
         'counts' => ['all' => $combinedTotal, 'available' => $combinedTotal, 'submitted' => 0, 'closed' => 0],
     ], ['saveData' => true]);

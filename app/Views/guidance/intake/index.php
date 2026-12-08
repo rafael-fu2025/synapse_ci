@@ -10,9 +10,6 @@
           aria-controls="staffWalkinReferralCard">
     <i class="bi bi-person-plus" aria-hidden="true"></i> Record Walk-In / Teacher Referral
   </button>
-  <a href="<?= esc(site_url('/guidance/governance/gates')) ?>" class="btn btn-outline-secondary btn-sm">
-    <i class="bi bi-shield-check" aria-hidden="true"></i> Activation Gates
-  </a>
   <a href="<?= esc(site_url('/guidance/cases')) ?>" class="btn btn-outline-secondary btn-sm">
     <i class="bi bi-folder2-open" aria-hidden="true"></i> Counseling Cases
   </a>
@@ -128,11 +125,6 @@ $statusDot = static fn (string $status): string => match ($status) {
             </h2>
             <div class="small text-muted mt-1">Record a walk-in or faculty-accompanied referral directly at Guidance Intake.</div>
           </div>
-          <?php if (empty($canonicalGateEnabled)): ?>
-            <span class="ce-tag">
-              <span class="ce-status-dot ce-status-amber">Canonical Sign-off Pending · Draft Mode</span>
-            </span>
-          <?php endif; ?>
         </div>
         <div class="ce-card-body">
           <form action="<?= esc(site_url('/guidance/intake/staff-create'), 'attr') ?>" method="POST" data-background-submit>
@@ -196,7 +188,7 @@ $statusDot = static fn (string $status): string => match ($status) {
               <button type="submit" name="action" value="draft" class="btn btn-outline-secondary btn-sm">
                 <i class="bi bi-save" aria-hidden="true"></i> Save Walk-In Draft
               </button>
-              <button type="submit" name="action" value="submit" class="btn btn-primary btn-sm" <?= empty($canonicalGateEnabled) ? 'disabled aria-disabled="true" title="Canonical forms gate pending approval"' : '' ?>>
+              <button type="submit" name="action" value="submit" class="btn btn-primary btn-sm">
                 <i class="bi bi-send" aria-hidden="true"></i> Submit to Intake Queue
               </button>
             </div>

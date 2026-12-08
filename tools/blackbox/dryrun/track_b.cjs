@@ -280,13 +280,12 @@ async function runTrackB(browser, byId, fixtures) {
     return 'Loaded Survey Responses & Evaluation Comment Moderation screens cleanly.';
   }, { authUser: 'test.guidance.supervisor' }));
 
-  // GDS-05: Form governance, practitioner profiles, rollout activation gates & provider availability
+  // GDS-05: Form governance, practitioner profiles & provider availability
   results.push(await runCase(browser, 'Track B', byId['GDS-05'], async (page) => {
     await assertCleanPage(page, '/guidance/forms/definitions', 'Form');
     await assertCleanPage(page, '/guidance/governance/practitioners', 'Practitioner');
-    await assertCleanPage(page, '/guidance/governance/gates', 'Activation Gates');
     await assertCleanPage(page, '/guidance/appointments/availability', 'Availability');
-    return 'Loaded Controlled Form Governance, Practitioner Credentials, Rollout Activation Gates, and Guidance Availability cleanly.';
+    return 'Loaded Controlled Form Governance, Practitioner Credentials, and Guidance Availability cleanly.';
   }, { authUser: 'test.guidance.supervisor' }));
 
   // GDA-01: Guidance Admin Legal Hold

@@ -206,7 +206,7 @@ namespace {
         }
         $keys = [
             'origin', 'currentUrl', 'providerUserId', 'providerName', 'providers',
-            'canViewAnyProvider', 'canModerate', 'cohortGateEnabled', 'filters',
+            'canViewAnyProvider', 'canModerate', 'filters',
             'psychosocial', 'counseling', 'psychosocialLabels', 'counselingLabels', 'visitTypeLabels',
         ];
         $fixture = $checkKeys(json_decode($input, true, 16, JSON_THROW_ON_ERROR), $keys, $keys);
@@ -246,7 +246,7 @@ namespace {
         }
         $checkInt($fixture['providerUserId'], 97001, 97040);
         $checkText($fixture['providerName'], 65536, true);
-        foreach (['canViewAnyProvider', 'canModerate', 'cohortGateEnabled'] as $field) {
+        foreach (['canViewAnyProvider', 'canModerate'] as $field) {
             if (!is_bool($fixture[$field])) {
                 throw new \InvalidArgumentException('Fixture capabilities must be booleans.');
             }

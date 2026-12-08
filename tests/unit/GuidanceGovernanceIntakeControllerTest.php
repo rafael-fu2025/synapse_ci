@@ -13,7 +13,6 @@ use App\Models\UserModel;
 use App\Services\AuthenticatedUser;
 use App\Services\CurrentTenant;
 use App\Services\Guidance\GuidanceAccessPolicy;
-use App\Services\Guidance\GuidanceActivationGateService;
 use App\Services\Guidance\GuidanceIntakeService;
 use App\Services\Guidance\GuidancePractitionerService;
 use App\Services\Guidance\GuidanceSafetyService;
@@ -37,7 +36,6 @@ final class GuidanceGovernanceIntakeControllerTest extends FreshDatabaseTestCase
     private PersonModel $personModel;
     private StudentProfileModel $studentModel;
     private UserModel $userModel;
-    private GuidanceActivationGateService $gateService;
     private GuidancePractitionerService $practitionerService;
     private GuidanceIntakeService $intakeService;
     private GuidanceSafetyService $safetyService;
@@ -61,19 +59,9 @@ final class GuidanceGovernanceIntakeControllerTest extends FreshDatabaseTestCase
         $this->personModel         = new PersonModel($this->db);
         $this->studentModel        = new StudentProfileModel($this->db);
         $this->userModel           = new UserModel($this->db);
-        $this->gateService         = new GuidanceActivationGateService(db: $this->db);
         $this->practitionerService = new GuidancePractitionerService(db: $this->db);
         $this->intakeService       = new GuidanceIntakeService(db: $this->db);
         $this->safetyService       = new GuidanceSafetyService(db: $this->db);
-
-        // Ensure clean gate state between test methods when $refresh = false
-        if ($this->db->tableExists('guidance_activation_gates')) {
-            $this->db->table('guidance_activation_gates')->where('tenant_id', 1)->update([
-                'recorded_signoffs_json' => '[]',
-                'is_enabled'             => 0,
-                'approved_at'            => null,
-            ]);
-        }
 
         // Seed tenant 1 if missing
         if ($this->db->table('tenants')->where('id', 1)->countAllResults() === 0) {
@@ -223,7 +211,6 @@ final class GuidanceGovernanceIntakeControllerTest extends FreshDatabaseTestCase
     {
         [$request, $response] = $this->buildRequest($method, $post, [], $ajax);
         $controller = new GuidanceGovernanceController(
-            gateService: $this->gateService,
             practitionerService: $this->practitionerService,
             accessPolicy: new GuidanceAccessPolicy(db: $this->db),
             db: $this->db,
@@ -239,7 +226,6 @@ final class GuidanceGovernanceIntakeControllerTest extends FreshDatabaseTestCase
         $controller = new GuidanceIntakeController(
             intakeService: $this->intakeService,
             safetyService: $this->safetyService,
-            gateService: $this->gateService,
             accessPolicy: new GuidanceAccessPolicy(db: $this->db),
             db: $this->db,
             actorResolver: $this->actorResolverFor($guidanceUserId),
@@ -249,45 +235,9 @@ final class GuidanceGovernanceIntakeControllerTest extends FreshDatabaseTestCase
         return $controller;
     }
 
-    public function testGovernanceGatesAndPractitionerWorkflow(): void
+    public function testGovernancePractitionerWorkflowAndRoleRestriction(): void
     {
-        // 1. GET gates sets private, no-store and lists the 6 default gates
-        $gov = $this->makeGovernanceController($this->supervisorUserId, 'GET', [], false);
-        $html = $gov->gates();
-        $this->assertIsString($html);
-        $this->assertStringContainsString('canonical_forms_signoff', $html);
-        $this->assertStringContainsString('safety_escalation_sop_signoff', $html);
-
-        // 2. Signoff requires confirmed=1
-        $gov = $this->makeGovernanceController($this->supervisorUserId, 'POST', [
-            'authority_role' => 'guidance_head',
-            'notes'          => 'Approved',
-        ]);
-        $res = $gov->signOffGate('canonical_forms_signoff');
-        $this->assertSame(422, $res->getStatusCode());
-
-        // 3. Multi-authority signoffs enable gate only on 3rd authority
-        foreach (['guidance_head', 'qa_office', 'dpo'] as $idx => $role) {
-            $gov = $this->makeGovernanceController($this->supervisorUserId, 'POST', [
-                'confirmed'      => '1',
-                'authority_role' => $role,
-                'notes'          => 'Signed by ' . $role,
-            ]);
-            $res = $gov->signOffGate('canonical_forms_signoff');
-            $this->assertSame(200, $res->getStatusCode());
-            $this->assertStringContainsString('no-store', $res->getHeaderLine('Cache-Control'));
-            $json = json_decode((string) $res->getBody(), true, 512, JSON_THROW_ON_ERROR);
-            $this->assertTrue($json['success']);
-            $this->assertArrayHasKey('csrf', $json);
-
-            if ($idx < 2) {
-                $this->assertFalse($this->gateService->isGateEnabled('canonical_forms_signoff', 1));
-            } else {
-                $this->assertTrue($this->gateService->isGateEnabled('canonical_forms_signoff', 1));
-            }
-        }
-
-        // 4. Register practitioners and assign supervision
+        // 1. Register practitioners and assign supervision
         $gov = $this->makeGovernanceController($this->supervisorUserId, 'POST', [
             'user_id'         => $this->supervisorUserId,
             'credential_tier' => 'guidance_supervisor',
@@ -310,14 +260,18 @@ final class GuidanceGovernanceIntakeControllerTest extends FreshDatabaseTestCase
         ]);
         $this->assertSame(200, $gov->assignSupervisor()->getStatusCode());
 
+        // 2. Supervisors can read Practitioners & Supervision; regular counsellors are blocked with 403
         $gov = $this->makeGovernanceController($this->supervisorUserId, 'GET', [], false);
         $pracHtml = $gov->practitioners();
         $this->assertStringContainsString('RGC-001234', $pracHtml);
         $this->assertStringContainsString('sup_guidance', $pracHtml);
         $this->assertStringContainsString('assoc_guidance', $pracHtml);
+
+        $denied = $this->makeGovernanceController($this->associateUserId, 'GET', [], true)->practitioners();
+        $this->assertSame(403, $denied->getStatusCode());
     }
 
-    public function testPortalReferralExactMisResolutionGateAndSafetyTriage(): void
+    public function testPortalReferralExactMisResolutionAndSafetyTriage(): void
     {
         // Register supervisor as qualified practitioner
         $this->practitionerService->registerProfile(
@@ -352,22 +306,7 @@ final class GuidanceGovernanceIntakeControllerTest extends FreshDatabaseTestCase
         ]);
         $this->assertSame(403, $studentCtrl->resolveStudent()->getStatusCode());
 
-        // 3. Live portal submission blocked when canonical_forms_signoff gate is disabled
-        $ctrl = $this->makeIntakeController($this->supervisorUserId, $this->facultyUserId, 'POST', [
-            'source_type'       => 'employee_teacher',
-            'subject_person_ids' => [$this->studentPersonId, $this->secondStudentPersonId],
-            'reasons'           => ['excessive_anxiety'],
-            'reasons_narrative' => 'Observed severe distress during exam week.',
-            'priority_hint'     => 'urgent',
-            'action'            => 'submit',
-        ]);
-        $blocked = $ctrl->portalStore();
-        $this->assertSame(403, $blocked->getStatusCode());
-
-        // 4. Enable canonical_forms_signoff and submit live referral
-        foreach (['guidance_head', 'qa_office', 'dpo'] as $role) {
-            $this->gateService->recordSignoff('canonical_forms_signoff', $role, 'OK', 1, $this->supervisorUserId);
-        }
+        // 3. Submit live referral directly (rollout gates retired)
         $beforeMaxId = (int) ($this->db->table('guidance_intake_referrals')->selectMax('id')->get()->getRowArray()['id'] ?? 0);
         $ctrl = $this->makeIntakeController($this->supervisorUserId, $this->facultyUserId, 'POST', [
             'source_type'        => 'employee_teacher',
@@ -440,20 +379,7 @@ final class GuidanceGovernanceIntakeControllerTest extends FreshDatabaseTestCase
         $this->assertNotNull($assessment);
         $assessmentId = (int) $assessment['id'];
 
-        // 8. Safety escalation blocked until safety_escalation_sop_signoff gate is enabled
-        $escBlocked = $this->makeIntakeController($this->supervisorUserId, $this->facultyUserId, 'POST', [
-            'intake_referral_id'         => $refId,
-            'safety_assessment_id'       => $assessmentId,
-            'escalation_channel'         => 'internal_crisis_team',
-            'recipient_agency_or_person' => 'Campus Crisis Response Team',
-            'summary_notes'              => 'High risk student requiring crisis team handoff',
-        ])->recordEscalation();
-        $this->assertSame(403, $escBlocked->getStatusCode());
-
-        foreach (['guidance_head', 'qa_office', 'dpo'] as $role) {
-            $this->gateService->recordSignoff('safety_escalation_sop_signoff', $role, 'SOP approved', 1, $this->supervisorUserId);
-        }
-
+        // 8. Qualified supervisor can log and acknowledge crisis safety escalation directly
         $escOk = $this->makeIntakeController($this->supervisorUserId, $this->facultyUserId, 'POST', [
             'intake_referral_id'         => $refId,
             'safety_assessment_id'       => $assessmentId,

@@ -275,16 +275,10 @@ if (!empty($diagnostics['misLastSyncedAt'])) {
     $bmgStateClass = $bmgFailed > 0 ? 'is-alert' : ($bmgBound === 0 ? '' : ($bmgOffline > 0 ? 'is-warn' : 'is-ok'));
     $bmgStateText = $bmgFailed > 0 ? $bmgFailed . ' cmd issues' : ($bmgBound === 0 ? 'No devices' : ($bmgOffline > 0 ? $bmgOffline . ' offline' : 'All online'));
 
-    $gatesEnabled = (int) ($diagnostics['gatesEnabled'] ?? 0);
-    $gatesTotal = (int) ($diagnostics['gatesTotal'] ?? 0);
     $openRefs = (int) ($diagnostics['openReferrals'] ?? 0);
     $todayQueue = (int) ($diagnostics['todayActiveQueue'] ?? 0);
-    // Document jobs were retired: guidance_document_jobs had zero consumers, so its pending/failed
-    // counts could only ever climb and misreport an outage. The card is now driven by the gates
-    // and queue signals it already displays.
-    $gatesOff = max(0, $gatesTotal - $gatesEnabled);
-    $opsStateClass = $gatesOff > 0 ? 'is-warn' : 'is-ok';
-    $opsStateText = $gatesOff > 0 ? $gatesOff . ($gatesOff === 1 ? ' gate off' : ' gates off') : 'Healthy';
+    $opsStateClass = $openRefs > 0 ? 'is-warn' : 'is-ok';
+    $opsStateText = $openRefs > 0 ? $openRefs . ($openRefs === 1 ? ' open ref' : ' open refs') : 'Healthy';
   ?>
   <section class="row g-3 mb-3" aria-label="Platform health diagnostics">
     <div class="col-12 col-sm-6 col-xl-3">
@@ -348,14 +342,14 @@ if (!empty($diagnostics['misLastSyncedAt'])) {
       <article class="sh-diag-card">
         <div class="sh-diag-top">
           <div class="sh-diag-head">
-            <span class="sh-diag-label"><i class="bi bi-hdd-stack" aria-hidden="true"></i> Gates &amp; Queue</span>
+            <span class="sh-diag-label"><i class="bi bi-hdd-stack" aria-hidden="true"></i> Referrals &amp; Queue</span>
             <span class="sh-status-badge <?= $opsStateClass ?>"><span class="sh-status-dot"></span><?= esc($opsStateText) ?></span>
           </div>
           <div class="sh-diag-primary"><?= number_format($todayQueue) ?> active in queue today</div>
         </div>
         <div class="sh-diag-foot">
           <span class="sh-diag-kv">
-            <span>Gates: <strong><?= number_format($gatesEnabled) ?>/<?= number_format($gatesTotal) ?></strong> · Refs: <strong><?= number_format($openRefs) ?></strong></span>
+            <span>Open referrals: <strong><?= number_format($openRefs) ?></strong></span>
           </span>
         </div>
       </article>

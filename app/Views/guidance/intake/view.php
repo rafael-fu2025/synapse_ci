@@ -27,7 +27,6 @@ $escalationChannels = $escalationChannels ?? [];
 $safetyHistory      = $safetyHistory ?? null;
 $safetyDenied       = !empty($safetyDenied);
 $isQualifiedSafety  = !empty($isQualifiedSafety);
-$safetyGateOpen     = !empty($safetyGateOpen);
 $canLinkCase        = !empty($canLinkCase);
 $actor              = $actor ?? [];
 
@@ -427,18 +426,6 @@ $initials = strtoupper(
             </div>
           </div>
           <div class="ce-card-body">
-            <?php if (!$safetyGateOpen): ?>
-              <div class="ce-notice ce-notice-amber mb-3">
-                <div class="ce-notice-body">
-                  <i class="bi bi-exclamation-triangle ce-notice-icon" aria-hidden="true"></i>
-                  <span>
-                    <strong>Safety SOP Gate Pending (<code>safety_escalation_sop_signoff</code>):</strong>
-                    Live crisis escalation dispatch is blocked until Guidance Head, QA Office, and DPO sign off on the Safety Escalation SOP.
-                  </span>
-                </div>
-              </div>
-            <?php endif; ?>
-
             <?php if (!$isQualifiedSafety): ?>
               <div class="ce-notice mb-3">
                 <div class="ce-notice-body">
@@ -499,16 +486,8 @@ $initials = strtoupper(
                 </button>
               </form>
 
-              <!-- Record Crisis Escalation (Requires existing assessment + SOP gate) -->
+              <!-- Record Crisis Escalation (Requires existing assessment) -->
               <?php if ($assessments !== []): ?>
-                <?php if (!$safetyGateOpen): ?>
-                  <div class="ce-notice ce-notice-amber mb-2" role="status">
-                    <div class="ce-notice-body">
-                      <i class="bi bi-lock ce-notice-icon" aria-hidden="true"></i>
-                      <span><strong>Safety Escalation Gate Pending:</strong> Recording crisis escalations is disabled until <code>safety_escalation_sop_signoff</code> is enabled. Follow offline campus crisis SOP immediately.</span>
-                    </div>
-                  </div>
-                <?php endif; ?>
                 <form action="<?= esc(site_url('/guidance/safety/escalate'), 'attr') ?>"
                       method="POST"
                       data-background-submit
@@ -558,8 +537,7 @@ $initials = strtoupper(
                   </div>
 
                   <button type="submit"
-                          class="btn btn-outline-danger btn-sm w-100"
-                          <?= !$safetyGateOpen ? 'disabled title="Disabled until safety_escalation_sop_signoff gate is enabled"' : '' ?>>
+                          class="btn btn-outline-danger btn-sm w-100">
                     <i class="bi bi-broadcast" aria-hidden="true"></i> Record Crisis Escalation
                   </button>
                 </form>

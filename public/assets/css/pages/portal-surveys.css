@@ -1367,36 +1367,6 @@
   font-weight: 600;
 }
 
-/* Activation Gate Inline Notice */
-.mi-survey .mi-gate-notice {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.6rem;
-  margin-top: 1rem;
-  padding: 0.75rem 0.92rem;
-  border-radius: 8px;
-  border: 1px solid rgba(180, 83, 9, 0.28);
-  background: rgba(245, 158, 11, 0.08);
-  font-size: 0.81rem;
-  line-height: 1.55;
-  color: var(--sv-text);
-}
-
-:is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .mi-survey .mi-gate-notice {
-  border-color: rgba(251, 191, 36, 0.28);
-  background: rgba(251, 191, 36, 0.09);
-}
-
-.mi-survey .mi-gate-notice > i {
-  flex-shrink: 0;
-  margin-top: 0.14rem;
-  color: var(--sv-warning);
-}
-
-.mi-survey .mi-gate-notice strong {
-  color: var(--sv-heading);
-}
-
 /* Feedback Banner inside Form */
 .mi-survey .mi-feedback-banner:not(.d-none) {
   margin: 1rem 1.65rem 0;

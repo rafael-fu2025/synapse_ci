@@ -424,9 +424,6 @@ $routes->group('', ['filter' => ['auth', 'web_csrf', 'portal_host', 'web_access'
         $routes->post('guidance/queue/walkin', 'QueueController::walkin/guidance');
 
         // Guidance Governance & Practitioner Eligibility
-        $routes->get('guidance/governance/gates', 'GuidanceGovernanceController::gates');
-        $routes->post('guidance/governance/gates/(:segment)/signoff', 'GuidanceGovernanceController::signOffGate/$1');
-        $routes->post('guidance/governance/gates/(:segment)/revoke', 'GuidanceGovernanceController::revokeGate/$1');
         $routes->get('guidance/governance/practitioners', 'GuidanceGovernanceController::practitioners');
         $routes->post('guidance/governance/practitioners/register', 'GuidanceGovernanceController::registerPractitioner');
         $routes->post('guidance/governance/practitioners/supervision', 'GuidanceGovernanceController::assignSupervisor');

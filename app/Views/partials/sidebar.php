@@ -138,16 +138,12 @@ $canMisNavigation = $canMain && in_array($role, ['superadmin', 'clinic_admin', '
               ['portal' => 'guidance', 'path' => 'guidance/clients', 'label' => 'Clients & Records', 'icon' => 'bi bi-person-lines-fill', 'permissions' => ['guidance.cases.read']],
               ['portal' => 'guidance', 'path' => 'guidance/cases', 'label' => 'Counseling Cases', 'icon' => 'bi bi-folder2-open', 'permissions' => ['guidance.cases.read']],
               ['portal' => 'guidance', 'path' => 'guidance/episodes', 'label' => 'Guidance Episodes', 'icon' => 'bi bi-journal-medical', 'permissions' => ['guidance.cases.read']],
+              ['portal' => 'guidance', 'path' => 'guidance/clinical/cosign-queue', 'label' => 'Co-Sign Queue', 'icon' => 'bi bi-pen', 'permissions' => ['guidance.clinical.cosign'], 'visible' => in_array($role, ['superadmin', 'guidance_admin', 'guidance_supervisor'], true)],
           ]) ?>
           <?= $sidebarGroup('Surveys & Evaluations', 'bi bi-clipboard2-check', [
               ['portal' => 'guidance', 'path' => 'guidance/evaluations/dashboard', 'label' => 'Service Evaluations', 'icon' => 'bi bi-bar-chart-line', 'permissions' => ['guidance.evaluations.view_aggregates']],
               ['portal' => 'guidance', 'path' => 'guidance/surveys', 'label' => 'Surveys & Responses', 'icon' => 'bi bi-clipboard-check', 'permissions' => ['guidance.surveys.manage'], 'visible' => in_array($role, ['guidance_admin', 'guidance_supervisor', 'superadmin'], true)],
               ['portal' => 'guidance', 'path' => 'guidance/question-bank', 'label' => 'Question Bank', 'icon' => 'bi bi-collection', 'permissions' => ['guidance.surveys.manage'], 'visible' => in_array($role, ['guidance_admin', 'guidance_supervisor', 'superadmin'], true)],
-          ]) ?>
-          <?= $sidebarGroup('Clinical Supervision', 'bi bi-shield-check', [
-              ['portal' => 'guidance', 'path' => 'guidance/clinical/cosign-queue', 'label' => 'Co-Sign Queue', 'icon' => 'bi bi-pen', 'permissions' => ['guidance.clinical.cosign']],
-              ['portal' => 'guidance', 'path' => 'guidance/governance/practitioners', 'label' => 'Practitioners & Supervision', 'icon' => 'bi bi-person-badge', 'permissions' => ['guidance.cases.read'], 'visible' => $role !== 'guidance_intern'],
-              ['portal' => 'guidance', 'path' => 'guidance/governance/gates', 'label' => 'Rollout Gates', 'icon' => 'bi bi-shield-check', 'permissions' => ['guidance.cases.read'], 'visible' => $role !== 'guidance_intern'],
           ]) ?>
           <?= $sidebarGroup('Team & Insights', 'bi bi-people', [
               ['portal' => 'guidance', 'path' => 'guidance/teams', 'label' => 'Guidance Teams', 'icon' => 'bi bi-people'],
@@ -208,13 +204,19 @@ $canMisNavigation = $canMain && in_array($role, ['superadmin', 'clinic_admin', '
 
         <?php $canAiSettings = $canMain && $role === 'superadmin'
             && (in_array('rbac.manage', $currentUser['permissions'] ?? [], true) || in_array('ai.configuration.read', $currentUser['permissions'] ?? [], true)); ?>
-        <?php if ($canAccessNavigation || $canInternsNavigation || $canMisNavigation || $canAiSettings): ?>
+        <?php $canGuidancePractitionersNav = PortalContext::showsWorkstation('guidance', $role)
+            && in_array($role, ['superadmin', 'guidance_admin', 'guidance_supervisor'], true)
+            && $canContent('guidance.cases.read'); ?>
+        <?php if ($canAccessNavigation || $canInternsNavigation || $canGuidancePractitionersNav || $canMisNavigation || $canAiSettings): ?>
           <li class="nav-heading mt-3 mb-1 px-3 text-uppercase small text-muted">Administration</li>
           <?php if ($canAccessNavigation): ?>
             <?= $sidebarLink('main', 'admin/access', 'Employees & Access', 'bi bi-person-lock', ['rbac.manage']) ?>
           <?php endif; ?>
           <?php if ($canInternsNavigation): ?>
             <?= $sidebarLink('main', 'admin/interns', 'Student Interns', 'bi bi-mortarboard', ['interns.manage']) ?>
+          <?php endif; ?>
+          <?php if ($canGuidancePractitionersNav): ?>
+            <?= $sidebarLink('guidance', 'guidance/governance/practitioners', 'Guidance Practitioners', 'bi bi-person-badge', ['guidance.cases.read']) ?>
           <?php endif; ?>
           <?php if ($canMisNavigation): ?>
             <?= $sidebarLink('main', 'admin/mis-sync', 'MIS reference synchronization', 'bi bi-arrow-repeat', ['mis.sync']) ?>

@@ -12,7 +12,6 @@ $catalog = $catalog ?? [];
 $items = $catalog['items'] ?? [];
 $scale = $catalog['scale'] ?? [];
 $draft = $draft ?? [];
-$miGateEnabled = (bool) ($miGateEnabled ?? false);
 $assignment = $assignment ?? [];
 $chunks = array_chunk($items, 10);
 $initialCount = count($draft);
@@ -67,16 +66,6 @@ $initialCount = count($draft);
           <?php endforeach; ?>
         </div>
       <?php endif; ?>
-
-      <?php if (!$miGateEnabled): ?>
-        <div class="mi-gate-notice" role="status">
-          <i class="bi bi-shield-lock" aria-hidden="true"></i>
-          <div>
-            <strong>Activation Gate Active (<code>mi_reproduction_signoff</code>):</strong>
-            Live final submission is currently disabled pending multi-authority sign-off (Guidance Head, QA Office, DPO). You can complete items and save your encrypted draft below.
-          </div>
-        </div>
-      <?php endif; ?>
     </section>
 
     <form id="mi-survey-form"
@@ -84,7 +73,6 @@ $initialCount = count($draft);
           method="POST"
           action="<?= esc($finalizeUrl, 'attr') ?>"
           data-draft-url="<?= esc($draftUrl, 'attr') ?>"
-          data-gate-enabled="<?= $miGateEnabled ? '1' : '0' ?>"
           autocomplete="off">
       <?= csrf_field() ?>
       <input type="hidden" name="signer_capacity" value="student">
@@ -182,8 +170,7 @@ $initialCount = count($draft);
                  type="checkbox"
                  value="1"
                  id="mi-attestation-confirmed"
-                 name="attestation_confirmed"
-                 <?= $miGateEnabled ? '' : 'disabled' ?>>
+                 name="attestation_confirmed">
           <span class="mi-confirm-label">
             I confirm this student digital attestation and verify that all 80 responses are my own.
           </span>
@@ -196,9 +183,8 @@ $initialCount = count($draft);
           </button>
           <button type="submit"
                   id="mi-finalize-btn"
-                  class="btn btn-primary mi-btn"
-                  <?= $miGateEnabled ? '' : 'disabled aria-disabled="true"' ?>>
-            <span><?= $miGateEnabled ? 'Finalize &amp; View 8-Domain Profile' : 'Finalization Gated (Pending Sign-off)' ?></span>
+                  class="btn btn-primary mi-btn">
+            <span>Finalize &amp; View 8-Domain Profile</span>
           </button>
         </div>
       </section>
@@ -223,7 +209,6 @@ $initialCount = count($draft);
   const progressBar = document.getElementById('mi-progress-bar');
   const feedback = document.getElementById('mi-feedback-banner');
   const finalizeBtn = document.getElementById('mi-finalize-btn');
-  const gateEnabled = form.dataset.gateEnabled === '1';
 
   const showSection = index => {
     panes.forEach((pane, idx) => {
@@ -375,10 +360,6 @@ $initialCount = count($draft);
 
   form.addEventListener('submit', async event => {
     event.preventDefault();
-    if (!gateEnabled) {
-      setFeedback('warning', 'Final submission is blocked until mi_reproduction_signoff activation gate is approved.');
-      return;
-    }
     const responses = collectResponses();
     if (Object.keys(responses).length < totalItems) {
       setFeedback('danger', `Please answer all 80 items before finalizing (${Object.keys(responses).length} / 80 answered).`);

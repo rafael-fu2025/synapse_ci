@@ -165,15 +165,6 @@ final class DashboardController extends BaseController
                             ->countAllResults()
                         : 0;
 
-                    $gatesTotal = 0;
-                    $gatesEnabled = 0;
-                    if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'guidance_activation_gates')) {
-                        $gatesTotal = (int) $db->table('guidance_activation_gates')
-                            ->where('tenant_id', $tenantId)->countAllResults();
-                        $gatesEnabled = (int) $db->table('guidance_activation_gates')
-                            ->where('tenant_id', $tenantId)->where('is_enabled', 1)->countAllResults();
-                    }
-
                     $openReferrals = \App\Services\Database\SchemaCapabilities::tableExists($db, 'referrals')
                         ? (int) $db->table('referrals')
                             ->where('tenant_id', $tenantId)
@@ -195,8 +186,6 @@ final class DashboardController extends BaseController
                         'bmgDevicesBound'     => $bmgDevicesBound,
                         'bmgDevicesOnline'    => $bmgDevicesOnline,
                         'bmgFailedCommands7d' => $bmgFailedCommands7d,
-                        'gatesTotal'          => $gatesTotal,
-                        'gatesEnabled'        => $gatesEnabled,
                         'openReferrals'       => $openReferrals,
                         'todayActiveQueue'    => $todayActiveQueue,
                     ];

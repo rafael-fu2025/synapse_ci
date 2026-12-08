@@ -12,7 +12,6 @@
 <?php
 $statusFilter = (string) ($statusFilter ?? '');
 $programFilter = (string) ($programFilter ?? '');
-$miGateEnabled = (bool) ($miGateEnabled ?? false);
 $canAssign = (bool) ($canAssign ?? false);
 $assignments = $assignments ?? [];
 $students = $students ?? [];
@@ -50,21 +49,12 @@ if ($unassignedRows !== []) {
 ?>
 
 <section class="guidance-ui ce-workspace gmi-workspace" aria-label="Multiple Intelligence registry workspace">
-  <?php if (!$miGateEnabled): ?>
-    <div class="ce-notice ce-notice-amber" role="status">
-      <div class="ce-notice-body">
-        <i class="bi bi-shield-exclamation ce-notice-icon" aria-hidden="true"></i>
-        <span><strong>Activation Gate Pending (<code>mi_reproduction_signoff</code>)</strong> — Guidance Head, QA Office, and DPO sign-off is still pending for reproduction and interpretation policy. Surveys can be assigned and students can save encrypted drafts; live production finalization remains gated until sign-off is complete.</span>
-      </div>
+  <div class="ce-notice ce-notice-sky">
+    <div class="ce-notice-body">
+      <i class="bi bi-ui-checks-grid ce-notice-icon" aria-hidden="true"></i>
+      <span><strong>80-item self-assessment</strong> — Track survey assignments and open completed profiles across all eight domains. Assigning a survey does not submit or finalize student responses.</span>
     </div>
-  <?php else: ?>
-    <div class="ce-notice ce-notice-sky">
-      <div class="ce-notice-body">
-        <i class="bi bi-ui-checks-grid ce-notice-icon" aria-hidden="true"></i>
-        <span><strong>80-item self-assessment</strong> — Track survey assignments and open completed profiles across all eight domains. Assigning a survey does not submit or finalize student responses.</span>
-      </div>
-    </div>
-  <?php endif; ?>
+  </div>
 
   <?php if (!$canAssign): ?>
     <p class="gmi-readonly"><i class="bi bi-eye" aria-hidden="true"></i> Read-only registry. Survey assignment requires the corresponding Guidance assessment permission.</p>

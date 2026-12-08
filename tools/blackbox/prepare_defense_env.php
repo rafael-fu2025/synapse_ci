@@ -186,65 +186,7 @@ $clinicInternId   = upsertInternUser($pdo, $tenantId, 'test.clinic.intern', 'cli
 $guidanceInternId = upsertInternUser($pdo, $tenantId, 'test.guidance.intern', 'guidance', 'guidance_intern', 'Gina', 'Intern', 'HUMUS-TEST-GUIDANCE-INTERN', $guidanceSupervisorId, $pwHash, $now);
 $bmgInternId      = upsertInternUser($pdo, $tenantId, 'test.bmg.intern', 'bmg', 'bmg_intern', 'Ben', 'Intern', 'HUMUS-TEST-BMG-INTERN', $bmgAdminId, $pwHash, $now);
 
-// 3. Ensure all 6 Guidance rollout activation gates have 3 required sign-offs and `is_enabled = 1`.
-$signoffUserId = $guidanceSupervisorId > 0 ? $guidanceSupervisorId : 1;
-$defaultGates = [
-    'canonical_forms_signoff' => [
-        'Canonical Form Codes, Titles, and Revisions Signoff',
-        'Canonical form codes/titles/revisions (General Referral 00 vs footer 01, Appointment code mismatch, Counseling Contact Form/Sheet title)',
-    ],
-    'safety_escalation_sop_signoff' => [
-        'Safety, Abuse, and Self-Harm Escalation SOP Signoff',
-        'Official safety/abuse/self-harm escalation SOP, after-hours owner, deadlines, and permitted channels',
-    ],
-    'practitioner_credentials_signoff' => [
-        'Practitioner Credentials, Supervision, Co-Sign, and Closure Rules Signoff',
-        'Counselor Associate/Counselor/qualified-assessor credential, supervision, co-sign, and closure rules',
-    ],
-    'privacy_retention_dpo_signoff' => [
-        'Privacy Notices, Retention, Disclosures, and Guardian Identity DPO Signoff',
-        'Final privacy notices, legal bases, signer-capacity rules, retention periods, disclosure/printing policy, and guardian identity process',
-    ],
-    'mi_reproduction_signoff' => [
-        'Multiple Intelligence Survey Reproduction and Interpretation Policy Signoff',
-        'MI reproduction/adaptation authority, exact reviewed wording/mapping, intended population, interpretation copy, and result-release policy',
-    ],
-    'evaluation_cohort_policy_signoff' => [
-        'Service Evaluation Cohort Threshold and Comment Review Policy Signoff',
-        'Minimum evaluation aggregate cohort and comment-review policy',
-    ],
-];
-
-$reqJson = json_encode(['guidance_head', 'qa_office', 'dpo'], JSON_UNESCAPED_SLASHES);
-$recJson = json_encode([
-    'guidance_head' => ['authority_role' => 'guidance_head', 'user_id' => $signoffUserId, 'notes' => 'Pre-defense evaluation signoff', 'signed_at' => $now],
-    'qa_office'     => ['authority_role' => 'qa_office',     'user_id' => $signoffUserId, 'notes' => 'Pre-defense evaluation signoff', 'signed_at' => $now],
-    'dpo'           => ['authority_role' => 'dpo',           'user_id' => $signoffUserId, 'notes' => 'Pre-defense evaluation signoff', 'signed_at' => $now],
-], JSON_UNESCAPED_SLASHES);
-
-foreach ($defaultGates as $gateKey => [$title, $desc]) {
-    $gStmt = $pdo->prepare('SELECT id, approved_at FROM guidance_activation_gates WHERE tenant_id = ? AND gate_key = ? LIMIT 1');
-    $gStmt->execute([$tenantId, $gateKey]);
-    $gRow = $gStmt->fetch(PDO::FETCH_ASSOC);
-    if ($gRow) {
-        $gateId = (int) $gRow['id'];
-        $pdo->prepare('UPDATE guidance_activation_gates SET recorded_signoffs_json = ?, is_enabled = 1, approved_at = COALESCE(approved_at, ?), updated_at = ? WHERE id = ?')
-            ->execute([$recJson, $now, $now, $gateId]);
-    } else {
-        $pdo->prepare('INSERT INTO guidance_activation_gates (tenant_id, gate_key, title, description, required_signoffs_json, recorded_signoffs_json, is_enabled, approved_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)')
-            ->execute([$tenantId, $gateKey, $title, $desc, $reqJson, $recJson, $now, $now, $now]);
-        $gateId = (int) $pdo->lastInsertId();
-    }
-    if ($pdo->query("SHOW TABLES LIKE 'guidance_activation_gate_signoffs'")->fetchColumn()) {
-        $pdo->prepare('DELETE FROM guidance_activation_gate_signoffs WHERE tenant_id = ? AND gate_id = ?')->execute([$tenantId, $gateId]);
-        $insSignoff = $pdo->prepare('INSERT INTO guidance_activation_gate_signoffs (tenant_id, gate_id, authority_role, user_id, notes, signed_at) VALUES (?, ?, ?, ?, ?, ?)');
-        foreach (['guidance_head', 'qa_office', 'dpo'] as $role) {
-            $insSignoff->execute([$tenantId, $gateId, $role, $signoffUserId, 'Pre-defense evaluation signoff', $now]);
-        }
-    }
-}
-
-// 4. Ensure at least one active medicine + positive stock batch exists for Clinic tests.
+// 3. Ensure at least one active medicine + positive stock batch exists for Clinic tests.
 $medCount = (int) $pdo->query('SELECT COUNT(*) FROM clinic_medicines WHERE is_active = 1')->fetchColumn();
 if ($medCount === 0) {
     $pdo->prepare('INSERT INTO clinic_medicines (tenant_id, name, generic_name, category, dosage_form, strength, unit_of_measure, minimum_stock_level, total_stock, is_active, version, created_at, updated_at) VALUES (?, "Paracetamol 500mg", "Paracetamol", "Analgesic", "Tablet", "500mg", "tablet", 20, 100, 1, 1, ?, ?)')
@@ -257,10 +199,8 @@ if ($medCount === 0) {
     $medId = (int) $pdo->query('SELECT id FROM clinic_medicines WHERE is_active = 1 ORDER BY id ASC LIMIT 1')->fetchColumn();
 }
 
-$enabledGates = (int) $pdo->query("SELECT COUNT(*) FROM guidance_activation_gates WHERE tenant_id = {$tenantId} AND is_enabled = 1")->fetchColumn();
 echo json_encode([
     'tenant_id' => $tenantId,
-    'enabled_gates' => $enabledGates,
     'medicine_id' => $medId,
     'demo_accounts_ready' => [
         'test.clinic.physician' => $physicianId,

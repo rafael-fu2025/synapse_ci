@@ -52,7 +52,6 @@ $info = [
     'published_surveys' => $pdo->query('SELECT id, title, status FROM surveys WHERE status = "published" AND deleted_at IS NULL')->fetchAll(PDO::FETCH_ASSOC),
     'bmg_units' => $pdo->query('SELECT id, name, status FROM bmg_units WHERE deleted_at IS NULL')->fetchAll(PDO::FETCH_ASSOC),
     'bmg_devices' => $pdo->query('SELECT id, unit_id, status, revoked_at FROM bmg_devices')->fetchAll(PDO::FETCH_ASSOC),
-    'guidance_gates' => $pdo->query('SELECT gate_key, is_enabled FROM guidance_activation_gates')->fetchAll(PDO::FETCH_ASSOC),
 ];
 
 echo json_encode($info, JSON_PRETTY_PRINT) . "\n";

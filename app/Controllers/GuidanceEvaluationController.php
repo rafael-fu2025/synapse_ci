@@ -7,7 +7,6 @@ namespace App\Controllers;
 use App\Models\GuidanceEvaluationTokenModel;
 use App\Models\GuidanceServiceEvaluationModel;
 use App\Services\AuthenticatedUser;
-use App\Services\Guidance\GuidanceActivationGateService;
 use App\Services\Guidance\GuidanceDocumentService;
 use App\Services\Guidance\GuidanceEvaluationDispatchService;
 use App\Services\Guidance\GuidanceServiceEvaluationService;
@@ -67,7 +66,6 @@ final class GuidanceEvaluationController extends BaseController
 
     private GuidanceServiceEvaluationService $evaluationService;
     private GuidanceDocumentService $documentService;
-    private GuidanceActivationGateService $gateService;
     private GuidanceEvaluationTokenModel $tokenModel;
     private GuidanceServiceEvaluationModel $evaluationModel;
     private ?Closure $actorResolver;
@@ -75,14 +73,12 @@ final class GuidanceEvaluationController extends BaseController
     public function __construct(
         ?GuidanceServiceEvaluationService $evaluationService = null,
         ?GuidanceDocumentService $documentService = null,
-        ?GuidanceActivationGateService $gateService = null,
         ?GuidanceEvaluationTokenModel $tokenModel = null,
         ?GuidanceServiceEvaluationModel $evaluationModel = null,
         ?callable $actorResolver = null
     ) {
         $this->evaluationService = $evaluationService ?? new GuidanceServiceEvaluationService();
         $this->documentService = $documentService ?? new GuidanceDocumentService();
-        $this->gateService = $gateService ?? new GuidanceActivationGateService();
         $this->tokenModel = $tokenModel ?? new GuidanceEvaluationTokenModel();
         $this->evaluationModel = $evaluationModel ?? new GuidanceServiceEvaluationModel();
         $this->actorResolver = $actorResolver !== null ? Closure::fromCallable($actorResolver) : null;
@@ -401,9 +397,6 @@ final class GuidanceEvaluationController extends BaseController
                 ->getResultArray();
         }
 
-        $cohortGate = $this->gateService->getGate(GuidanceActivationGateService::GATE_EVALUATION_COHORT_POLICY, $tenantId);
-        $cohortGateEnabled = $cohortGate !== null && (int) ($cohortGate['is_enabled'] ?? 0) === 1;
-
         $canModerate = $actor['role'] === 'superadmin'
             || in_array('guidance.evaluations.moderate', $actor['permissions'] ?? [], true);
 
@@ -425,8 +418,6 @@ final class GuidanceEvaluationController extends BaseController
             'canViewAnyProvider'   => $canViewAnyProvider,
             'canModerate'          => $canModerate,
             'filters'              => $filters,
-            'cohortGate'           => $cohortGate,
-            'cohortGateEnabled'    => $cohortGateEnabled,
             'breadcrumbs'          => [
                 ['label' => 'Guidance', 'url' => site_url('/guidance')],
                 ['label' => 'Evaluation Aggregates', 'url' => ''],

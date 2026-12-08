@@ -9,7 +9,7 @@ const path = require('node:path');
 const { once } = require('node:events');
 const { execFileSync } = require('node:child_process');
 // Discovery only: do not start the rollout harness or install a browser.
-const { localPlaywright, installedChromium } = require('./guidance-rollout-gates-browser-harness.cjs');
+const { localPlaywright, installedChromium } = require('./guidance-playwright-helpers.cjs');
 const root = path.resolve(__dirname, '../..');
 const publicAssets = path.join(root, 'public/assets');
 const renderer = path.join(__dirname, 'render-guidance-mi-registry-fixture.php');
@@ -55,8 +55,8 @@ function allRows(data) { return data.assignments instanceof Map ? [...data.assig
 function activeIds(data) {
   return [...new Set(allRows(data).filter(row => ['assigned', 'in_progress'].includes(row.status)).map(row => row.person_id))];
 }
-function fixtureData({ empty = false, long = false, noStudents = false, noPrograms = false, canAssign = true, miGateEnabled = false } = {}) {
-  for (const flag of [empty, long, noStudents, noPrograms, canAssign, miGateEnabled]) assert.equal(typeof flag, 'boolean', 'Synthetic presets must be boolean');
+function fixtureData({ empty = false, long = false, noStudents = false, noPrograms = false, canAssign = true } = {}) {
+  for (const flag of [empty, long, noStudents, noPrograms, canAssign]) assert.equal(typeof flag, 'boolean', 'Synthetic presets must be boolean');
   const people = noStudents ? [] : structuredClone(students);
   if (noPrograms) for (const person of people) person.program = '';
   if (long && people.length) {
@@ -81,7 +81,7 @@ function fixtureData({ empty = false, long = false, noStudents = false, noProgra
   });
   const data = { assignments: sortAssignments(assignments), students: people,
     programs: [...new Set(people.map(person => person.program).filter(Boolean))].sort(natural.compare),
-    yearLevels: [...yearLevels], canAssign, miGateEnabled };
+    yearLevels: [...yearLevels], canAssign };
   data.activePersonIds = activeIds(data);
   return data;
 }
@@ -110,7 +110,7 @@ function indexData(data, value = listPath) {
   assert.ok(Array.isArray(rows) && rows.length <= limits.assignments);
   const filtered = sortAssignments(rows.filter(row => (!query.program || row.program === query.program) && (!query.status || row.status === query.status)));
   const pages = Math.max(1, Math.ceil(filtered.length / query.per_page)), page = Math.max(1, Math.min(pages, query.page));
-  return { students: data.students, programs: data.programs, yearLevels: data.yearLevels, canAssign: data.canAssign, miGateEnabled: data.miGateEnabled,
+  return { students: data.students, programs: data.programs, yearLevels: data.yearLevels, canAssign: data.canAssign,
     assignments: filtered.slice((page - 1) * query.per_page, page * query.per_page),
     // Deliberately computed from ALL assignments, never the visible filtered page.
     activePersonIds: activeIds(data), statusFilter: query.status, programFilter: query.program,
@@ -119,7 +119,7 @@ function indexData(data, value = listPath) {
 function renderFixture(options = {}) {
   const presetKeys = ['empty', 'long', 'noStudents', 'noPrograms'];
   const renderKeys = ['origin', 'path', 'theme', 'csrf', 'regionalEnabled', 'assignments', 'students', 'programs', 'yearLevels',
-    'activePersonIds', 'statusFilter', 'programFilter', 'pagination', 'miGateEnabled', 'canAssign'];
+    'activePersonIds', 'statusFilter', 'programFilter', 'pagination', 'canAssign'];
   assert.ok(options && typeof options === 'object' && !Array.isArray(options));
   assert.ok(Object.keys(options).every(key => [...presetKeys, ...renderKeys].includes(key)), 'Unknown synthetic renderer option');
   const data = { ...fixtureData(options), ...options };

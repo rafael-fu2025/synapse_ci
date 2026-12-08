@@ -9,7 +9,6 @@
 <?= $this->section('content') ?>
 <?php
 $assignments = $assignments ?? [];
-$miGateEnabled = (bool) ($miGateEnabled ?? false);
 $badgeFor = static fn (string $status): string => match ($status) {
     'assigned'    => 'bg-info text-dark',
     'in_progress' => 'bg-warning text-dark',
@@ -24,14 +23,6 @@ $badgeFor = static fn (string $status): string => match ($status) {
   <strong>Walter McKenzie (1999) Multiple Intelligences Survey (80 Items):</strong>
   This educational self-assessment measures your relative strengths across all 8 intelligence domains (0–40 per domain). It is developmental and non-diagnostic.
 </div>
-
-<?php if (!$miGateEnabled): ?>
-  <div class="alert alert-warning border-0 shadow-sm mb-4" role="status">
-    <i class="bi bi-shield-lock me-2" aria-hidden="true"></i>
-    <strong>Activation Gate Notice (<code>mi_reproduction_signoff</code>):</strong>
-    You may open your assigned survey and save encrypted drafts, but final submission is temporarily paused pending official Guidance Head, QA Office, and DPO sign-off.
-  </div>
-<?php endif; ?>
 
 <?php if ($assignments === []): ?>
   <div class="card border-0 shadow-sm">

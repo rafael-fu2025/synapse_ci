@@ -30,7 +30,6 @@ $providerName = $providerName ?? 'Guidance Provider';
 $providers = $providers ?? [];
 $canViewAnyProvider = (bool) ($canViewAnyProvider ?? false);
 $filters = $filters ?? [];
-$cohortGateEnabled = (bool) ($cohortGateEnabled ?? false);
 
 $renderAggregateCard = static function (
     string $title,
@@ -187,10 +186,6 @@ $renderAggregateCard = static function (
         <span class="gse-section-label">Guidance Provider</span>
         <h2><?= esc($providerName) ?></h2>
         <p class="gse-caption">Pseudonymous aggregate reporting · Minimum cohort size: 5 response records per service.</p>
-      </div>
-      <div class="gse-policy">
-        <span class="ce-tag"><span class="ce-status-dot <?= $cohortGateEnabled ? 'ce-status-emerald' : 'ce-status-amber' ?>"><?= $cohortGateEnabled ? 'Policy Sign-off Active' : 'Cohort Policy Sign-off Pending' ?></span></span>
-        <p class="gse-caption">Sign-off status is informational here. The response threshold always applies.</p>
       </div>
     </div>
   </section>

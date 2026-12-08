@@ -7,7 +7,6 @@ namespace App\Controllers;
 use App\Libraries\TablePage;
 use App\Services\AuthenticatedUser;
 use App\Services\Guidance\GuidanceAccessPolicy;
-use App\Services\Guidance\GuidanceActivationGateService;
 use App\Services\Guidance\GuidancePractitionerService;
 use Closure;
 use CodeIgniter\Database\BaseConnection;
@@ -19,136 +18,21 @@ use Throwable;
 
 final class GuidanceGovernanceController extends BaseController
 {
-    private GuidanceActivationGateService $gateService;
     private GuidancePractitionerService $practitionerService;
     private GuidanceAccessPolicy $accessPolicy;
     private BaseConnection $db;
     private ?Closure $actorResolver = null;
 
     public function __construct(
-        ?GuidanceActivationGateService $gateService = null,
         ?GuidancePractitionerService $practitionerService = null,
         ?GuidanceAccessPolicy $accessPolicy = null,
         ?BaseConnection $db = null,
         ?callable $actorResolver = null
     ) {
         $this->db                  = $db ?? Database::connect();
-        $this->gateService         = $gateService ?? new GuidanceActivationGateService(db: $this->db);
         $this->practitionerService = $practitionerService ?? new GuidancePractitionerService(db: $this->db);
         $this->accessPolicy        = $accessPolicy ?? new GuidanceAccessPolicy(db: $this->db);
         $this->actorResolver       = $actorResolver !== null ? Closure::fromCallable($actorResolver) : null;
-    }
-
-    /**
-     * GET guidance/governance/gates
-     * Lists rollout activation gates and recorded multi-authority sign-offs.
-     */
-    public function gates()
-    {
-        $this->response->setHeader('Cache-Control', 'private, no-store');
-
-        try {
-            $actor       = $this->freshActor('guidance.cases.read');
-            $tenantId    = (int) $actor['tenant_id'];
-            $gates       = $this->gateService->getGates($tenantId);
-            $canSignOff  = ($actor['role'] ?? '') === 'superadmin'
-                || in_array('guidance.forms.manage', $actor['permissions'] ?? [], true);
-
-            $userIds = [];
-            foreach ($gates as $gate) {
-                foreach ($gate['recorded_signoffs'] ?? [] as $signoff) {
-                    if (!empty($signoff['user_id'])) {
-                        $userIds[] = (int) $signoff['user_id'];
-                    }
-                }
-            }
-
-            return view('guidance/governance/gates', [
-                'title'          => 'Rollout Activation Gates',
-                'pageTitle'      => 'Guidance Rollout Activation Gates',
-                'gates'          => $gates,
-                'authorityRoles' => GuidanceActivationGateService::VALID_AUTHORITY_ROLES,
-                'signerNames'    => $this->loadUserNames($userIds, $tenantId),
-                'canSignOff'     => $canSignOff,
-                'actor'          => $actor,
-                'breadcrumbs'    => [
-                    ['label' => 'Guidance', 'url' => site_url('/guidance')],
-                    ['label' => 'Governance', 'url' => site_url('/guidance/governance/gates')],
-                    ['label' => 'Activation Gates', 'url' => ''],
-                ],
-            ]);
-        } catch (Throwable $error) {
-            return $this->renderReadFailure($error, 'gates');
-        }
-    }
-
-    /**
-     * POST guidance/governance/gates/(:segment)/signoff
-     * Records an authority sign-off (guidance_head, qa_office, or dpo) for an activation gate.
-     */
-    public function signOffGate(string $gateKey)
-    {
-        return $this->mutate(function (array $actor) use ($gateKey): array {
-            $this->requireConfirmation();
-
-            $authorityRole = strtolower(trim((string) $this->request->getPost('authority_role')));
-            if (!in_array($authorityRole, GuidanceActivationGateService::VALID_AUTHORITY_ROLES, true)) {
-                throw new InvalidArgumentException('Select a valid sign-off authority role.', 422);
-            }
-
-            $notes = trim((string) ($this->request->getPost('notes') ?? ''));
-            if (mb_strlen($notes) > 1000) {
-                throw new InvalidArgumentException('Sign-off notes must be 1000 characters or fewer.', 422);
-            }
-
-            $updated = $this->gateService->recordSignoff(
-                $gateKey,
-                $authorityRole,
-                $notes,
-                (int) $actor['tenant_id'],
-                $actor
-            );
-
-            $roleLabel = $this->authorityLabel($authorityRole);
-            $message   = (int) ($updated['is_enabled'] ?? 0) === 1
-                ? "Sign-off recorded for {$roleLabel}. Activation gate '{$updated['gate_key']}' is now enabled."
-                : "Sign-off recorded for {$roleLabel}. Remaining required authorities must sign off before activation.";
-
-            return [
-                '/guidance/governance/gates',
-                $message,
-                $this->workspaceRefresh('/guidance/governance/gates', 'guidance.governance.gates'),
-            ];
-        }, '/guidance/governance/gates', 'guidance.forms.manage');
-    }
-
-    /**
-     * POST guidance/governance/gates/(:segment)/revoke
-     * Disables an activation gate and clears recorded sign-offs with an audited reason.
-     */
-    public function revokeGate(string $gateKey)
-    {
-        return $this->mutate(function (array $actor) use ($gateKey): array {
-            $this->requireConfirmation();
-
-            $reason = trim((string) ($this->request->getPost('reason') ?? ''));
-            if ($reason === '' || mb_strlen($reason) > 500) {
-                throw new InvalidArgumentException('Provide a revocation reason (1 to 500 characters).', 422);
-            }
-
-            $updated = $this->gateService->revokeGate(
-                $gateKey,
-                $reason,
-                (int) $actor['tenant_id'],
-                $actor
-            );
-
-            return [
-                '/guidance/governance/gates',
-                "Activation gate '{$updated['gate_key']}' has been revoked and reset to pending.",
-                $this->workspaceRefresh('/guidance/governance/gates', 'guidance.governance.gates'),
-            ];
-        }, '/guidance/governance/gates', 'guidance.forms.manage');
     }
 
     /**
@@ -161,6 +45,14 @@ final class GuidanceGovernanceController extends BaseController
 
         try {
             $actor    = $this->freshActor('guidance.cases.read');
+            $role     = (string) ($actor['role'] ?? '');
+            $perms    = is_array($actor['permissions'] ?? null) ? $actor['permissions'] : [];
+            $canReadPractitioners = in_array($role, ['superadmin', 'guidance_admin', 'guidance_supervisor'], true)
+                || in_array('guidance.disclosures.govern', $perms, true)
+                || in_array('guidance.cases.reassign', $perms, true);
+            if (!$canReadPractitioners) {
+                throw new DomainException('Practitioner credential management is restricted to guidance administrators and supervisors.', 403);
+            }
             $tenantId = (int) $actor['tenant_id'];
             $query = $this->request->getGet();
             $profilesPage = TablePage::forList($query, 'profiles_page');
@@ -257,7 +149,6 @@ final class GuidanceGovernanceController extends BaseController
                 'actor'                  => $actor,
                 'breadcrumbs'            => [
                     ['label' => 'Guidance', 'url' => site_url('/guidance')],
-                    ['label' => 'Governance', 'url' => site_url('/guidance/governance/gates')],
                     ['label' => 'Practitioners & Supervision', 'url' => ''],
                 ],
             ]);
@@ -369,13 +260,6 @@ final class GuidanceGovernanceController extends BaseController
         }
     }
 
-    private function requireConfirmation(): void
-    {
-        if ($this->request->getPost('confirmed') !== '1') {
-            throw new InvalidArgumentException('Explicit confirmation is required.', 422);
-        }
-    }
-
     private function wantsJson(): bool
     {
         return $this->request->isAJAX()
@@ -478,43 +362,5 @@ final class GuidanceGovernanceController extends BaseController
         $target = site_url($url);
 
         return $this->refreshRegionsOrNavigate($rolloutOwner, ['workspace'], $target, $target);
-    }
-
-    /**
-     * @param array<int, int> $userIds
-     * @return array<int, string>
-     */
-    private function loadUserNames(array $userIds, int $tenantId): array
-    {
-        $ids = array_values(array_unique(array_filter($userIds, static fn (int $id): bool => $id > 0)));
-        if ($ids === []) {
-            return [];
-        }
-
-        $rows = $this->db->table('users u')
-            ->select('u.id, u.username, p.first_name, p.last_name')
-            ->join('people p', 'p.id = u.person_id AND p.tenant_id = u.tenant_id AND p.deleted_at IS NULL', 'left')
-            ->where('u.tenant_id', $tenantId)
-            ->whereIn('u.id', $ids)
-            ->get()
-            ->getResultArray();
-
-        $map = [];
-        foreach ($rows as $row) {
-            $full = trim((string) ($row['first_name'] ?? '') . ' ' . (string) ($row['last_name'] ?? ''));
-            $map[(int) $row['id']] = $full !== '' ? $full : (string) $row['username'];
-        }
-
-        return $map;
-    }
-
-    private function authorityLabel(string $role): string
-    {
-        return match ($role) {
-            'guidance_head' => 'Guidance Head',
-            'qa_office'     => 'QA Office',
-            'dpo'           => 'Data Protection Officer (DPO)',
-            default         => ucwords(str_replace('_', ' ', $role)),
-        };
     }
 }
