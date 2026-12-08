@@ -75,8 +75,11 @@ $rangeSubtitle = match ($curRange) {
 };
 $avgUnit = $curRange === 'sy' ? '/ month' : '/ day';
 
+$canCoSign = in_array($userRole, ['superadmin', 'guidance_admin', 'guidance_supervisor'], true)
+    && ($isSuperadmin || in_array('guidance.clinical.cosign', $userPerms, true));
+$showCosignWatch = $canCoSign && $pendingCosigns > 0;
 $hasSafetyOrIntakeWatch = $catCrisis > 0 || $pendingIntakes > 0;
-$hasHandoffOrCosignWatch = $pendingReferrals > 0 || $pendingCosigns > 0;
+$hasHandoffOrCosignWatch = $pendingReferrals > 0 || $showCosignWatch;
 $showWatchRow = $hasSafetyOrIntakeWatch || $hasHandoffOrCosignWatch;
 
 $manilaTz = new \DateTimeZone('Asia/Manila');
@@ -267,16 +270,25 @@ $shiftNow = method_exists(\App\Services\Scheduling\SchedulingClock::class, 'now'
             </div>
             <div class="cdc-watch-desc">
               <?php if ($pendingReferrals > 0): ?>
-                Clinic referrals: <strong class="cdc-mono"><?= $pendingReferrals ?></strong><?php if ($pendingCosigns > 0): ?> · <?php endif; ?>
+                Clinic referrals: <strong class="cdc-mono"><?= $pendingReferrals ?></strong><?php if ($showCosignWatch): ?> · <?php endif; ?>
               <?php endif; ?>
-              <?php if ($pendingCosigns > 0): ?>
+              <?php if ($showCosignWatch): ?>
                 Forms awaiting supervisor co-sign: <strong class="cdc-mono"><?= $pendingCosigns ?></strong>
               <?php endif; ?>
             </div>
           </div>
-          <a href="<?= site_url($pendingReferrals > 0 ? '/guidance/referrals' : '/guidance/clinical/cosign-queue') ?>" class="btn btn-outline-secondary btn-sm text-nowrap">
-            <?= $pendingReferrals > 0 ? 'View Referrals' : 'Co-Sign Queue' ?>
-          </a>
+          <div class="d-flex flex-wrap gap-2">
+            <?php if ($pendingReferrals > 0): ?>
+              <a href="<?= site_url('/guidance/referrals') ?>" class="btn btn-outline-secondary btn-sm text-nowrap">
+                View Referrals
+              </a>
+            <?php endif; ?>
+            <?php if ($showCosignWatch): ?>
+              <a href="<?= site_url('/guidance/clinical/cosign-queue') ?>" class="btn btn-outline-secondary btn-sm text-nowrap">
+                Co-Sign Queue
+              </a>
+            <?php endif; ?>
+          </div>
         </div>
       <?php endif; ?>
     </div>

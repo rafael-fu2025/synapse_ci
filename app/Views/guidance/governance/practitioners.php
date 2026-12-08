@@ -6,9 +6,6 @@
 
 <?= $this->section('page_actions') ?>
 <div class="ce-page-actions">
-  <a href="<?= esc(site_url('/guidance/governance/gates'), 'attr') ?>" class="btn btn-outline-primary btn-sm">
-    <i class="bi bi-shield-check" aria-hidden="true"></i> Activation Gates
-  </a>
   <a href="<?= esc(site_url('/guidance/cases'), 'attr') ?>" class="btn btn-outline-secondary btn-sm">
     <i class="bi bi-folder2-open" aria-hidden="true"></i> Counseling Cases
   </a>

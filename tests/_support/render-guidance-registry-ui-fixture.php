@@ -188,7 +188,7 @@ if ($pathOnly === '/guidance/intake') {
     $data += ['referrals' => $slice($filtered, $intakeMeta), 'clinicReferrals' => $slice($incoming, $incomingMeta),
         'intakePagination' => $intakeMeta, 'incomingPagination' => $incomingMeta,
         'statuses' => $intakeStatuses, 'priorityHints' => ['routine', 'urgent', 'crisis'], 'statusFilter' => $status,
-        'priorityFilter' => $priority, 'canonicalGateEnabled' => false,
+        'priorityFilter' => $priority,
         'concernCatalog' => ['checklist' => ['academic_deficiency' => 'Academic Deficiency', 'emotional_distress' => 'Emotional Distress', 'others' => 'Others']]];
 } elseif ($pathOnly === '/guidance/episodes') {
     $episodes = $all(61, static fn (int $i): array => [

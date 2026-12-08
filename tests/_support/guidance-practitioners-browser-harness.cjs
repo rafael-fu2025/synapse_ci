@@ -9,7 +9,7 @@ const path = require('node:path');
 const { once } = require('node:events');
 const { execFileSync } = require('node:child_process');
 // Reuse only existing local browser discovery, not a legacy server or renderer.
-const { localPlaywright, installedChromium } = require('./guidance-rollout-gates-browser-harness.cjs');
+const { localPlaywright, installedChromium } = require('./guidance-playwright-helpers.cjs');
 const root = path.resolve(__dirname, '../..');
 const publicAssets = path.join(root, 'public/assets');
 const renderer = path.join(__dirname, 'render-guidance-practitioners-fixture.php');

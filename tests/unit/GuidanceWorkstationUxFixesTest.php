@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit;
 
+use App\Controllers\GuidanceGovernanceController;
 use App\Database\Seeds\PermissionsAndRolesSeeder;
 use App\Models\CounsellingCaseModel;
 use App\Models\GuidanceEpisodeModel;
@@ -14,8 +15,8 @@ use App\Models\UserModel;
 use App\Services\AuthenticatedUser;
 use App\Services\Crypto\EncryptionService;
 use App\Services\CurrentTenant;
+use App\Services\Guidance\FormAttestationService;
 use App\Services\Guidance\GuidanceAccessPolicy;
-use App\Services\Guidance\GuidanceActivationGateService;
 use App\Services\Guidance\GuidanceCallSlipService;
 use App\Services\Guidance\GuidanceCaseService;
 use App\Services\Guidance\GuidanceClinicalFormService;
@@ -649,26 +650,88 @@ final class GuidanceWorkstationUxFixesTest extends FreshDatabaseTestCase
         self::assertSame('closed', $closed['case']['status']);
     }
 
-    public function testG11ActivationGatesSeedGuardianHideRetiredMiAndSupportRevoke(): void
+    public function testRolloutGatesRetiredPractitionersRestrictedAndSignerCapacityEnforced(): void
     {
-        $supA = $this->signIn($this->supervisorAUserId);
-        $gateService = new GuidanceActivationGateService(db: $this->db);
+        // 1. Activation gate tables, service, model, view, stylesheet, and routes are retired
+        self::assertFalse($this->db->tableExists('guidance_activation_gates'));
+        self::assertFalse($this->db->tableExists('guidance_activation_gate_signoffs'));
+        self::assertFileDoesNotExist(APPPATH . 'Services/Guidance/GuidanceActivationGateService.php');
+        self::assertFileDoesNotExist(APPPATH . 'Models/GuidanceActivationGateModel.php');
+        self::assertFileDoesNotExist(APPPATH . 'Views/guidance/governance/gates.php');
+        self::assertFileDoesNotExist(ROOTPATH . 'public/assets/css/pages/guidance-gates.css');
 
-        $gates = $gateService->getGates($this->tenantId);
-        $keys = array_column($gates, 'gate_key');
+        $routes = (string) file_get_contents(APPPATH . 'Config/Routes.php');
+        self::assertStringNotContainsString('guidance/governance/gates', $routes);
 
-        self::assertContains(GuidanceActivationGateService::GATE_GUARDIAN_IDENTITY, $keys);
-        self::assertNotContains(GuidanceActivationGateService::GATE_MI_REPRODUCTION, $keys);
-
-        // Enable then revoke canonical_forms_signoff
-        foreach (GuidanceActivationGateService::VALID_AUTHORITY_ROLES as $role) {
-            $gateService->recordSignoff(GuidanceActivationGateService::GATE_CANONICAL_FORMS, $role, 'Approved', $this->tenantId, $supA);
+        // 2. FormAttestationService retains v1 signer capacity enforcement (blocks guardian/parent)
+        FormAttestationService::assertSignerCapacityAllowed('student');
+        FormAttestationService::assertSignerCapacityAllowed('counselor');
+        FormAttestationService::assertSignerCapacityAllowed('guidance_supervisor');
+        foreach (['guardian', 'parent', 'simulated_guardian', '', 'external_guest'] as $rejected) {
+            try {
+                FormAttestationService::assertSignerCapacityAllowed($rejected);
+                self::fail("Expected signer capacity '{$rejected}' to be rejected with 403.");
+            } catch (\DomainException $e) {
+                self::assertSame(403, $e->getCode());
+            }
         }
-        self::assertTrue($gateService->isGateEnabled(GuidanceActivationGateService::GATE_CANONICAL_FORMS, $this->tenantId));
 
-        $revoked = $gateService->revokeGate(GuidanceActivationGateService::GATE_CANONICAL_FORMS, 'Policy revision in progress', $this->tenantId, $supA);
-        self::assertSame(0, (int) $revoked['is_enabled']);
-        self::assertFalse($gateService->isGateEnabled(GuidanceActivationGateService::GATE_CANONICAL_FORMS, $this->tenantId));
+        // 3. Practitioners & Supervision read access rejects regular counsellors with 403, allows supervisors
+        $request = \Config\Services::incomingrequest(null, false);
+        $request->setMethod('GET');
+        $request->setHeader('Accept', 'application/json');
+        $request->setGlobal('get', []);
+        \Config\Services::injectMock('request', $request);
+
+        $counselorPolicy = new GuidanceAccessPolicy(
+            identitySource: fn (): array => ['id' => $this->counselorUserId, 'tenant_id' => $this->tenantId],
+            db: $this->db
+        );
+        $counselorCtrl = new GuidanceGovernanceController(
+            accessPolicy: $counselorPolicy,
+            db: $this->db,
+            actorResolver: static fn (?string $perm = null): array => $counselorPolicy->current($perm)
+        );
+        $counselorCtrl->initController($request, new \CodeIgniter\HTTP\Response(config('App')), new \Psr\Log\NullLogger());
+        $deniedResp = $counselorCtrl->practitioners();
+        self::assertInstanceOf(\CodeIgniter\HTTP\ResponseInterface::class, $deniedResp);
+        self::assertSame(403, $deniedResp->getStatusCode());
+
+        $internPolicy = new GuidanceAccessPolicy(
+            identitySource: fn (): array => ['id' => $this->internUserId, 'tenant_id' => $this->tenantId],
+            db: $this->db
+        );
+        $internCtrl = new GuidanceGovernanceController(
+            accessPolicy: $internPolicy,
+            db: $this->db,
+            actorResolver: static fn (?string $perm = null): array => $internPolicy->current($perm)
+        );
+        $internCtrl->initController($request, new \CodeIgniter\HTTP\Response(config('App')), new \Psr\Log\NullLogger());
+        $internResp = $internCtrl->practitioners();
+        self::assertInstanceOf(\CodeIgniter\HTTP\ResponseInterface::class, $internResp);
+        self::assertSame(403, $internResp->getStatusCode());
+
+        $supPolicy = new GuidanceAccessPolicy(
+            identitySource: fn (): array => ['id' => $this->supervisorAUserId, 'tenant_id' => $this->tenantId],
+            db: $this->db
+        );
+        $supCtrl = new GuidanceGovernanceController(
+            accessPolicy: $supPolicy,
+            db: $this->db,
+            actorResolver: static fn (?string $perm = null): array => $supPolicy->current($perm)
+        );
+        $supCtrl->initController($request, new \CodeIgniter\HTTP\Response(config('App')), new \Psr\Log\NullLogger());
+        $allowedHtml = $supCtrl->practitioners();
+        self::assertIsString($allowedHtml);
+        self::assertStringContainsString('Guidance Practitioner Credentials &amp; Supervision', $allowedHtml);
+
+        // 4. Sidebar dissolved Clinical Supervision, removed Rollout Gates, moved Practitioners to Administration
+        $sidebar = (string) file_get_contents(APPPATH . 'Views/partials/sidebar.php');
+        self::assertStringNotContainsString('Clinical Supervision', $sidebar);
+        self::assertStringNotContainsString('guidance/governance/gates', $sidebar);
+        self::assertStringContainsString('guidance/clinical/cosign-queue', $sidebar);
+        self::assertStringContainsString('$canGuidancePractitionersNav', $sidebar);
+        self::assertStringContainsString('guidance/governance/practitioners', $sidebar);
     }
 
     public function testRetiredMiDeadSurfaceRemovedFromMobileContractAndPeriodicSummary(): void

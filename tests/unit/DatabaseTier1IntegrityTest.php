@@ -118,7 +118,7 @@ final class DatabaseTier1IntegrityTest extends FreshDatabaseTestCase
             'guidance_case_transfers', 'guidance_intake_referrals', 'guidance_safety_assessments',
             'guidance_safety_escalations', 'guidance_episodes', 'guidance_appointments', 'guidance_call_slips',
             'guidance_mi_assignments', 'guidance_mi_submissions', 'guidance_evaluation_tokens',
-            'guidance_service_evaluations', 'guidance_activation_gates',
+            'guidance_service_evaluations',
             'ai_releases', 'ai_snapshots', 'ai_jobs', 'ai_dispatch_attempts', 'ai_insights',
             'ai_reviews', 'ai_department_access', 'ai_storage_audit',
             'archive_retention_policies', 'archive_records', 'archive_legal_holds',

@@ -14,7 +14,7 @@ if (strlen($input) > 262144) {
 }
 $fixture = json_decode($input, true, 64, JSON_THROW_ON_ERROR);
 $allowed = ['origin', 'path', 'theme', 'csrf', 'regionalEnabled', 'assignments', 'students', 'programs',
-    'yearLevels', 'activePersonIds', 'statusFilter', 'programFilter', 'pagination', 'miGateEnabled', 'canAssign'];
+    'yearLevels', 'activePersonIds', 'statusFilter', 'programFilter', 'pagination', 'canAssign'];
 if (!is_array($fixture) || array_diff(array_keys($fixture), $allowed) !== []) {
     throw new InvalidArgumentException('Expected only isolated synthetic MI registry options.');
 }
@@ -277,7 +277,7 @@ echo view('guidance/assessments/mi_index', [
     'title' => 'Multiple Intelligence Assessments', 'pageTitle' => 'Multiple Intelligence (80-Item) Registry',
     'assignments' => $assignments, 'students' => $students, 'programs' => array_values($programs), 'yearLevels' => $yearLevels,
     'activePersonIds' => array_values(array_unique($activePersonIds)), 'statusFilter' => $statusFilter, 'programFilter' => $programFilter,
-    'pagination' => $pagination, 'miGate' => null, 'miGateEnabled' => ($fixture['miGateEnabled'] ?? true) === true,
+    'pagination' => $pagination,
     'canAssign' => ($fixture['canAssign'] ?? true) === true,
     'breadcrumbs' => [['label' => 'Guidance', 'url' => site_url('/guidance')], ['label' => 'Multiple Intelligence', 'url' => '']],
 ]);

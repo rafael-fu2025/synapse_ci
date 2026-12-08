@@ -56,13 +56,13 @@ if ($path === '/portal') {
 } elseif ($path === '/portal/surveys') {
     $filters = \App\Services\PortalContent::filters($_GET, ['all', 'available', 'submitted', 'closed']);
     echo view('surveys/portal_index', $data + ['title' => 'Surveys & Assessments', 'items' => [$survey], 'hasProfile' => true,
-        'filters' => $filters, 'nowUtc' => '2026-11-16 00:00:00', 'miAssignments' => [], 'miGateEnabled' => false,
+        'filters' => $filters, 'nowUtc' => '2026-11-16 00:00:00', 'miAssignments' => [],
         'counts' => ['all' => 1, 'available' => $survey['submitted'] ? 0 : 1, 'submitted' => $survey['submitted'] ? 1 : 0, 'closed' => 0],
         'pagination' => ['page' => 1, 'pages' => 1, 'filtered' => 1, 'total' => 1, 'per_page' => 25]]);
 } elseif ($path === '/portal/assessments/mi/7') {
     echo view('portal/assessments/mi_survey', $data + [
         'title' => 'Multiple Intelligences Survey', 'assignment' => ['id' => 7],
-        'catalog' => ['items' => [], 'scale' => []], 'draft' => [], 'miGateEnabled' => false,
+        'catalog' => ['items' => [], 'scale' => []], 'draft' => [],
         'attestationDefault' => \App\Controllers\GuidanceMultipleIntelligenceController::DEFAULT_STUDENT_ATTESTATION,
         'backUrl' => site_url('portal/surveys#multiple-intelligence'),
         'draftUrl' => site_url('portal/assessments/mi/7/draft'),

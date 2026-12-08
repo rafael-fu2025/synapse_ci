@@ -97,21 +97,20 @@ test('Contract: real view retains filters, service labels, exports, escaping and
 });
 
 test('Privacy: suppressed zero/four response cards discard score, rate, distribution and comment canaries', { timeout: 60000 }, async t => {
-  const { page } = await open(t, { totals: [0, 4], canaries: true, cohortGateEnabled: false });
+  const { page } = await open(t, { totals: [0, 4], canaries: true });
   assert.equal(await page.locator('.gse-summary, .gse-dimensions, .gse-visits, .gse-comments').count(), 0);
   const html = await page.content();
   for (const canary of ['Synthetic withheld comment', '4.99', '88.8', 'rating_welcoming']) assert.ok(!html.includes(canary));
   assert.match(await card(page, fixture.types[0]).textContent(), /0\/5/);
   assert.match(await card(page, fixture.types[1]).textContent(), /4\/5/);
-  assert.match(await page.locator('.gse-policy').textContent(), /Sign-off Pending/);
   assert.equal(await page.getByText('Cohort Threshold Suppression Active', { exact: true }).count(), 2);
   await assertPdfQueries(page, {});
   await overflow(page);
   await screenshot(page, 'suppressed-zero-four-1440-light');
 });
 
-test('Privacy: exactly five responses release aggregates while policy sign-off remains informational', { timeout: 60000 }, async t => {
-  const { page } = await open(t, { totals: [5, 5], cohortGateEnabled: false, noComments: true });
+test('Privacy: exactly five responses release aggregates', { timeout: 60000 }, async t => {
+  const { page } = await open(t, { totals: [5, 5], noComments: true });
   assert.equal(await page.locator('.gse-summary').count(), 2);
   assert.equal(await page.locator('.gse-dimensions li').count(), 10);
   assert.equal(await page.locator('.gse-visits').count(), 1);
@@ -200,7 +199,7 @@ test('Workflow: shared progressive entry, repeated return and browser history re
 });
 
 test('Workflow: both PDF links and permission-gated moderation reach labeled synthetic destinations', { timeout: 60000 }, async t => {
-  const { page, context } = await open(t, { totals: [4, 8], cohortGateEnabled: false });
+  const { page, context } = await open(t, { totals: [4, 8] });
   for (const type of fixture.types) {
     const popupPromise = context.waitForEvent('page');
     await card(page, type).getByRole('link', { name: /Aggregate PDF/ }).click();

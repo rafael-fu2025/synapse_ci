@@ -9,7 +9,6 @@ use App\Services\Api\ApiContext;
 use App\Services\Api\TokenService;
 use App\Services\AuthenticatedUser;
 use App\Services\CurrentTenant;
-use App\Services\Guidance\GuidanceActivationGateService;
 use App\Services\Guidance\GuidanceAppointmentService;
 use App\Services\Guidance\GuidanceCallSlipService;
 use App\Services\Guidance\GuidanceEpisodeService;
@@ -38,7 +37,6 @@ final class GuidanceMobileApiV1Test extends FreshDatabaseTestCase
         $this->suffix = bin2hex(random_bytes(4));
         (new PermissionsAndRolesSeeder(new Database()))->run();
         (new GuidanceFormDefinitionService())->syncManifestToDatabase(1);
-        $this->resetActivationGates();
         ApiContext::clear();
         $_SESSION = [];
         $_COOKIE  = [];
@@ -59,7 +57,6 @@ final class GuidanceMobileApiV1Test extends FreshDatabaseTestCase
 
     protected function tearDown(): void
     {
-        $this->resetActivationGates();
         ApiContext::clear();
         $_SESSION = [];
         $_COOKIE  = [];
@@ -158,16 +155,7 @@ final class GuidanceMobileApiV1Test extends FreshDatabaseTestCase
             $responses[$i] = ($i % 5);
         }
 
-        // Gate OFF -> finalize returns 403
-        $blockedFinalize = $this->apiPost($this->studentToken, "api/v1/guidance/mi/{$assignmentId}/finalize", [
-            'responses'             => $responses,
-            'attestation_statement' => 'I attest these responses are my own.',
-            'attestation_confirmed' => true,
-        ]);
-        $this->assertSame(403, $blockedFinalize->response()->getStatusCode());
-
-        // Gate ON -> finalize returns 200 and results are readable
-        $this->enableGate(GuidanceActivationGateService::GATE_MI_REPRODUCTION);
+        // Finalize returns 200 and results are readable
         $finalizeResp = $this->apiPost($this->studentToken, "api/v1/guidance/mi/{$assignmentId}/finalize", [
             'responses'             => $responses,
             'attestation_statement' => 'I attest these responses are my own.',
@@ -221,15 +209,6 @@ final class GuidanceMobileApiV1Test extends FreshDatabaseTestCase
             'Accept'        => 'application/json',
             'Content-Type'  => 'application/json',
         ])->withBodyFormat('json')->post($uri, $payload);
-    }
-
-    private function enableGate(string $gateKey): void
-    {
-        $svc = new GuidanceActivationGateService(db: $this->db);
-        foreach (GuidanceActivationGateService::VALID_AUTHORITY_ROLES as $role) {
-            $svc->recordSignoff($gateKey, $role, 'Approved in mobile API test', 1, $this->supervisorUser);
-        }
-        $this->assertTrue($svc->isGateEnabled($gateKey, 1));
     }
 
     private function createUserFixture(string $prefix, string $role, ?string $tier = null): array
@@ -298,19 +277,5 @@ final class GuidanceMobileApiV1Test extends FreshDatabaseTestCase
             'role'         => $role,
             'auth_version' => 1,
         ];
-    }
-
-    private function resetActivationGates(): void
-    {
-        if ($this->db->tableExists('guidance_activation_gates')) {
-            $this->db->table('guidance_activation_gates')
-                ->where('tenant_id', 1)
-                ->update([
-                    'is_enabled'             => 0,
-                    'recorded_signoffs_json' => '{}',
-                    'approved_at'            => null,
-                    'updated_at'    => date('Y-m-d H:i:s'),
-                ]);
-        }
     }
 }

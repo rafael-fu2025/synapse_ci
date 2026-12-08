@@ -45,6 +45,26 @@ numbering, session numbering, note versions, queue-linked session intake, and
 follow-up mutations. This does not change the note ciphertext format, historical
 timestamps, or existing encrypted rows.
 
+## Supervision navigation and retired rollout gates
+
+- **Co-Sign Queue (`/guidance/clinical/cosign-queue`):** Placed inside
+  **Clients & Counseling** in the sidebar and linked from **Counseling Cases**
+  and the **Guidance Dashboard** strictly for supervisors and admins holding
+  `guidance.clinical.cosign` (`guidance_supervisor`, `guidance_admin`,
+  `superadmin`).
+- **Guidance Practitioners (`/guidance/governance/practitioners`):** Relocated
+  under **Administration** and restricted to `guidance_supervisor`,
+  `guidance_admin`, and `superadmin` (regular `counsellor` and `guidance_intern`
+  accounts receive HTTP 403).
+- **Rollout Activation Gates (retired):** The multi-authority rollout gate
+  screens, routes, service, model, and tables (`guidance_activation_gates`,
+  `guidance_activation_gate_signoffs`) were retired and dropped by migration
+  `2026-12-08-000001_DropGuidanceActivationGateTables`. Employee referrals,
+  walk-in intake, and safety escalations are immediately active under their
+  existing role, permission, and practitioner-eligibility guards, while v1
+  signer-capacity enforcement (rejecting simulated/external guardian digital
+  attestations with HTTP 403) lives directly in `FormAttestationService`.
+
 ## Lock order
 
 Every `GuidanceCaseService` mutation acquires the tenant row first, then only the

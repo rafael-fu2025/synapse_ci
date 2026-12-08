@@ -11,7 +11,6 @@ use App\Controllers\GuidanceGovernanceController;
 use App\Controllers\GuidanceIntakeController;
 use App\Services\CurrentTenant;
 use App\Services\Guidance\GuidanceAccessPolicy;
-use App\Services\Guidance\GuidanceActivationGateService;
 use App\Services\Guidance\GuidanceClinicalFormService;
 use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\HTTP\IncomingRequest;
@@ -77,7 +76,6 @@ final class GuidanceRegistryPaginationTest extends CIUnitTestCase
             'guidance_supervision_assignments' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, associate_user_id INTEGER, supervisor_user_id INTEGER, status TEXT, starts_at TEXT, co_sign_required INTEGER',
             'guidance_intake_referrals' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, referral_number TEXT, source_type TEXT, clinic_referral_id INTEGER, subject_person_id INTEGER, referrer_name_snapshot TEXT, referrer_department_snapshot TEXT, priority_hint TEXT, status TEXT, assigned_counsellor_user_id INTEGER, linked_case_id INTEGER, submitted_at TEXT, received_at TEXT, triaged_at TEXT, created_at TEXT',
             'referrals' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, patient_person_id INTEGER, issuer_user_id INTEGER, referral_code TEXT, target_module TEXT, priority TEXT, reason_code TEXT, status TEXT, created_at TEXT',
-            'guidance_activation_gates' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, gate_key TEXT, title TEXT, description TEXT, required_signoffs_json TEXT, recorded_signoffs_json TEXT, is_enabled INTEGER, approved_at TEXT, created_at TEXT, updated_at TEXT',
         ];
         foreach ($tables as $table => $columns) {
             $this->registryDb->query('CREATE TABLE ' . $table . ' (' . $columns . ')');
@@ -115,11 +113,6 @@ final class GuidanceRegistryPaginationTest extends CIUnitTestCase
             ]);
         }
         $this->registryDb->table('role_permissions')->insert(['role' => 'guidance_admin', 'permission_id' => 2]);
-        // Preseed the read dependency so a queue read cannot create default gate records.
-        $this->registryDb->table('guidance_activation_gates')->insert([
-            'id' => 1, 'tenant_id' => 7, 'gate_key' => GuidanceActivationGateService::GATE_CANONICAL_FORMS,
-            'title' => 'Synthetic gate', 'required_signoffs_json' => '[]', 'recorded_signoffs_json' => '[]', 'is_enabled' => 0,
-        ]);
     }
 
     private function handler(string $class, string $method, array $query = [], int $actorId = 11): array
@@ -324,7 +317,9 @@ final class GuidanceRegistryPaginationTest extends CIUnitTestCase
     public function testPractitionerPagesRemainIndependentAndSelectorsRemainComplete(): void
     {
         $this->seedPractitioners();
-        $data = $this->read(GuidanceGovernanceController::class, 'practitioners', ['profiles_page' => '2', 'supervision_page' => '999']);
+        $denied = $this->handler(GuidanceGovernanceController::class, 'practitioners', [], 11);
+        self::assertSame(403, $denied['response']->getStatusCode(), 'Regular counsellors must not access practitioners management.');
+        $data = $this->read(GuidanceGovernanceController::class, 'practitioners', ['profiles_page' => '2', 'supervision_page' => '999'], 13);
         self::assertSame(66, $data['profilesPagination']['total']);
         self::assertSame(range(26, 50), $this->ids($data['profiles']));
         self::assertSame(['intake'], $data['profiles'][0]['service_scope']);
@@ -335,7 +330,7 @@ final class GuidanceRegistryPaginationTest extends CIUnitTestCase
         self::assertContains(1065, $this->ids($data['guidanceUsers']));
         self::assertNotContains(1070, $this->ids($data['guidanceUsers']));
         self::assertNotContains(2001, $this->ids($data['guidanceUsers']));
-        $last = $this->read(GuidanceGovernanceController::class, 'practitioners', ['profiles_page' => '999', 'supervision_page' => '1', 'per_page' => '20']);
+        $last = $this->read(GuidanceGovernanceController::class, 'practitioners', ['profiles_page' => '999', 'supervision_page' => '1', 'per_page' => '20'], 13);
         self::assertSame([61, 62, 63, 64, 65, 69], $this->ids($last['profiles']));
         self::assertSame(range(63, 44), $this->ids($last['supervisions']));
         $episodes = $this->read(GuidanceEpisodeController::class, 'index');
@@ -383,17 +378,17 @@ final class GuidanceRegistryPaginationTest extends CIUnitTestCase
     public function testAllReadHandlersRejectMalformedPaginationAs422(): void
     {
         $targets = [
-            [GuidanceCallSlipController::class, 'index', 'page'],
-            [GuidanceEpisodeController::class, 'index', 'page'],
-            [GuidanceIntakeController::class, 'index', 'intake_page'],
-            [GuidanceIntakeController::class, 'index', 'incoming_page'],
-            [GuidanceGovernanceController::class, 'practitioners', 'profiles_page'],
-            [GuidanceGovernanceController::class, 'practitioners', 'supervision_page'],
-            [GuidanceClinicalController::class, 'cosignQueue', 'page'],
+            [GuidanceCallSlipController::class, 'index', 'page', 11],
+            [GuidanceEpisodeController::class, 'index', 'page', 11],
+            [GuidanceIntakeController::class, 'index', 'intake_page', 11],
+            [GuidanceIntakeController::class, 'index', 'incoming_page', 11],
+            [GuidanceGovernanceController::class, 'practitioners', 'profiles_page', 13],
+            [GuidanceGovernanceController::class, 'practitioners', 'supervision_page', 13],
+            [GuidanceClinicalController::class, 'cosignQueue', 'page', 11],
         ];
-        foreach ($targets as [$class, $method, $pageParam]) {
+        foreach ($targets as [$class, $method, $pageParam, $actorId]) {
             foreach ([[$pageParam => ['2']], [$pageParam => '0'], [$pageParam => '1000001'], ['per_page' => '10'], ['per_page' => ['25']]] as $query) {
-                $result = $this->handler($class, $method, $query);
+                $result = $this->handler($class, $method, $query, $actorId);
                 self::assertSame(422, $result['response']->getStatusCode(), $class . ' ' . json_encode($query));
                 self::assertSame([], $result['data']);
                 self::assertStringContainsString('private', $result['response']->getHeaderLine('Cache-Control'));
@@ -405,13 +400,13 @@ final class GuidanceRegistryPaginationTest extends CIUnitTestCase
     public function testEmptyListsClampWithoutSuppressingMetadata(): void
     {
         foreach ([
-            [GuidanceCallSlipController::class, 'index', 'callSlips', 'pagination', ['page' => '999']],
-            [GuidanceEpisodeController::class, 'index', 'episodes', 'pagination', ['page' => '999']],
-            [GuidanceClinicalController::class, 'cosignQueue', 'pendingForms', 'pagination', ['page' => '999']],
-            [GuidanceIntakeController::class, 'index', 'referrals', 'intakePagination', ['intake_page' => '999', 'incoming_page' => '999']],
-            [GuidanceGovernanceController::class, 'practitioners', 'profiles', 'profilesPagination', ['profiles_page' => '999', 'supervision_page' => '999']],
-        ] as [$class, $method, $rows, $metadata, $query]) {
-            $data = $this->read($class, $method, $query);
+            [GuidanceCallSlipController::class, 'index', 'callSlips', 'pagination', ['page' => '999'], 11],
+            [GuidanceEpisodeController::class, 'index', 'episodes', 'pagination', ['page' => '999'], 11],
+            [GuidanceClinicalController::class, 'cosignQueue', 'pendingForms', 'pagination', ['page' => '999'], 11],
+            [GuidanceIntakeController::class, 'index', 'referrals', 'intakePagination', ['intake_page' => '999', 'incoming_page' => '999'], 11],
+            [GuidanceGovernanceController::class, 'practitioners', 'profiles', 'profilesPagination', ['profiles_page' => '999', 'supervision_page' => '999'], 13],
+        ] as [$class, $method, $rows, $metadata, $query, $actorId]) {
+            $data = $this->read($class, $method, $query, $actorId);
             self::assertSame([], $data[$rows]);
             self::assertSame(['page' => 1, 'per_page' => 25, 'total' => 0, 'filtered' => 0, 'pages' => 1, 'from' => 0, 'to' => 0], $data[$metadata]);
             foreach (['incomingPagination', 'supervisionPagination'] as $otherMetadata) {

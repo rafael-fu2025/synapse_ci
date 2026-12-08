@@ -158,7 +158,6 @@ final class ClinicPortalPaginationViewTest extends CIUnitTestCase
             'filters' => ['q' => 'Synthetic', 'status' => 'all', 'page' => 2, 'per_page' => 50],
             'pagination' => $this->metadata(206, 2, 50),
             'counts' => ['all' => 206, 'available' => 145, 'submitted' => 36, 'closed' => 45],
-            'miGateEnabled' => false,
             'miAssignments' => [
                 ['id' => 52, 'status' => 'in_progress', 'draft_count' => 3, 'academic_term' => 'First Term', 'academic_year' => '2026-2027'],
                 ['id' => 51, 'status' => 'completed', 'submission_id' => 700, 'draft_count' => 0, 'academic_term' => 'First Term', 'academic_year' => '2026-2027'],

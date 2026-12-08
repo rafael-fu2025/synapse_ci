@@ -10,7 +10,6 @@ use App\Services\Api\TokenService;
 use App\Services\AuthenticatedUser;
 use App\Services\Clinic\EncounterService;
 use App\Services\CurrentTenant;
-use App\Services\Guidance\GuidanceActivationGateService;
 use App\Services\Guidance\GuidanceCallSlipService;
 use App\Services\Guidance\GuidanceFormDefinitionService;
 use App\Services\Guidance\GuidanceIntakeService;
@@ -140,28 +139,6 @@ final class ClinicGuidanceJourneyDbTest extends FreshDatabaseTestCase
     {
         $intakeSvc = new GuidanceIntakeService(db: $this->db);
         $safetySvc = new GuidanceSafetyService(db: $this->db);
-
-        // Enable SOP gate so escalation is permitted
-        $gateExists = $this->db->table('guidance_activation_gates')
-            ->where('tenant_id', 1)
-            ->where('gate_key', GuidanceActivationGateService::GATE_SAFETY_ESCALATION_SOP)
-            ->countAllResults() > 0;
-        if ($gateExists) {
-            $this->db->table('guidance_activation_gates')
-                ->where('tenant_id', 1)
-                ->where('gate_key', GuidanceActivationGateService::GATE_SAFETY_ESCALATION_SOP)
-                ->update(['is_enabled' => 1, 'approved_at' => date('Y-m-d H:i:s')]);
-        } else {
-            $this->db->table('guidance_activation_gates')->insert([
-                'tenant_id'              => 1,
-                'gate_key'               => GuidanceActivationGateService::GATE_SAFETY_ESCALATION_SOP,
-                'is_enabled'             => 1,
-                'recorded_signoffs_json' => '{}',
-                'approved_at'            => date('Y-m-d H:i:s'),
-                'created_at'             => date('Y-m-d H:i:s'),
-                'updated_at'             => date('Y-m-d H:i:s'),
-            ]);
-        }
 
         $ref = (new ReferralService(db: $this->db))->createReferral([
             'workstation'        => 'clinic',

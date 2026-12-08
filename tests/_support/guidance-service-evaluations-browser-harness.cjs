@@ -82,7 +82,7 @@ function fixtureData(origin, url, options = {}) {
     origin, currentUrl: url.href, providerUserId: selectedId,
     providerName: selected.first_name + ' ' + selected.last_name,
     providers: options.emptyProviders ? [] : allProviders,
-    canViewAnyProvider, canModerate: options.canModerate !== false, cohortGateEnabled: options.cohortGateEnabled !== false,
+    canViewAnyProvider, canModerate: options.canModerate !== false,
     filters, ...labels,
     psychosocial: aggregate(totals[0], types[0], options), counseling: aggregate(totals[1], types[1], options),
   };

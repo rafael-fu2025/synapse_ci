@@ -103,9 +103,9 @@ async function noOverflow(page) {
 }
 
 test('Contract: actual registry preserves assignment fields, policy, pagination and results-only links', () => {
-  const data = fixture.fixtureData({ miGateEnabled: false });
+  const data = fixture.fixtureData();
   const html = fixture.renderFixture({ ...data, origin: 'http://127.0.0.1:12345' });
-  for (const contract of ['data-mi-assignment-form', 'data-background-submit', 'mi_reproduction_signoff', 'mi-selected-count', 'mi-student-checklist-search', 'mi-select-visible-btn', 'mi-clear-selected-btn', 'name="person_ids[]"', 'name="target_programs[]"', 'name="target_year_levels[]"', 'name="assign_all_students"', 'name="assign_scope"', 'name="academic_term"', 'name="academic_year"', 'name="due_at"', 'name="per_page"', 'on this page', '8-Domain Profile']) assert.ok(html.includes(contract), contract);
+  for (const contract of ['data-mi-assignment-form', 'data-background-submit', '80-item self-assessment', 'mi-selected-count', 'mi-student-checklist-search', 'mi-select-visible-btn', 'mi-clear-selected-btn', 'name="person_ids[]"', 'name="target_programs[]"', 'name="target_year_levels[]"', 'name="assign_all_students"', 'name="assign_scope"', 'name="academic_term"', 'name="academic_year"', 'name="due_at"', 'name="per_page"', 'on this page', '8-Domain Profile']) assert.ok(html.includes(contract), contract);
   assert.ok(!html.includes('data-refresh-owner'));
   assert.ok(!html.includes('position: sticky'));
   const readonly = fixture.renderFixture({ ...fixture.fixtureData({ canAssign: false }), origin: 'http://127.0.0.1:12345' });
@@ -220,9 +220,8 @@ test('Workflow: individual assignment retry, due-date ISO, field limits, CSRF an
   await screenshot(page, 'individual-assigned-1440-light');
 });
 
-test('Workflow: single-active conflict, multi-student active skips and gate-pending assignments', { timeout: 70000 }, async t => {
-  const { page, state } = await open(t, { miGateEnabled: false });
-  await page.getByText('mi_reproduction_signoff', { exact: true }).waitFor({ state: 'visible' });
+test('Workflow: single-active conflict and multi-student active skips', { timeout: 70000 }, async t => {
+  const { page, state } = await open(t);
   const active = page.locator('.mi-student-check-row').filter({ has: page.locator('.gmi-active-assignment') }).first();
   await active.locator('.mi-student-checkbox').check();
   let result = await postOnce(page, state);
@@ -300,15 +299,14 @@ test('Workflow: results and PDF anchors reach only completed synthetic destinati
   assert.equal(state.posts.length, 0);
 });
 
-test('Workflow: read-only, empty and enabled-gate states keep the correct controls', { timeout: 60000 }, async t => {
+test('Workflow: read-only and empty states keep the correct controls', { timeout: 60000 }, async t => {
   for (const options of [
-    { canAssign: false, empty: true, miGateEnabled: false },
-    { canAssign: true, empty: true, miGateEnabled: true },
+    { canAssign: false, empty: true },
+    { canAssign: true, empty: true },
   ]) {
     const { page, state } = await open(t, { ...options, viewport: { width: 390, height: 844 } });
     assert.equal(await assignForm(page).count(), options.canAssign ? 1 : 0);
     assert.equal(await page.locator('.gmi-readonly').count(), options.canAssign ? 0 : 1);
-    assert.equal(await page.getByText('mi_reproduction_signoff', { exact: true }).count(), options.miGateEnabled ? 0 : 1);
     assert.equal(await assignmentRows(page).count(), 0);
     await page.getByText('No Multiple Intelligence survey assignments found.', { exact: true }).waitFor({ state: 'visible' });
     assert.equal(await page.locator('[data-table-pagination]').getAttribute('data-total'), '0');

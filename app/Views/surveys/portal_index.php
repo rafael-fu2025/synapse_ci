@@ -3,7 +3,6 @@ $filters = $filters ?? ['q' => '', 'status' => 'all', 'page' => 1, 'per_page' =>
 $counts = $counts ?? array_fill_keys(['all', 'available', 'submitted', 'closed'], 0);
 $miAssignments = is_array($miAssignments ?? null) ? $miAssignments : [];
 $items = is_array($items ?? null) ? $items : [];
-$miGateEnabled = (bool) ($miGateEnabled ?? false);
 $now = new \DateTimeImmutable($nowUtc ?? gmdate('Y-m-d H:i:s'), new \DateTimeZone('UTC'));
 $pagination = $pagination ?? ['page' => 1, 'pages' => 1, 'filtered' => count($miAssignments) + count($items), 'per_page' => 25];
 $page = (int) ($pagination['page'] ?? 1);

@@ -34,7 +34,6 @@ final class GuidanceClinicalWebWorkflowTest extends FreshDatabaseTestCase
         $this->suffix = bin2hex(random_bytes(4));
         (new PermissionsAndRolesSeeder(new Database()))->run();
         (new GuidanceFormDefinitionService())->syncManifestToDatabase(1);
-        $this->resetActivationGates();
         CurrentTenant::set(1);
 
         $this->studentUser       = $this->createUserFixture('student', 'student');
@@ -58,7 +57,6 @@ final class GuidanceClinicalWebWorkflowTest extends FreshDatabaseTestCase
 
     protected function tearDown(): void
     {
-        $this->resetActivationGates();
         $_SESSION = [];
         CurrentTenant::reset();
         parent::tearDown();
@@ -494,19 +492,5 @@ final class GuidanceClinicalWebWorkflowTest extends FreshDatabaseTestCase
             'role'         => $role,
             'auth_version' => 1,
         ];
-    }
-
-    private function resetActivationGates(): void
-    {
-        if ($this->db->tableExists('guidance_activation_gates')) {
-            $this->db->table('guidance_activation_gates')
-                ->where('tenant_id', 1)
-                ->update([
-                    'is_enabled'             => 0,
-                    'recorded_signoffs_json' => '{}',
-                    'approved_at'            => null,
-                    'updated_at'    => date('Y-m-d H:i:s'),
-                ]);
-        }
     }
 }

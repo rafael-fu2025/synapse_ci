@@ -1,7 +1,7 @@
 {
   "generated_from": "information_schema.COLUMNS on a fully migrated disposable MySQL schema",
   "generated_command": "php spark migrate --all on a fresh humus_fresh_<hex> database, then SELECT TABLE_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND COLUMN_NAME='tenant_id'",
-  "count": 110,
+  "count": 108,
   "tables": [
     "ai_department_access",
     "ai_dispatch_attempts",
@@ -51,8 +51,6 @@
     "daily_ticket_counters",
     "department_staff",
     "employee_profiles",
-    "guidance_activation_gates",
-    "guidance_activation_gate_signoffs",
     "guidance_appointments",
     "guidance_call_slips",
     "guidance_case_assignments",

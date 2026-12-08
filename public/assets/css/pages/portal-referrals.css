@@ -122,31 +122,6 @@
   font-size: 0.76rem;
 }
 
-.rf-gate-notice {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.6rem;
-  margin-top: 1rem;
-  padding: 0.75rem 0.9rem;
-  border-radius: 8px;
-  border: 1px solid rgba(180, 83, 9, 0.28);
-  background: rgba(245, 158, 11, 0.08);
-  font-size: 0.81rem;
-  line-height: 1.52;
-  color: var(--rf-text);
-}
-
-:is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .rf-gate-notice {
-  border-color: rgba(251, 191, 36, 0.28);
-  background: rgba(251, 191, 36, 0.09);
-}
-
-.rf-gate-notice > i {
-  flex-shrink: 0;
-  margin-top: 0.14rem;
-  color: var(--rf-warning);
-}
-
 /* --------------------------------------------------------------------------
    Step Headings & Shared Controls
    -------------------------------------------------------------------------- */

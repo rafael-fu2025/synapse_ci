@@ -192,7 +192,6 @@ final class DatabaseTier2NormalizationTest extends FreshDatabaseTestCase
             'clinic_enrollment_clearance_labs',
             'team_chat_message_tasks',
             'team_chat_message_mentions',
-            'guidance_activation_gate_signoffs',
             'guidance_practitioner_scopes',
             'guidance_service_evaluation_ratings',
             'announcement_target_year_levels',
@@ -211,7 +210,6 @@ final class DatabaseTier2NormalizationTest extends FreshDatabaseTestCase
         self::assertFalse($this->db->fieldExists('mentions', 'team_chat_messages'));
 
         // Group B backward-compatible JSON columns retained
-        self::assertTrue($this->db->fieldExists('recorded_signoffs_json', 'guidance_activation_gates'));
         self::assertTrue($this->db->fieldExists('service_scope_json', 'guidance_practitioner_profiles'));
         self::assertTrue($this->db->fieldExists('ratings_json', 'guidance_service_evaluations'));
         self::assertTrue($this->db->fieldExists('target_year_levels', 'announcements'));
