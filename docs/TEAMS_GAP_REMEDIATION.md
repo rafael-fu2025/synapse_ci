@@ -2,10 +2,12 @@
 
 Branch: `feat/teams-workstation-gap-remediation`
 Audit date: 2026-12-08
-Scope: all 72 enumerated gaps from the Teams workstation audit (A–I), plus pagination detail (J).
+Scope: all **74** enumerated gaps from the Teams workstation audit (A–J).
 
-> **Count correction:** the audit summary said "44 gaps". The actual enumerated total is **72**
-> (A=8, B=5, C=5, D=14, E=6, F=8, G=11, H=8, I=7). This tracker covers every one.
+> **Count corrections.** The audit summary said "44 gaps". The actual enumerated total is
+> **74** (A=8, B=5, C=5, D=14, E=6, F=8, G=11, H=8, I=7, J=2). This tracker covers every one.
+
+**Status: 59 closed · 14 open · 1 deferred (needs a decision).**
 
 Legend: `[ ]` open · `[~]` in progress · `[x]` done · `[-]` deliberately deferred (reason required)
 
@@ -169,6 +171,40 @@ or hand the task off.
 | Date | Item | Note |
 | --- | --- | --- |
 | 2026-12-08 | — | Branch created, tracker established, tier model locked in. |
-| 2026-12-08 | A1–A7, B1–B4, C1/C2/C4/C5, D1–D3, D8, D11–D14, E2, G3/G4/G7/G8/G9, J1 | Tier model (`TeamCapabilities`), task + calendar gates, per-column board windowing, filter/sort suite, triage notification + migration. 121 unit tests green. |
-| 2026-12-08 | H1–H8, B5, C3, D7, E1, F1, F4, G1/G2/G5/G6/G11, I1/I2/I5, J2 | Board JS rewritten (region-load init, stale recovery, live region outside the inert board, focus restore, show-more, silent no-op feedback, TDZ fix); nav unified; unread badges; CSS remediation. New `TeamCapabilitiesTest` (41 cases) caught a real bug — a trainee could assign to a peer trainee — now fixed. 225 team unit tests + 52 role-authorization tests green. Commit `6449ebc`. |
+| 2026-12-08 | **59 closed** | Tier model, task + calendar gates, per-column board windowing, filter/sort suite, triage notification + migration, board JS rewrite, nav unification, unread badges, CSV export, no-script checklist, undated calendar tasks, CSS remediation. Commit `72027b0`. |
+
+## Verification
+
+- 225 team unit tests pass (`TeamCapabilitiesTest`, `TeamTaskServiceTest`,
+  `TeamCalendarServiceTest`, `TeamChatServiceTest`, `TeamWorkspaceConfigTest`,
+  `TeamChatInvalidationTest`, `TeamPushRecipientTest`).
+- 52 `BackendRoleAuthorizationTest` tests pass unchanged — the tier model is
+  role-derived, so Teams still works with every `role_permissions` row stripped.
+- Full `tests/unit` suite: **214 errors / 99 failures, identical to the pre-branch
+  baseline.** No regressions. The failing classes (`AiWorkflowTest`,
+  `BmgBuildServiceTest`, `InventoryServiceTest`, `GuidanceOutcomesTest`, …) are
+  unrelated to Teams and fail on `main` as well.
+- `TeamWorkspaceResponseTest` needs an isolated no-dotenv bootstrap and fails 69/69
+  on `main` too.
+
+## Still open (14)
+
+Net-new product surface rather than defect remediation. Each needs a scope call:
+
+| Item | What it is | Effort |
+| --- | --- | --- |
+| **A8** | Manager announcement mode in chat | migration + service + UI |
+| **D4** | Bulk select / multi-select actions | UI + batch endpoint |
+| **D5** | Ordering within a column | `position` column + migration + drag rewrite |
+| **D6** | Swimlanes, WIP limits, column collapse | board restructure |
+| **D10** | Subtasks, dependencies, labels, recurring | several migrations |
+| **E3** | Watchers / followers | table + notification wiring |
+| **E5** | Hard delete (duplicate is done) | archive-policy decision |
+| **E6** | @mention in task comments | reuse chat mention machinery |
+| **F2** | Multiple channels, DMs, threads | large |
+| **F3** | Chat search, pinning, reactions, edit/delete | large |
+| **F5** | Calendar paging instead of a 250-item truncation banner | medium |
+| **F7** | Conflict detection, reminders | scheduling integration |
+| **I3** | Mobile board column semantics | design call |
+| **I4** | `teams.css` (109 KB) ships site-wide; `team-chat.js` loads globally | build/bundling work |
 
