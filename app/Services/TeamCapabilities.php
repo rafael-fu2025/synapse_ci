@@ -199,7 +199,7 @@ final class TeamCapabilities
         return $isCreator && self::rank(self::tier($unit, $actorRole)) >= self::RANK[self::TIER_MEMBER];
     }
 
-    /** Trainees and members may not schedule department-wide events. */
+    /** Trainees may not schedule department-wide events. */
     public static function canCreateEvent(string $unit, string $role): bool
     {
         return self::rank(self::tier($unit, $role)) >= self::RANK[self::TIER_MEMBER];

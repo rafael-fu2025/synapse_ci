@@ -189,6 +189,13 @@ $dueOptions = [
           </select>
         </div>
         <div>
+          <label class="form-label visually-hidden" for="teamCreator">Created by</label>
+          <select class="form-select" id="teamCreator" name="creator">
+            <option value="">Any creator</option>
+            <option value="me" <?= $filters['creator'] === 'me' ? 'selected' : '' ?>>Created by me</option>
+          </select>
+        </div>
+        <div>
           <label class="form-label visually-hidden" for="teamDue">Due date</label>
           <select class="form-select" id="teamDue" name="due">
             <?php foreach ($dueOptions as $value => $label): ?>
@@ -208,10 +215,9 @@ $dueOptions = [
           <button class="btn btn-primary" type="submit">Apply</button>
           <a class="btn btn-outline-secondary" href="<?= esc($resetLink) ?>" data-filter-reset>Reset</a>
           <?php // D9: export every matching task, not just the visible page or column window. ?>
-          <a class="btn btn-outline-secondary" href="<?= esc($baseUrl . '/export?' . http_build_query(array_diff_key($filters, ['page' => null]))) ?>"><i class="bi bi-download me-1" aria-hidden="true"></i>Export CSV</a>
+          <a class="btn btn-outline-secondary" data-filter-context-link="teams-tasks-<?= esc($unit) ?>" href="<?= esc($baseUrl . '/export?' . http_build_query(array_diff_key($filters, ['page' => null]))) ?>"><i class="bi bi-download me-1" aria-hidden="true"></i>Export CSV</a>
         </div>
       </div>
-      <?php if ($filters['creator'] === 'me'): ?><input type="hidden" name="creator" value="me"><?php endif; ?>
     </form>
 
     <div class="tws-feedback"><?= view('partials/live_filter_feedback') ?></div>
@@ -243,7 +249,7 @@ $dueOptions = [
       <div class="tws-results-head">
         <div class="tws-results-head-left">
           <h3 class="tws-section-title"><?= $filters['mine'] === '1' ? 'Tasks assigned to you' : 'Workstation tasks' ?></h3>
-          <span class="tws-count"><?= number_format($statusTotal) ?> matching</span>
+          <span class="tws-count"><?= number_format((int) ($filters['status'] !== '' ? ($total ?? $statusTotal) : $statusTotal)) ?> matching</span>
         </div>
         <?php if ($mode === 'board'): ?>
           <p class="tws-board-help" id="task-drag-help">

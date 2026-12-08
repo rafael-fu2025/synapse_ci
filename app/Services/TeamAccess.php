@@ -204,6 +204,27 @@ final class TeamAccess
         return TeamCapabilities::isManager($unit, $role);
     }
 
+    /** True when the actor holds archive read/manage scope for this department. */
+    public static function canViewArchived(string $unit, array $actor): bool
+    {
+        $perms = is_array($actor['permissions'] ?? null) ? $actor['permissions'] : [];
+        $scope = (new \App\Services\Archive\ArchiveAccessPolicy())->allowedScope($actor);
+        return in_array($actor['role'] ?? '', \App\Services\Archive\ArchiveAccessPolicy::ROLES_MAIN, true)
+            && in_array($unit, $scope['units'] ?? [], true)
+            && (($actor['role'] ?? '') === 'superadmin'
+                || in_array('archive.read', $perms, true)
+                || in_array('archive.manage', $perms, true));
+    }
+
+    /** True when the actor holds archive manage (archive/restore) scope for this department. */
+    public static function canArchive(string $unit, array $actor): bool
+    {
+        $scope = (new \App\Services\Archive\ArchiveAccessPolicy())->allowedScope($actor);
+        return in_array($actor['role'] ?? '', \App\Services\Archive\ArchiveAccessPolicy::ROLES_MAIN, true)
+            && (bool) ($scope['can_manage'] ?? false)
+            && in_array($unit, $scope['units'] ?? [], true);
+    }
+
     /** @return array<string,mixed> */
     public function authoritativeIdentity(bool $lock = false): array
     {

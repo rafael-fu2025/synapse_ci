@@ -112,12 +112,22 @@ final class TeamTaskService
         $context = $this->context($unit);
         $this->ready();
         $actor = $context['actor'];
+        $statusFilter = $this->optionalChoice($filters['status'] ?? '', self::STATUSES, 'status');
         $builder = $this->filtered($unit, $actor, $filters);
         $counts = $this->statusCounts($builder);
-        $overdue = $this->overdueCount($builder);
+        $overdue = $this->overdueCount($statusFilter !== null ? (clone $builder)->where('status', $statusFilter) : $builder);
 
         $columns = [];
         foreach (self::STATUSES as $status) {
+            if ($statusFilter !== null && $status !== $statusFilter) {
+                $columns[$status] = [
+                    'tasks' => [],
+                    'total' => 0,
+                    'shown' => 0,
+                    'hasMore' => false,
+                ];
+                continue;
+            }
             $column = (clone $builder)->where('status', $status);
             $total = (int) $counts[$status];
             $rows = $this->ordered($column, $filters)
@@ -135,7 +145,7 @@ final class TeamTaskService
             'columns' => $columns,
             'counts' => $counts,
             'overdueTotal' => $overdue,
-            'total' => (int) $counts['total'],
+            'total' => $statusFilter !== null ? (int) $counts[$statusFilter] : (int) $counts['total'],
             'boardLimit' => self::BOARD_COLUMN_LIMIT,
             'truncated' => array_sum(array_column($columns, 'hasMore')) > 0,
         ] + $context;
@@ -180,7 +190,11 @@ final class TeamTaskService
         $context = $this->context($unit);
         $this->ready();
         $actor = $context['actor'];
+        $status = $this->optionalChoice($filters['status'] ?? '', self::STATUSES, 'status');
         $builder = $this->filtered($unit, $actor, $filters);
+        if ($status !== null) {
+            $builder->where('status', $status);
+        }
         $total = (clone $builder)->countAllResults();
         $rows = $this->ordered($builder, $filters)->limit($cap)->get()->getResultArray();
         return [
@@ -200,8 +214,14 @@ final class TeamTaskService
             throw new RuntimeException('Invalid mine filter; use "1".', 422);
         }
         $archived = ($filters['archived'] ?? '') === '1';
+        if ($archived && !TeamAccess::canViewArchived($unit, $actor)) {
+            throw new RuntimeException('You cannot view archived team tasks.', 403);
+        }
         $assignee = (string) ($filters['assignee'] ?? '');
         $creator = (string) ($filters['creator'] ?? '');
+        if ($creator !== '' && $creator !== 'me') {
+            throw new RuntimeException('Invalid creator filter.', 422);
+        }
         $due = (string) ($filters['due'] ?? '');
 
         $builder = $this->scope('team_tasks', $unit, $actor);
@@ -311,7 +331,7 @@ final class TeamTaskService
             'oldest' => $builder->orderBy('id', 'ASC'),
             'due_asc' => $builder->orderBy('due_date IS NULL', 'ASC', false)->orderBy('due_date', 'ASC')->orderBy('id', 'DESC'),
             'due_desc' => $builder->orderBy('due_date IS NULL', 'ASC', false)->orderBy('due_date', 'DESC')->orderBy('id', 'DESC'),
-            'priority' => $builder->orderBy("FIELD(priority, 'high', 'normal', 'low')", 'ASC', false)->orderBy('id', 'DESC'),
+            'priority' => $builder->orderBy("CASE priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END", 'ASC', false)->orderBy('id', 'DESC'),
             'title' => $builder->orderBy('title', 'ASC')->orderBy('id', 'DESC'),
             'newest' => $builder->orderBy('id', 'DESC'),
             default => throw new RuntimeException('Invalid sort option.', 422),

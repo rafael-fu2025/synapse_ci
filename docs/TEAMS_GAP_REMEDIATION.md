@@ -41,7 +41,7 @@ Legend: `[ ]` open · `[~]` in progress · `[x]` done · `[-]` deliberately defe
 | Create task — assign to **peer or below** | ✅ | ✅ | ✅ | ❌ |
 | Create task — assign to **above own tier** | ✅ | ❌ | ❌ | ❌ |
 | Set `priority` / `due_date` / `assignee` on **own-created** task | ✅ | ✅ | ✅ | ❌ |
-| Set `priority` / `due_date` / `assignee` on **task assigned to you** | ✅ | ✅ | ❌ | ❌ |
+| Set `priority` / `due_date` / `assignee` on **task assigned to you** | ✅ | ❌ | ❌ | ❌ |
 | Set `priority` / `due_date` / `assignee` on **any** task | ✅ | ❌ | ❌ | ❌ |
 | Create event | ✅ | ✅ | ✅ | ❌ |
 | Invite participants at/below own tier | ✅ | ✅ | ✅ | ❌ |
@@ -97,7 +97,7 @@ or hand the task off.
 - [ ] **D6** No swimlanes, no WIP limits, no column collapse.
 - [x] **D7** No "Assign to me" quick action. → Edit form button, plus a self-assign POST on the detail rail for unassigned tasks.
 - [x] **D8** No "created by me" filter. → `creator=me` supported end to end.
-- [x] **D9** No CSV / export. → `GET {unit}/teams/export` streams every matching task (not just the visible page), formula-injection-safe, with a truncation header.
+- [x] **D9** No CSV / export. → `GET {unit}/teams/export` streams every matching task (not just the visible page), formula-injection-safe, with `X-Export-Truncated` / `X-Export-Total` / `X-Export-Count` response headers.
 - [ ] **D10** No subtasks, dependencies, labels/tags, or recurring tasks.
 - [x] **D11** Search covers title + description only. → Now also matches checklist JSON.
 - [x] **D12** KPI deck is list-only and page-scoped. → Renders in both modes from service `counts` + `overdueTotal`.
@@ -128,7 +128,7 @@ or hand the task off.
 
 - [x] **G1** Documented in `docs/TEAMS.md`: authorization is role-derived, not permission-derived, and why.
 - [x] **G2** No change needed — the tier model is role-derived, so the test's invariant still holds. Verified: 52/52 pass unchanged.
-- [x] **G3** `canArchive` is UI-only. → `TeamsController::assertMayArchive()` now enforces the same scope the view renders from.
+- [x] **G3** `canArchive` is UI-only. → `TeamsController::assertMayArchive()` and `TeamCalendarController::assertMayArchive()` now enforce the same `TeamAccess::canArchive()` scope the views render from.
 - [x] **G4** `canViewArchived` silently downgrades. → Now throws 403.
 - [x] **G5** Documented. The tier lives in `TeamCapabilities` + the services every endpoint delegates to, so the bearer API inherits it without a filter layer.
 - [x] **G6** Made explicit: `TeamTaskService::canComment()` — any active member of the task's department and tenant may comment, including members who cannot edit. Discussion is not an authority action.
@@ -140,14 +140,14 @@ or hand the task off.
 
 ## H. Board JS bugs (8)
 
-- [ ] **H1** **(High)** Board never re-initialises after a `regions`-mode refresh.
-- [ ] **H2** **(High)** `stale` is terminal — a 409 permanently bricks the board.
-- [ ] **H3** Failure announcements swallowed by `board.inert`.
-- [ ] **H4** No focus restoration after a move.
-- [ ] **H5** "Moved but refresh failed" catch is unreachable.
-- [ ] **H6** Silent no-ops on gap drop / same-column Enter.
-- [ ] **H7** a11y: role-less `aria-label`, no initial `aria-pressed`, stale drop-target highlight.
-- [ ] **H8** TDZ risk — `cleanup` references `unregister` declared later.
+- [x] **H1** **(High)** Board never re-initialises after a `regions`-mode refresh. → Listens for `synapse:region-load`, sweeps disconnected boards, and initialises the new board.
+- [x] **H2** **(High)** `stale` is terminal — a 409 permanently bricks the board. → In-board stale banner offers a one-click Reload board recovery.
+- [x] **H3** Failure announcements swallowed by `board.inert`. → Live region mounted on `document.body` outside the board subtree.
+- [x] **H4** No focus restoration after a move. → `restoreFocus(taskId)` queries the live `[data-team-board]` in `document` after refresh and focuses the moved card's drag handle.
+- [x] **H5** "Moved but refresh failed" catch is unreachable. → Inspects the boolean result of `mutations.refresh()`.
+- [x] **H6** Silent no-ops on gap drop / same-column Enter. → Reports explicit warnings on drag-to-gap and same-column drop without false positives on plain touch taps.
+- [x] **H7** a11y: role-less `aria-label`, no initial `aria-pressed`, stale drop-target highlight. → Added `role="group"`, initial `aria-pressed="false"`, and `dragleave` cleanup.
+- [x] **H8** TDZ risk — `cleanup` references `unregister` declared later. → Declared `let unregister = null` before `cleanup`.
 
 ## I. Responsive & CSS (7)
 

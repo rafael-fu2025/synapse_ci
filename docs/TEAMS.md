@@ -64,7 +64,7 @@ a regression.
 | Create a task assigned to a **peer or lower tier** | ✅ | ✅ | ✅ | ❌ |
 | Assign to a **higher tier** | ✅ | ❌ | ❌ | ❌ |
 | Set `priority` / `due_date` / `assignee` on a task they **created** | ✅ | ✅ | ✅ | ❌ |
-| Set `priority` / `due_date` / `assignee` on a task **assigned to them** | ✅ | ✅ | ❌ | ❌ |
+| Set `priority` / `due_date` / `assignee` on a task **assigned to them** | ✅ | ❌ | ❌ | ❌ |
 | Set `priority` / `due_date` / `assignee` on **any** task | ✅ | ❌ | ❌ | ❌ |
 | Create an event | ✅ | ✅ | ✅ | ❌ |
 | Invite participants at or below own tier | ✅ | ✅ | ✅ | ❌ |

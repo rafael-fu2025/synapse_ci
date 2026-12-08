@@ -14,9 +14,17 @@
     let request = null, timeout = null;
     const busy = board.getAttribute('aria-busy');
     const wasInert = board.inert;
-    const handles = [...board.querySelectorAll('[data-task-drag-handle]')];
-    const styles = handles.map(handle => [handle, handle.style.touchAction]);
-    styles.forEach(([handle]) => { handle.style.touchAction = 'none'; });
+    const styles = [];
+    const seenHandles = new WeakSet();
+    function bindTouchHandles(container) {
+      for (const handle of container.querySelectorAll('[data-task-drag-handle]')) {
+        if (seenHandles.has(handle)) continue;
+        seenHandles.add(handle);
+        styles.push([handle, handle.style.touchAction]);
+        handle.style.touchAction = 'none';
+      }
+    }
+    bindTouchHandles(board);
 
     // H3: the live region must live outside the board. lock(true) sets board.inert, which
     // removes the whole subtree from the accessibility tree and would silence every
@@ -89,12 +97,12 @@
       else board.setAttribute('aria-busy', busy);
       board.inert = value || wasInert;
     }
-    // H4: after the region swap the moved card is gone and focus has been evicted to
-    // <body> by board.inert. Restore focus to the moved card's handle so keyboard users
-    // keep their place.
+    // H4: after a regions-mode refresh the original `board` element has been replaced,
+    // so query the live board in the document rather than the detached reference.
     function restoreFocus(taskId) {
       if (!taskId) return;
-      const card = board.querySelector(`article[data-task-id="${CSS.escape(String(taskId))}"]`);
+      const liveBoard = board.isConnected ? board : document.querySelector('[data-team-board]');
+      const card = liveBoard?.querySelector(`article[data-task-id="${CSS.escape(String(taskId))}"]`);
       const handle = card?.querySelector('[data-task-drag-handle]');
       if (handle) { handle.focus({ preventScroll: true }); return; }
       if (card) {
@@ -215,6 +223,7 @@
         if (!body) throw new Error();
         body.querySelector('.teams-column-empty')?.remove();
         body.insertAdjacentHTML('beforeend', payload.html || '');
+        bindTouchHandles(body);
         const count = button.querySelector('.tws-column-more-count');
         const remaining = Math.max(0, Number(payload.total || 0) - Number(payload.offset || 0));
         if (payload.hasMore) {
@@ -254,9 +263,10 @@
       if (!pointer || pointer.id !== event.pointerId) return;
       event.preventDefault();
       const card = selection?.card;
-      const column = pointer.moved ? columnOf(document.elementFromPoint(event.clientX, event.clientY)) : null;
+      const moved = pointer.moved;
+      const column = moved ? columnOf(document.elementFromPoint(event.clientX, event.clientY)) : null;
       cancel();
-      if (card) void move(card, column);
+      if (card && moved) void move(card, column);
     }, { signal });
     ['pointercancel', 'lostpointercapture'].forEach(type => board.addEventListener(type, () => {
       if (pointer) cancel();

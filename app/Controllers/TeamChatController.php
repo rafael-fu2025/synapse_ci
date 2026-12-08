@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Services\TeamAccess;
 use App\Services\TeamChatService;
 use RuntimeException;
 use Throwable;
@@ -31,23 +32,11 @@ final class TeamChatController extends BaseController
                 'title' => ucfirst($unit) . ' Team Chat', 'unit' => $unit,
                 'teamsUrl' => site_url($unit . '/teams'), 'baseUrl' => site_url($unit . '/teams/chat'),
                 'history' => $history, 'afterMode' => $afterMode, 'browsingHistory' => $before !== null || $target !== null,
-                'memberPhotos' => (new \App\Services\TeamAccess())->memberPhotos($unit, $context['actor'], $senderIds),
+                'memberPhotos' => (new TeamAccess())->memberPhotos($unit, $context['actor'], $senderIds),
                 'targetMessageId' => $target !== null ? (int) $target : null,
-                'canViewArchived' => $this->canViewArchived($unit, $context['actor'] ?? []),
+                'canViewArchived' => TeamAccess::canViewArchived($unit, $context['actor'] ?? []),
             ]);
         });
-    }
-
-    /** Mirrors the board's archive visibility so the shared nav renders the same tabs. */
-    private function canViewArchived(string $unit, array $actor): bool
-    {
-        $perms = is_array($actor['permissions'] ?? null) ? $actor['permissions'] : [];
-        $scope = (new \App\Services\Archive\ArchiveAccessPolicy())->allowedScope($actor);
-        return in_array($actor['role'] ?? '', \App\Services\Archive\ArchiveAccessPolicy::ROLES_MAIN, true)
-            && in_array($unit, $scope['units'] ?? [], true)
-            && (($actor['role'] ?? '') === 'superadmin'
-                || in_array('archive.read', $perms, true)
-                || in_array('archive.manage', $perms, true));
     }
 
     public function history(string $unit)

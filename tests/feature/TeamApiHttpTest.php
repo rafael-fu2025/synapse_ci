@@ -121,6 +121,9 @@ final class TeamApiHttpTest extends CIUnitTestCase
         foreach (['clinic' => 1, 'guidance' => 3, 'facilities' => 4] as $unit => $user) {
             $body = $this->json($this->withHeaders($this->headers($user))->get('api/v1/team/' . $unit), 200);
             $this->assertSame($unit, $body['data']['unit']);
+            $this->assertArrayHasKey('tier', $body['data']);
+            $this->assertArrayHasKey('can_create_event', $body['data']);
+            $this->assertArrayHasKey('allowed_priorities', $body['data']);
         }
         $this->json($this->withHeaders($this->headers(1))->get('api/v1/team/guidance'), 403);
         $this->json($this->withHeaders($this->headers(5))->get('api/v1/team/clinic'), 403);

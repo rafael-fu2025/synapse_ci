@@ -176,7 +176,7 @@
     "app/Services/TeamCalendarService.php": ["team.calendar.invalidation"],
     "app/Services/TeamChatInvalidation.php": ["team.chat.invalidation.identity", "team.chat.invalidation.fanout"],
     "app/Services/TeamChatMentionNotifications.php": ["team.chat.mention_notifications"],
-    "app/Services/TeamChatService.php": ["team.chat.changed"],
+    "app/Services/TeamChatService.php": ["team.chat.changed", "team.chat.unread_count"],
     "app/Services/TeamTaskService.php": ["team.tasks.invalidation"],
     "app/Services/TeamWorkspaceInvalidation.php": [
       "team.workspace.invalidation.identity",

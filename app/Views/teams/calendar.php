@@ -93,7 +93,9 @@ foreach ($days as $dayKey => $dayData) {
             <i class="bi bi-shield-lock" aria-hidden="true"></i>
             <p>Internal ops only · Does not block patient slots <span class="visually-hidden">Internal events and task deadlines only. This calendar does not reserve patient appointments or block provider availability. Event changes use targeted in-app notices, with optional mobile push when configured. All times are Asia/Manila. Do not enter patient details or confidential counseling notes.</span></p>
           </div>
-          <a class="btn btn-primary tws-primary-cta" href="<?= esc($baseUrl . '/events/create?' . http_build_query(['date' => $date])) ?>" data-app-modal-open data-filter-context-link="teams-calendar-<?= esc($unit) ?>"><i class="bi bi-plus-lg me-2" aria-hidden="true"></i>New event</a>
+          <?php if (!empty($canCreateEvent)): ?>
+            <a class="btn btn-primary tws-primary-cta" href="<?= esc($baseUrl . '/events/create?' . http_build_query(['date' => $date])) ?>" data-app-modal-open data-filter-context-link="teams-calendar-<?= esc($unit) ?>"><i class="bi bi-plus-lg me-2" aria-hidden="true"></i>New event</a>
+          <?php endif; ?>
         </div>
       </div>
     </header>
@@ -250,7 +252,9 @@ foreach ($days as $dayKey => $dayData) {
                           <span class="team-calendar-day-actions">
                             <?php // F8: create a task already dated to this day, without leaving the calendar. ?>
                             <a class="team-calendar-add" href="<?= esc($teamsUrl . '/create?' . http_build_query(['due_date' => $key])) ?>" data-app-modal-open aria-label="New task due <?= esc($day['date']->format('F j, Y')) ?>"><i class="bi bi-check2-square" aria-hidden="true"></i></a>
-                            <a class="team-calendar-add" href="<?= esc($baseUrl . '/events/create?' . http_build_query(['date' => $key])) ?>" data-app-modal-open aria-label="New event on <?= esc($day['date']->format('F j, Y')) ?>"><i class="bi bi-plus" aria-hidden="true"></i></a>
+                            <?php if (!empty($canCreateEvent)): ?>
+                              <a class="team-calendar-add" href="<?= esc($baseUrl . '/events/create?' . http_build_query(['date' => $key])) ?>" data-app-modal-open aria-label="New event on <?= esc($day['date']->format('F j, Y')) ?>"><i class="bi bi-plus" aria-hidden="true"></i></a>
+                            <?php endif; ?>
                           </span>
                         </div>
                         <ul class="team-calendar-day-items list-unstyled">

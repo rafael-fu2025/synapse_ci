@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Services\TeamAccess;
 use App\Services\TeamTaskService;
+use DateTimeImmutable;
+use DateTimeZone;
 use RuntimeException;
 use Throwable;
 
@@ -22,13 +25,8 @@ final class TeamsController extends BaseController
             $service = new TeamTaskService();
             $contextCheck = $service->context($unit);
             $actor = $contextCheck['actor'] ?? [];
-            $perms = is_array($actor['permissions'] ?? null) ? $actor['permissions'] : [];
-            $scope = (new \App\Services\Archive\ArchiveAccessPolicy())->allowedScope($actor);
-            $unitAllowed = in_array($actor['role'] ?? '', \App\Services\Archive\ArchiveAccessPolicy::ROLES_MAIN, true)
-                && in_array($unit, $scope['units'] ?? [], true);
-            $canViewArchived = $unitAllowed
-                && (($actor['role'] ?? '') === 'superadmin' || in_array('archive.read', $perms, true) || in_array('archive.manage', $perms, true));
-            $canArchive = $unitAllowed && (bool) ($scope['can_manage'] ?? false);
+            $canViewArchived = TeamAccess::canViewArchived($unit, $actor);
+            $canArchive = TeamAccess::canArchive($unit, $actor);
             // Deny rather than silently downgrading: a member who asks for the archive view
             // should be told they cannot see it, not handed the live board instead.
             if (($filters['archived'] ?? '') === '1' && !$canViewArchived) {
@@ -43,16 +41,31 @@ final class TeamsController extends BaseController
                 'assignee' => '', 'creator' => '', 'due' => '', 'sort' => 'newest'];
 
             $data['memberNames'] = array_column($data['members'], 'name', 'id');
-            $tasks = $mode === 'board'
-                ? array_merge(...array_column($data['columns'], 'tasks'))
-                : $data['tasks'];
-            $assigneeIds = array_values(array_filter(array_column($tasks, 'assignee_user_id')));
-            $data['memberPhotos'] = (new \App\Services\TeamAccess())->memberPhotos($unit, $data['actor'], $assigneeIds);
-            foreach ($tasks as &$task) {
-                $task['canEdit'] = $service->canEdit($task, $data['actor']);
-                $task['canEditAuthority'] = $service->canEditAuthority($task, $data['actor']);
+            $assigneeIds = [];
+            if ($mode === 'board') {
+                foreach ($data['columns'] as &$column) {
+                    foreach ($column['tasks'] as &$task) {
+                        $task['canEdit'] = $service->canEdit($task, $data['actor']);
+                        $task['canEditAuthority'] = $service->canEditAuthority($task, $data['actor']);
+                        if (!empty($task['assignee_user_id'])) {
+                            $assigneeIds[] = (int) $task['assignee_user_id'];
+                        }
+                    }
+                    unset($task);
+                }
+                unset($column);
+            } else {
+                foreach ($data['tasks'] as &$task) {
+                    $task['canEdit'] = $service->canEdit($task, $data['actor']);
+                    $task['canEditAuthority'] = $service->canEditAuthority($task, $data['actor']);
+                    if (!empty($task['assignee_user_id'])) {
+                        $assigneeIds[] = (int) $task['assignee_user_id'];
+                    }
+                }
+                unset($task);
             }
-            unset($task);
+            $assigneeIds = array_values(array_unique($assigneeIds));
+            $data['memberPhotos'] = (new TeamAccess())->memberPhotos($unit, $data['actor'], $assigneeIds);
 
             return view('teams/index', $data + $this->shared($unit) + [
                 'filters'         => $filters,
@@ -60,7 +73,7 @@ final class TeamsController extends BaseController
                 'archivedMode'    => $archivedMode,
                 'canArchive'      => $canArchive,
                 'canViewArchived' => $canViewArchived,
-                'today'           => (new \DateTimeImmutable('now', new DateTimeZone('Asia/Manila')))->format('Y-m-d'),
+                'today'           => (new DateTimeImmutable('now', new DateTimeZone('Asia/Manila')))->format('Y-m-d'),
                 'chatUnread'      => (new \App\Services\TeamChatService())->unreadCount($unit),
                 'title'           => ucfirst($unit) . ' Teams',
             ]);
@@ -78,6 +91,10 @@ final class TeamsController extends BaseController
         return $this->respond(function () use ($unit) {
             $filters = array_intersect_key($this->request->getGet(), array_flip(self::FILTER_KEYS));
             $service = new TeamTaskService();
+            $contextCheck = $service->context($unit);
+            if (($filters['archived'] ?? '') === '1' && !TeamAccess::canViewArchived($unit, $contextCheck['actor'] ?? [])) {
+                throw new RuntimeException('You cannot export archived team tasks.', 403);
+            }
             $result = $service->exportRows($unit, $filters);
             $memberNames = array_column($result['members'], 'name', 'id');
 
@@ -106,15 +123,17 @@ final class TeamsController extends BaseController
             $csv = (string) stream_get_contents($handle);
             fclose($handle);
 
-            if ($result['truncated']) {
-                $csv = "# Truncated: showing the first " . count($result['rows']) . " of " . $result['total'] . " matching tasks.\n" . $csv;
-            }
-
-            return $this->response
+            $response = $this->response
                 ->setHeader('Content-Type', 'text/csv; charset=utf-8')
                 ->setHeader('Content-Disposition', 'attachment; filename="' . $unit . '-team-tasks-' . date('Ymd-His') . '.csv"')
                 ->setHeader('X-Content-Type-Options', 'nosniff')
-                ->setBody($csv);
+                ->setHeader('X-Export-Count', (string) count($result['rows']))
+                ->setHeader('X-Export-Total', (string) $result['total']);
+            if ($result['truncated']) {
+                $response->setHeader('X-Export-Truncated', 'true');
+            }
+
+            return $response->setBody($csv);
         });
     }
 
@@ -134,6 +153,9 @@ final class TeamsController extends BaseController
             $filters = array_intersect_key($get, array_flip(self::FILTER_KEYS));
             $service = new TeamTaskService();
             $context = $service->context($unit);
+            if (($filters['archived'] ?? '') === '1' && !TeamAccess::canViewArchived($unit, $context['actor'] ?? [])) {
+                throw new RuntimeException('You cannot view archived team tasks.', 403);
+            }
             $status = (string) ($get['status'] ?? '');
             $offset = (int) ($get['offset'] ?? 0);
             $page = $service->boardColumnPage($unit, $status, $offset, $filters);
@@ -155,7 +177,7 @@ final class TeamsController extends BaseController
                     'memberNames' => $memberNames,
                     'memberPhotos' => $memberPhotos,
                     'baseUrl' => site_url($unit . '/teams'),
-                    'today' => (new \DateTimeImmutable('now', new DateTimeZone('Asia/Manila')))->format('Y-m-d'),
+                    'today' => (new DateTimeImmutable('now', new DateTimeZone('Asia/Manila')))->format('Y-m-d'),
                     'avatarTone' => self::avatarTone(...),
                     'initialsOf' => self::initialsOf(...),
                     'memberAvatarHtml' => self::memberAvatarHtml($memberPhotos),
@@ -218,16 +240,21 @@ final class TeamsController extends BaseController
             if ($duplicateId > 0) {
                 try {
                     $source = $service->detail($unit, $duplicateId);
+                    $allowedPriorities = $context['allowedPriorities'] ?? array_keys(self::PRIORITIES);
+                    $copiedPriority = (string) ($source['priority'] ?? 'normal');
+                    if (!in_array($copiedPriority, $allowedPriorities, true)) {
+                        $copiedPriority = end($allowedPriorities) ?: 'normal';
+                    }
                     $prefill = [
                         'title' => $source['title'],
                         'description' => $source['description'],
-                        'priority' => $source['priority'],
+                        'priority' => $copiedPriority,
                         'checklist' => $source['checklist'],
                         'status' => 'todo',
                         'assignee_user_id' => null,
                         'due_date' => null,
                     ];
-                } catch (\Throwable) {
+                } catch (Throwable $error) {
                     // A duplicate of a task the actor cannot read simply opens a blank form.
                     $prefill = null;
                 }
@@ -253,10 +280,7 @@ final class TeamsController extends BaseController
             catch (\InvalidArgumentException $e) { throw new RuntimeException($e->getMessage(), 422, $e); }
             $actor = $context['actor'] ?? [];
             $task['canEditAuthority'] = $service->canEditAuthority($task, $actor);
-            $scope = (new \App\Services\Archive\ArchiveAccessPolicy())->allowedScope($actor);
-            $canArchive = in_array($actor['role'] ?? '', \App\Services\Archive\ArchiveAccessPolicy::ROLES_MAIN, true)
-                && (bool) ($scope['can_manage'] ?? false)
-                && in_array($unit, $scope['units'] ?? [], true);
+            $canArchive = TeamAccess::canArchive($unit, $actor);
 
             $extraIds = array_merge(
                 $task['assignee_user_id'] ? [(int) $task['assignee_user_id']] : [],
@@ -266,9 +290,9 @@ final class TeamsController extends BaseController
                 'task' => $task, 'title' => 'Team task #' . $id,
                 'canArchive' => $canArchive,
                 'memberNames' => array_column($context['members'], 'name', 'id'),
-                'memberPhotos' => (new \App\Services\TeamAccess())->memberPhotos($unit, $context['actor'], $extraIds),
+                'memberPhotos' => (new TeamAccess())->memberPhotos($unit, $context['actor'], $extraIds),
                 'cancelUrl' => site_url($unit . '/teams'), 'formModalPage' => true,
-                'today' => (new \DateTimeImmutable('now', new DateTimeZone('Asia/Manila')))->format('Y-m-d'),
+                'today' => (new DateTimeImmutable('now', new DateTimeZone('Asia/Manila')))->format('Y-m-d'),
             ]);
         });
     }
@@ -412,11 +436,7 @@ final class TeamsController extends BaseController
      */
     private function assertMayArchive(string $unit, array $actor): void
     {
-        $scope = (new \App\Services\Archive\ArchiveAccessPolicy())->allowedScope($actor);
-        $allowed = in_array($actor['role'] ?? '', \App\Services\Archive\ArchiveAccessPolicy::ROLES_MAIN, true)
-            && (bool) ($scope['can_manage'] ?? false)
-            && in_array($unit, $scope['units'] ?? [], true);
-        if (!$allowed) {
+        if (!TeamAccess::canArchive($unit, $actor)) {
             throw new RuntimeException('You cannot archive or restore team tasks.', 403);
         }
     }

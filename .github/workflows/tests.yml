@@ -111,6 +111,9 @@ jobs:
           php vendor/bin/phpunit --configuration phpunit.ci.xml --no-coverage
           tests/feature/TeamApiHttpTest.php
           tests/database/TeamAccessTest.php
+          tests/unit/TeamCapabilitiesTest.php
+          tests/unit/TeamTaskServiceTest.php
+          tests/unit/TeamsWorkstationReviewFixesTest.php
           tests/unit/TeamWorkspaceConfigTest.php
           tests/unit/TeamWorkspaceInvalidationTest.php
           tests/unit/NotificationTargetTest.php

@@ -15,7 +15,10 @@ $presetDueDate = $presetDueDate ?? null;
 $currentAssignee = $value('assignee_user_id');
 $actorId = (int) ($actor['id'] ?? 0);
 $assignableIds = array_column($assignableMembers, 'id');
+$memberById = array_column($members, null, 'id');
 $currentAssigneeAssignable = $currentAssignee && in_array((int) $currentAssignee, $assignableIds, true);
+$currentAssigneeMember = $currentAssignee ? ($memberById[(int) $currentAssignee] ?? null) : null;
+$currentPriority = (string) $value('priority', 'normal');
 ?>
 <div class="tws-editor">
   <div class="tws-editor-intro">
@@ -73,12 +76,12 @@ $currentAssigneeAssignable = $currentAssignee && in_array((int) $currentAssignee
           <label for="teamTaskPriority" class="form-label">Priority</label>
           <select class="form-select" id="teamTaskPriority" name="priority" <?= $canEditAuthority ? '' : 'disabled' ?>>
             <?php foreach ($priorities as $key => $label): ?>
-              <?php if (!in_array($key, $allowedPriorities, true)) { continue; } ?>
-              <option value="<?= esc($key) ?>" <?= $value('priority', 'normal') === $key ? 'selected' : '' ?>><?= esc($label) ?></option>
+              <?php if (!in_array($key, $allowedPriorities, true) && $key !== $currentPriority) { continue; } ?>
+              <option value="<?= esc($key) ?>" <?= $currentPriority === $key ? 'selected' : '' ?>><?= esc($label) ?></option>
             <?php endforeach; ?>
           </select>
           <?php if (!$canEditAuthority): ?>
-            <input type="hidden" name="priority" value="<?= esc($value('priority', 'normal')) ?>">
+            <input type="hidden" name="priority" value="<?= esc($currentPriority) ?>">
           <?php endif; ?>
         </div>
         <div>
@@ -87,7 +90,11 @@ $currentAssigneeAssignable = $currentAssignee && in_array((int) $currentAssignee
             <select class="form-select" id="teamTaskAssignee" name="assignee_user_id" <?= $canEditAuthority ? '' : 'disabled' ?>>
               <option value="">Unassigned</option>
               <?php if ($currentAssignee && !$currentAssigneeAssignable): ?>
-                <option value="<?= (int) $currentAssignee ?>" selected>Former member — choose a current member or Unassigned</option>
+                <?php if ($currentAssigneeMember !== null): ?>
+                  <option value="<?= (int) $currentAssignee ?>" selected><?= esc((string) $currentAssigneeMember['name']) ?> (current assignee)</option>
+                <?php else: ?>
+                  <option value="<?= (int) $currentAssignee ?>" selected>Former member — choose a current member or Unassigned</option>
+                <?php endif; ?>
               <?php endif; ?>
               <?php foreach ($assignableMembers as $member): ?>
                 <option value="<?= (int) $member['id'] ?>" <?= (int) $currentAssignee === (int) $member['id'] ? 'selected' : '' ?>><?= esc($member['name']) ?><?= (int) $member['id'] === $actorId ? ' (you)' : '' ?></option>

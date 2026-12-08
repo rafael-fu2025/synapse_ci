@@ -295,7 +295,10 @@ final class TeamChatService
         try {
             $actor = $this->access->actor($unit);
             return (int) $this->summary($unit, $actor)['unread_count'];
-        } catch (Throwable) {
+        } catch (Throwable $error) {
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'team.chat.unread_count', [
+                'unit' => $unit,
+            ], 'warning');
             return 0;
         }
     }
