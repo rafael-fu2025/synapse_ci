@@ -59,7 +59,7 @@ timestamps, or existing encrypted rows.
 - **Rollout Activation Gates (retired):** The multi-authority rollout gate
   screens, routes, service, model, and tables (`guidance_activation_gates`,
   `guidance_activation_gate_signoffs`) were retired and dropped by migration
-  `2026-12-08-000001_DropGuidanceActivationGateTables`. Employee referrals,
+  `2026-12-08-000002_DropGuidanceActivationGateTables`. Employee referrals,
   walk-in intake, and safety escalations are immediately active under their
   existing role, permission, and practitioner-eligibility guards, while v1
   signer-capacity enforcement (rejecting simulated/external guardian digital
