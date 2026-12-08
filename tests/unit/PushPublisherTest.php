@@ -59,20 +59,23 @@ final class PushPublisherTest extends CIUnitTestCase
                 'team_unit' => 'guidance', 'team_event_id' => 42],
             ['id' => 33, 'tenant_id' => 7, 'recipient_user_id' => 7, 'type' => 'team_chat_mentioned',
                 'chat_unit' => 'facilities', 'chat_message_id' => 43],
+            ['id' => 34, 'tenant_id' => 7, 'recipient_user_id' => 8, 'type' => 'team_task_triage',
+                'team_unit' => 'clinic', 'team_task_id' => 44],
         ];
         $denied = new PushPublisher($this->connection($depth, $healthy), static fn () => $rows,
             static fn () => true, static function (...$args) use (&$sent) { $sent[] = $args; return true; }, true);
-        $denied->publishCommitted(7, [31, 32, 33]);
+        $denied->publishCommitted(7, [31, 32, 33, 34]);
         self::assertSame([], $sent, 'Legacy/unclassified installations must never receive Team push.');
 
         $enabled = new PushPublisher($this->connection($depth, $healthy), static fn () => $rows,
             static fn () => true, static function (...$args) use (&$sent) { $sent[] = $args; return true; },
             true, static fn () => 0.0, static fn () => true);
-        $enabled->publishCommitted(7, [31, 32, 33]);
+        $enabled->publishCommitted(7, [31, 32, 33, 34]);
         self::assertSame([
             ['type' => 'team_task', 'id' => '41', 'unit' => 'clinic'],
             ['type' => 'team_event', 'id' => '42', 'unit' => 'guidance'],
             ['type' => 'team_chat_message', 'id' => '43', 'unit' => 'facilities'],
+            ['type' => 'team_task', 'id' => '44', 'unit' => 'clinic'],
         ], array_column(array_column($sent, 2), 'data'));
         self::assertStringNotContainsString('SECRET', json_encode($sent));
         self::assertStringNotContainsString('PRIVATE', json_encode($sent));

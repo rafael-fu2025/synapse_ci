@@ -32,6 +32,7 @@ use Throwable;
 final class TeamTaskService
 {
     public const PAGE_LIMIT = 100;
+    public const BOARD_COLUMN_LIMIT = 25;
     public const COMMENTS_LIMIT = 50;
     public const ACTIVITY_LIMIT = 50;
     public const CHECKLIST_LIMIT = 20;
@@ -59,21 +60,170 @@ final class TeamTaskService
         return $this->access->context($unit);
     }
 
-    /** Fixed 100/page. Counts apply mine/q/priority, but not status, for status-tab summaries. */
+    /**
+     * List mode: fixed 100/page.
+     *
+     * Counts apply every filter except `status`, so the status summary describes the
+     * whole filtered set rather than the current page.
+     */
     public function listing(string $unit, array $filters = []): array
     {
         $context = $this->context($unit);
         $this->ready();
         $actor = $context['actor'];
         $page = $this->positive($filters['page'] ?? 1, 'page');
-        $query = $this->text($filters['q'] ?? '', 'q', 160, false);
         $status = $this->optionalChoice($filters['status'] ?? '', self::STATUSES, 'status');
+
+        $builder = $this->filtered($unit, $actor, $filters);
+        $counts = $this->statusCounts($builder);
+        $overdue = $this->overdueCount($builder);
+        if ($status !== null) { $builder->where('status', $status); }
+        $total = (clone $builder)->countAllResults();
+        $pages = max(1, (int) ceil($total / self::PAGE_LIMIT));
+        $page = min($page, $pages);
+        $tasks = $this->ordered($builder, $filters)
+            ->limit(self::PAGE_LIMIT, ($page - 1) * self::PAGE_LIMIT)
+            ->get()->getResultArray();
+        return [
+            'tasks' => array_map(fn (array $row): array => $this->task($row), $tasks),
+            'counts' => $counts,
+            'overdueTotal' => $overdue,
+            'total' => $total,
+            'page' => $page,
+            'pages' => $pages,
+            'limit' => self::PAGE_LIMIT,
+        ] + $context;
+    }
+
+    /**
+     * Board mode: each column is windowed independently so a busy column never hides
+     * the others, and the board is never globally paginated.
+     *
+     * @return array{
+     *   columns: array<string, array{tasks: list<array<string,mixed>>, total: int, shown: int, hasMore: bool}>,
+     *   counts: array<string, int>,
+     *   total: int,
+     *   boardLimit: int,
+     *   truncated: bool
+     * }
+     */
+    public function boardColumns(string $unit, array $filters = []): array
+    {
+        $context = $this->context($unit);
+        $this->ready();
+        $actor = $context['actor'];
+        $statusFilter = $this->optionalChoice($filters['status'] ?? '', self::STATUSES, 'status');
+        $builder = $this->filtered($unit, $actor, $filters);
+        $counts = $this->statusCounts($builder);
+        $overdue = $this->overdueCount($statusFilter !== null ? (clone $builder)->where('status', $statusFilter) : $builder);
+
+        $columns = [];
+        foreach (self::STATUSES as $status) {
+            if ($statusFilter !== null && $status !== $statusFilter) {
+                $columns[$status] = [
+                    'tasks' => [],
+                    'total' => 0,
+                    'shown' => 0,
+                    'hasMore' => false,
+                ];
+                continue;
+            }
+            $column = (clone $builder)->where('status', $status);
+            $total = (int) $counts[$status];
+            $rows = $this->ordered($column, $filters)
+                ->limit(self::BOARD_COLUMN_LIMIT)
+                ->get()->getResultArray();
+            $tasks = array_map(fn (array $row): array => $this->task($row), $rows);
+            $columns[$status] = [
+                'tasks' => $tasks,
+                'total' => $total,
+                'shown' => count($tasks),
+                'hasMore' => $total > count($tasks),
+            ];
+        }
+        return [
+            'columns' => $columns,
+            'counts' => $counts,
+            'overdueTotal' => $overdue,
+            'total' => $statusFilter !== null ? (int) $counts[$statusFilter] : (int) $counts['total'],
+            'boardLimit' => self::BOARD_COLUMN_LIMIT,
+            'truncated' => array_sum(array_column($columns, 'hasMore')) > 0,
+        ] + $context;
+    }
+
+    /**
+     * One page of a single board column, for the "Show more" control.
+     *
+     * @return array{tasks: list<array<string,mixed>>, total: int, offset: int, shown: int, hasMore: bool}
+     */
+    public function boardColumnPage(string $unit, string $status, int $offset, array $filters = []): array
+    {
+        $context = $this->context($unit);
+        $this->ready();
+        $actor = $context['actor'];
+        $status = $this->choice($status, self::STATUSES, 'status');
+        $offset = max(0, $offset);
+        $builder = $this->filtered($unit, $actor, $filters);
+        $counts = $this->statusCounts($builder);
+        $total = (int) $counts[$status];
+        $rows = $this->ordered((clone $builder)->where('status', $status), $filters)
+            ->limit(self::BOARD_COLUMN_LIMIT, $offset)
+            ->get()->getResultArray();
+        $tasks = array_map(fn (array $row): array => $this->task($row), $rows);
+        return [
+            'tasks' => $tasks,
+            'total' => $total,
+            'offset' => $offset,
+            'shown' => count($tasks),
+            'hasMore' => $offset + count($tasks) < $total,
+        ];
+    }
+
+    /**
+     * Every task matching the filters, for CSV export. Bounded so an export can never
+     * become an unbounded read; the caller reports truncation.
+     *
+     * @return array{rows: list<array<string,mixed>>, truncated: bool, total: int}
+     */
+    public function exportRows(string $unit, array $filters = [], int $cap = 5000): array
+    {
+        $context = $this->context($unit);
+        $this->ready();
+        $actor = $context['actor'];
+        $status = $this->optionalChoice($filters['status'] ?? '', self::STATUSES, 'status');
+        $builder = $this->filtered($unit, $actor, $filters);
+        if ($status !== null) {
+            $builder->where('status', $status);
+        }
+        $total = (clone $builder)->countAllResults();
+        $rows = $this->ordered($builder, $filters)->limit($cap)->get()->getResultArray();
+        return [
+            'rows' => array_map(fn (array $row): array => $this->task($row), $rows),
+            'truncated' => $total > count($rows),
+            'total' => $total,
+        ] + $context;
+    }
+
+    /** Applies every filter except `status`, which callers apply per column or per page. */
+    private function filtered(string $unit, array $actor, array $filters): BaseBuilder
+    {
+        $query = $this->text($filters['q'] ?? '', 'q', 160, false);
         $priority = $this->optionalChoice($filters['priority'] ?? '', self::PRIORITIES, 'priority');
         $mine = $filters['mine'] ?? '';
         if (!in_array($mine, ['', null, '0', '1'], true)) {
             throw new RuntimeException('Invalid mine filter; use "1".', 422);
         }
         $archived = ($filters['archived'] ?? '') === '1';
+        if ($archived && !TeamAccess::canViewArchived($unit, $actor)) {
+            throw new RuntimeException('You cannot view archived team tasks.', 403);
+        }
+        $assignee = (string) ($filters['assignee'] ?? '');
+        $creator = (string) ($filters['creator'] ?? '');
+        if ($creator !== '' && $creator !== 'me') {
+            throw new RuntimeException('Invalid creator filter.', 422);
+        }
+        $due = (string) ($filters['due'] ?? '');
+
         $builder = $this->scope('team_tasks', $unit, $actor);
         if ($this->hasTaskDeletedAt()) {
             $archived ? $builder->where('deleted_at !=', null) : $builder->where('deleted_at', null);
@@ -81,26 +231,111 @@ final class TeamTaskService
             $builder->where('1 = 0', null, false);
         }
         if ($mine === '1') { $builder->where('assignee_user_id', $actor['id']); }
+
+        if ($assignee !== '') {
+            if ($assignee === 'unassigned') {
+                $builder->where('assignee_user_id', null);
+            } elseif ($assignee === 'me') {
+                $builder->where('assignee_user_id', $actor['id']);
+            } else {
+                $builder->where('assignee_user_id', $this->positive($assignee, 'assignee'));
+            }
+        }
+        if ($creator === 'me') { $builder->where('created_by_user_id', $actor['id']); }
         if ($priority !== null) { $builder->where('priority', $priority); }
+
+        if ($due !== '') {
+            $today = (new \DateTimeImmutable('now', new \DateTimeZone('Asia/Manila')))->format('Y-m-d');
+            switch ($due) {
+                case 'overdue':
+                    $builder->where('due_date <', $today)->where('due_date !=', null)->where('status !=', 'done');
+                    break;
+                case 'today':
+                    $builder->where('due_date', $today);
+                    break;
+                case 'week':
+                    $builder->where('due_date >=', $today)
+                        ->where('due_date <=', (new \DateTimeImmutable($today))->modify('+7 days')->format('Y-m-d'));
+                    break;
+                case 'nodue':
+                    $builder->where('due_date', null);
+                    break;
+                default:
+                    throw new RuntimeException('Invalid due filter.', 422);
+            }
+        }
+
         if ($query !== '') {
             // The builder binds SQL values but does not escape user-supplied LIKE wildcards.
             $escape = $this->db->likeEscapeChar;
             $query = str_replace([$escape, '%', '_'], [$escape . $escape, $escape . '%', $escape . '_'], $query);
-            $builder->groupStart()->like('title', $query, 'both', true)->orLike('description', $query, 'both', true)->groupEnd();
+            $builder->groupStart()
+                ->like('title', $query, 'both', true)
+                ->orLike('description', $query, 'both', true)
+                ->orLike('checklist', $query, 'both', true)
+                ->groupEnd();
         }
+        return $builder;
+    }
+
+    /** @return array<string,int> per-status totals plus a `total` key */
+    private function statusCounts(BaseBuilder $builder): array
+    {
         $counts = array_fill_keys(self::STATUSES, 0);
         foreach ((clone $builder)->select('status, COUNT(*) AS total', false)->groupBy('status')->get()->getResultArray() as $row) {
-            $counts[$row['status']] = (int) $row['total'];
+            if (isset($counts[$row['status']])) {
+                $counts[$row['status']] = (int) $row['total'];
+            }
         }
         $counts['total'] = array_sum($counts);
-        if ($status !== null) { $builder->where('status', $status); }
-        $total = (clone $builder)->countAllResults();
-        $pages = max(1, (int) ceil($total / self::PAGE_LIMIT));
-        $page = min($page, $pages);
-        $tasks = $builder->orderBy('id', 'DESC')->limit(self::PAGE_LIMIT, ($page - 1) * self::PAGE_LIMIT)->get()->getResultArray();
-        $tasks = array_map(fn (array $row): array => $this->task($row), $tasks);
-        return ['tasks' => $tasks, 'counts' => $counts, 'total' => $total, 'page' => $page, 'pages' => $pages,
-            'limit' => self::PAGE_LIMIT] + $context;
+        return $counts;
+    }
+
+    /** Overdue across the whole filtered set, not just the rendered page. */
+    private function overdueCount(BaseBuilder $builder): int
+    {
+        $today = (new \DateTimeImmutable('now', new \DateTimeZone('Asia/Manila')))->format('Y-m-d');
+        return (clone $builder)
+            ->where('due_date <', $today)
+            ->where('due_date !=', null)
+            ->where('status !=', 'done')
+            ->countAllResults();
+    }
+
+    /**
+     * Active manager-tier user ids for the unit, used to route unassigned work to
+     * someone who can own it.
+     *
+     * @return list<int>
+     */
+    private function managerIds(string $unit, array $actor): array
+    {
+        $rows = $this->db->table('users')->select('id, role')
+            ->where('tenant_id', $actor['tenant_id'])
+            ->where('status', 'active')->where('deleted_at', null)
+            ->whereIn('role', TeamAccess::rolesFor($unit))
+            ->get()->getResultArray();
+        $ids = [];
+        foreach ($rows as $row) {
+            if (TeamCapabilities::isManager($unit, (string) $row['role'])) {
+                $ids[] = (int) $row['id'];
+            }
+        }
+        return $ids;
+    }
+
+    private function ordered(BaseBuilder $builder, array $filters): BaseBuilder
+    {
+        $sort = (string) ($filters['sort'] ?? 'newest');
+        return match ($sort) {
+            'oldest' => $builder->orderBy('id', 'ASC'),
+            'due_asc' => $builder->orderBy('due_date IS NULL', 'ASC', false)->orderBy('due_date', 'ASC')->orderBy('id', 'DESC'),
+            'due_desc' => $builder->orderBy('due_date IS NULL', 'ASC', false)->orderBy('due_date', 'DESC')->orderBy('id', 'DESC'),
+            'priority' => $builder->orderBy("CASE priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END", 'ASC', false)->orderBy('id', 'DESC'),
+            'title' => $builder->orderBy('title', 'ASC')->orderBy('id', 'DESC'),
+            'newest' => $builder->orderBy('id', 'DESC'),
+            default => throw new RuntimeException('Invalid sort option.', 422),
+        };
     }
 
     /**
@@ -181,6 +416,7 @@ final class TeamTaskService
                     $extra = ['api_client_nonce' => $key['nonce'], 'api_request_hash' => $key['hash']];
                 }
                 $data = $this->editable($input, false);
+                TeamCapabilities::assertPriorityAllowed($unit, (string) $actor['role'], (string) $data['priority']);
                 $this->assignee($unit, $data['assignee_user_id'], $actor);
                 $now = gmdate('Y-m-d H:i:s');
                 $this->must($this->db->table('team_tasks')->insert($data + $extra + [
@@ -189,7 +425,15 @@ final class TeamTaskService
                 ]));
                 $task = $this->record($unit, (int) $this->db->insertID(), $actor);
                 $this->activity($task, $actor, 'created');
-                $this->notifications->enqueue($task, $actor, TeamsNotifications::taskPlan(null, $task));
+                $plan = TeamsNotifications::taskPlan(null, $task);
+                if ($task['assignee_user_id'] === null) {
+                    // An unassigned task notifies nobody through taskPlan() and never
+                    // appears in any "My tasks" view, so managers are told it needs an owner.
+                    foreach ($this->managerIds($unit, $actor) as $managerId) {
+                        $plan[$managerId] ??= 'team_task_triage';
+                    }
+                }
+                $this->notifications->enqueue($task, $actor, $plan);
                 $this->changed = true;
                 $this->changedTenant = (int) $task['tenant_id'];
                 $this->changedUnit = (string) $task['unit'];
@@ -227,6 +471,9 @@ final class TeamTaskService
                 $actor = $this->access->actor($unit, true);
                 $this->ready();
                 $task = $this->record($unit, $id, $actor, true);
+                if (!$this->canComment($task, $actor)) {
+                    throw new RuntimeException('You cannot comment on this task.', 403);
+                }
                 $extra = [];
                 if ($key['nonce'] !== null) {
                     $this->idempotencyReady('team_task_comments');
@@ -238,7 +485,8 @@ final class TeamTaskService
                     $extra = ['api_client_nonce' => $key['nonce'], 'api_request_hash' => $key['hash']];
                 }
                 $body = $this->text($input['body'] ?? null, 'body', 2000);
-                $this->assignee($unit, $task['assignee_user_id'], $actor);
+                // Re-validates membership of the existing assignee only; commenting never reassigns.
+                $this->assignee($unit, $task['assignee_user_id'], $actor, false);
                 $this->must($this->db->table('team_task_comments')->insert($extra + [
                     'tenant_id' => $actor['tenant_id'], 'unit' => $unit, 'task_id' => $id,
                     'actor_user_id' => $actor['id'], 'body' => $body, 'created_at' => gmdate('Y-m-d H:i:s'),
@@ -265,7 +513,13 @@ final class TeamTaskService
         }
     }
 
-    /** UI helper only: mutations always obtain their own authoritative actor and scoped task. */
+    /**
+     * UI helper only: mutations always obtain their own authoritative actor and scoped task.
+     *
+     * True when the actor may work the task at all, i.e. change status and checklist.
+     * Use canEditAuthority() for the full edit form, which also exposes priority,
+     * due date and assignee.
+     */
     public function canEdit(array $task, array $actor): bool
     {
         $unit = $task['unit'] ?? '';
@@ -281,6 +535,44 @@ final class TeamTaskService
             || (int) ($task['assignee_user_id'] ?? 0) === (int) $actor['id'];
     }
 
+    /**
+     * True when the actor may change the authority fields (title, description, priority,
+     * due date, assignee) as well as work the task. Assignees who are not the creator
+     * get progress-only access.
+     */
+    public function canEditAuthority(array $task, array $actor): bool
+    {
+        if (!$this->canEdit($task, $actor)) {
+            return false;
+        }
+        return TeamCapabilities::canEditAuthority(
+            (string) $task['unit'],
+            (string) $actor['role'],
+            (int) ($task['created_by_user_id'] ?? 0) === (int) $actor['id']
+        );
+    }
+
+    /**
+     * G6: commenting is deliberately broader than editing.
+     *
+     * Any active member of the task's department and tenant may comment, including
+     * members who cannot edit the task. Discussion on a shared operational board is
+     * not an authority action — it neither changes the task nor reassigns work. This
+     * was previously true only by omission; it is now an explicit, tested rule.
+     */
+    public function canComment(array $task, array $actor): bool
+    {
+        $unit = $task['unit'] ?? '';
+        if (!in_array($unit, ['clinic', 'guidance', 'facilities'], true)
+            || (int) ($task['tenant_id'] ?? 0) <= 0
+            || (int) ($task['tenant_id'] ?? 0) !== (int) ($actor['tenant_id'] ?? 0)
+            || (int) ($actor['id'] ?? 0) <= 0
+            || !in_array($actor['role'] ?? '', TeamAccess::rolesFor($unit), true)) {
+            return false;
+        }
+        return true;
+    }
+
     private function change(string $unit, int $id, array $input, bool $move): array
     {
         return $this->transaction(function () use ($unit, $id, $input, $move): array {
@@ -292,14 +584,32 @@ final class TeamTaskService
             if ($version !== $task['version']) { throw TeamConflictException::stale('Task changed. Reload before saving.'); }
             $data = $move ? ['status' => $this->choice($input['status'] ?? null, self::STATUSES, 'status')]
                 : $this->editable($input, true);
-            $this->assignee($unit, $move ? $task['assignee_user_id'] : $data['assignee_user_id'], $actor);
-            $unchanged = true;
+            $assigneeChanged = !$move
+                && array_key_exists('assignee_user_id', $data)
+                && $data['assignee_user_id'] !== $task['assignee_user_id'];
+            $this->assignee($unit, $move ? $task['assignee_user_id'] : $data['assignee_user_id'], $actor, $assigneeChanged);
+
+            // Only fields that actually change are authority-checked, so an assignee may
+            // save the form without being rejected for values a superior already set.
+            $changed = [];
             foreach ($data as $field => $value) {
                 if (($field === 'checklist' ? json_decode($value, true, 512, JSON_THROW_ON_ERROR) : $value) !== $task[$field]) {
-                    $unchanged = false;
+                    $changed[] = $field;
                 }
             }
-            if ($unchanged) { return $task; }
+            if ($changed === []) { return $task; }
+            if (!TeamCapabilities::canEditFields(
+                $unit,
+                (string) $actor['role'],
+                $changed,
+                (int) ($task['created_by_user_id'] ?? 0) === (int) $actor['id'],
+                (int) ($task['assignee_user_id'] ?? 0) === (int) $actor['id']
+            )) {
+                throw new RuntimeException('Your workstation role cannot change those task fields.', 403);
+            }
+            if (in_array('priority', $changed, true)) {
+                TeamCapabilities::assertPriorityAllowed($unit, (string) $actor['role'], (string) $data['priority']);
+            }
             $this->must($this->scope('team_tasks', $unit, $actor)->where('id', $id)->where('version', $version)
                 ->update($data + ['version' => $version + 1, 'updated_at' => gmdate('Y-m-d H:i:s')]));
             if ($this->db->affectedRows() !== 1) { throw TeamConflictException::stale('Task changed. Reload before saving.'); }
@@ -342,12 +652,29 @@ final class TeamTaskService
             : $builder->get()->getRowArray();
     }
 
-    private function assignee(string $unit, ?int $id, array $actor): void
+    /**
+     * Validates that the assignee is an active member of this department and tenant.
+     *
+     * $checkDirection additionally enforces the tier ladder — an actor may only assign
+     * to their own tier or below, never upward. Callers pass false when re-validating an
+     * assignee that is not changing, so a trainee can save a task a manager assigned to
+     * them without the pre-existing upward assignment being rejected.
+     */
+    private function assignee(string $unit, ?int $id, array $actor, bool $checkDirection = true): void
     {
         if ($id === null) { return; }
-        $row = $this->row($this->db->table('users')->where('id', $id)->where('tenant_id', $actor['tenant_id'])
+        $row = $this->row($this->db->table('users')->select('id, role')->where('id', $id)->where('tenant_id', $actor['tenant_id'])
             ->where('status', 'active')->where('deleted_at', null)->whereIn('role', TeamAccess::rolesFor($unit)), true);
         if ($row === null) { throw new RuntimeException('Assignee must be an active member of this department and tenant.', 422); }
+        if ($checkDirection && !TeamCapabilities::canAssignTo(
+            $unit,
+            (string) $actor['role'],
+            (int) $actor['id'],
+            (int) $row['id'],
+            (string) $row['role']
+        )) {
+            throw new RuntimeException('You cannot assign a task to that member.', 403);
+        }
     }
 
     private function task(array $row): array
@@ -383,11 +710,43 @@ final class TeamTaskService
             'due_date' => $date,
         ];
         // Omitted on update: leave the locked row's stored checklist untouched.
-        if (!$full || array_key_exists('checklist', $input)) {
-            $checklist = $this->checklist(array_key_exists('checklist', $input) ? $input['checklist'] : []);
+        // `checklist_text` is the no-JavaScript path and takes precedence when present,
+        // because the Alpine editor's hidden input is only meaningful when Alpine ran.
+        if (!$full || array_key_exists('checklist', $input) || array_key_exists('checklist_text', $input)) {
+            $raw = array_key_exists('checklist_text', $input)
+                ? $this->checklistFromText($input['checklist_text'])
+                : (array_key_exists('checklist', $input) ? $input['checklist'] : []);
+            $checklist = $this->checklist($raw);
             $data['checklist'] = json_encode($checklist, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
         }
         return $data;
+    }
+
+    /**
+     * Parses the no-JavaScript checklist textarea. One item per line; a leading `[x]`
+     * marks it done, `[ ]` or no prefix leaves it open. Blank lines are ignored.
+     *
+     * @return list<array{text:string,done:bool}>
+     */
+    private function checklistFromText(mixed $value): array
+    {
+        if (!is_string($value) || !mb_check_encoding($value, 'UTF-8')) {
+            throw new RuntimeException('Checklist text must be UTF-8 text.', 422);
+        }
+        $items = [];
+        foreach (preg_split('/\R/', $value) ?: [] as $line) {
+            $line = trim($line);
+            if ($line === '') { continue; }
+            $done = false;
+            if (preg_match('/^\[([xX])\]\s*(.*)$/u', $line, $match) === 1) {
+                $done = true;
+                $line = $match[2];
+            } elseif (preg_match('/^\[\s?\]\s*(.*)$/u', $line, $match) === 1) {
+                $line = $match[1];
+            }
+            $items[] = ['text' => trim($line), 'done' => $done];
+        }
+        return $items;
     }
 
     private function checklist(mixed $value): array

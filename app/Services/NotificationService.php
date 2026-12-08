@@ -22,6 +22,7 @@ final class NotificationService
         'team_task_updated' => 'Team task updated',
         'team_task_status' => 'Team task status changed',
         'team_task_commented' => 'Team task comment',
+        'team_task_triage' => 'Team task needs an owner',
     ];
     /** Fixed destinations shared by inbox JSON and its server-rendered client allowlist. */
     public static function destinationUrls(): array
@@ -297,6 +298,7 @@ final class NotificationService
             'team_task_updated' => 'A team task has changed. Open Teams for details.',
             'team_task_status' => 'A team task status has changed. Open Teams for details.',
             'team_task_commented' => 'A comment was added to a team task. Open Teams for details.',
+            'team_task_triage' => 'A team task has no owner. Open Teams to assign it.',
             default => 'Your appointment has been confirmed. Open your portal to see details.',
         },
         'created_at' => $row['created_at'], 'read_at' => $row['read_at'],
@@ -312,7 +314,7 @@ final class NotificationService
             'survey_published' => $destinations['surveys'],
             'team_event_added', 'team_event_removed', 'team_event_updated', 'team_event_cancelled'
                 => $destinations[$row['team_unit'] . 'TeamCalendar'],
-            'team_task_assigned', 'team_task_unassigned', 'team_task_updated', 'team_task_status', 'team_task_commented'
+            'team_task_assigned', 'team_task_unassigned', 'team_task_updated', 'team_task_status', 'team_task_commented', 'team_task_triage'
                 => $destinations[$row['team_unit'] . 'Teams'],
             default => $destinations['portal'],
         },
@@ -618,7 +620,7 @@ final class NotificationService
             ->groupStart()
                 ->groupStart()->whereIn('type', array_keys(self::TEAM_EVENT_TITLES))->where('team_event_id >', 0)
                     ->where('team_task_id', null)->where('team_comment_id', null)->where("EXISTS ({$event})", null, false)->groupEnd()
-                ->orGroupStart()->whereIn('type', ['team_task_assigned', 'team_task_unassigned', 'team_task_updated', 'team_task_status'])
+                ->orGroupStart()->whereIn('type', ['team_task_assigned', 'team_task_unassigned', 'team_task_updated', 'team_task_status', 'team_task_triage'])
                     ->where('team_task_id >', 0)->where('team_event_id', null)->where('team_comment_id', null)
                     ->where("EXISTS ({$task})", null, false)->groupEnd()
                 ->orGroupStart()->where('type', 'team_task_commented')->where('team_task_id >', 0)->where('team_comment_id >', 0)

@@ -6,7 +6,17 @@
 - Guidance: `/guidance/teams`
 - Facilities: `/facilities/teams`
 
-Each workstation sidebar includes its own Teams link. The Team board and My tasks use the same task records; My tasks filters by the signed-in assignee. Board/list display modes, search, status, priority and pagination are server-rendered. The board shows at most 100 matching tasks per page; column counts describe that page, not an unbounded backlog.
+Each workstation sidebar includes its own Teams link. The Team board and My tasks use the same task records; My tasks filters by the signed-in assignee. Board/list display modes, search, filters and sorting are server-rendered.
+
+The board is **not paginated**. Each status column is windowed independently at 25 cards
+with a per-column **Show more** control that fetches the next window from
+`GET {unit}/teams/column`, so a busy column never hides the others and column header
+counts always describe the whole filtered set. List mode keeps fixed 100/page pagination
+and only renders the pagination band when there is more than one page.
+
+Filters: search (title, description and checklist text), status, priority, assignee
+(`me`, `unassigned`, or a specific member), due date (`overdue`, `today`, `week`, `nodue`)
+and creator (`me`). Sort: newest, oldest, due soonest, due latest, priority, title.
 
 ## Available workflows
 
@@ -21,15 +31,70 @@ Each workstation sidebar includes its own Teams link. The Team board and My task
 
 ## Access rules
 
-Membership is derived from active workstation roles, not a separate editable team roster:
+Membership is derived from active workstation roles, not a separate editable team roster.
+Authorization is **role-derived, not permission-derived**: there are no `teams.*` permissions
+in the RBAC model, and `tests/feature/BackendRoleAuthorizationTest.php` asserts that Teams keeps
+working when every `role_permissions` row is stripped. The tier ladder therefore lives in
+`App\Services\TeamCapabilities` and is inherited by both the web and bearer API surfaces,
+because every endpoint delegates to the same services.
 
-| Workstation | Roles |
-| --- | --- |
-| Clinic | clinic_admin, clinic_staff, superadmin |
-| Guidance | guidance_admin, guidance_supervisor, counsellor, superadmin |
-| Facilities | bmg_admin, facilities_op, superadmin |
+### Tier ladder
 
-Members may view, create and comment within their tenant/workstation. Creators, assignees, workstation administrators/supervisors and superadmin may edit or change status. A task cannot be assigned to an inactive, foreign-tenant or foreign-department account. Existing tasks retain a former assignee reference for history; edit and reassign/unassign before further mutations if the assignee is no longer eligible.
+| Tier | Clinic | Guidance | BMG Facilities |
+| --- | --- | --- | --- |
+| `manager` | superadmin, clinic_admin | superadmin, guidance_admin, guidance_supervisor | superadmin, bmg_admin |
+| `lead` | clinic_physician | — | — |
+| `member` | clinic_staff | counsellor | facilities_op |
+| `trainee` | clinic_intern | guidance_intern | bmg_intern |
+
+`TeamAccess::managesRole()` is retained as a binary shim over `tier() === 'manager'`.
+`guidance_supervisor` stays a manager so existing `canManage` and `archive.manage` behaviour
+is unchanged; `clinic_physician` is promoted to `lead`, which is new capability rather than
+a regression.
+
+### Capability matrix
+
+| Capability | manager | lead | member | trainee |
+| --- | :---: | :---: | :---: | :---: |
+| View board / tasks / events / chat | ✅ | ✅ | ✅ | ✅ |
+| Work an assigned task: `status` + `checklist` | ✅ | ✅ | ✅ | ✅ |
+| Edit `title` / `description` on a task they can work | ✅ | ✅ | ✅ | ✅ |
+| Comment on any task in the unit | ✅ | ✅ | ✅ | ✅ |
+| Create a task assigned to **self** | ✅ | ✅ | ✅ | ✅ |
+| Create a task assigned to a **peer or lower tier** | ✅ | ✅ | ✅ | ❌ |
+| Assign to a **higher tier** | ✅ | ❌ | ❌ | ❌ |
+| Set `priority` / `due_date` / `assignee` on a task they **created** | ✅ | ✅ | ✅ | ❌ |
+| Set `priority` / `due_date` / `assignee` on a task **assigned to them** | ✅ | ❌ | ❌ | ❌ |
+| Set `priority` / `due_date` / `assignee` on **any** task | ✅ | ❌ | ❌ | ❌ |
+| Create an event | ✅ | ✅ | ✅ | ❌ |
+| Invite participants at or below own tier | ✅ | ✅ | ✅ | ❌ |
+| Archive / restore | ✅ (via `archive.manage`) | ❌ | ❌ | ❌ |
+
+**Assignment never travels upward.** A trainee may only create self-tasks, and may not set
+`priority` above `normal`. There is no `pending_approval` status: because a trainee cannot
+assign work to anyone else, the "intern creates a task for the supervisor" case does not
+arise.
+
+**Field-level authority.** `status` and `checklist` are editable by manager, creator or
+assignee. `title` and `description` follow the same rule. `priority`, `due_date` and
+`assignee_user_id` are editable by a manager, or by a creator at `member` tier or above —
+never by an assignee alone. An assignee can therefore no longer downgrade a superior's
+priority, move the deadline, or hand the task off.
+
+**Commenting is deliberately broader than editing.** Any active member of the task's
+department and tenant may comment, including members who cannot edit it. Discussion on a
+shared operational board is not an authority action. This is enforced explicitly by
+`TeamTaskService::canComment()`.
+
+A task cannot be assigned to an inactive, foreign-tenant or foreign-department account.
+Existing tasks retain a former assignee reference for history; edit and reassign/unassign
+before further mutations if the assignee is no longer eligible.
+
+### Unassigned work
+
+A task created with no assignee notifies every manager-tier member of the unit with a
+`team_task_triage` notice, because an unassigned task would otherwise notify nobody and
+never appear in any "My tasks" view. Use the **Unassigned** assignee filter to find them.
 
 Every service operation refreshes authentication. The server owns tenant, department, author and version fields. Version checks reject stale edits with HTTP 409 instead of silently replacing newer work. Writes and corresponding activity entries share one transaction. All writes are POST and CSRF-protected. Responses are private/no-store.
 

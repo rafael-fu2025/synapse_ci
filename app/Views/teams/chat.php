@@ -112,7 +112,10 @@ foreach (array_reverse($history['messages'] ?? []) as $msg) {
     <div class="tws-navigation">
       <nav class="tws-nav" aria-label="Teams views">
         <a class="tws-nav-link" href="<?= esc($teamsUrl) ?>"><i class="bi bi-kanban me-2" aria-hidden="true"></i>Team board</a>
-        <a class="tws-nav-link" href="<?= esc($teamsUrl . '?mine=1&view=list') ?>"><i class="bi bi-list-check me-2" aria-hidden="true"></i>My tasks</a>
+        <a class="tws-nav-link" href="<?= esc($teamsUrl . '?mine=1&view=board') ?>"><i class="bi bi-list-check me-2" aria-hidden="true"></i>My tasks</a>
+        <?php if (!empty($canViewArchived)): ?>
+          <a class="tws-nav-link" href="<?= esc($teamsUrl . '?archived=1&view=list') ?>"><i class="bi bi-archive me-2" aria-hidden="true"></i>Archived</a>
+        <?php endif; ?>
         <a class="tws-nav-link" href="<?= esc($baseUrl) ?>" aria-current="page"><i class="bi bi-chat-dots me-2" aria-hidden="true"></i>Team chat <span class="badge bg-light text-dark ms-2" data-chat-unread><?= $history['unread_count'] ?></span></a>
         <a class="tws-nav-link" href="<?= esc($teamsUrl . '/calendar') ?>"><i class="bi bi-calendar3 me-2" aria-hidden="true"></i>Team calendar</a>
       </nav>
@@ -182,7 +185,9 @@ foreach (array_reverse($history['messages'] ?? []) as $msg) {
                         <small class="tws-chat-member-role"><?= esc($roleText) ?></small>
                       <?php endif; ?>
                     </span>
-                    <span class="tws-online-dot" aria-hidden="true"></span>
+                    <?php // F1: this used to render a static green "online" dot for every member
+                          // with no presence data behind it. docs/TEAMS.md:67 states there are no
+                          // online-status indicators, so it was removed rather than faked. ?>
                   </li>
                 <?php endforeach; ?>
               </ul>

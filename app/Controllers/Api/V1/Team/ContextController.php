@@ -19,6 +19,9 @@ final class ContextController extends TeamApiController
                     'clinic' => 'Clinic', 'guidance' => 'Guidance', 'facilities' => 'BMG Facilities',
                 },
                 'can_manage' => (bool) $context['canManage'],
+                'tier' => (string) $context['tier'],
+                'can_create_event' => (bool) $context['canCreateEvent'],
+                'allowed_priorities' => $context['allowedPriorities'],
                 'actor' => TeamPresenter::member($context['actor']),
             ]]);
         });

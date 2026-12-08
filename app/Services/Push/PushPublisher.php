@@ -43,6 +43,7 @@ final class PushPublisher
         'team_task_updated' => ['title' => 'Team task update', 'body' => 'A team task changed. Open Team Workspace for details.'],
         'team_task_status' => ['title' => 'Team task update', 'body' => 'A team task status changed. Open Team Workspace for details.'],
         'team_task_commented' => ['title' => 'Team task update', 'body' => 'A team task has a new comment. Open Team Workspace for details.'],
+        'team_task_triage' => ['title' => 'Team task needs an owner', 'body' => 'An unassigned team task needs an owner. Open Team Workspace for details.'],
         'team_event_added' => ['title' => 'Team calendar update', 'body' => 'A team calendar event changed. Open Team Workspace for details.'],
         'team_event_removed' => ['title' => 'Team calendar update', 'body' => 'A team calendar event changed. Open Team Workspace for details.'],
         'team_event_updated' => ['title' => 'Team calendar update', 'body' => 'A team calendar event changed. Open Team Workspace for details.'],

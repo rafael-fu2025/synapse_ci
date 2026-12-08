@@ -127,4 +127,63 @@ final class TeamTaskServiceTest extends TestCase
         $this->expectExceptionCode(422);
         $method->invoke($this->service(), ['title' => 'Only title'], true);
     }
+
+    public function testChecklistTextIsTheNoScriptPath(): void
+    {
+        $method = new \ReflectionMethod(TeamTaskService::class, 'editable');
+        $data = $method->invoke($this->service(), [
+            'title' => 'No script',
+            'checklist_text' => "[x] Done item\n[ ] Open item\nPlain item\n\n   \n",
+        ], false);
+        $this->assertSame([
+            ['text' => 'Done item', 'done' => true],
+            ['text' => 'Open item', 'done' => false],
+            ['text' => 'Plain item', 'done' => false],
+        ], json_decode($data['checklist'], true, 512, JSON_THROW_ON_ERROR));
+    }
+
+    public function testChecklistTextWinsOverTheAlpineHiddenInput(): void
+    {
+        // Without JavaScript both inputs submit; the textarea must be authoritative.
+        $method = new \ReflectionMethod(TeamTaskService::class, 'editable');
+        $data = $method->invoke($this->service(), [
+            'title' => 'No script',
+            'checklist' => [['text' => 'Stale Alpine value', 'done' => false]],
+            'checklist_text' => '[x] Typed by hand',
+        ], false);
+        $this->assertSame(
+            [['text' => 'Typed by hand', 'done' => true]],
+            json_decode($data['checklist'], true, 512, JSON_THROW_ON_ERROR)
+        );
+    }
+
+    public function testChecklistTextStillEnforcesTheServiceLimits(): void
+    {
+        $method = new \ReflectionMethod(TeamTaskService::class, 'editable');
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionCode(422);
+        $method->invoke($this->service(), [
+            'title' => 'Too many',
+            'checklist_text' => implode("\n", array_fill(0, 21, 'Item')),
+        ], false);
+    }
+
+    public function testChecklistTextRejectsNonString(): void
+    {
+        $method = new \ReflectionMethod(TeamTaskService::class, 'editable');
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionCode(422);
+        $method->invoke($this->service(), ['title' => 'Bad', 'checklist_text' => ['array']], false);
+    }
+
+    public function testOmittedChecklistIsPreservedOnFullUpdate(): void
+    {
+        // Neither key present on a full update must leave the stored checklist untouched.
+        $method = new \ReflectionMethod(TeamTaskService::class, 'editable');
+        $data = $method->invoke($this->service(), [
+            'title' => 'Keep', 'description' => '', 'status' => 'todo', 'priority' => 'normal',
+            'assignee_user_id' => null, 'due_date' => null,
+        ], true);
+        $this->assertArrayNotHasKey('checklist', $data);
+    }
 }

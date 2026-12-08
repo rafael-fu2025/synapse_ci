@@ -103,7 +103,25 @@ final class TeamCalendarService
                 $task['checklist'] = json_decode($task['checklist'], true, 512, JSON_THROW_ON_ERROR);
             }
             unset($task);
+
+            // F6: open tasks with no due date never appeared anywhere on the calendar, so
+            // undated work was invisible on the planning surface. Surface them separately.
+            $undated = $this->scope('team_tasks', $unit, $actor)->where('due_date', null);
+            if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'deleted_at', 'team_tasks')) {
+                $undated->where('deleted_at', null);
+            }
+            if ($range['mine'] === '1') { $undated->where('assignee_user_id', $actor['id']); }
+            $undatedRows = $undated->where('status !=', 'done')
+                ->orderBy('id', 'DESC')->limit(self::LIST_LIMIT)->get()->getResultArray();
+            foreach ($undatedRows as &$task) {
+                foreach (['id', 'tenant_id', 'created_by_user_id', 'version'] as $key) { $task[$key] = (int) $task[$key]; }
+                $task['assignee_user_id'] = $task['assignee_user_id'] === null ? null : (int) $task['assignee_user_id'];
+                $task['checklist'] = json_decode($task['checklist'], true, 512, JSON_THROW_ON_ERROR);
+            }
+            unset($task);
+
             return $context + ['events' => $eventRows, 'tasks' => $taskRows,
+                'undatedTasks' => $undatedRows,
                 'totalEvents' => $totalEvents, 'totalTasks' => $totalTasks,
                 'truncated' => $totalEvents > self::LIST_LIMIT || $totalTasks > self::LIST_LIMIT] + $range;
         });
@@ -125,6 +143,9 @@ final class TeamCalendarService
             return $this->transaction(function () use ($unit, $input, $key): array {
                 $context = $this->access->context($unit, true);
                 $this->ready();
+                if (!TeamCapabilities::canCreateEvent($unit, (string) $context['actor']['role'])) {
+                    throw new RuntimeException('Your workstation role cannot create events.', 403);
+                }
                 $extra = [];
                 if ($key['nonce'] !== null) {
                     $this->idempotencyReady();
@@ -138,7 +159,7 @@ final class TeamCalendarService
                 $data = $this->editable($input, false);
                 $ids = $data['participant_ids'];
                 unset($data['participant_ids']);
-                $this->validateParticipants($ids, $context);
+                $this->validateParticipants($unit, $ids, $context);
                 $now = gmdate('Y-m-d H:i:s');
                 $this->must($this->db->table('team_events')->insert($data + $extra + [
                     'tenant_id' => $context['actor']['tenant_id'], 'unit' => $unit,
@@ -186,7 +207,7 @@ final class TeamCalendarService
             $data = $cancel ? ['status' => 'cancelled'] : $this->editable($input, true);
             $ids = $cancel ? [] : $data['participant_ids'];
             unset($data['participant_ids']);
-            if (!$cancel) { $this->validateParticipants($ids, $context); }
+            if (!$cancel) { $this->validateParticipants($unit, $ids, $context, $event['participant_ids']); }
             if ($cancel && $event['status'] === 'cancelled') { return $event; }
             $unchanged = $cancel || $ids === $event['participant_ids'];
             foreach ($data as $field => $value) {
@@ -241,9 +262,19 @@ final class TeamCalendarService
     }
 
 
-    private function validateParticipants(array $ids, array $context): void
+    /**
+     * Validates that every participant is an active department member, and that newly
+     * added participants sit at or below the actor's tier. Pre-existing participants are
+     * membership-checked only, so a role change never blocks an otherwise valid save.
+     *
+     * @param list<int> $ids
+     * @param list<int> $existingIds
+     */
+    private function validateParticipants(string $unit, array $ids, array $context, array $existingIds = []): void
     {
         $members = array_column($context['members'], null, 'id');
+        $actorRole = (string) $context['actor']['role'];
+        $actorId = (int) $context['actor']['id'];
         // Stable lock order; a concurrent suspension/role change cannot pass validation
         // from the earlier context snapshot and then commit before these writes.
         foreach ($ids as $id) {
@@ -253,6 +284,10 @@ final class TeamCalendarService
             $row = $this->db->DBDriver === 'MySQLi'
                 ? $this->db->query($query->getCompiledSelect() . ' FOR UPDATE')->getRowArray() : $query->get()->getRowArray();
             if ($row === null) { throw new RuntimeException('Participants must be active department members in this tenant.', 422); }
+            if (!in_array($id, $existingIds, true)
+                && !TeamCapabilities::canInvite($unit, $actorRole, $actorId, (int) $id, (string) $members[$id]['role'])) {
+                throw new RuntimeException('You cannot invite that member to an event.', 403);
+            }
         }
     }
 

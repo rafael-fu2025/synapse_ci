@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Services\TeamAccess;
 use App\Services\TeamCalendarService;
+use App\Services\TeamCapabilities;
 use DateTimeImmutable;
 use DateTimeZone;
 use RuntimeException;
@@ -44,7 +46,9 @@ final class TeamCalendarController extends BaseController
             return view('teams/calendar', $data + $this->shared($unit) + [
                 'days' => $days, 'status' => $filters['status'] ?? 'scheduled',
                 'today' => (new DateTimeImmutable('now', $zone))->format('Y-m-d'),
-                'memberPhotos' => (new \App\Services\TeamAccess())->memberPhotos($unit, $data['actor']),
+                'memberPhotos' => (new TeamAccess())->memberPhotos($unit, $data['actor']),
+                'chatUnread' => (new \App\Services\TeamChatService())->unreadCount($unit),
+                'canViewArchived' => TeamAccess::canViewArchived($unit, $data['actor'] ?? []),
                 'title' => ucfirst($unit) . ' Team Calendar',
             ]);
         });
@@ -54,6 +58,9 @@ final class TeamCalendarController extends BaseController
     {
         return $this->respond(function () use ($unit) {
             $context = (new TeamCalendarService())->context($unit);
+            if (!TeamCapabilities::canCreateEvent($unit, (string) ($context['actor']['role'] ?? ''))) {
+                throw new RuntimeException('Your workstation role cannot create events.', 403);
+            }
             $date = $this->request->getGet('date') ?? (new DateTimeImmutable('now', new DateTimeZone('Asia/Manila')))->format('Y-m-d');
             if (!is_string($date) || !preg_match('/\A[0-9]{4}-[0-9]{2}-[0-9]{2}\z/', $date)
                 || !checkdate((int) substr($date, 5, 2), (int) substr($date, 8, 2), (int) substr($date, 0, 4))) {
@@ -62,10 +69,33 @@ final class TeamCalendarController extends BaseController
             return view('teams/event_form', $context + $this->shared($unit) + [
                 'event' => null, 'startsValue' => $date . 'T09:00', 'endsValue' => $date . 'T10:00',
                 'memberPhotos' => (new \App\Services\TeamAccess())->memberPhotos($unit, $context['actor']),
+                'invitableMembers' => $this->invitableMembers($unit, $context),
                 'title' => 'New team event', 'formAction' => site_url($unit . '/teams/calendar/events/store'),
                 'cancelUrl' => site_url($unit . '/teams/calendar'), 'formModalPage' => true,
             ]);
         });
+    }
+
+    /**
+     * Members the actor may invite: their own tier or below, never upward.
+     *
+     * @return list<array{id:int,name:string,role:string,tier:string}>
+     */
+    private function invitableMembers(string $unit, array $context): array
+    {
+        $actor = $context['actor'];
+        $actorRole = (string) $actor['role'];
+        $actorId = (int) $actor['id'];
+        return array_values(array_filter(
+            $context['members'],
+            static fn (array $member): bool => TeamCapabilities::canInvite(
+                $unit,
+                $actorRole,
+                $actorId,
+                (int) $member['id'],
+                (string) $member['role']
+            )
+        ));
     }
 
     public function show(string $unit, int $id)
@@ -75,10 +105,7 @@ final class TeamCalendarController extends BaseController
             $context = $service->context($unit);
             $event = $service->detail($unit, $id);
             $actor = $context['actor'] ?? [];
-            $scope = (new \App\Services\Archive\ArchiveAccessPolicy())->allowedScope($actor);
-            $canArchive = in_array($actor['role'] ?? '', \App\Services\Archive\ArchiveAccessPolicy::ROLES_MAIN, true)
-                && (bool) ($scope['can_manage'] ?? false)
-                && in_array($unit, $scope['units'] ?? [], true);
+            $canArchive = TeamAccess::canArchive($unit, $actor);
 
             $extraIds = array_merge(
                 [(int) ($event['created_by_user_id'] ?? 0)],
@@ -107,6 +134,7 @@ final class TeamCalendarController extends BaseController
                 'event' => $event, 'startsValue' => $this->local($event['starts_at'])->format('Y-m-d\TH:i'),
                 'endsValue' => $this->local($event['ends_at'])->format('Y-m-d\TH:i'),
                 'memberPhotos' => (new \App\Services\TeamAccess())->memberPhotos($unit, $context['actor']),
+                'invitableMembers' => $this->invitableMembers($unit, $context),
                 'title' => 'Edit team event #' . $id, 'formAction' => site_url($unit . '/teams/calendar/events/' . $id . '/update'),
                 'cancelUrl' => site_url($unit . '/teams/calendar'), 'formModalPage' => true,
             ]);
@@ -143,10 +171,11 @@ final class TeamCalendarController extends BaseController
     public function archive(string $unit, int $id)
     {
         return $this->respond(function () use ($unit, $id) {
-            (new TeamCalendarService())->context($unit);
+            $actor = (new TeamCalendarService())->context($unit)['actor'];
+            $this->assertMayArchive($unit, $actor);
             $db = \Config\Database::connect();
             $row = $db->table('team_events')
-                ->where('tenant_id', \App\Services\CurrentTenant::id())
+                ->where('tenant_id', (int) $actor['tenant_id'])
                 ->where('unit', $unit)
                 ->where('id', $id)
                 ->get()
@@ -170,10 +199,11 @@ final class TeamCalendarController extends BaseController
     public function restore(string $unit, int $id)
     {
         return $this->respond(function () use ($unit, $id) {
-            (new TeamCalendarService())->context($unit);
+            $actor = (new TeamCalendarService())->context($unit)['actor'];
+            $this->assertMayArchive($unit, $actor);
             $db = \Config\Database::connect();
             $row = $db->table('team_events')
-                ->where('tenant_id', \App\Services\CurrentTenant::id())
+                ->where('tenant_id', (int) $actor['tenant_id'])
                 ->where('unit', $unit)
                 ->where('id', $id)
                 ->get()
@@ -189,6 +219,13 @@ final class TeamCalendarController extends BaseController
 
             return $this->success('Team event restored from archive.', $unit, $row);
         });
+    }
+
+    private function assertMayArchive(string $unit, array $actor): void
+    {
+        if (!TeamAccess::canArchive($unit, $actor)) {
+            throw new RuntimeException('You cannot archive or restore team events.', 403);
+        }
     }
 
     private function eventInput(): array

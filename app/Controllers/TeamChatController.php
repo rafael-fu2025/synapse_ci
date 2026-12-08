@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Services\TeamAccess;
 use App\Services\TeamChatService;
 use RuntimeException;
 use Throwable;
@@ -31,8 +32,9 @@ final class TeamChatController extends BaseController
                 'title' => ucfirst($unit) . ' Team Chat', 'unit' => $unit,
                 'teamsUrl' => site_url($unit . '/teams'), 'baseUrl' => site_url($unit . '/teams/chat'),
                 'history' => $history, 'afterMode' => $afterMode, 'browsingHistory' => $before !== null || $target !== null,
-                'memberPhotos' => (new \App\Services\TeamAccess())->memberPhotos($unit, $context['actor'], $senderIds),
+                'memberPhotos' => (new TeamAccess())->memberPhotos($unit, $context['actor'], $senderIds),
                 'targetMessageId' => $target !== null ? (int) $target : null,
+                'canViewArchived' => TeamAccess::canViewArchived($unit, $context['actor'] ?? []),
             ]);
         });
     }

@@ -50,6 +50,14 @@ $detailUrl = $baseUrl . '/' . (int) $task['id'];
     <aside class="tws-inspector-rail" aria-label="Task properties">
       <?php if ($task['canEdit']): ?>
         <section class="tws-rail-block">
+          <?php // E1: the detail dialog used to offer no way into the full editor, forcing a
+                // close-and-hunt round trip back to the board card. ?>
+          <a class="btn btn-outline-primary w-100 mb-3" href="<?= esc($baseUrl . '/' . $task['id'] . '/edit') ?>" data-app-modal-open>
+            <i class="bi bi-pencil me-1" aria-hidden="true"></i><?= !empty($task['canEditAuthority']) ? 'Edit task' : 'Update progress' ?>
+          </a>
+          <?php if (empty($task['canEditAuthority'])): ?>
+            <p class="form-text mb-3">You can change status, description and checklist. Priority, due date and assignee are set by the task owner or a manager.</p>
+          <?php endif; ?>
           <form method="post" action="<?= esc($baseUrl . '/' . $task['id'] . '/move') ?>" data-modal-submit>
             <?= csrf_field() ?><input type="hidden" name="version" value="<?= $task['version'] ?>">
             <label class="form-label tws-rail-label" for="taskMoveStatus">Move task</label>
@@ -61,9 +69,22 @@ $detailUrl = $baseUrl . '/' . (int) $task['id'];
               </select>
               <button type="submit" class="btn btn-primary">Update status</button>
             </div>
-            <p class="form-text mb-0">To edit details or the checklist, close this dialog and choose Edit / move on the board.</p>
           </form>
         </section>
+      <?php endif; ?>
+      <?php // D7: claim an unassigned task without opening the editor. ?>
+      <?php if ($task['canEdit'] && !empty($task['canEditAuthority']) && empty($task['assignee_user_id'])): ?>
+        <form class="tws-rail-block" method="post" action="<?= esc($baseUrl . '/' . $task['id'] . '/update') ?>" data-modal-submit>
+          <?= csrf_field() ?>
+          <input type="hidden" name="version" value="<?= (int) $task['version'] ?>">
+          <input type="hidden" name="title" value="<?= esc($task['title']) ?>">
+          <input type="hidden" name="description" value="<?= esc($task['description']) ?>">
+          <input type="hidden" name="status" value="<?= esc($task['status']) ?>">
+          <input type="hidden" name="priority" value="<?= esc($task['priority']) ?>">
+          <input type="hidden" name="due_date" value="<?= esc((string) ($task['due_date'] ?? '')) ?>">
+          <input type="hidden" name="assignee_user_id" value="<?= (int) ($actor['id'] ?? 0) ?>">
+          <button type="submit" class="btn btn-outline-secondary w-100"><i class="bi bi-person-check me-1" aria-hidden="true"></i>Assign to me</button>
+        </form>
       <?php endif; ?>
       <?php if (!empty($canArchive) && empty($task['deleted_at']) && ($task['status'] ?? '') === 'done'): ?>
         <form class="tws-rail-block tws-cancel-form" action="<?= esc($baseUrl . '/' . $task['id'] . '/archive') ?>" method="post" data-modal-submit data-confirm="Archive this completed team task reversibly? You can restore it from the Archived view or Archive Center." data-confirm-title="Archive team task" data-confirm-label="Archive task" data-confirm-tone="warning">

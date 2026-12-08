@@ -40,14 +40,32 @@ final class TeamAccess
         return new self(static fn (): array => ApiContext::identity(), $db);
     }
 
-    /** @return array{actor:array<string,mixed>,members:list<array{id:int,name:string,role:string}>,canManage:bool} */
+    /**
+     * @return array{
+     *   actor:array<string,mixed>,
+     *   members:list<array{id:int,name:string,role:string,tier:string}>,
+     *   canManage:bool,
+     *   tier:string,
+     *   tierRank:int,
+     *   canCreateEvent:bool,
+     *   canAnnounce:bool,
+     *   allowedPriorities:list<string>
+     * }
+     */
     public function context(string $unit, bool $lock = false): array
     {
         $actor = $this->actor($unit, $lock);
+        $role = (string) $actor['role'];
+        $tier = TeamCapabilities::tier($unit, $role);
         return [
             'actor' => $actor,
             'members' => $this->members($unit, $actor),
-            'canManage' => self::managesRole($unit, (string) $actor['role']),
+            'canManage' => TeamCapabilities::isManager($unit, $role),
+            'tier' => $tier,
+            'tierRank' => TeamCapabilities::rank($tier),
+            'canCreateEvent' => TeamCapabilities::canCreateEvent($unit, $role),
+            'canAnnounce' => TeamCapabilities::canAnnounce($unit, $role),
+            'allowedPriorities' => TeamCapabilities::allowedPriorities($unit, $role),
         ];
     }
 
@@ -67,7 +85,7 @@ final class TeamAccess
         return $actor;
     }
 
-    /** @return list<array{id:int,name:string,role:string}> */
+    /** @return list<array{id:int,name:string,role:string,tier:string}> */
     public function members(string $unit, array $actor): array
     {
         $roles = self::rolesFor($unit);
@@ -87,10 +105,12 @@ final class TeamAccess
         $members = [];
         foreach ($builder->orderBy('u.id', 'ASC')->get()->getResultArray() as $row) {
             $name = trim(($row['first_name'] ?? '') . ' ' . ($row['last_name'] ?? ''));
+            $role = (string) $row['role'];
             $members[] = [
                 'id' => (int) $row['id'],
                 'name' => $name !== '' ? $name : (string) $row['username'],
-                'role' => (string) $row['role'],
+                'role' => $role,
+                'tier' => TeamCapabilities::tier($unit, $role),
             ];
         }
         return $members;
@@ -173,14 +193,36 @@ final class TeamAccess
         return PortalContext::allowedRoles($unit === 'facilities' ? PortalContext::PORTAL_BMG : $unit);
     }
 
+    /**
+     * Manager tier membership. Retained for callers that only need the binary
+     * administrator answer; new code should use TeamCapabilities::tier() so the
+     * lead/member/trainee rungs are visible.
+     */
     public static function managesRole(string $unit, string $role): bool
     {
         self::rolesFor($unit);
-        return $role === 'superadmin' || in_array($role, match ($unit) {
-            'clinic' => ['clinic_admin'],
-            'guidance' => ['guidance_admin', 'guidance_supervisor'],
-            'facilities' => ['bmg_admin'],
-        }, true);
+        return TeamCapabilities::isManager($unit, $role);
+    }
+
+    /** True when the actor holds archive read/manage scope for this department. */
+    public static function canViewArchived(string $unit, array $actor): bool
+    {
+        $perms = is_array($actor['permissions'] ?? null) ? $actor['permissions'] : [];
+        $scope = (new \App\Services\Archive\ArchiveAccessPolicy())->allowedScope($actor);
+        return in_array($actor['role'] ?? '', \App\Services\Archive\ArchiveAccessPolicy::ROLES_MAIN, true)
+            && in_array($unit, $scope['units'] ?? [], true)
+            && (($actor['role'] ?? '') === 'superadmin'
+                || in_array('archive.read', $perms, true)
+                || in_array('archive.manage', $perms, true));
+    }
+
+    /** True when the actor holds archive manage (archive/restore) scope for this department. */
+    public static function canArchive(string $unit, array $actor): bool
+    {
+        $scope = (new \App\Services\Archive\ArchiveAccessPolicy())->allowedScope($actor);
+        return in_array($actor['role'] ?? '', \App\Services\Archive\ArchiveAccessPolicy::ROLES_MAIN, true)
+            && (bool) ($scope['can_manage'] ?? false)
+            && in_array($unit, $scope['units'] ?? [], true);
     }
 
     /** @return array<string,mixed> */

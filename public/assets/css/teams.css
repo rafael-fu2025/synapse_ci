@@ -935,8 +935,11 @@ details[open] .team-chat-members-chevron {
   }
 }
 
+/* I1: this rule was dead. `.teams-board` (0-1-0) always loses to
+   `.tws-workspace .teams-board` (0-2-0) regardless of source order or media query,
+   so it never applied. The live mobile layout is the container query further down. */
 @media (max-width: 575.98px) {
-  .teams-board {
+  .tws-workspace .teams-board {
     grid-template-columns: minmax(0, 1fr);
     overflow-x: visible;
   }
@@ -4677,3 +4680,149 @@ html body .tws-workspace .team-chat-task-chip.btn.btn-outline-secondary:hover {
     }
   }
 }
+/* --------------------------------------------------------------------------
+   Team Workspace remediation — tier ladder, board windowing and overdue gaps
+   -------------------------------------------------------------------------- */
+
+/* I5: `.tws-notice` previously had no rules at all; only `--compact` was styled. */
+.tws-workspace .tws-notice {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  margin: 0;
+  padding: .5rem .85rem;
+  border: 1px solid var(--tws-border);
+  border-radius: 10px;
+  background: var(--tws-subtle);
+  font-size: .78rem;
+  line-height: 1.45;
+  color: var(--tws-muted);
+}
+
+.tws-workspace .tws-notice p { margin: 0; }
+
+/* I5: roster member names inherited body text with no weight or size. */
+.tws-workspace .tws-member-name {
+  font-size: .82rem;
+  font-weight: 600;
+  color: var(--tws-heading);
+  min-width: 0;
+}
+
+/* D13: overflow chip for the avatar stack. */
+.tws-workspace .tws-avatar--overflow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--mono-font, var(--default-font));
+  font-size: .68rem;
+  font-weight: 700;
+  background: var(--tws-well);
+  color: var(--tws-muted);
+}
+
+/* D14: tier badges make the hierarchy legible in the roster. */
+.tws-workspace .tws-tier-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: .08rem .42rem;
+  border: 1px solid var(--tws-border);
+  border-radius: 999px;
+  background: var(--tws-surface);
+  font-size: .62rem;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--tws-muted);
+  white-space: nowrap;
+}
+
+.tws-workspace .tws-tier-badge.is-manager { border-color: var(--tws-accent); color: var(--tws-accent); }
+.tws-workspace .tws-tier-badge.is-lead { border-color: var(--tws-input-border); color: var(--tws-heading); }
+
+.tws-workspace .tws-you-chip {
+  display: inline-flex;
+  align-items: center;
+  margin-left: .3rem;
+  padding: .04rem .36rem;
+  border-radius: 999px;
+  background: var(--tws-well);
+  font-size: .6rem;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--tws-muted);
+}
+
+/* B2: per-column "Show more" footer. */
+.tws-workspace .teams-column-footer {
+  flex-shrink: 0;
+  padding: .55rem .65rem .7rem;
+  border-top: 1px solid var(--tws-hairline);
+}
+
+.tws-workspace .tws-column-more-count {
+  font-family: var(--mono-font, var(--default-font));
+  font-size: .68rem;
+  color: var(--tws-muted);
+}
+
+.tws-workspace .tws-column-more[aria-busy="true"] { opacity: .6; }
+
+/* H2: in-board recovery when the board is known to be out of date. */
+.tws-workspace .tws-board-stale-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  margin: 0 1.5rem .75rem;
+  padding: .55rem .85rem;
+  border: 1px solid var(--tws-border);
+  border-radius: 10px;
+  background: var(--tws-subtle);
+  font-size: .8rem;
+  color: var(--tws-heading);
+}
+
+.tws-workspace .tws-board-stale-banner[hidden] { display: none; }
+
+/* Editor-side inline form; `.tws-inline-form` previously existed only under `.tws-detail`. */
+.tws-editor .tws-inline-form {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+}
+
+.tws-editor .tws-inline-form > .form-select { flex: 1 1 auto; min-width: 0; }
+.tws-editor .tws-inline-form > .btn { flex: 0 0 auto; white-space: nowrap; }
+
+/* A5: participants above the actor's tier cannot be newly invited. */
+.tws-editor .tws-participant-card.is-disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+
+/* I2: between 700px and ~1033px the board kept four 248px tracks and scrolled sideways.
+   Two columns is a better use of a tablet-width viewport. */
+@container tws-workspace (min-width: 700px) and (max-width: 1032.98px) {
+  .tws-workspace .teams-board {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    overflow-x: visible;
+  }
+}
+
+/* B5: independent column scroll existed only inside the desktop viewport lock. Below it,
+   a busy column stretched the whole page. Cap the column body and scroll it internally. */
+@media (max-width: 991.98px), (max-height: 599.98px) {
+  @container tws-workspace (min-width: 700px) {
+    .tws-workspace .teams-column-body {
+      max-height: min(60vh, 480px);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+    }
+  }
+}
+
+/* J2: defensive guard so an empty band can never render as a hairline footer. */
+.tws-workspace .tws-pagination-band:empty { display: none; }

@@ -222,6 +222,8 @@ $routes->group('', ['filter' => ['auth', 'web_csrf', 'portal_host', 'web_access'
             $routes->post('calendar/events/(:num)/archive', 'TeamCalendarController::archive/' . $unit . '/$1');
             $routes->post('calendar/events/(:num)/restore', 'TeamCalendarController::restore/' . $unit . '/$1');
             $routes->get('create', 'TeamsController::create/' . $unit);
+            $routes->get('column', 'TeamsController::column/' . $unit);
+            $routes->get('export', 'TeamsController::export/' . $unit);
             $routes->post('store', 'TeamsController::store/' . $unit);
             $routes->get('(:num)', 'TeamsController::show/' . $unit . '/$1');
             $routes->get('(:num)/edit', 'TeamsController::edit/' . $unit . '/$1');
