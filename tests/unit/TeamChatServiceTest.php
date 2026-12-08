@@ -143,6 +143,8 @@ final class TeamChatServiceTest extends TestCase
         $methods = array_map(static fn ($method) => $method->name,
             (new ReflectionClass(TeamChatService::class))->getMethods(ReflectionMethod::IS_PUBLIC));
         sort($methods);
-        $this->assertSame(['__construct', 'context', 'history', 'markRead', 'send', 'tasks'], $methods);
+        // unreadCount backs the nav badge on the board and calendar; it reads the read
+        // cursor only and never loads message history.
+        $this->assertSame(['__construct', 'context', 'history', 'markRead', 'send', 'tasks', 'unreadCount'], $methods);
     }
 }

@@ -192,6 +192,7 @@
   <script src="<?= vite_asset('assets/js/portal-workspace.js') ?>"></script>
   <script src="<?= vite_asset('assets/js/refresh-regions.js') ?>"></script>
   <script src="<?= vite_asset('assets/js/team-chat.js') ?>"></script>
+  <script src="<?= vite_asset('assets/js/team-task-form.js') ?>"></script>
   <script src="<?= vite_asset('assets/js/archive-actions.js') ?>"></script>
   <script src="<?= vite_asset('assets/js/background-actions.js') ?>"></script>
   <script src="<?= vite_asset('assets/js/global-search.js') ?>"></script>

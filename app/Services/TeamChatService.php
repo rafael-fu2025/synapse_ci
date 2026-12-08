@@ -33,7 +33,13 @@ final class TeamChatService
         $this->invalidate = $invalidate === null ? null : \Closure::fromCallable($invalidate);
     }
 
-    /** Same actor, members and canManage contract as TeamTaskService. */
+    /**
+     * Same actor and members contract as TeamTaskService.
+     *
+     * Chat has no tier gate: every active member of the department may read and post.
+     * The `canManage` flag that TeamAccess::context() returns is not consulted here,
+     * and there is no manager-only channel.
+     */
     public function context(string $unit): array
     {
         $context = $this->access->context($unit);
@@ -277,6 +283,20 @@ final class TeamChatService
                 'tenant_id' => (int) $actor['tenant_id'],
                 'unit'      => $unit,
             ], 'warning');
+        }
+    }
+
+    /**
+     * Lightweight unread count for navigation badges. Deliberately does not load message
+     * history, and never throws: a badge must not be able to break the board or calendar.
+     */
+    public function unreadCount(string $unit): int
+    {
+        try {
+            $actor = $this->access->actor($unit);
+            return (int) $this->summary($unit, $actor)['unread_count'];
+        } catch (Throwable) {
+            return 0;
         }
     }
 

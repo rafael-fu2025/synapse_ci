@@ -45,6 +45,8 @@ final class TeamCalendarController extends BaseController
                 'days' => $days, 'status' => $filters['status'] ?? 'scheduled',
                 'today' => (new DateTimeImmutable('now', $zone))->format('Y-m-d'),
                 'memberPhotos' => (new \App\Services\TeamAccess())->memberPhotos($unit, $data['actor']),
+                'chatUnread' => (new \App\Services\TeamChatService())->unreadCount($unit),
+                'canViewArchived' => $this->canViewArchived($unit, $data['actor'] ?? []),
                 'title' => ucfirst($unit) . ' Team Calendar',
             ]);
         });
@@ -62,10 +64,45 @@ final class TeamCalendarController extends BaseController
             return view('teams/event_form', $context + $this->shared($unit) + [
                 'event' => null, 'startsValue' => $date . 'T09:00', 'endsValue' => $date . 'T10:00',
                 'memberPhotos' => (new \App\Services\TeamAccess())->memberPhotos($unit, $context['actor']),
+                'invitableMembers' => $this->invitableMembers($unit, $context),
                 'title' => 'New team event', 'formAction' => site_url($unit . '/teams/calendar/events/store'),
                 'cancelUrl' => site_url($unit . '/teams/calendar'), 'formModalPage' => true,
             ]);
         });
+    }
+
+    /**
+     * Members the actor may invite: their own tier or below, never upward.
+     *
+     * @return list<array{id:int,name:string,role:string,tier:string}>
+     */
+    private function invitableMembers(string $unit, array $context): array
+    {
+        $actor = $context['actor'];
+        $actorRole = (string) $actor['role'];
+        $actorId = (int) $actor['id'];
+        return array_values(array_filter(
+            $context['members'],
+            static fn (array $member): bool => \App\Services\TeamCapabilities::canInvite(
+                $unit,
+                $actorRole,
+                $actorId,
+                (int) $member['id'],
+                (string) $member['role']
+            )
+        ));
+    }
+
+    /** Mirrors the board's archive visibility so the shared nav renders the same tabs. */
+    private function canViewArchived(string $unit, array $actor): bool
+    {
+        $perms = is_array($actor['permissions'] ?? null) ? $actor['permissions'] : [];
+        $scope = (new \App\Services\Archive\ArchiveAccessPolicy())->allowedScope($actor);
+        return in_array($actor['role'] ?? '', \App\Services\Archive\ArchiveAccessPolicy::ROLES_MAIN, true)
+            && in_array($unit, $scope['units'] ?? [], true)
+            && (($actor['role'] ?? '') === 'superadmin'
+                || in_array('archive.read', $perms, true)
+                || in_array('archive.manage', $perms, true));
     }
 
     public function show(string $unit, int $id)
@@ -107,6 +144,7 @@ final class TeamCalendarController extends BaseController
                 'event' => $event, 'startsValue' => $this->local($event['starts_at'])->format('Y-m-d\TH:i'),
                 'endsValue' => $this->local($event['ends_at'])->format('Y-m-d\TH:i'),
                 'memberPhotos' => (new \App\Services\TeamAccess())->memberPhotos($unit, $context['actor']),
+                'invitableMembers' => $this->invitableMembers($unit, $context),
                 'title' => 'Edit team event #' . $id, 'formAction' => site_url($unit . '/teams/calendar/events/' . $id . '/update'),
                 'cancelUrl' => site_url($unit . '/teams/calendar'), 'formModalPage' => true,
             ]);

@@ -17,11 +17,26 @@
     const handles = [...board.querySelectorAll('[data-task-drag-handle]')];
     const styles = handles.map(handle => [handle, handle.style.touchAction]);
     styles.forEach(([handle]) => { handle.style.touchAction = 'none'; });
+
+    // H3: the live region must live outside the board. lock(true) sets board.inert, which
+    // removes the whole subtree from the accessibility tree and would silence every
+    // announcement made while a move is in flight.
     const live = document.createElement('div');
     live.setAttribute('role', 'status');
     live.setAttribute('aria-live', 'polite');
     Object.assign(live.style, { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)' });
-    board.append(live);
+    live.dataset.teamBoardLive = 'true';
+    document.body.append(live);
+
+    // H2: a stale board previously had no in-board way back. This banner offers one.
+    const banner = document.createElement('div');
+    banner.className = 'tws-board-stale-banner';
+    banner.setAttribute('role', 'alert');
+    banner.hidden = true;
+    banner.innerHTML = '<span>This board is out of date.</span>'
+      + '<button type="button" class="btn btn-sm btn-outline-secondary ms-2" data-board-reload>Reload board</button>';
+    board.parentElement?.insertBefore(banner, board);
+
     const own = element => element?.closest('[data-team-board]') === board;
     const columns = () => [...board.querySelectorAll('[data-task-column]')].filter(own);
     const columnOf = target => {
@@ -37,6 +52,10 @@
       live.textContent = message;
       window.SynapseToast?.show(message, { type, key: 'team-task-move' });
     }
+    function markStale() {
+      stale = true;
+      banner.hidden = false;
+    }
     function target(column) {
       if (!selection) return;
       selection.column?.removeAttribute('data-task-drop-target');
@@ -48,7 +67,7 @@
       if (selection) {
         selection.card.removeAttribute('data-task-dragging');
         selection.column?.removeAttribute('data-task-drop-target');
-        selection.handle?.removeAttribute('aria-pressed');
+        selection.handle?.setAttribute('aria-pressed', 'false');
       }
       const held = pointer;
       pointer = null;
@@ -70,9 +89,28 @@
       else board.setAttribute('aria-busy', busy);
       board.inert = value || wasInert;
     }
+    // H4: after the region swap the moved card is gone and focus has been evicted to
+    // <body> by board.inert. Restore focus to the moved card's handle so keyboard users
+    // keep their place.
+    function restoreFocus(taskId) {
+      if (!taskId) return;
+      const card = board.querySelector(`article[data-task-id="${CSS.escape(String(taskId))}"]`);
+      const handle = card?.querySelector('[data-task-drag-handle]');
+      if (handle) { handle.focus({ preventScroll: true }); return; }
+      if (card) {
+        card.setAttribute('tabindex', '-1');
+        card.focus({ preventScroll: true });
+      }
+    }
     async function move(card, column) {
       cancel();
-      if (!available() || !column || column.dataset.taskColumn === card.dataset.taskStatus) return;
+      // H6: previously these two returns were silent no-ops.
+      if (!column) { tell('Drop the card on a column to move it.', 'warning'); return; }
+      if (column.dataset.taskColumn === card.dataset.taskStatus) {
+        tell(`${card.querySelector('.teams-task-title')?.textContent?.trim() || 'This task'} is already in that column.`, 'warning');
+        return;
+      }
+      if (!available()) return;
       const mutations = window.SynapseMutations;
       if (!window.fetch || !window.SynapseCsrf || !mutations?.refresh || !mutations?.canRefresh()) {
         tell('Finish or save other edits before moving a task.', 'warning');
@@ -84,6 +122,7 @@
         if (!card.dataset.taskMoveUrl || !/^https?:$/.test(url.protocol) || url.origin !== location.origin || url.username || url.password ||
             !/^[1-9]\d*$/.test(card.dataset.taskVersion || '') || !card.dataset.taskId || !columns().includes(column)) throw new Error();
       } catch (_) { tell('This task cannot be moved. Refresh the board and try again.'); return; }
+      const taskId = card.dataset.taskId;
       const body = new URLSearchParams({ version: card.dataset.taskVersion, status: column.dataset.taskColumn });
       const name = document.querySelector('meta[name="csrf-name"]')?.content;
       const hash = document.querySelector('meta[name="csrf-token"]')?.content;
@@ -108,7 +147,8 @@
         window.SynapseCsrf.sync(payload?.csrf);
         if (!response.ok || payload?.success !== true) {
           knownFailure = payload?.success === false;
-          stale = response.status === 409 || !knownFailure;
+          // A structured 4xx that is not a version conflict leaves the board usable.
+          if (response.status === 409 || !knownFailure) markStale();
           tell((typeof payload?.message === 'string' && payload.message) || 'The task could not be moved. Refresh the board before trying again.');
           return;
         }
@@ -120,12 +160,21 @@
         clearTimeout(timeout);
         const refreshOpts = { key: 'team-task-move' };
         if (payload.refresh) refreshOpts.descriptor = payload.refresh;
-        await mutations.refresh(location.href, payload.message || 'Task status updated.', refreshOpts);
+        // H5: reconcile() never rethrows, so the old catch could not report a failed
+        // refresh. Inspect the boolean result instead.
+        const refreshed = await mutations.refresh(location.href, payload.message || 'Task status updated.', refreshOpts);
+        if (refreshed === false && !stopped) {
+          markStale();
+          tell('Task moved, but refreshing failed. Reload the board; do not submit again.');
+          return;
+        }
+        stale = false;
+        restoreFocus(taskId);
       } catch (_) {
         if (stopped) return;
-        stale = true;
-        tell(confirmed ? 'Task moved, but refreshing failed. Refresh the board; do not submit again.'
-          : 'The move could not be verified and may have been saved. Refresh the board before trying again.');
+        markStale();
+        tell(confirmed ? 'Task moved, but refreshing failed. Reload the board; do not submit again.'
+          : 'The move could not be verified and may have been saved. Reload the board before trying again.');
       } finally {
         clearTimeout(timeout);
         request = null;
@@ -133,6 +182,56 @@
         lock(false);
       }
     }
+
+    // Per-column "Show more": fetches the next window of one column and appends it.
+    async function showMore(button) {
+      if (button.disabled) return;
+      const columnUrl = board.dataset.columnUrl;
+      const status = button.dataset.status;
+      const offset = Number(button.dataset.offset || 0);
+      if (!columnUrl || !status || !Number.isFinite(offset)) return;
+      let url;
+      try {
+        url = new URL(columnUrl, location.href);
+        if (!/^https?:$/.test(url.protocol) || url.origin !== location.origin) throw new Error();
+      } catch (_) { tell('This column cannot be extended. Reload the board.'); return; }
+      url.searchParams.set('status', status);
+      url.searchParams.set('offset', String(offset));
+      // Carry the active filters so the extension matches what is already rendered.
+      new URLSearchParams(location.search).forEach((value, key) => {
+        if (key !== 'status' && key !== 'offset') url.searchParams.set(key, value);
+      });
+      button.disabled = true;
+      button.setAttribute('aria-busy', 'true');
+      try {
+        const response = await fetch(url.href, {
+          credentials: 'same-origin', redirect: 'error',
+          headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+        });
+        if (!(response.headers.get('Content-Type') || '').toLowerCase().includes('application/json')) throw new Error();
+        const payload = await response.json();
+        if (!response.ok || payload?.success !== true) throw new Error();
+        const body = board.querySelector(`[data-column-body="${CSS.escape(status)}"]`);
+        if (!body) throw new Error();
+        body.querySelector('.teams-column-empty')?.remove();
+        body.insertAdjacentHTML('beforeend', payload.html || '');
+        const count = button.querySelector('.tws-column-more-count');
+        const remaining = Math.max(0, Number(payload.total || 0) - Number(payload.offset || 0));
+        if (payload.hasMore) {
+          button.dataset.offset = String(payload.offset);
+          if (count) count.textContent = `(${remaining.toLocaleString()} remaining)`;
+        } else {
+          button.closest('.teams-column-footer')?.remove();
+        }
+        live.textContent = `${payload.shown || 0} more tasks loaded.`;
+      } catch (_) {
+        tell('More tasks could not be loaded. Reload the board and try again.');
+      } finally {
+        button.disabled = false;
+        button.removeAttribute('aria-busy');
+      }
+    }
+
     board.addEventListener('pointerdown', event => {
       origin = event.target;
       if (event.pointerType === 'mouse' || event.button !== 0 || !event.isPrimary || !available()) return;
@@ -157,12 +256,13 @@
       const card = selection?.card;
       const column = pointer.moved ? columnOf(document.elementFromPoint(event.clientX, event.clientY)) : null;
       cancel();
-      if (card && column) void move(card, column);
+      if (card) void move(card, column);
     }, { signal });
     ['pointercancel', 'lostpointercapture'].forEach(type => board.addEventListener(type, () => {
       if (pointer) cancel();
     }, { signal }));
     board.addEventListener('dragstart', event => {
+      origin = event.target;
       const card = cardOf(event.target);
       const source = origin?.isConnected ? origin : event.target;
       const control = source.closest(interactive);
@@ -180,6 +280,10 @@
       event.dataTransfer.dropEffect = 'move';
       target(column);
     }, { signal });
+    // H7: leaving the board entirely used to leave the last column highlighted.
+    board.addEventListener('dragleave', event => {
+      if (selection?.mode === 'native' && !board.contains(event.relatedTarget)) target(null);
+    }, { signal });
     board.addEventListener('drop', event => {
       if (selection?.mode !== 'native') return;
       event.preventDefault();
@@ -187,8 +291,12 @@
     }, { signal });
     board.addEventListener('dragend', cancel, { signal });
     board.addEventListener('click', event => {
-      if (!event.target.closest('[data-task-drag-handle]')) return;
-      event.preventDefault(); // Handles must never submit an enclosing form.
+      if (event.target.closest('[data-task-drag-handle]')) {
+        event.preventDefault(); // Handles must never submit an enclosing form.
+        return;
+      }
+      const more = event.target.closest('[data-column-more]');
+      if (more && own(more)) { event.preventDefault(); void showMore(more); }
     }, { signal });
     board.addEventListener('keydown', event => {
       const handle = event.target.closest('[data-task-drag-handle]');
@@ -215,6 +323,9 @@
     board.addEventListener('focusout', event => {
       if (selection?.mode === 'keyboard' && event.target === selection.handle && !selection.handle.contains(event.relatedTarget)) cancel();
     }, { signal });
+    banner.addEventListener('click', event => {
+      if (event.target.closest('[data-board-reload]')) location.reload();
+    }, { signal });
     document.addEventListener('synapse:before-navigate', event => {
       if (posting) event.preventDefault();
       else cancel();
@@ -222,14 +333,17 @@
     window.addEventListener('beforeunload', event => {
       if (posting) { event.preventDefault(); event.returnValue = ''; }
     }, { signal });
+    // H8: `unregister` is assigned after `cleanup` is defined, and cleanup reads it
+    // through a closure, so neither reference sits in the temporal dead zone.
+    let unregister = null;
     const cleanup = () => {
       stopped = true;
       cancel(); events.abort(); request?.abort(); clearTimeout(timeout);
-      lock(false); live.remove();
+      lock(false); live.remove(); banner.remove();
       styles.forEach(([handle, value]) => { handle.style.touchAction = value; });
       unregister?.(); instances.delete(board);
     };
-    const unregister = window.SynapseNavigation?.registerCleanup(cleanup);
+    unregister = window.SynapseNavigation?.registerCleanup(cleanup) ?? null;
     instances.set(board, cleanup);
   }
   function start(scope = document) {
@@ -243,6 +357,10 @@
   window.SynapseTeamBoard = { init: start, destroy };
   document.addEventListener('synapse:page-load', event => start(event.detail?.root || document));
   document.addEventListener('synapse:filter-updated', event => start(event.detail?.root || document));
+  // H1: a regions-mode refresh emits synapse:region-load. Without this listener the
+  // swapped-in board is never initialised, so drag and keyboard move silently stop
+  // working after the first successful move and the outgoing board leaks its listeners.
+  document.addEventListener('synapse:region-load', event => start(event.detail?.root || document));
   document.addEventListener('synapse:before-swap', event => destroy(event.detail?.root));
   window.addEventListener('pagehide', () => destroy());
   window.addEventListener('pageshow', event => { if (event.persisted) start(); });

@@ -33,8 +33,21 @@ final class TeamChatController extends BaseController
                 'history' => $history, 'afterMode' => $afterMode, 'browsingHistory' => $before !== null || $target !== null,
                 'memberPhotos' => (new \App\Services\TeamAccess())->memberPhotos($unit, $context['actor'], $senderIds),
                 'targetMessageId' => $target !== null ? (int) $target : null,
+                'canViewArchived' => $this->canViewArchived($unit, $context['actor'] ?? []),
             ]);
         });
+    }
+
+    /** Mirrors the board's archive visibility so the shared nav renders the same tabs. */
+    private function canViewArchived(string $unit, array $actor): bool
+    {
+        $perms = is_array($actor['permissions'] ?? null) ? $actor['permissions'] : [];
+        $scope = (new \App\Services\Archive\ArchiveAccessPolicy())->allowedScope($actor);
+        return in_array($actor['role'] ?? '', \App\Services\Archive\ArchiveAccessPolicy::ROLES_MAIN, true)
+            && in_array($unit, $scope['units'] ?? [], true)
+            && (($actor['role'] ?? '') === 'superadmin'
+                || in_array('archive.read', $perms, true)
+                || in_array('archive.manage', $perms, true));
     }
 
     public function history(string $unit)

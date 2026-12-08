@@ -101,8 +101,11 @@ foreach ($days as $dayKey => $dayData) {
     <div class="tws-navigation">
       <nav class="tws-nav" aria-label="Teams views">
         <a class="tws-nav-link" href="<?= esc($teamsUrl) ?>"><i class="bi bi-kanban me-2" aria-hidden="true"></i>Team board</a>
-        <a class="tws-nav-link" href="<?= esc($teamsUrl . '?mine=1&view=list') ?>"><i class="bi bi-list-check me-2" aria-hidden="true"></i>My tasks</a>
-        <a class="tws-nav-link" href="<?= esc($teamsUrl . '/chat') ?>"><i class="bi bi-chat-dots me-2" aria-hidden="true"></i>Team chat</a>
+        <a class="tws-nav-link" href="<?= esc($teamsUrl . '?mine=1&view=board') ?>"><i class="bi bi-list-check me-2" aria-hidden="true"></i>My tasks</a>
+        <?php if (!empty($canViewArchived)): ?>
+          <a class="tws-nav-link" href="<?= esc($teamsUrl . '?archived=1&view=list') ?>"><i class="bi bi-archive me-2" aria-hidden="true"></i>Archived</a>
+        <?php endif; ?>
+        <a class="tws-nav-link" href="<?= esc($teamsUrl . '/chat') ?>"><i class="bi bi-chat-dots me-2" aria-hidden="true"></i>Team chat<?php if (($chatUnread ?? 0) > 0): ?> <span class="badge bg-light text-dark ms-2" data-chat-unread><?= (int) $chatUnread ?></span><?php endif; ?></a>
         <a class="tws-nav-link" href="<?= esc($baseUrl) ?>" aria-current="page"><i class="bi bi-calendar3 me-2" aria-hidden="true"></i>Team calendar</a>
       </nav>
       <span class="tws-tz-pill"><i class="bi bi-clock me-1" aria-hidden="true"></i>Asia/Manila (UTC+08)</span>
@@ -152,6 +155,27 @@ foreach ($days as $dayKey => $dayData) {
           </div>
           <p class="small text-muted mb-0 tws-calendar-summary" data-filter-region="summary" data-refresh-region="summary"><?= $totalEvents ?> matching events<br><?= $totalTasks ?> task deadlines<br><?= count($members) ?> active members</p>
         </div>
+
+        <?php // F6: undated open tasks were invisible on the planning surface. ?>
+        <?php if (!empty($undatedTasks)): ?>
+          <div class="tws-band tws-calendar-undated-band">
+            <h2 class="tws-sidebar-label mb-2">No due date · <?= count($undatedTasks) ?></h2>
+            <p class="small text-muted mb-2">Open tasks without a deadline. They never appear on the grid.</p>
+            <ul class="list-unstyled mb-0 tws-undated-list">
+              <?php foreach (array_slice($undatedTasks, 0, 12) as $task): ?>
+                <li>
+                  <a class="tws-undated-link" href="<?= esc($teamsUrl . '/' . $task['id']) ?>" data-app-modal-open>
+                    <span class="tws-task-id">#<?= (int) $task['id'] ?></span>
+                    <span class="tws-undated-title"><?= esc($task['title']) ?></span>
+                  </a>
+                </li>
+              <?php endforeach; ?>
+            </ul>
+            <?php if (count($undatedTasks) > 12): ?>
+              <a class="small d-inline-block mt-2" href="<?= esc($teamsUrl . '?due=nodue&view=list') ?>">View all <?= count($undatedTasks) ?> undated tasks</a>
+            <?php endif; ?>
+          </div>
+        <?php endif; ?>
       </aside>
 
       <section class="team-calendar-main" aria-labelledby="calendarHeading" data-filter-region="results" data-refresh-region="results">
@@ -223,7 +247,11 @@ foreach ($days as $dayKey => $dayData) {
                       <td class="<?= $key === $today ? 'is-today ' : '' ?><?= $view === 'month' && $day['date']->format('Y-m') !== $anchor->format('Y-m') ? 'is-other-month' : '' ?>">
                         <div class="team-calendar-day-heading">
                           <time datetime="<?= esc($key) ?>" <?= $key === $today ? 'aria-current="date"' : '' ?>><span class="visually-hidden"><?= esc($day['date']->format('F')) ?> </span><?= $day['date']->format('j') ?></time>
-                          <a class="team-calendar-add" href="<?= esc($baseUrl . '/events/create?' . http_build_query(['date' => $key])) ?>" data-app-modal-open aria-label="New event on <?= esc($day['date']->format('F j, Y')) ?>"><i class="bi bi-plus" aria-hidden="true"></i></a>
+                          <span class="team-calendar-day-actions">
+                            <?php // F8: create a task already dated to this day, without leaving the calendar. ?>
+                            <a class="team-calendar-add" href="<?= esc($teamsUrl . '/create?' . http_build_query(['due_date' => $key])) ?>" data-app-modal-open aria-label="New task due <?= esc($day['date']->format('F j, Y')) ?>"><i class="bi bi-check2-square" aria-hidden="true"></i></a>
+                            <a class="team-calendar-add" href="<?= esc($baseUrl . '/events/create?' . http_build_query(['date' => $key])) ?>" data-app-modal-open aria-label="New event on <?= esc($day['date']->format('F j, Y')) ?>"><i class="bi bi-plus" aria-hidden="true"></i></a>
+                          </span>
                         </div>
                         <ul class="team-calendar-day-items list-unstyled">
                           <?php foreach ($day['items'] as $item): ?>

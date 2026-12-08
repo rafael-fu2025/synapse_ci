@@ -93,10 +93,15 @@ $memberAvatarHtml = static function (?int $userId, string $initials, string $nam
         </span>
       </legend>
       <p class="form-text mt-0 mb-3">Participants are included in My schedule. Event changes use targeted in-app notices, with optional mobile push when configured.</p>
+      <?php $invitable = $invitableMembers ?? $members; $invitableIds = array_column($invitable, 'id'); ?>
       <div class="team-calendar-participants tws-participant-picker">
-        <?php foreach ($members as $member): ?>
-          <label class="tws-participant-card form-check" for="eventMember<?= $member['id'] ?>">
-            <input class="form-check-input" type="checkbox" name="participant_ids[]" id="eventMember<?= $member['id'] ?>" value="<?= $member['id'] ?>" <?= in_array($member['id'], $event['participant_ids'] ?? [], true) ? 'checked' : '' ?>>
+        <?php foreach ($members as $member):
+            $selected = in_array($member['id'], $event['participant_ids'] ?? [], true);
+            // Members above the actor's tier stay visible when already invited, but cannot be added.
+            $canInvite = in_array($member['id'], $invitableIds, true);
+        ?>
+          <label class="tws-participant-card form-check<?= $canInvite || $selected ? '' : ' is-disabled' ?>" for="eventMember<?= $member['id'] ?>">
+            <input class="form-check-input" type="checkbox" name="participant_ids[]" id="eventMember<?= $member['id'] ?>" value="<?= $member['id'] ?>" <?= $selected ? 'checked' : '' ?><?= $canInvite || $selected ? '' : ' disabled' ?>>
             <span class="tws-avatar tws-avatar--sm is-<?= esc($avatarTone($member['id'])) ?>" aria-hidden="true"><?= $memberAvatarHtml((int) $member['id'], $initialsOf($member['name']), (string) $member['name']) ?></span>
             <span class="tws-participant-card-meta">
               <span class="tws-participant-card-name"><?= esc($member['name']) ?></span>
@@ -105,6 +110,9 @@ $memberAvatarHtml = static function (?int $userId, string $initials, string $nam
           </label>
         <?php endforeach; ?>
       </div>
+      <?php if (count($invitable) < count($members)): ?>
+        <p class="form-text mt-2 mb-0">You can invite members at your role level or below.</p>
+      <?php endif; ?>
     </fieldset>
 
     <div class="form-actions tws-form-actions">
