@@ -13,18 +13,32 @@ use RuntimeException;
  * Before this, a task created with no assignee notified nobody at all and never
  * appeared in anyone's "My tasks", so unassigned work was effectively orphaned.
  *
- * Forward-only and restartable: existing notification and read history is preserved.
- * The enum is only widened, and the team shape CHECK is rebuilt to admit the new type
- * under the same task branch that already covers the other task notifications.
+ * The enum is widened from whatever the live column actually contains rather than
+ * from a hard-coded list, because other migrations have appended types since the
+ * Teams notification schema was written (`team_chat_mentioned`, `student_referral`).
+ * Only `notification_team_shape` is rebuilt: the workflow, chat, student-referral and
+ * engagement constraints all key off types this migration does not touch, and a
+ * `team_task_triage` row satisfies each of them unchanged.
+ *
+ * Forward-only and restartable. Existing notification and read history is preserved;
+ * the enum is only widened, never narrowed. Every preflight runs before the first
+ * implicitly committed DDL statement.
  */
 final class AddTeamTaskTriageNotification extends Migration
 {
-    private const OLD_TASK_TYPES = "'team_task_assigned','team_task_unassigned','team_task_updated','team_task_status'";
-    private const NEW_TASK_TYPES = self::OLD_TASK_TYPES . ",'team_task_triage'";
-    private const EVENT_TYPES = "'team_event_added','team_event_removed','team_event_updated','team_event_cancelled'";
-    private const COMMENT_TYPE = "'team_task_commented'";
-    private const BASE_TYPES = "'appointment_confirmed','referral_received','announcement_published','survey_published'";
-    private const WORKFLOW_TYPE = "'workflow_alert'";
+    private const NEW_TYPE = 'team_task_triage';
+
+    private const EVENT_TYPES = ['team_event_added', 'team_event_removed', 'team_event_updated', 'team_event_cancelled'];
+    private const TASK_TYPES = ['team_task_assigned', 'team_task_unassigned', 'team_task_updated', 'team_task_status'];
+    private const COMMENT_TYPE = 'team_task_commented';
+
+    /** Types this migration must find already present, or the schema is not what we expect. */
+    private const REQUIRED_TYPES = [
+        'appointment_confirmed', 'referral_received', 'announcement_published', 'survey_published',
+        'team_event_added', 'team_event_removed', 'team_event_updated', 'team_event_cancelled',
+        'team_task_assigned', 'team_task_unassigned', 'team_task_updated', 'team_task_status',
+        'team_task_commented', 'workflow_alert', 'team_chat_mentioned', 'student_referral',
+    ];
 
     private function sql(string $sql, array $binds = [])
     {
@@ -35,24 +49,11 @@ final class AddTeamTaskTriageNotification extends Migration
         return $result;
     }
 
-    private function normalized(string $sql): string
+    private function shape(): string
     {
-        $parts = preg_split("/('(?:''|[^'])*')/", $sql, -1, PREG_SPLIT_DELIM_CAPTURE);
-        foreach ($parts as $index => &$part) {
-            if ($index % 2 === 0) {
-                $part = preg_replace('/\bnot\b/i', '!', $part);
-                $part = preg_replace('/\boctet_length\b/i', 'length', $part);
-                $part = preg_replace('/[\s`()]+/', '', strtolower($part));
-            }
-        }
-        unset($part);
-        return implode('', $parts);
-    }
-
-    private function shape(string $tasks): string
-    {
-        $events = self::EVENT_TYPES;
-        $comment = self::COMMENT_TYPE;
+        $events = $this->quoted(self::EVENT_TYPES);
+        $tasks = $this->quoted([...self::TASK_TYPES, self::NEW_TYPE]);
+        $comment = $this->db->escape(self::COMMENT_TYPE);
         $types = $events . ',' . $tasks . ',' . $comment;
         return "((type NOT IN ({$types}) AND team_unit IS NULL AND team_event_id IS NULL
                 AND team_task_id IS NULL AND team_version IS NULL AND team_comment_id IS NULL)
@@ -66,6 +67,28 @@ final class AddTeamTaskTriageNotification extends Migration
                         AND team_event_id IS NULL AND team_comment_id IS NULL)
                     OR (type={$comment} AND team_task_id IS NOT NULL AND team_task_id>0
                         AND team_comment_id IS NOT NULL AND team_comment_id>0 AND team_event_id IS NULL)))) IS TRUE";
+    }
+
+    /** @param list<string> $values */
+    private function quoted(array $values): string
+    {
+        return implode(',', array_map(fn (string $value): string => $this->db->escape($value), $values));
+    }
+
+    /** @return list<string> */
+    private function enumValues(string $columnType): array
+    {
+        if (preg_match('/^enum\((.*)\)$/is', trim($columnType), $match) !== 1) {
+            throw new RuntimeException('notifications.type is not an enum column.');
+        }
+        $values = [];
+        if (preg_match_all("/'((?:[^']|'')*)'/", $match[1], $found) === 0) {
+            throw new RuntimeException('Could not read notifications.type enum values.');
+        }
+        foreach ($found[1] as $value) {
+            $values[] = str_replace("''", "'", $value);
+        }
+        return $values;
     }
 
     public function up(): void
@@ -88,38 +111,39 @@ final class AddTeamTaskTriageNotification extends Migration
             throw new RuntimeException('Missing notifications.type prerequisite.');
         }
 
-        $before = 'enum(' . self::BASE_TYPES . ',' . self::EVENT_TYPES . ',' . self::OLD_TASK_TYPES . ','
-            . self::COMMENT_TYPE . ',' . self::WORKFLOW_TYPE . ')';
-        $after = 'enum(' . self::BASE_TYPES . ',' . self::EVENT_TYPES . ',' . self::NEW_TASK_TYPES . ','
-            . self::COMMENT_TYPE . ',' . self::WORKFLOW_TYPE . ')';
-        $current = strtolower((string) $column['COLUMN_TYPE']);
-        if (!in_array($current, [strtolower($before), strtolower($after)], true)) {
-            throw new RuntimeException('Incompatible notification types; expected the Teams + workflow set.');
+        $current = $this->enumValues((string) $column['COLUMN_TYPE']);
+        $missing = array_diff(self::REQUIRED_TYPES, $current);
+        if ($missing !== []) {
+            throw new RuntimeException('Incompatible notification types; missing: ' . implode(', ', $missing));
         }
+        $alreadyPresent = in_array(self::NEW_TYPE, $current, true);
 
-        // Every preflight runs before the first implicitly committed DDL statement.
-        $newShape = $this->shape(self::NEW_TASK_TYPES);
+        $newShape = $this->shape();
+        // Existing rows must satisfy the widened shape, or the CHECK rebuild would fail.
         if ($this->sql('SELECT 1 FROM {notifications} WHERE NOT (' . $newShape . ') LIMIT 1')->getRowArray() !== null) {
             throw new RuntimeException('Existing notifications violate the widened team shape; repair before retrying.');
         }
 
-        $check = $this->sql("SELECT c.CHECK_CLAUSE FROM information_schema.CHECK_CONSTRAINTS c
-            JOIN information_schema.TABLE_CONSTRAINTS t ON t.CONSTRAINT_SCHEMA=c.CONSTRAINT_SCHEMA AND t.CONSTRAINT_NAME=c.CONSTRAINT_NAME
-            WHERE t.CONSTRAINT_SCHEMA=DATABASE() AND t.TABLE_NAME=? AND t.CONSTRAINT_NAME=? AND t.CONSTRAINT_TYPE='CHECK'",
-            [$this->db->prefixTable('notifications'), $this->db->prefixTable('notification_team_shape')])->getRowArray();
         $checkName = $this->db->protectIdentifiers($this->db->prefixTable('notification_team_shape'));
+        $checkExists = $this->sql("SELECT 1 FROM information_schema.CHECK_CONSTRAINTS c
+            JOIN information_schema.TABLE_CONSTRAINTS t ON t.CONSTRAINT_SCHEMA=c.CONSTRAINT_SCHEMA AND t.CONSTRAINT_NAME=c.CONSTRAINT_NAME
+            WHERE t.CONSTRAINT_SCHEMA=DATABASE() AND t.TABLE_NAME=? AND t.CONSTRAINT_NAME=? AND t.CONSTRAINT_TYPE='CHECK' LIMIT 1",
+            [$this->db->prefixTable('notifications'), $this->db->prefixTable('notification_team_shape')])->getRowArray() !== null;
 
-        $alter = [];
-        if ($current !== strtolower($after)) { $alter[] = 'MODIFY type ' . $after . ' NOT NULL'; }
-        if ($check === null) {
-            $alter[] = 'ADD CONSTRAINT ' . $checkName . ' CHECK (' . $newShape . ')';
-        } elseif ($this->normalized((string) $check['CHECK_CLAUSE']) !== $this->normalized($newShape)) {
-            $alter[] = 'DROP CHECK ' . $checkName;
-            $alter[] = 'ADD CONSTRAINT ' . $checkName . ' CHECK (' . $newShape . ')';
+        // MariaDB 10.4 rejects DROP CHECK (and will not combine a constraint drop with an
+        // ADD CONSTRAINT in one ALTER), so each step is its own statement. Each is atomic,
+        // and the enum widening must land before the rebuilt CHECK references the new type.
+        if (!$alreadyPresent) {
+            $values = $this->quoted([...$current, self::NEW_TYPE]);
+            $this->sql('ALTER TABLE {notifications} MODIFY type enum(' . $values . ') NOT NULL');
         }
-        if ($alter !== []) {
-            $this->sql('ALTER TABLE {notifications} ' . implode(', ', $alter));
+        // The task branch changes, so the constraint is rebuilt unconditionally when present.
+        // Comparing normalised CHECK_CLAUSE text across MariaDB/MySQL renderings is brittle.
+        if ($checkExists) {
+            $this->sql('ALTER TABLE {notifications} DROP CONSTRAINT ' . $checkName);
         }
+        $this->sql('ALTER TABLE {notifications} ADD CONSTRAINT ' . $checkName . ' CHECK (' . $newShape . ')');
+
         $this->db->resetDataCache();
     }
 
