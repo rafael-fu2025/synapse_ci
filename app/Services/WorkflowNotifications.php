@@ -424,7 +424,8 @@ final class WorkflowNotifications
                 $source->join('counselling_cases workflow_case', 'workflow_case.branch_id=ws.branch_id AND workflow_case.id=ws.case_id')
                     ->where('workflow_case.deleted_at', null);
                 if ($audience === 'transfer_recipient') {
-                    $source->where('ws.to_counsellor_user_id', $user)->where('ws.status', 'pending');
+                    $recipientCol = $physicalTable === 'guidance_case_assignments' ? 'ws.counsellor_user_id' : 'ws.to_counsellor_user_id';
+                    $source->where($recipientCol, $user)->where('ws.status', 'pending');
                 } else {
                     $source->where('ws.from_counsellor_user_id', $user)->whereIn('ws.status', ['accepted', 'declined']);
                 }
