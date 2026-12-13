@@ -104,22 +104,21 @@ final class ReportExportAuditTest extends CIUnitTestCase
     {
         $db = new Connection(['database' => ':memory:', 'DBPrefix' => '', 'DBDebug' => true]);
         try {
-            $db->query('CREATE TABLE clinic_encounters (tenant_id INTEGER, status TEXT, started_at TEXT)');
-            $db->query('CREATE TABLE counselling_cases (id INTEGER PRIMARY KEY, tenant_id INTEGER)');
-            $db->query('CREATE TABLE counselling_sessions (tenant_id INTEGER, case_id INTEGER, status TEXT, started_at TEXT)');
-            $db->table('counselling_cases')->insertBatch([['id' => 1, 'tenant_id' => 37], ['id' => 2, 'tenant_id' => 38]]);
+            $db->query('CREATE TABLE counselling_cases (id INTEGER PRIMARY KEY, branch_id INTEGER)');
+            $db->query('CREATE TABLE patient_charts (branch_id INTEGER, chart_type TEXT, case_id INTEGER, status TEXT, started_at TEXT)');
+            $db->table('counselling_cases')->insertBatch([['id' => 1, 'branch_id' => 37], ['id' => 2, 'branch_id' => 38]]);
             foreach (['2026-09-30 16:00:00', '2026-10-01 05:00:00', '2026-10-01 15:59:59'] as $time) {
-                $db->table('clinic_encounters')->insert(['tenant_id' => 37, 'status' => 'completed', 'started_at' => $time]);
-                $db->table('counselling_sessions')->insert(['tenant_id' => 37, 'case_id' => 1, 'status' => 'completed', 'started_at' => $time]);
+                $db->table('patient_charts')->insert(['branch_id' => 37, 'chart_type' => 'clinic_encounter', 'status' => 'completed', 'started_at' => $time]);
+                $db->table('patient_charts')->insert(['branch_id' => 37, 'chart_type' => 'counselling_session', 'case_id' => 1, 'status' => 'completed', 'started_at' => $time]);
             }
             foreach ([[38, 'completed', '2026-09-30 16:00:00'], [37, 'open', '2026-09-30 16:00:00'],
                 [37, 'completed', '2026-10-01 16:00:00'], [37, 'completed', null]] as [$tenant, $status, $time]) {
-                $db->table('clinic_encounters')->insert(['tenant_id' => $tenant, 'status' => $status, 'started_at' => $time]);
-                $db->table('counselling_sessions')->insert(['tenant_id' => $tenant, 'case_id' => $tenant === 37 ? 1 : 2,
+                $db->table('patient_charts')->insert(['branch_id' => $tenant, 'chart_type' => 'clinic_encounter', 'status' => $status, 'started_at' => $time]);
+                $db->table('patient_charts')->insert(['branch_id' => $tenant, 'chart_type' => 'counselling_session', 'case_id' => $tenant === 37 ? 1 : 2,
                     'status' => $status, 'started_at' => $time]);
             }
             foreach ([2, 99] as $case) {
-                $db->table('counselling_sessions')->insert(['tenant_id' => 37, 'case_id' => $case,
+                $db->table('patient_charts')->insert(['branch_id' => 37, 'chart_type' => 'counselling_session', 'case_id' => $case,
                     'status' => 'completed', 'started_at' => '2026-09-30 16:00:00']);
             }
             // The unselected BMG table does not exist in this private fixture.
@@ -148,7 +147,7 @@ final class ReportExportAuditTest extends CIUnitTestCase
         $oldServer = $_SERVER[$name] ?? null;
         $_ENV[$name] = $_SERVER[$name] = str_repeat('ab', 32);
         try {
-            $row = ['id' => 9, 'tenant_id' => 37, 'survey_id' => 7, 'person_id' => 11,
+            $row = ['id' => 9, 'branch_id' => 37, 'survey_id' => 7, 'person_id' => 11,
                 'first_name' => '=private-name', 'last_name' => 'Fixture', 'submitted_at' => '2026-10-01 16:01:00',
                 'payload_key_version' => 65001, 'payload_nonce' => str_repeat('n', 12)];
             $answers = [['question' => 'Retained question', 'type' => 'text', 'value' => '=private-answer']];
@@ -163,7 +162,7 @@ final class ReportExportAuditTest extends CIUnitTestCase
             $this->assertStringContainsString("'=private-answer", $csv);
             $this->assertStringContainsString('2026-10-02 00:01:00', $csv);
             $this->assertStringNotContainsString('person_id', $csv);
-            $row['tenant_id'] = 38;
+            $row['branch_id'] = 38;
             try { $method->invoke(new SurveyService(), $survey, [$row]); $this->fail('Tampered AAD accepted.'); }
             catch (RuntimeException $e) { $this->assertSame(503, $e->getCode()); }
         } finally {
@@ -196,7 +195,7 @@ final class ReportExportAuditTest extends CIUnitTestCase
         $survey = file_get_contents(APPPATH . 'Services/Guidance/SurveyService.php');
         $export = substr($survey, strpos($survey, 'public function exportResponses'),
             strpos($survey, 'private function decryptResponse') - strpos($survey, 'public function exportResponses'));
-        foreach (['ExportAccess::actor(true)', "->where('r.tenant_id', \$actor['tenant_id'])", "->where('r.survey_id', \$id)",
+        foreach (['ExportAccess::actor(true)', "->where('r.branch_id', \$actor['branch_id'])", "->where('r.survey_id', \$id)",
             '->limit(501)', "\$this->audit('responses_exported'", "'row_count' => count(\$rows)"] as $guard) {
             $this->assertStringContainsString($guard, $export);
         }

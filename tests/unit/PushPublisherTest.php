@@ -32,7 +32,7 @@ final class PushPublisherTest extends CIUnitTestCase
             static function ($tenant, $ids) {
                 self::assertSame(7, $tenant);
                 self::assertSame([31], $ids);
-                return [['id' => 31, 'tenant_id' => 7, 'recipient_user_id' => 5, 'type' => 'appointment_confirmed',
+                return [['id' => 31, 'branch_id' => 7, 'recipient_user_id' => 5, 'type' => 'appointment_confirmed',
                     'appointment_id' => 42]];
             },
             static fn () => true,
@@ -53,13 +53,13 @@ final class PushPublisherTest extends CIUnitTestCase
     {
         $depth = 0; $healthy = true; $sent = [];
         $rows = [
-            ['id' => 31, 'tenant_id' => 7, 'recipient_user_id' => 5, 'type' => 'team_task_assigned',
+            ['id' => 31, 'branch_id' => 7, 'recipient_user_id' => 5, 'type' => 'team_task_assigned',
                 'team_unit' => 'clinic', 'team_task_id' => 41],
-            ['id' => 32, 'tenant_id' => 7, 'recipient_user_id' => 6, 'type' => 'team_event_updated',
+            ['id' => 32, 'branch_id' => 7, 'recipient_user_id' => 6, 'type' => 'team_event_updated',
                 'team_unit' => 'guidance', 'team_event_id' => 42],
-            ['id' => 33, 'tenant_id' => 7, 'recipient_user_id' => 7, 'type' => 'team_chat_mentioned',
+            ['id' => 33, 'branch_id' => 7, 'recipient_user_id' => 7, 'type' => 'team_chat_mentioned',
                 'chat_unit' => 'facilities', 'chat_message_id' => 43],
-            ['id' => 34, 'tenant_id' => 7, 'recipient_user_id' => 8, 'type' => 'team_task_triage',
+            ['id' => 34, 'branch_id' => 7, 'recipient_user_id' => 8, 'type' => 'team_task_triage',
                 'team_unit' => 'clinic', 'team_task_id' => 44],
         ];
         $denied = new PushPublisher($this->connection($depth, $healthy), static fn () => $rows,
@@ -86,10 +86,10 @@ final class PushPublisherTest extends CIUnitTestCase
         $depth = 0; $healthy = true; $sent = 0;
         $publisher = new PushPublisher($this->connection($depth, $healthy),
             static fn () => [
-                ['id' => 31, 'tenant_id' => 7, 'recipient_user_id' => 5, 'type' => 'referral_received', 'referral_id' => 3],
-                ['id' => 32, 'tenant_id' => 7, 'recipient_user_id' => 6, 'type' => 'workflow_alert'],
-                ['id' => 33, 'tenant_id' => 7, 'recipient_user_id' => 7, 'type' => 'team_task_assigned'],
-                ['id' => 34, 'tenant_id' => 7, 'recipient_user_id' => 8, 'type' => 'announcement_published', 'announcement_id' => 11],
+                ['id' => 31, 'branch_id' => 7, 'recipient_user_id' => 5, 'type' => 'referral_received', 'referral_id' => 3],
+                ['id' => 32, 'branch_id' => 7, 'recipient_user_id' => 6, 'type' => 'workflow_alert'],
+                ['id' => 33, 'branch_id' => 7, 'recipient_user_id' => 7, 'type' => 'team_task_assigned'],
+                ['id' => 34, 'branch_id' => 7, 'recipient_user_id' => 8, 'type' => 'announcement_published', 'announcement_id' => 11],
             ],
             static fn () => true,
             static function () use (&$sent) { ++$sent; return true; },
@@ -104,9 +104,9 @@ final class PushPublisherTest extends CIUnitTestCase
         $depth = 0; $healthy = true; $sent = [];
         $publisher = new PushPublisher($this->connection($depth, $healthy),
             static fn () => [
-                ['id' => 31, 'tenant_id' => 7, 'recipient_user_id' => 5, 'type' => 'survey_published', 'survey_id' => 9],
-                ['id' => 32, 'tenant_id' => 8, 'recipient_user_id' => 6, 'type' => 'survey_published', 'survey_id' => 9],
-                ['id' => 33, 'tenant_id' => 7, 'recipient_user_id' => 0, 'type' => 'survey_published', 'survey_id' => 9],
+                ['id' => 31, 'branch_id' => 7, 'recipient_user_id' => 5, 'type' => 'survey_published', 'survey_id' => 9],
+                ['id' => 32, 'branch_id' => 8, 'recipient_user_id' => 6, 'type' => 'survey_published', 'survey_id' => 9],
+                ['id' => 33, 'branch_id' => 7, 'recipient_user_id' => 0, 'type' => 'survey_published', 'survey_id' => 9],
             ],
             static fn ($tenant, $user) => $user === 5,
             static function ($tenant, $user) use (&$sent) { $sent[] = $user; return true; },
@@ -121,8 +121,8 @@ final class PushPublisherTest extends CIUnitTestCase
         $depth = 0; $healthy = true; $sent = [];
         $publisher = new PushPublisher($this->connection($depth, $healthy),
             static fn () => [
-                ['id' => 31, 'tenant_id' => 7, 'recipient_user_id' => 5, 'type' => 'announcement_published', 'announcement_id' => 1],
-                ['id' => 32, 'tenant_id' => 7, 'recipient_user_id' => 6, 'type' => 'announcement_published', 'announcement_id' => 2],
+                ['id' => 31, 'branch_id' => 7, 'recipient_user_id' => 5, 'type' => 'announcement_published', 'announcement_id' => 1],
+                ['id' => 32, 'branch_id' => 7, 'recipient_user_id' => 6, 'type' => 'announcement_published', 'announcement_id' => 2],
             ],
             static fn () => true,
             static function () use (&$sent) { $sent[] = 1; return false; },
@@ -136,7 +136,7 @@ final class PushPublisherTest extends CIUnitTestCase
     {
         $depth = 0; $healthy = true;
         $publisher = new PushPublisher($this->connection($depth, $healthy),
-            static fn () => [['id' => 31, 'tenant_id' => 7, 'recipient_user_id' => 5, 'type' => 'announcement_published', 'announcement_id' => 1]],
+            static fn () => [['id' => 31, 'branch_id' => 7, 'recipient_user_id' => 5, 'type' => 'announcement_published', 'announcement_id' => 1]],
             static fn () => true,
             static function () { throw new RuntimeException('transport unavailable'); },
             true,
@@ -161,7 +161,7 @@ final class PushPublisherTest extends CIUnitTestCase
             static function ($tenant) use (&$audiences) {
                 ++$audiences;
                 return array_map(static fn ($id) => [
-                    'id' => $id, 'tenant_id' => $tenant, 'recipient_user_id' => $id,
+                    'id' => $id, 'branch_id' => $tenant, 'recipient_user_id' => $id,
                     'type' => 'announcement_published', 'announcement_id' => $id,
                 ], range(1, 5));
             },
@@ -187,7 +187,7 @@ final class PushPublisherTest extends CIUnitTestCase
         $publisher = new PushPublisher($this->connection($depth, $healthy),
             static function ($tenant) {
                 return array_map(static fn ($id) => [
-                    'id' => $id, 'tenant_id' => $tenant, 'recipient_user_id' => $id,
+                    'id' => $id, 'branch_id' => $tenant, 'recipient_user_id' => $id,
                     'type' => 'announcement_published', 'announcement_id' => $id,
                 ], range(1, 20));
             },

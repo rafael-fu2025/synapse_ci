@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-final class ArchiveRetentionPolicyModel extends TenantModel
+final class ArchiveRetentionPolicyModel extends BranchModel
 {
     protected $table            = 'archive_retention_policies';
     protected $primaryKey       = 'id';
@@ -13,7 +13,7 @@ final class ArchiveRetentionPolicyModel extends TenantModel
     protected $useSoftDeletes   = false;
 
     protected $allowedFields = [
-        'tenant_id',
+        'branch_id',
         'policy_code',
         'module',
         'entity_type',

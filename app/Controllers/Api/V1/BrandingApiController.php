@@ -18,7 +18,7 @@ final class BrandingApiController extends ApiV1Controller
     {
         return $this->run(function (): ResponseInterface {
             $identity = $this->identity();
-            $tenantId = max(1, (int) ($identity['tenant_id'] ?? 1));
+            $tenantId = max(1, (int) ($identity['branch_id'] ?? 1));
             $service = new ProfileCardLogoService(Database::connect());
 
             return $this->ok(['data' => $service->mobilePayload($tenantId)]);
@@ -29,7 +29,7 @@ final class BrandingApiController extends ApiV1Controller
     {
         return $this->run(function (): ResponseInterface {
             $identity = $this->identity();
-            $tenantId = max(1, (int) ($identity['tenant_id'] ?? 1));
+            $tenantId = max(1, (int) ($identity['branch_id'] ?? 1));
             $asset = (new ProfileCardLogoService(Database::connect()))->readBytes($tenantId);
 
             $response = $this->response

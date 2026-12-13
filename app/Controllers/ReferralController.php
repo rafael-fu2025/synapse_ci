@@ -87,7 +87,7 @@ final class ReferralController extends BaseController
             if ($encounterId !== null) {
                 $this->referralService->authorize($actor, 'clinic.encounters.read', 'clinic');
                 $encounterId = ReferralService::positiveId($encounterId);
-                $encounter = \Config\Database::connect()->table('clinic_encounters')->where('tenant_id', $actor['tenant_id'])
+                $encounter = \Config\Database::connect()->table('patient_charts')->where('branch_id', $actor['branch_id'])
                     ->where('id', $encounterId)->where('deleted_at', null)->get()->getRowArray();
                 if (!$encounter) { throw new RuntimeException('Source visit not found.', 404); }
                 if ($personId !== null && ReferralService::positiveId($personId) !== (int) $encounter['person_id']) {
@@ -98,7 +98,7 @@ final class ReferralController extends BaseController
             if ($personId !== null) {
                 $patient = (new PersonModel())->allowCallbacks(false)->scoped()->select('id,first_name,last_name,mis_id,kind')->find(ReferralService::positiveId($personId));
                 if (!$patient) { throw new RuntimeException('Person not found.', 404); }
-                $patient['photo_url'] = (new \App\Services\ProfilePhotoService())->personPhotoUrl((int) $actor['tenant_id'], (int) $patient['id']);
+                $patient['photo_url'] = (new \App\Services\ProfilePhotoService())->personPhotoUrl((int) $actor['branch_id'], (int) $patient['id']);
             }
             return view('referrals/create', [
                 'title' => 'Refer to ' . ucfirst($target), 'pageTitle' => 'Refer to ' . ucfirst($target),

@@ -91,11 +91,11 @@ final class BmgRotationWorkflowTest extends CIUnitTestCase
     {
         $rows = [];
         for ($i = 2; $i <= 231; $i++) {
-            $rows[] = ['tenant_id' => 1, 'unit_code' => 'page-' . $i, 'name' => 'Drum ' . $i,
+            $rows[] = ['branch_id' => 1, 'unit_code' => 'page-' . $i, 'name' => 'Drum ' . $i,
                 'status' => $i <= 211 ? 'maintenance' : 'offline', 'drum_capacity_kg' => '80.00',
                 'deleted_at' => $i <= 211 ? null : $this->yesterday()];
         }
-        $rows[] = ['tenant_id' => 2, 'unit_code' => 'foreign', 'name' => 'Foreign',
+        $rows[] = ['branch_id' => 2, 'unit_code' => 'foreign', 'name' => 'Foreign',
             'status' => 'active', 'drum_capacity_kg' => '80.00', 'deleted_at' => null];
         $this->rotationDb->table('bmg_units')->insertBatch($rows);
         $first = $this->rotation->listing(['per_page' => '100']);
@@ -136,12 +136,12 @@ final class BmgRotationWorkflowTest extends CIUnitTestCase
 
     public function testDirectoryAndStatisticsRetainArchivedConfigurationAuthorization(): void
     {
-        $this->rotationDb->table('users')->where('id', 1)->update(['role' => 'facilities_op', 'person_id' => 1]);
+        $this->rotationDb->table('user_accounts')->where('id', 1)->update(['role' => 'facilities_op', 'person_id' => 1]);
         $this->assertCount(1, $this->rotation->listing()['units']);
         $this->assertSame(1, $this->rotation->statistics()['total']);
         $this->reject(fn () => $this->rotation->listing([], true), 403);
         $this->reject(fn () => $this->rotation->statistics(true), 403);
-        $this->rotationDb->table('users')->where('id', 1)->update(['role' => 'superadmin']);
+        $this->rotationDb->table('user_accounts')->where('id', 1)->update(['role' => 'superadmin']);
         foreach ([2, 4] as $permission) {
             $this->rotationDb->table('role_permissions')->where('role', 'superadmin')->where('permission_id', $permission)->delete();
             $this->reject(fn () => $this->rotation->listing([], true), 403);
@@ -156,14 +156,14 @@ final class BmgRotationWorkflowTest extends CIUnitTestCase
     public function testAggregateBindingsMatchDetailEligibility(): void
     {
         foreach ([['status' => 'revoked'], ['revoked_at' => $this->yesterday()],
-            ['rotation_bound_at' => null], ['tenant_id' => 2]] as $change) {
+            ['rotation_bound_at' => null], ['branch_id' => 2]] as $change) {
             $this->rotationDb->table('bmg_devices')->where('id', $this->deviceId)->update($change);
             $this->assertSame(0, $this->rotation->statistics()['bound']);
             $this->assertNull($this->rotation->listing()['units'][0]['device']);
             $this->rotationDb->table('bmg_devices')->where('id', $this->deviceId)
-                ->update(['tenant_id' => 1, 'status' => 'active', 'revoked_at' => null, 'rotation_bound_at' => $this->yesterday()]);
+                ->update(['branch_id' => 1, 'status' => 'active', 'revoked_at' => null, 'rotation_bound_at' => $this->yesterday()]);
         }
-        $this->rotationDb->table('bmg_devices')->insert(['tenant_id' => 1, 'unit_id' => $this->unitId,
+        $this->rotationDb->table('bmg_devices')->insert(['branch_id' => 1, 'unit_id' => $this->unitId,
             'chip_mac' => 'aa:bb:cc:dd:ee:02', 'device_token_hash' => hash('sha256', 'duplicate'),
             'status' => 'active', 'rotation_bound_at' => $this->yesterday()]);
         $this->assertSame(0, $this->rotation->statistics()['bound']);
@@ -201,14 +201,14 @@ final class BmgRotationWorkflowTest extends CIUnitTestCase
         $this->rotationDb->table('role_permissions')->where('permission_id', 2)->delete();
         $this->signIn(); // forged cached permissions do not restore the DB grant
         $this->reject(fn () => $this->rotation->saveUnit(null, ['unit_code' => 'forged', 'name' => 'Forged']), 403);
-        $this->rotationDb->table('users')->where('id', 1)->update(['status' => 'suspended']);
+        $this->rotationDb->table('user_accounts')->where('id', 1)->update(['status' => 'suspended']);
         $this->reject(fn () => $this->rotation->overview(), 401);
     }
 
     public function testTenantIsolationForAllHumanIdentifiersAndDeviceSessionIndependence(): void
     {
-        $this->rotationDb->table('bmg_units')->insert(['id' => 900, 'tenant_id' => 2, 'unit_code' => 'foreign', 'name' => 'Foreign', 'status' => 'active', 'drum_capacity_kg' => '80.00']);
-        $this->rotationDb->table('bmg_devices')->insert(['id' => 900, 'tenant_id' => 2, 'unit_id' => 900, 'chip_mac' => 'aa:bb:cc:dd:ee:99',
+        $this->rotationDb->table('bmg_units')->insert(['id' => 900, 'branch_id' => 2, 'unit_code' => 'foreign', 'name' => 'Foreign', 'status' => 'active', 'drum_capacity_kg' => '80.00']);
+        $this->rotationDb->table('bmg_devices')->insert(['id' => 900, 'branch_id' => 2, 'unit_id' => 900, 'chip_mac' => 'aa:bb:cc:dd:ee:99',
             'device_token_hash' => hash('sha256', str_repeat('f', 64)), 'status' => 'active']);
         $this->reject(fn () => $this->rotation->unit(900), 404);
         $this->reject(fn () => $this->saveSchedule(900, []), 404);
@@ -216,7 +216,7 @@ final class BmgRotationWorkflowTest extends CIUnitTestCase
         $this->gate(true);
         $this->reject(fn () => $this->register(900, ['chip_mac' => 'aa:bb:cc:dd:ee:03']), 404);
         $this->assertCount(1, $this->rotation->overview());
-        session()->set('tenant_id', 2);
+        session()->set('branch_id', 2);
         $this->assertFalse($this->rotation->deviceSchedule($this->token)['enabled']);
     }
 
@@ -248,7 +248,7 @@ final class BmgRotationWorkflowTest extends CIUnitTestCase
         foreach ([['times' => array_fill(0, 9, '08:00')], ['times' => ['24:00']], ['times' => ['8:00']],
             ['times' => ['08:00', '08:00']], ['times' => ['23:59', '00:00'], 'rotations' => 20],
             ['rotations' => 0], ['rotations' => 101], ['rotations' => 1.5],
-            ['enabled' => 'false'], ['tenant_id' => 2], ['pwm' => 256], ['times' => '08:00']] as $bad) {
+            ['enabled' => 'false'], ['branch_id' => 2], ['pwm' => 256], ['times' => '08:00']] as $bad) {
             $this->invalid(fn () => $this->saveSchedule($this->unitId, $bad));
         }
         $this->invalid(fn () => $this->rotation->heartbeat($this->token, ['motor_ok' => true]));
@@ -391,14 +391,14 @@ final class BmgRotationWorkflowTest extends CIUnitTestCase
     public function testBulkCancellationPreservesRequestersAndTenantScope(): void
     {
         $this->gate(true);
-        $this->rotationDb->table('users')->insert(['id' => 2, 'tenant_id' => 1, 'role' => 'facilities_op', 'username' => 'requester', 'status' => 'active']);
+        $this->rotationDb->table('user_accounts')->insert(['id' => 2, 'branch_id' => 1, 'role' => 'facilities_op', 'username' => 'requester', 'status' => 'active']);
         $first = $this->command($this->unitId, ['command' => 'run_now']);
         $row = $this->rotationDb->table('bmg_rotation_commands')->where('id', $first['command_id'])->get()->getRowArray();
         unset($row['id']);
         $row['created_by_user_id'] = 2;
         $this->rotationDb->table('bmg_rotation_commands')->insert($row);
         $second = (int) $this->rotationDb->insertID();
-        $row['tenant_id'] = 2;
+        $row['branch_id'] = 2;
         $this->rotationDb->table('bmg_rotation_commands')->insert($row);
         $foreign = (int) $this->rotationDb->insertID();
         $this->saveSchedule($this->unitId, []);
@@ -412,7 +412,7 @@ final class BmgRotationWorkflowTest extends CIUnitTestCase
 
     public function testDeviceEventsUseCredentialTenantNotSessionTenant(): void
     {
-        session()->set('tenant_id', 2);
+        session()->set('branch_id', 2);
         $payload = array_replace($this->runPayload(), ['motor_state' => 'failed']);
         $this->rotation->ingestRun($this->token, $payload);
         $run = $this->rotationDb->table('bmg_rotation_runs')->get()->getRowArray();
@@ -479,7 +479,7 @@ final class BmgRotationWorkflowTest extends CIUnitTestCase
         $rows = $this->rotationDb->table('workflow_events')->where('event_kind', $kind)->where('subject_id', $subject)->get()->getResultArray();
         $this->assertCount(1, $rows);
         $event = $rows[0];
-        $this->assertSame(1, (int) $event['tenant_id']);
+        $this->assertSame(1, (int) $event['branch_id']);
         $this->assertSame('facilities', $event['unit']);
         $this->assertSame($occurrence, $event['occurrence_key']);
         $this->assertSame($actor, $event['actor_user_id'] === null ? null : (int) $event['actor_user_id']);
@@ -520,7 +520,7 @@ final class BmgRotationWorkflowTest extends CIUnitTestCase
         $request->setBody(json_encode($this->runPayload()));
         $this->assertSame(201, $controller->runs()->getStatusCode());
         $this->assertSame(200, $controller->runs()->getStatusCode());
-        $this->rotationDb->table('tenants')->where('id', 1)->update(['is_active' => 0]);
+        $this->rotationDb->table('branches')->where('id', 1)->update(['is_active' => 0]);
         $this->assertSame(401, $controller->schedule()->getStatusCode());
     }
 
@@ -656,7 +656,7 @@ final class BmgRotationWorkflowTest extends CIUnitTestCase
         $this->assertSame('cancelled', $this->rotationDb->table('bmg_rotation_commands')->where('id', $command['command_id'])->get()->getRowArray()['status']);
         $this->rotationDb->table('bmg_units')->where('id', $this->unitId)->update(['status' => 'active']);
         $this->command($this->unitId, ['command' => 'run_now']);
-        $this->rotationDb->table('bmg_devices')->insert(['tenant_id' => 1, 'unit_id' => $this->unitId,
+        $this->rotationDb->table('bmg_devices')->insert(['branch_id' => 1, 'unit_id' => $this->unitId,
             'chip_mac' => 'aa:bb:cc:dd:ee:05', 'device_token_hash' => hash('sha256', 'other-device'),
             'status' => 'active', 'rotation_bound_at' => $this->yesterday()]);
         $this->assertSame([], $this->rotation->pendingCommands($this->token)['commands']);
@@ -686,10 +686,10 @@ final class BmgRotationWorkflowTest extends CIUnitTestCase
         $this->saveSchedule($this->unitId, $this->schedule());
         $this->command($this->unitId, ['command' => 'stop']);
         $this->rotation->revokeDevice($this->deviceId, $this->version($this->unitId));
-        $events = $this->rotationDb->table('audit_events')->get()->getResultArray();
+        $events = $this->rotationDb->table('audit_logs')->get()->getResultArray();
         $this->assertCount(5, $events);
         foreach ($events as $event) {
-            $this->assertSame(1, (int) $event['tenant_id']);
+            $this->assertSame(1, (int) $event['branch_id']);
             $this->assertSame(1, (int) $event['actor_user_id']);
         }
         $json = json_encode($events);
@@ -697,7 +697,7 @@ final class BmgRotationWorkflowTest extends CIUnitTestCase
         $this->assertStringNotContainsString(hash('sha256', $this->token), $json);
         $this->assertTrue((new AuditService(new AuditEventModel($this->rotationDb)))->verifyChain(1)['valid']);
         $version = $this->version($this->unitId);
-        $this->rotationDb->query('DROP TABLE audit_events');
+        $this->rotationDb->query('DROP TABLE audit_logs');
         $this->reject(fn () => $this->rotation->saveUnit($this->unitId,
             ['unit_code' => 'changed', 'name' => 'Changed', 'drum_capacity_kg' => '80.00', 'expected_version' => $version]), 503);
         $this->assertSame($version, $this->version($this->unitId));
@@ -734,7 +734,7 @@ final class BmgRotationWorkflowTest extends CIUnitTestCase
     public function testOrdinaryOperatorsCannotConfigureEvenWithHardwareGrant(): void
     {
         $this->gate(true);
-        $this->rotationDb->table('users')->where('id', 1)->update(['role' => 'facilities_op', 'person_id' => 1]);
+        $this->rotationDb->table('user_accounts')->where('id', 1)->update(['role' => 'facilities_op', 'person_id' => 1]);
         $version = $this->version($this->unitId);
         $this->assertCount(1, $this->rotation->overview());
         foreach ($this->configurationOperations() as $operation) { $this->reject($operation, 403); }
@@ -756,7 +756,7 @@ final class BmgRotationWorkflowTest extends CIUnitTestCase
     public function testNonBmgRoleCannotUseFacilitiesGrants(): void
     {
         $this->gate(true);
-        $this->rotationDb->table('users')->where('id', 1)->update(['role' => 'clinic_admin', 'person_id' => 1]);
+        $this->rotationDb->table('user_accounts')->where('id', 1)->update(['role' => 'clinic_admin', 'person_id' => 1]);
         $this->reject(fn () => $this->rotation->overview(), 403);
         $this->reject(fn () => $this->rotation->unit($this->unitId), 403);
         foreach ($this->configurationOperations() as $operation) { $this->reject($operation, 403); }
@@ -786,7 +786,7 @@ final class BmgRotationWorkflowTest extends CIUnitTestCase
         foreach (['0.01' => '0.01', '999999.99' => '999999.99', '42.5' => '42.50', '000042' => '42.00', 7 => '7.00'] as $input => $normalized) {
             $unit['expected_version'] = $this->version($this->unitId);
             $this->rotation->saveUnit($this->unitId, $unit + ['drum_capacity_kg' => $input]);
-            $event = $this->rotationDb->table('audit_events')->orderBy('id', 'DESC')->get()->getRowArray();
+            $event = $this->rotationDb->table('audit_logs')->orderBy('id', 'DESC')->get()->getRowArray();
             $this->assertSame($normalized, json_decode($event['payload_json'], true)['drum_capacity_kg']);
         }
     }
@@ -795,18 +795,18 @@ final class BmgRotationWorkflowTest extends CIUnitTestCase
     {
         $unit = ['unit_code' => 'drum-test', 'name' => 'Test drum', 'status' => 'active'];
         foreach (['processing', 'awaiting_output', 'curing'] as $status) {
-            $this->rotationDb->table('bmg_batches')->insert(['tenant_id' => 1, 'unit_id' => $this->unitId,
+            $this->rotationDb->table('bmg_batches')->insert(['branch_id' => 1, 'unit_id' => $this->unitId,
                 'status' => $status, 'total_input_weight_kg' => '60.25']);
             $version = $this->version($this->unitId);
-            $events = $this->rotationDb->table('audit_events')->countAllResults();
+            $events = $this->rotationDb->table('audit_logs')->countAllResults();
             $this->reject(fn () => $this->rotation->saveUnit($this->unitId,
                 $unit + ['drum_capacity_kg' => '60.24', 'expected_version' => $version]), 409);
             $this->assertSame($version, $this->version($this->unitId));
-            $this->assertSame($events, $this->rotationDb->table('audit_events')->countAllResults());
+            $this->assertSame($events, $this->rotationDb->table('audit_logs')->countAllResults());
             $this->assertSame(80.0, (float) $this->rotation->unit($this->unitId)['unit']['drum_capacity_kg']);
-            $this->rotationDb->table('bmg_batches')->where('tenant_id', 1)->delete();
+            $this->rotationDb->table('bmg_batches')->where('branch_id', 1)->delete();
         }
-        $this->rotationDb->table('bmg_batches')->insert(['tenant_id' => 1, 'unit_id' => $this->unitId,
+        $this->rotationDb->table('bmg_batches')->insert(['branch_id' => 1, 'unit_id' => $this->unitId,
             'status' => 'processing', 'total_input_weight_kg' => '60.25']);
         $saved = $this->rotation->saveUnit($this->unitId, $unit + ['drum_capacity_kg' => '60.25', 'expected_version' => $this->version($this->unitId)]);
         $this->assertSame(60.25, (float) $saved['unit']['drum_capacity_kg']);
@@ -815,12 +815,12 @@ final class BmgRotationWorkflowTest extends CIUnitTestCase
     public function testCapacityChecksIgnoreOtherTenantsUnitsAndInactiveBatches(): void
     {
         foreach (['idle', 'released', 'voided'] as $status) {
-            $this->rotationDb->table('bmg_batches')->insert(['tenant_id' => 1, 'unit_id' => $this->unitId,
+            $this->rotationDb->table('bmg_batches')->insert(['branch_id' => 1, 'unit_id' => $this->unitId,
                 'status' => $status, 'total_input_weight_kg' => '80.00']);
         }
-        $this->rotationDb->table('bmg_batches')->insert(['tenant_id' => 2, 'unit_id' => $this->unitId,
+        $this->rotationDb->table('bmg_batches')->insert(['branch_id' => 2, 'unit_id' => $this->unitId,
             'status' => 'processing', 'total_input_weight_kg' => '80.00']);
-        $this->rotationDb->table('bmg_batches')->insert(['tenant_id' => 1, 'unit_id' => 900,
+        $this->rotationDb->table('bmg_batches')->insert(['branch_id' => 1, 'unit_id' => 900,
             'status' => 'processing', 'total_input_weight_kg' => '80.00']);
         $saved = $this->rotation->saveUnit($this->unitId, ['unit_code' => 'drum-test', 'name' => 'Test drum',
             'status' => 'active', 'drum_capacity_kg' => '0.01', 'expected_version' => $this->version($this->unitId)]);
@@ -982,7 +982,7 @@ final class BmgRotationWorkflowTest extends CIUnitTestCase
 
     private function version(int $unit): int
     {
-        $row = $this->rotationDb->table('bmg_rotation_schedules')->where('tenant_id', 1)->where('unit_id', $unit)->get()->getRowArray();
+        $row = $this->rotationDb->table('bmg_rotation_schedules')->where('branch_id', 1)->where('unit_id', $unit)->get()->getRowArray();
         return (int) ($row['version'] ?? 0);
     }
 
@@ -1011,7 +1011,7 @@ final class BmgRotationWorkflowTest extends CIUnitTestCase
     {
         session()->set('_auth', ['started_at' => time(), 'last_seen_at' => time(),
             'version' => 1, 'session_id' => session_id()]);
-        session()->set(['tenant_id' => 1, 'user' => ['id' => 1, 'tenant_id' => 1, 'logged_in' => true,
+        session()->set(['branch_id' => 1, 'user' => ['id' => 1, 'branch_id' => 1, 'logged_in' => true,
             'role' => 'superadmin', 'permissions' => ['facilities.read', 'facilities.manage', 'facilities.configure', 'facilities.hardware.manage']]]);
     }
 
@@ -1033,22 +1033,22 @@ final class BmgRotationWorkflowTest extends CIUnitTestCase
     private function fixture(): void
     {
         $statements = [
-            'CREATE TABLE tenants (id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT)',
-            'CREATE TABLE users (auth_version INTEGER NOT NULL DEFAULT 1, id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, role TEXT, username TEXT, email TEXT, status TEXT, deleted_at TEXT)',
-            'CREATE TABLE people (id INTEGER PRIMARY KEY, tenant_id INTEGER, first_name TEXT, last_name TEXT, mis_id TEXT, deleted_at TEXT)',
-            'CREATE TABLE employee_profiles (person_id INTEGER, tenant_id INTEGER, is_teaching INTEGER)',
+            'CREATE TABLE branches (id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT)',
+            'CREATE TABLE user_accounts (auth_version INTEGER NOT NULL DEFAULT 1, id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, role TEXT, username TEXT, email TEXT, status TEXT, deleted_at TEXT)',
+            'CREATE TABLE university_users (id INTEGER PRIMARY KEY, branch_id INTEGER, first_name TEXT, last_name TEXT, mis_id TEXT, deleted_at TEXT)',
+            'CREATE TABLE employee_profiles (person_id INTEGER, branch_id INTEGER, is_teaching INTEGER)',
             'CREATE TABLE permissions (id INTEGER PRIMARY KEY, code TEXT)',
             'CREATE TABLE role_permissions (role TEXT, permission_id INTEGER)',
-            'CREATE TABLE bmg_units (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, unit_code TEXT, name TEXT, status TEXT CHECK (status IN (\'active\', \'maintenance\', \'offline\')), drum_capacity_kg DECIMAL(8,2) NOT NULL, created_at TEXT, updated_at TEXT, deleted_at TEXT, UNIQUE(tenant_id, unit_code))',
-            'CREATE TABLE bmg_batches (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, unit_id INTEGER, status TEXT, total_input_weight_kg DECIMAL(10,2) NOT NULL)',
-            "CREATE TABLE bmg_devices (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, unit_id INTEGER, chip_mac TEXT, device_token_hash TEXT, firmware_version TEXT NOT NULL DEFAULT 'v1.0.0', status TEXT CHECK (status IN ('active', 'revoked')), last_seen_at TEXT, created_at TEXT, updated_at TEXT)",
+            'CREATE TABLE bmg_units (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, unit_code TEXT, name TEXT, status TEXT CHECK (status IN (\'active\', \'maintenance\', \'offline\')), drum_capacity_kg DECIMAL(8,2) NOT NULL, created_at TEXT, updated_at TEXT, deleted_at TEXT, UNIQUE(branch_id, unit_code))',
+            'CREATE TABLE bmg_batches (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, unit_id INTEGER, status TEXT, total_input_weight_kg DECIMAL(10,2) NOT NULL)',
+            "CREATE TABLE bmg_devices (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, unit_id INTEGER, chip_mac TEXT, device_token_hash TEXT, firmware_version TEXT NOT NULL DEFAULT 'v1.0.0', status TEXT CHECK (status IN ('active', 'revoked')), last_seen_at TEXT, created_at TEXT, updated_at TEXT)",
             'CREATE UNIQUE INDEX rotation_fixture_token ON bmg_devices(device_token_hash)',
-            'CREATE UNIQUE INDEX rotation_fixture_mac ON bmg_devices(tenant_id, chip_mac)',
-            'CREATE TABLE audit_events (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, event_type TEXT NOT NULL, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, actor_user_id INTEGER, actor_role TEXT, actor_ip TEXT, action TEXT NOT NULL, payload_json TEXT, prev_hash TEXT NOT NULL, curr_hash TEXT NOT NULL, hash_version INTEGER NOT NULL DEFAULT 1, occurred_at TEXT NOT NULL)',
-            'CREATE UNIQUE INDEX workflow_fixture_user_tenant ON users(tenant_id, id)',
+            'CREATE UNIQUE INDEX rotation_fixture_mac ON bmg_devices(branch_id, chip_mac)',
+            'CREATE TABLE audit_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER NOT NULL, event_type TEXT NOT NULL, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, actor_user_id INTEGER, actor_role TEXT, actor_ip TEXT, action TEXT NOT NULL, payload_json TEXT, prev_hash TEXT NOT NULL, curr_hash TEXT NOT NULL, hash_version INTEGER NOT NULL DEFAULT 1, occurred_at TEXT NOT NULL)',
+            'CREATE UNIQUE INDEX workflow_fixture_user_tenant ON user_accounts(branch_id, id)',
             "CREATE TABLE workflow_events (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                tenant_id INTEGER NOT NULL,
+                branch_id INTEGER NOT NULL,
                 unit VARCHAR(16) NOT NULL CHECK (unit IN ('clinic','guidance','facilities')),
                 event_key CHAR(64) NOT NULL COLLATE BINARY,
                 event_kind VARCHAR(64) NOT NULL,
@@ -1062,16 +1062,16 @@ final class BmgRotationWorkflowTest extends CIUnitTestCase
                 attempts INTEGER NOT NULL DEFAULT 0,
                 processed_at DATETIME DEFAULT NULL,
                 last_error VARCHAR(64) DEFAULT NULL CHECK (last_error IS NULL OR (length(last_error)>0 AND substr(last_error,1,1) GLOB '[A-Z]' AND last_error NOT GLOB '*[^A-Z0-9_]*')),
-                UNIQUE(tenant_id,id), UNIQUE(tenant_id,event_key),
-                FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-                FOREIGN KEY (tenant_id,actor_user_id) REFERENCES users(tenant_id,id) ON DELETE RESTRICT ON UPDATE RESTRICT
+                UNIQUE(branch_id,id), UNIQUE(branch_id,event_key),
+                FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+                FOREIGN KEY (branch_id,actor_user_id) REFERENCES user_accounts(branch_id,id) ON DELETE RESTRICT ON UPDATE RESTRICT
             )",
             'CREATE INDEX workflow_event_pending ON workflow_events(processed_at,available_at,id)',
             'CREATE TABLE bmg_device_runs (id INTEGER PRIMARY KEY, run_uid TEXT)',
             'CREATE TABLE bmg_process_logs (id INTEGER PRIMARY KEY)',
-            'INSERT INTO tenants (id, is_active) VALUES (1, 1), (2, 1)',
-            "INSERT INTO users (id, tenant_id, role, username, status) VALUES (1, 1, 'superadmin', 'rotation-admin', 'active')",
-            "INSERT INTO people (id, tenant_id, first_name, last_name) VALUES (1, 1, 'Test', 'Operator')",
+            'INSERT INTO branches (id, is_active) VALUES (1, 1), (2, 1)',
+            "INSERT INTO user_accounts (id, branch_id, role, username, status) VALUES (1, 1, 'superadmin', 'rotation-admin', 'active')",
+            "INSERT INTO university_users (id, branch_id, first_name, last_name) VALUES (1, 1, 'Test', 'Operator')",
             "INSERT INTO permissions (id, code) VALUES (1, 'facilities.read'), (2, 'facilities.manage'), (3, 'facilities.hardware.manage'), (4, 'facilities.configure')",
             "INSERT INTO role_permissions (role, permission_id) VALUES ('superadmin', 1), ('superadmin', 2), ('superadmin', 3), ('superadmin', 4),
                 ('facilities_op', 1), ('facilities_op', 2), ('facilities_op', 3),

@@ -22,9 +22,9 @@ final class PortalQueueService
     {
         $actor = $this->identity !== null ? ($this->identity)() : (new AuthenticatedUser())->current();
         if ($actor === null) throw new RuntimeException('Please sign in to continue.', 401);
-        $tenant = $this->tenant !== null ? ($this->tenant)() : CurrentTenant::id();
+        $tenant = $this->tenant !== null ? ($this->tenant)() : CurrentBranch::id();
         $person = (int) ($actor['person_id'] ?? 0);
-        if ($tenant < 1 || ($actor['tenant_id'] ?? null) !== $tenant || $person < 1
+        if ($tenant < 1 || ($actor['branch_id'] ?? null) !== $tenant || $person < 1
             || ($actor['logged_in'] ?? false) !== true
             || !PortalContext::isRolePermitted($actor['role'] ?? '', PortalContext::PORTAL_MAIN)
             || !in_array('portal.appointments.read', $actor['permissions'] ?? [], true)
@@ -36,7 +36,7 @@ final class PortalQueueService
         $hasSkipUntil = \App\Services\Database\SchemaCapabilities::fieldExists($db, 'skip_until', 'queue_entries');
         $selectCols = 'id,ticket_no,unit,ticket_code,status,priority' . ($hasSkipUntil ? ',skip_until' : '');
         $rows = $db->table('queue_entries')
-            ->select($selectCols)->where('tenant_id', $tenant)->where('person_id', $person)
+            ->select($selectCols)->where('branch_id', $tenant)->where('person_id', $person)
             ->where('queue_date', $date)->whereIn('unit', ['clinic', 'guidance'])
             ->whereIn('status', ['waiting', 'called', 'in_consultation', 'skipped'])
             ->orderBy('id', 'DESC')->limit(2)->get()->getResultArray();
@@ -63,7 +63,7 @@ final class PortalQueueService
                         (status = 'waiting' AND ({$rank} < ? OR ({$rank} = ? AND
                             (ticket_no < ? OR (ticket_no = ? AND id < ?))))) THEN 1 END) AS ahead,
                     COUNT(CASE WHEN status = 'in_consultation' THEN 1 END) AS lanes
-                    FROM {$table} WHERE tenant_id = ? AND unit = ? AND queue_date = ? AND id <> ?
+                    FROM {$table} WHERE branch_id = ? AND unit = ? AND queue_date = ? AND id <> ?
                         AND status IN ('waiting', 'called', 'in_consultation')",
                     [$ownRank, $ownRank, $row['ticket_no'], $row['ticket_no'], $row['id'], $tenant, $row['unit'], $date, $row['id']]
                 )->getRowArray();
@@ -92,7 +92,7 @@ final class PortalQueueService
         $cutoff = $now->modify('-7 days');
         // Bound candidates before validation: invalid rows do not trigger an older-history scan.
         $history = $db->table('queue_entries')->select('started_at,completed_at')
-            ->where('tenant_id', $tenant)->where('unit', $unit)->where('status', 'done')
+            ->where('branch_id', $tenant)->where('unit', $unit)->where('status', 'done')
             ->where('completed_at >=', $cutoff->format('Y-m-d H:i:s'))
             ->where('completed_at <=', $now->format('Y-m-d H:i:s'))
             ->orderBy('completed_at', 'DESC')->orderBy('id', 'DESC')->limit(50)->get()->getResultArray();

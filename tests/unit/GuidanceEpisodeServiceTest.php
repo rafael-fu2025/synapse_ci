@@ -21,7 +21,7 @@ use App\Models\UserModel;
 use App\Services\Audit\AuditService;
 use App\Services\AuthenticatedUser;
 use App\Services\Crypto\EncryptionService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Guidance\GuidanceAccessPolicy;
 use App\Services\Guidance\GuidanceEpisodeService;
 use App\Services\Guidance\GuidancePractitionerService;
@@ -70,7 +70,7 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
     {
         parent::setUp();
         AuthenticatedUser::clear();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
 
         (new PermissionsAndRolesSeeder(config('Database'), $this->db))->run();
 
@@ -125,7 +125,7 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
 
         // 1. Student Person
         $this->studentPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'student',
             'mis_id'     => 'STU_' . $unique,
             'first_name' => 'Maria',
@@ -134,21 +134,21 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
 
         // 2. Counselor A (Licensed Counselor, active)
         $counsAPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'EMP_A_' . $unique,
             'first_name' => 'Alice',
             'last_name'  => 'Counselor',
         ]);
         $this->counselorAUserId = (int) $this->userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $counsAPersonId,
             'username'  => 'counselor_a_' . $unique,
             'role'      => 'counsellor',
             'status'    => 'active',
         ]);
         $this->profileModel->insert([
-            'tenant_id'             => 1,
+            'branch_id'             => 1,
             'person_id'             => $counsAPersonId,
             'user_id'               => $this->counselorAUserId,
             'credential_tier'       => 'licensed_counselor',
@@ -161,21 +161,21 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
 
         // 3. Counselor B (Licensed Counselor, active)
         $counsBPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'EMP_B_' . $unique,
             'first_name' => 'Bob',
             'last_name'  => 'Counselor',
         ]);
         $this->counselorBUserId = (int) $this->userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $counsBPersonId,
             'username'  => 'counselor_b_' . $unique,
             'role'      => 'counsellor',
             'status'    => 'active',
         ]);
         $this->profileModel->insert([
-            'tenant_id'             => 1,
+            'branch_id'             => 1,
             'person_id'             => $counsBPersonId,
             'user_id'               => $this->counselorBUserId,
             'credential_tier'       => 'licensed_counselor',
@@ -188,21 +188,21 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
 
         // 4. Supervisor User
         $supPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'EMP_SUP_' . $unique,
             'first_name' => 'Sarah',
             'last_name'  => 'Supervisor',
         ]);
         $this->supervisorUserId = (int) $this->userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $supPersonId,
             'username'  => 'supervisor_' . $unique,
             'role'      => 'guidance_supervisor',
             'status'    => 'active',
         ]);
         $this->profileModel->insert([
-            'tenant_id'             => 1,
+            'branch_id'             => 1,
             'person_id'             => $supPersonId,
             'user_id'               => $this->supervisorUserId,
             'credential_tier'       => 'guidance_supervisor',
@@ -215,14 +215,14 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
 
         // 5. Unqualified User (no practitioner profile, staff role)
         $unqPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'EMP_UNQ_' . $unique,
             'first_name' => 'Una',
             'last_name'  => 'Staff',
         ]);
         $this->unqualifiedUserId = (int) $this->userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $unqPersonId,
             'username'  => 'unq_staff_' . $unique,
             'role'      => 'staff',
@@ -231,21 +231,21 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
 
         // 6. Expired Practitioner User
         $expPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'EMP_EXP_' . $unique,
             'first_name' => 'Evan',
             'last_name'  => 'Expired',
         ]);
         $this->expiredPractitionerUserId = (int) $this->userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $expPersonId,
             'username'  => 'exp_couns_' . $unique,
             'role'      => 'counsellor',
             'status'    => 'active',
         ]);
         $this->profileModel->insert([
-            'tenant_id'             => 1,
+            'branch_id'             => 1,
             'person_id'             => $expPersonId,
             'user_id'               => $this->expiredPractitionerUserId,
             'credential_tier'       => 'licensed_counselor',
@@ -265,13 +265,13 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
 
     private function signInReadActor(int $userId): array
     {
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         $identity = (new AuthenticatedUser())->forIdentity($userId, 1);
         self::assertNotNull($identity, 'Read fixtures require a real same-tenant transport identity.');
         $now = time();
         session()->set([
             'user' => $identity,
-            'tenant_id' => 1,
+            'branch_id' => 1,
             '_auth' => [
                 'started_at' => $now,
                 'last_seen_at' => $now,
@@ -285,7 +285,7 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
     private function insertReadEpisode(array $overrides = []): int
     {
         $id = $this->episodeModel->insert(array_replace([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $this->studentPersonId,
             'primary_counselor_user_id' => $this->counselorAUserId,
             'case_id' => null,
@@ -301,7 +301,7 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
     private function insertReadCase(array $overrides = []): int
     {
         $id = $this->caseModel->insert(array_replace([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $this->studentPersonId,
             'counsellor_user_id' => $this->counselorAUserId,
             'case_number' => 'SYNTH-EP-CASE-' . bin2hex(random_bytes(4)),
@@ -318,7 +318,7 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
     private function insertReadSession(int $caseId, array $overrides = []): int
     {
         $id = $this->sessionModel->insert(array_replace([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'case_id' => $caseId,
             'counsellor_user_id' => $this->counselorAUserId,
             'session_number' => 1,
@@ -333,7 +333,7 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
     private function insertReadIntake(array $overrides = []): int
     {
         $id = $this->intakeReferralModel->insert(array_replace([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'referral_number' => 'SYNTH-EP-INTAKE-' . bin2hex(random_bytes(4)),
             'source_type' => 'self',
             'subject_person_id' => $this->studentPersonId,
@@ -364,7 +364,7 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
     private function insertReadPerson(): int
     {
         $id = $this->personModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'kind' => 'student',
             'mis_id' => 'SYNTH_EP_OTHER_' . bin2hex(random_bytes(4)),
             'first_name' => 'Synthetic',
@@ -376,7 +376,7 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
 
     private function insertReadTenant(): int
     {
-        self::assertTrue($this->db->table('tenants')->insert([
+        self::assertTrue($this->db->table('branches')->insert([
             'slug' => 'synthetic-episode-' . bin2hex(random_bytes(4)),
             'name' => 'Synthetic foreign episode tenant',
             'is_active' => 1,
@@ -389,7 +389,7 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
     private function insertReadAppointment(int $episodeId, array $overrides = []): int
     {
         $id = $this->appointmentModel->insert(array_replace([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'episode_id' => $episodeId,
             'person_id' => $this->studentPersonId,
             'counselor_user_id' => $this->counselorAUserId,
@@ -408,7 +408,7 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
     private function insertReadCallSlip(int $episodeId, array $overrides = []): int
     {
         $id = $this->callSlipModel->insert(array_replace([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'episode_id' => $episodeId,
             'person_id' => $this->studentPersonId,
             'issuing_counselor_user_id' => $this->counselorAUserId,
@@ -428,18 +428,18 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
     private function insertReadFormDefinition(array $overrides = []): array
     {
         $existing = $this->db->table('guidance_form_definitions')
-            ->where('tenant_id', $overrides['tenant_id'] ?? 1)
+            ->where('branch_id', $overrides['branch_id'] ?? 1)
             ->where('internal_key', $overrides['internal_key'] ?? 'guidance_general_referral')
             ->get()->getRowArray();
         if ($existing !== null) {
             $revision = $this->db->table('guidance_form_definition_revisions')
-                ->where('tenant_id', $existing['tenant_id'])->where('form_definition_id', $existing['id'])
+                ->where('branch_id', $existing['branch_id'])->where('form_definition_id', $existing['id'])
                 ->get()->getRowArray();
             self::assertNotNull($revision);
             return [(int) $existing['id'], (int) $revision['id']];
         }
         $definitionId = (new GuidanceFormDefinitionModel($this->db))->insert(array_replace([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'internal_key' => 'guidance_general_referral',
             'form_code' => 'F-OGC-GRE-GGR-005-00',
             'canonical_title' => 'Synthetic guidance general referral',
@@ -448,7 +448,7 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
         ], $overrides));
         self::assertNotFalse($definitionId);
         $revisionId = (new GuidanceFormDefinitionRevisionModel($this->db))->insert([
-            'tenant_id' => $overrides['tenant_id'] ?? 1,
+            'branch_id' => $overrides['branch_id'] ?? 1,
             'form_definition_id' => (int) $definitionId,
             'revision_number' => '00',
             'schema_version' => '1.0.0',
@@ -465,7 +465,7 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
     private function insertReadForm(int $definitionId, int $revisionId, array $overrides = []): int
     {
         $id = $this->formInstanceModel->insert(array_replace([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'form_definition_id' => $definitionId,
             'definition_revision_id' => $revisionId,
             'person_id' => $this->studentPersonId,
@@ -499,7 +499,7 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
     {
         $snapshot = [];
         foreach ($this->db->listTables() as $table) {
-            if ($table === 'audit_events') {
+            if ($table === 'audit_logs') {
                 continue;
             }
             $rows = array_map('serialize', $this->db->table($table)->get()->getResultArray());
@@ -512,7 +512,7 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
 
     private function readAuditRows(): array
     {
-        return $this->db->table('audit_events')->where('tenant_id', 1)->orderBy('id', 'ASC')->get()->getResultArray();
+        return $this->db->table('audit_logs')->where('branch_id', 1)->orderBy('id', 'ASC')->get()->getResultArray();
     }
 
     private function readEpisodeWithoutDomainChanges(int $episodeId, array $actor): array
@@ -557,7 +557,7 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
         self::assertNotEmpty($queries, 'Read-query observation must be active.');
         foreach ($queries as $query) {
             self::assertDoesNotMatchRegularExpression(
-                '/\b(?:from|join)\s+[`"]?(?:counselling_sessions|counselling_notes|guidance_followups|guidance_form_instances|guidance_appointments|guidance_call_slips|student_profiles)\b/i',
+                '/\b(?:from|join)\s+[`"]?(?:patient_charts|counselling_notes|guidance_followups|guidance_form_instances|guidance_appointments|guidance_call_slips|student_profiles)\b/i',
                 $query,
                 'Case/intake authorization must precede detail and section queries.'
             );
@@ -607,7 +607,7 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
     {
         $actor = [
             'id' => $this->counselorAUserId,
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'role' => 'counsellor',
         ];
 
@@ -633,13 +633,13 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
     {
         $actor = [
             'id' => $this->counselorAUserId,
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'role' => 'counsellor',
         ];
 
         // Create intake referral
         $referralId = (int) $this->intakeReferralModel->insert([
-            'tenant_id'                      => 1,
+            'branch_id'                      => 1,
             'referral_number'                => 'GIR-' . bin2hex(random_bytes(4)),
             'source_type'                    => 'self',
             'subject_person_id'              => $this->studentPersonId,
@@ -663,7 +663,7 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
 
         // Create counseling case
         $caseId = (int) $this->caseModel->insert([
-            'tenant_id'          => 1,
+            'branch_id'          => 1,
             'person_id'          => $this->studentPersonId,
             'counsellor_user_id' => $this->counselorAUserId,
             'case_number'        => 'CAS-' . bin2hex(random_bytes(4)),
@@ -691,7 +691,7 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
     {
         $actor = [
             'id' => $this->unqualifiedUserId,
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'role' => 'staff',
         ];
 
@@ -711,7 +711,7 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
     {
         $actor = [
             'id' => $this->supervisorUserId,
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'role' => 'guidance_supervisor',
         ];
 
@@ -731,7 +731,7 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
     {
         $actor = [
             'id' => $this->supervisorUserId,
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'role' => 'guidance_supervisor',
         ];
 
@@ -751,7 +751,7 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
     {
         $actor = [
             'id' => $this->counselorAUserId,
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'role' => 'counsellor',
         ];
 
@@ -771,7 +771,7 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
     {
         $actor = [
             'id' => $this->counselorAUserId,
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'role' => 'counsellor',
         ];
 
@@ -786,7 +786,7 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
 
         // 1. Add appointment linked to episode
         $this->appointmentModel->insert([
-            'tenant_id'          => 1,
+            'branch_id'          => 1,
             'episode_id'         => $episodeId,
             'person_id'          => $this->studentPersonId,
             'counselor_user_id'  => $this->counselorAUserId,
@@ -799,7 +799,7 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
 
         // 2. Add call slip linked to episode
         $this->callSlipModel->insert([
-            'tenant_id'                  => 1,
+            'branch_id'                  => 1,
             'episode_id'                 => $episodeId,
             'person_id'                  => $this->studentPersonId,
             'issuing_counselor_user_id'  => $this->counselorAUserId,
@@ -828,7 +828,7 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
     {
         $actorA = [
             'id' => $this->counselorAUserId,
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'role' => 'counsellor',
         ];
 
@@ -844,7 +844,7 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
         // Counselor B (not assigned, no read_any) should be denied
         $actorB = [
             'id' => $this->counselorBUserId,
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'role' => 'counsellor',
         ];
 
@@ -945,11 +945,11 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
             $overrides = match ($kind) {
                 'restricted' => ['counsellor_user_id' => $this->counselorBUserId],
                 'wrong_person' => ['person_id' => $this->insertReadPerson()],
-                'foreign' => ['tenant_id' => $this->insertReadTenant()],
+                'foreign' => ['branch_id' => $this->insertReadTenant()],
                 default => [],
             };
             $caseId = $this->insertReadCase($overrides);
-            $this->insertReadSession($caseId, ['tenant_id' => $overrides['tenant_id'] ?? 1]);
+            $this->insertReadSession($caseId, ['branch_id' => $overrides['branch_id'] ?? 1]);
             if ($kind === 'deleted') {
                 self::assertTrue($this->caseModel->delete($caseId));
             }
@@ -980,7 +980,7 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
                     'counsellor_user_id' => $this->counselorBUserId,
                 ]), 'assigned_counsellor_user_id' => $this->counselorBUserId],
                 'wrong_person' => ['subject_person_id' => $this->insertReadPerson()],
-                'foreign' => ['tenant_id' => $this->insertReadTenant()],
+                'foreign' => ['branch_id' => $this->insertReadTenant()],
                 default => [],
             };
             $intakeId = $this->insertReadIntake($overrides);
@@ -1021,7 +1021,7 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
         if ($kind !== 'missing') {
             $caseId = $this->insertReadCase(match ($kind) {
                 'wrong_person' => ['person_id' => $this->insertReadPerson()],
-                'foreign' => ['tenant_id' => $this->insertReadTenant()],
+                'foreign' => ['branch_id' => $this->insertReadTenant()],
                 default => [],
             });
             if ($kind === 'deleted') {
@@ -1156,7 +1156,7 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
         foreach ([
             ['episode_id' => $otherEpisodeId],
             ['person_id' => $otherPersonId],
-            ['tenant_id' => $foreignTenantId],
+            ['branch_id' => $foreignTenantId],
         ] as $overrides) {
             $this->insertReadAppointment($episodeId, $overrides);
             $this->insertReadCallSlip($episodeId, $overrides);
@@ -1198,11 +1198,11 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
         $otherSessionId = $this->insertReadSession($otherOwnedCaseId);
         $otherIntakeId = $this->insertReadIntake(['linked_case_id' => $otherOwnedCaseId]);
         $wrongPersonCaseId = $this->insertReadCase(['person_id' => $otherPersonId]);
-        $foreignCaseId = $this->insertReadCase(['tenant_id' => $foreignTenantId]);
+        $foreignCaseId = $this->insertReadCase(['branch_id' => $foreignTenantId]);
         $deletedCaseId = $this->insertReadCase();
         self::assertTrue($this->caseModel->delete($deletedCaseId));
         [$definitionId, $revisionId] = $this->insertReadFormDefinition();
-        [$foreignDefinitionId, $foreignRevisionId] = $this->insertReadFormDefinition(['tenant_id' => $foreignTenantId]);
+        [$foreignDefinitionId, $foreignRevisionId] = $this->insertReadFormDefinition(['branch_id' => $foreignTenantId]);
         [, $otherRevisionId] = $this->insertReadFormDefinition([
             'internal_key' => 'synthetic_episode_other_definition', 'form_code' => 'SYNTHETIC-OTHER-DEFINITION',
         ]);
@@ -1215,7 +1215,7 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
             ['episode_id' => null],
             ['episode_id' => $otherEpisodeId],
             ['person_id' => $otherPersonId],
-            ['tenant_id' => $foreignTenantId],
+            ['branch_id' => $foreignTenantId],
             ['case_id' => $restrictedCaseId],
             ['case_id' => $deletedCaseId],
             ['case_id' => $wrongPersonCaseId],
@@ -1308,7 +1308,7 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
             ['case_id' => $restrictedCaseId],
             ['person_id' => $otherPersonId],
             ['episode_id' => $otherEpisodeId],
-            ['tenant_id' => $foreignTenantId],
+            ['branch_id' => $foreignTenantId],
             ['definition_revision_id' => 2_000_000_000],
         ] as $overrides) {
             $formId = $this->insertReadForm($definitionId, $revisionId, array_replace(['episode_id' => $episodeId], $overrides));
@@ -1366,7 +1366,7 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
     {
         $actorA = [
             'id' => $this->counselorAUserId,
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'role' => 'counsellor',
         ];
 
@@ -1382,7 +1382,7 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
         // Supervisor can read
         $supActor = [
             'id' => $this->supervisorUserId,
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'role' => 'guidance_supervisor',
         ];
 
@@ -1395,7 +1395,7 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
     {
         $actor = [
             'id' => $this->counselorAUserId,
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'role' => 'counsellor',
         ];
 
@@ -1435,7 +1435,7 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
     {
         $actorA = [
             'id' => $this->counselorAUserId,
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'role' => 'counsellor',
         ];
 
@@ -1450,7 +1450,7 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
 
         $actorB = [
             'id' => $this->counselorBUserId,
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'role' => 'counsellor',
         ];
 
@@ -1470,7 +1470,7 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
     {
         $actor = [
             'id' => $this->counselorAUserId,
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'role' => 'counsellor',
         ];
 
@@ -1499,7 +1499,7 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
     {
         $actor = [
             'id' => $this->counselorAUserId,
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'role' => 'counsellor',
         ];
 
@@ -1524,13 +1524,13 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
     {
         $actor = [
             'id' => $this->counselorAUserId,
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'role' => 'counsellor',
         ];
 
         // Create episode with linked case
         $caseId = (int) $this->caseModel->insert([
-            'tenant_id'          => 1,
+            'branch_id'          => 1,
             'person_id'          => $this->studentPersonId,
             'counsellor_user_id' => $this->counselorAUserId,
             'case_number'        => 'CAS-' . bin2hex(random_bytes(4)),
@@ -1571,7 +1571,7 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
     {
         $actor = [
             'id' => $this->counselorAUserId,
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'role' => 'counsellor',
         ];
 
@@ -1600,7 +1600,7 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
     {
         $actor = [
             'id' => $this->counselorAUserId,
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'role' => 'counsellor',
         ];
 
@@ -1629,7 +1629,7 @@ final class GuidanceEpisodeServiceTest extends FreshDatabaseTestCase
     {
         $actor = [
             'id' => $this->counselorAUserId,
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'role' => 'counsellor',
         ];
 

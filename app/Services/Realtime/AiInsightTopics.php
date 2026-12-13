@@ -25,10 +25,10 @@ final class AiInsightTopics
         $channels = [];
         foreach (['clinic', 'guidance', 'bmg'] as $unit) {
             try {
-                $authorized = AiAccess::assertActor($actor, (int) ($actor['tenant_id'] ?? 0), 'ai.insights.read', $unit);
+                $authorized = AiAccess::assertActor($actor, (int) ($actor['branch_id'] ?? 0), 'ai.insights.read', $unit);
                 $permission = AnalysisCatalog::forUnit($unit)[0]['permission'];
                 if (in_array($permission, $authorized['permissions'], true)) {
-                    $channels[] = self::department((int) $authorized['tenant_id'], $unit);
+                    $channels[] = self::department((int) $authorized['branch_id'], $unit);
                 }
             } catch (Throwable $error) {
                 // Missing or unavailable authority never expands a ticket. Denial is the expected

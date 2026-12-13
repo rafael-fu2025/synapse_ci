@@ -11,7 +11,7 @@ use App\Models\PersonModel;
 use App\Models\ReferralModel;
 use App\Models\UserModel;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Referrals\ReferralService;
 use CodeIgniter\Test\DatabaseTestTrait;
 use CodeIgniter\Test\FeatureTestTrait;
@@ -42,14 +42,14 @@ final class ReferralRoutesTest extends FreshDatabaseTestCase
     /** Tables the referral workflow can leave behind, ordered child before parent. */
     private const TENANT_SCOPED_TABLES = [
         'notifications', 'workflow_events', 'referrals',
-        'counselling_notes', 'counselling_sessions', 'counselling_cases',
-        'clinic_dispensations', 'clinic_vitals', 'clinic_encounters',
+        'counselling_notes', 'patient_charts', 'counselling_cases',
+        'clinic_dispensations', 'clinic_vitals', 'patient_charts',
         'queue_entries', 'appointments',
         'team_chat_reads', 'team_chat_messages', 'team_task_comments', 'team_task_activity',
         'team_event_participants', 'team_events', 'team_tasks',
         'announcements_reads', 'announcements',
         'survey_responses', 'survey_question_bank_revisions', 'survey_question_bank', 'surveys',
-        'inventory_operations', 'stock_movements', 'department_staff',
+        'clinic_stock_ledger', 'clinic_stock_ledger', 'department_staff',
         'provider_availability', 'availability_exceptions',
         'employee_profiles', 'health_profiles', 'student_profiles',
     ];
@@ -76,10 +76,10 @@ final class ReferralRoutesTest extends FreshDatabaseTestCase
         }
         Services::injectMock('misClient', $mis);
         $now = date('Y-m-d H:i:s');
-        $this->db->table('tenants')->insert(['slug' => uniqid('ref_routes_'), 'name' => 'Referral route fixtures',
+        $this->db->table('branches')->insert(['slug' => uniqid('ref_routes_'), 'name' => 'Referral route fixtures',
             'is_active' => 1, 'created_at' => $now, 'updated_at' => $now]);
         $this->tenant = (int) $this->db->insertID();
-        CurrentTenant::set($this->tenant);
+        CurrentBranch::set($this->tenant);
         $this->patient = $this->person();
         $this->clinic = $this->account('clinic_staff');
         $this->guidance = $this->account('counsellor');
@@ -101,25 +101,25 @@ final class ReferralRoutesTest extends FreshDatabaseTestCase
             Services::resetSingle($service);
         }
         service('superglobals')->setCookieArray([]);
-        session()->remove(['user', 'tenant_id']);
+        session()->remove(['user', 'branch_id']);
         AuthenticatedUser::clear();
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         parent::tearDown();
     }
 
     private function person(array $overrides = []): int
     {
-        return (int) (new PersonModel())->insert($overrides + ['tenant_id' => $this->tenant, 'kind' => 'student',
+        return (int) (new PersonModel())->insert($overrides + ['branch_id' => $this->tenant, 'kind' => 'student',
             'mis_id' => uniqid('ref_route_patient_'), 'first_name' => 'Route', 'last_name' => 'Patient',
             'address' => 'PRIVATE ADDRESS', 'email' => 'private@example.test', 'phone' => 'PRIVATE PHONE']);
     }
 
     private function account(string $role): array
     {
-        $id = (int) (new UserModel())->insert(['tenant_id' => $this->tenant, 'person_id' => $this->person(['email' => 'staff@example.test']),
+        $id = (int) (new UserModel())->insert(['branch_id' => $this->tenant, 'person_id' => $this->person(['email' => 'staff@example.test']),
             'username' => uniqid('ref_route_staff_'), 'role' => $role, 'status' => 'active']);
         // Cached authority is deliberately forged; database identity/grants must win.
-        return ['id' => $id, 'tenant_id' => $this->tenant, 'role' => 'superadmin',
+        return ['id' => $id, 'branch_id' => $this->tenant, 'role' => 'superadmin',
             'permissions' => ['*'], 'logged_in' => true, 'name' => 'Route tester'];
     }
 
@@ -130,16 +130,16 @@ final class ReferralRoutesTest extends FreshDatabaseTestCase
      */
     private function purgeTenant(): void
     {
-        $userIds = array_column($this->db->table('users')->select('id')->where('tenant_id', $this->tenant)->get()->getResultArray(), 'id');
-        $personIds = array_column($this->db->table('people')->select('id')->where('tenant_id', $this->tenant)->get()->getResultArray(), 'id');
+        $userIds = array_column($this->db->table('user_accounts')->select('id')->where('branch_id', $this->tenant)->get()->getResultArray(), 'id');
+        $personIds = array_column($this->db->table('university_users')->select('id')->where('branch_id', $this->tenant)->get()->getResultArray(), 'id');
         foreach (self::TENANT_SCOPED_TABLES as $table) {
             if (! $this->db->tableExists($table)) {
                 continue;
             }
             $builder = $this->db->table($table);
             $fields = $this->db->getFieldNames($table);
-            if (in_array('tenant_id', $fields, true)) {
-                $builder->where('tenant_id', $this->tenant);
+            if (in_array('branch_id', $fields, true)) {
+                $builder->where('branch_id', $this->tenant);
             } else {
                 $columns = array_values(array_intersect($fields, self::OWNER_COLUMNS));
                 if ($columns === []) {
@@ -157,15 +157,15 @@ final class ReferralRoutesTest extends FreshDatabaseTestCase
             $builder->delete();
         }
         foreach (['users', 'people'] as $table) {
-            $this->db->table($table)->where('tenant_id', $this->tenant)->delete();
+            $this->db->table($table)->where('branch_id', $this->tenant)->delete();
         }
-        $this->db->table('tenants')->where('id', $this->tenant)->delete();
+        $this->db->table('branches')->where('id', $this->tenant)->delete();
     }
 
     private function authSession(array $actor): array
     {
-        $version = (int) $this->db->table('users')->select('auth_version')->where('id', $actor['id'])->get()->getRowArray()['auth_version'];
-        return ['user' => $actor, 'tenant_id' => $this->tenant, '_auth' => [
+        $version = (int) $this->db->table('user_accounts')->select('auth_version')->where('id', $actor['id'])->get()->getRowArray()['auth_version'];
+        return ['user' => $actor, 'branch_id' => $this->tenant, '_auth' => [
             'started_at' => time(), 'last_seen_at' => time(), 'version' => $version, 'session_id' => session_id(),
         ]];
     }
@@ -216,7 +216,7 @@ final class ReferralRoutesTest extends FreshDatabaseTestCase
 
     private function countReferrals(): int
     {
-        return $this->db->table('referrals')->where('tenant_id', $this->tenant)->countAllResults();
+        return $this->db->table('referrals')->where('branch_id', $this->tenant)->countAllResults();
     }
 
     private function revoke(string $role, string $code): void
@@ -258,14 +258,14 @@ final class ReferralRoutesTest extends FreshDatabaseTestCase
 
     private function encounter(int $patient): int
     {
-        return (int) (new ClinicEncounterModel())->insert(['tenant_id' => $this->tenant, 'person_id' => $patient,
+        return (int) (new ClinicEncounterModel())->insert(['branch_id' => $this->tenant, 'person_id' => $patient,
             'attending_user_id' => $this->clinic['id'], 'status' => 'in_progress', 'started_at' => date('Y-m-d H:i:s'),
             'chief_complaint' => 'PRIVATE COMPLAINT', 'assessment_notes' => 'PRIVATE ASSESSMENT']);
     }
 
     private function caseId(int $patient, int $owner): int
     {
-        return (int) (new CounsellingCaseModel())->insert(['tenant_id' => $this->tenant, 'person_id' => $patient,
+        return (int) (new CounsellingCaseModel())->insert(['branch_id' => $this->tenant, 'person_id' => $patient,
             'counsellor_user_id' => $owner, 'case_number' => uniqid('CASE-'), 'title' => 'Support case',
             'category' => 'personal', 'status' => 'open', 'opened_at' => date('Y-m-d H:i:s'),
             'summary_notes' => 'PRIVATE COUNSELLING SUMMARY']);
@@ -622,7 +622,7 @@ final class ReferralRoutesTest extends FreshDatabaseTestCase
         $wrongPatient = $this->caseId($this->person(), $this->guidance['id']);
         $base = 'guidance/referrals/' . $ref['id'];
         $this->postAs($this->guidance, $base . '/acknowledge')->assertStatus(200);
-        $before = $this->db->table('counselling_cases')->where('tenant_id', $this->tenant)->countAllResults();
+        $before = $this->db->table('counselling_cases')->where('branch_id', $this->tenant)->countAllResults();
         $data = [];
         $this->captureView($data);
         $this->getAs($this->guidance, $base . '/handoff')->assertStatus(200);
@@ -632,7 +632,7 @@ final class ReferralRoutesTest extends FreshDatabaseTestCase
         $this->assertSame([$ownCase], array_map('intval', array_column($data['cases'], 'id')));
         $this->assertSame([], $data['encounters']);
         $this->assertStringNotContainsString('PRIVATE', json_encode([$data['patient'], $data['cases']]));
-        $this->assertSame($before, $this->db->table('counselling_cases')->where('tenant_id', $this->tenant)->countAllResults());
+        $this->assertSame($before, $this->db->table('counselling_cases')->where('branch_id', $this->tenant)->countAllResults());
         $this->assertSame('acknowledged', $this->record((int) $ref['id'])['status']);
         Services::resetSingle('renderer');
         $modal = $this->getAs($this->guidance, $base . '/handoff');

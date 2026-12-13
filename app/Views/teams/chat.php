@@ -18,7 +18,7 @@ $initialJson = json_encode($initial, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS
 $stamp = static fn(string $utc): string => (new DateTimeImmutable($utc, new DateTimeZone('UTC')))->setTimezone(new DateTimeZone('Asia/Manila'))->format('M j, Y · g:i A');
 
 $currentUser = session('user') ?? [];
-$actorTenantId = (int) ($actor['tenant_id'] ?? $currentUser['tenant_id'] ?? 0);
+$actorTenantId = (int) ($actor['branch_id'] ?? $currentUser['branch_id'] ?? 0);
 $actorPersonId = (int) ($actor['person_id'] ?? $currentUser['person_id'] ?? 0);
 $actorHasPhoto = synapse_person_photo_exists($actorTenantId, $actorPersonId);
 $memberAvatar = static function (array $member) use ($actor, $actorHasPhoto, $memberPhotos): string {

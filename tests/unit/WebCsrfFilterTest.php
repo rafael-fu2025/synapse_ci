@@ -50,7 +50,7 @@ final class WebCsrfFilterTest extends CIUnitTestCase
         if ($client === 'htmx') $request->setHeader('HX-Request', 'true');
         Services::injectMock('request', $request);
         Services::injectMock('response', new Response($app));
-        $state = ['user' => ['id' => 42, 'role' => 'student'], '_auth' => ['version' => 7], 'tenant_id' => 3, 'theme' => 'dark'];
+        $state = ['user' => ['id' => 42, 'role' => 'student'], '_auth' => ['version' => 7], 'branch_id' => 3, 'theme' => 'dark'];
         session()->set($state);
         $id = session_id();
 

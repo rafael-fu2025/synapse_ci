@@ -6,7 +6,7 @@ namespace Tests\Database;
 
 use App\Libraries\TablePage;
 use App\Services\Clinic\PatientDirectoryService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use Tests\Support\InventoryDatabaseTestCase;
 
 /** Run only after the parent runner prepares its isolated inventory schema. */
@@ -25,7 +25,7 @@ final class DirectoryPaginationDatabaseTest extends InventoryDatabaseTestCase
     private function otherTenant(): int
     {
         $now = date('Y-m-d H:i:s');
-        $this->db->table('tenants')->insert(['slug'=>uniqid('paging_'), 'name'=>'Other pagination tenant', 'is_active'=>1, 'created_at'=>$now, 'updated_at'=>$now]);
+        $this->db->table('branches')->insert(['slug'=>uniqid('paging_'), 'name'=>'Other pagination tenant', 'is_active'=>1, 'created_at'=>$now, 'updated_at'=>$now]);
         return (int) $this->db->insertID();
     }
 
@@ -35,15 +35,15 @@ final class DirectoryPaginationDatabaseTest extends InventoryDatabaseTestCase
         $other = $this->otherTenant();
         $ids = [];
         for ($i = 0; $i < 60; $i++) {
-            $this->db->table('people')->insert(['tenant_id'=>$this->tenantId, 'kind'=>'student', 'mis_id'=>'00-ID ' . $i, 'first_name'=>'Paging', 'last_name'=>'Patient', 'created_at'=>$now, 'updated_at'=>$now]);
+            $this->db->table('university_users')->insert(['branch_id'=>$this->tenantId, 'kind'=>'student', 'mis_id'=>'00-ID ' . $i, 'first_name'=>'Paging', 'last_name'=>'Patient', 'created_at'=>$now, 'updated_at'=>$now]);
             $ids[] = (int) $this->db->insertID();
         }
-        $this->db->table('people')->insert(['tenant_id'=>$other, 'kind'=>'student', 'mis_id'=>'00-ID 0', 'first_name'=>'Paging', 'last_name'=>'Patient', 'created_at'=>$now, 'updated_at'=>$now]);
-        $this->db->table('people')->insert(['tenant_id'=>$this->tenantId, 'kind'=>'student', 'mis_id'=>'deleted', 'first_name'=>'Paging', 'last_name'=>'Patient', 'deleted_at'=>$now, 'created_at'=>$now, 'updated_at'=>$now]);
+        $this->db->table('university_users')->insert(['branch_id'=>$other, 'kind'=>'student', 'mis_id'=>'00-ID 0', 'first_name'=>'Paging', 'last_name'=>'Patient', 'created_at'=>$now, 'updated_at'=>$now]);
+        $this->db->table('university_users')->insert(['branch_id'=>$this->tenantId, 'kind'=>'student', 'mis_id'=>'deleted', 'first_name'=>'Paging', 'last_name'=>'Patient', 'deleted_at'=>$now, 'created_at'=>$now, 'updated_at'=>$now]);
         foreach ([$this->tenantId, $other] as $tenant) {
-            $this->db->table('student_profiles')->insert(['tenant_id'=>$tenant, 'person_id'=>$ids[0], 'program'=>$tenant === $other ? 'SECRET' : 'BSIT', 'year_level'=>2, 'created_at'=>$now, 'updated_at'=>$now]);
-            $this->db->table('employee_profiles')->insert(['tenant_id'=>$tenant, 'person_id'=>$ids[0], 'department'=>$tenant === $other ? 'SECRET' : 'Clinic', 'created_at'=>$now, 'updated_at'=>$now]);
-            $this->db->table('health_profiles')->insert(['tenant_id'=>$tenant, 'person_id'=>$ids[0], 'blood_type'=>$tenant === $other ? 'AB-' : 'O+', 'created_at'=>$now, 'updated_at'=>$now]);
+            $this->db->table('student_profiles')->insert(['branch_id'=>$tenant, 'person_id'=>$ids[0], 'program'=>$tenant === $other ? 'SECRET' : 'BSIT', 'year_level'=>2, 'created_at'=>$now, 'updated_at'=>$now]);
+            $this->db->table('employee_profiles')->insert(['branch_id'=>$tenant, 'person_id'=>$ids[0], 'department'=>$tenant === $other ? 'SECRET' : 'Clinic', 'created_at'=>$now, 'updated_at'=>$now]);
+            $this->db->table('health_profiles')->insert(['branch_id'=>$tenant, 'person_id'=>$ids[0], 'blood_type'=>$tenant === $other ? 'AB-' : 'O+', 'created_at'=>$now, 'updated_at'=>$now]);
         }
         $directory = new PatientDirectoryService($this->db);
         $seen = [];
@@ -52,7 +52,7 @@ final class DirectoryPaginationDatabaseTest extends InventoryDatabaseTestCase
             $this->assertSame(61, $result['pagination']['total']);
             $this->assertSame(60, $result['pagination']['filtered']);
             foreach ($result['patients'] as $patient) {
-                foreach (['date_of_birth','birth_date','address','phone','tenant_id'] as $field) {
+                foreach (['date_of_birth','birth_date','address','phone','branch_id'] as $field) {
                     $this->assertArrayNotHasKey($field, $patient);
                 }
                 $this->assertNotContains('SECRET', $patient);
@@ -87,7 +87,7 @@ final class DirectoryPaginationDatabaseTest extends InventoryDatabaseTestCase
         $injection = $this->inventory->paginateMedicines(TablePage::fromQuery(['q'=>"' OR 1=1 --"]));
         $this->assertSame(0, $injection['pagination']['filtered']);
 
-        $this->db->table('people')->where('id', $this->patientId)->update(['mis_id'=>"00-O'Neil %_!"]);
+        $this->db->table('university_users')->where('id', $this->patientId)->update(['mis_id'=>"00-O'Neil %_!"]);
         $directory = new PatientDirectoryService($this->db);
         $person = $directory->paginatePatients(TablePage::fromQuery(['q'=>"00-O'Neil %_!"]));
         $this->assertSame(1, $person['pagination']['filtered']);
@@ -113,11 +113,11 @@ final class DirectoryPaginationDatabaseTest extends InventoryDatabaseTestCase
         $this->inventory->saveMedicine($ids[59], ['version'=>$medicine['version'], 'is_active'=>'0'], $this->actorId);
         $other = $this->otherTenant();
         $otherActor = $this->user('superadmin', $other);
-        CurrentTenant::set($other);
+        CurrentBranch::set($other);
         try {
             $this->inventory->saveMedicine(null, ['name'=>'Paging medicine', 'category'=>'Test', 'dosage_form'=>'Tablet', 'unit_of_measure'=>'tablet', 'minimum_stock_level'=>5], $otherActor);
         } finally {
-            CurrentTenant::set($this->tenantId);
+            CurrentBranch::set($this->tenantId);
         }
         foreach (['all','active','archived','low_stock'] as $status) {
             $expected = $this->inventory->listMedicines('Paging', $status);

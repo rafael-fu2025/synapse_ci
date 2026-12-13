@@ -8,7 +8,7 @@ use App\Database\Seeds\PermissionsAndRolesSeeder;
 use App\Services\Api\ApiContext;
 use App\Services\Api\TokenService;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Guidance\GuidanceAppointmentService;
 use App\Services\Guidance\GuidanceCallSlipService;
 use App\Services\Guidance\GuidanceEpisodeService;
@@ -40,7 +40,7 @@ final class GuidanceMobileApiV1Test extends FreshDatabaseTestCase
         ApiContext::clear();
         $_SESSION = [];
         $_COOKIE  = [];
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
 
         $this->studentUser    = $this->createUserFixture('mobstu', 'student');
         $this->counselorUser  = $this->createUserFixture('mobcoun', 'counsellor', 'licensed_counselor');
@@ -60,7 +60,7 @@ final class GuidanceMobileApiV1Test extends FreshDatabaseTestCase
         ApiContext::clear();
         $_SESSION = [];
         $_COOKIE  = [];
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         parent::tearDown();
     }
 
@@ -216,8 +216,8 @@ final class GuidanceMobileApiV1Test extends FreshDatabaseTestCase
         $tag = $prefix . '_' . $this->suffix;
         $now = date('Y-m-d H:i:s');
 
-        $this->db->table('people')->insert([
-            'tenant_id'  => 1,
+        $this->db->table('university_users')->insert([
+            'branch_id'  => 1,
             'kind'       => $role === 'student' ? 'student' : 'employee',
             'mis_id'     => 'MIS-' . strtoupper($tag),
             'first_name' => ucfirst($prefix),
@@ -230,7 +230,7 @@ final class GuidanceMobileApiV1Test extends FreshDatabaseTestCase
 
         if ($role === 'student') {
             $this->db->table('student_profiles')->insert([
-                'tenant_id'  => 1,
+                'branch_id'  => 1,
                 'person_id'  => $personId,
                 'program'    => 'BSECE',
                 'year_level' => '1',
@@ -239,8 +239,8 @@ final class GuidanceMobileApiV1Test extends FreshDatabaseTestCase
             ]);
         }
 
-        $this->db->table('users')->insert([
-            'tenant_id'     => 1,
+        $this->db->table('user_accounts')->insert([
+            'branch_id'     => 1,
             'person_id'     => $personId,
             'username'      => $tag,
             'email'         => $tag . '@test.local',
@@ -255,7 +255,7 @@ final class GuidanceMobileApiV1Test extends FreshDatabaseTestCase
 
         if ($tier !== null) {
             $this->db->table('guidance_practitioner_profiles')->insert([
-                'tenant_id'             => 1,
+                'branch_id'             => 1,
                 'person_id'             => $personId,
                 'user_id'               => $userId,
                 'credential_tier'       => $tier,
@@ -271,7 +271,7 @@ final class GuidanceMobileApiV1Test extends FreshDatabaseTestCase
 
         return [
             'id'           => $userId,
-            'tenant_id'    => 1,
+            'branch_id'    => 1,
             'person_id'    => $personId,
             'username'     => $tag,
             'role'         => $role,

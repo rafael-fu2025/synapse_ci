@@ -33,11 +33,11 @@ final class InstallQuestionBank extends BaseCommand
             if ($db->DBDriver !== 'MySQLi' || !in_array($db->hostname, ['localhost', '127.0.0.1', '::1'], true) || $db->database !== 'humus_db') {
                 throw new DomainException('Expected local development MySQL humus_db.');
             }
-            foreach (['tenants', 'users', 'surveys', 'audit_events'] as $table) {
+            foreach (['branches', 'user_accounts', 'surveys', 'audit_logs'] as $table) {
                 $meta = $db->query('SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=?', [$db->prefixTable($table)])->getRowArray();
                 if (strtoupper($meta['ENGINE'] ?? '') !== 'INNODB') throw new DomainException('Expected existing InnoDB survey and identity tables.');
             }
-            if (!$db->fieldExists('hash_version', 'audit_events')) throw new DomainException('Install and verify the audit-ledger prerequisite first.');
+            if (!$db->fieldExists('hash_version', 'audit_logs')) throw new DomainException('Install and verify the audit-ledger prerequisite first.');
             $version = '2026-10-19-000006';
             $history = $db->table(config('Migrations')->table)->where(['namespace' => 'App', 'version' => $version])->countAllResults();
             CLI::write('Question bank migration: ' . ($history === 1 ? 'recorded' : 'pending') . '.');

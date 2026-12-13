@@ -34,7 +34,7 @@ final class SessionRotationSecurityTest extends CIUnitTestCase
         session_name('synapse_security_test');
         session_start();
         Services::injectMock('session', $this->secureSession);
-        $this->secureSession->set(['theme' => 'dark', 'user' => ['id' => 1, 'logged_in' => true], 'tenant_id' => 1,
+        $this->secureSession->set(['theme' => 'dark', 'user' => ['id' => 1, 'logged_in' => true], 'branch_id' => 1,
             '_auth' => ['session_id' => session_id(), 'started_at' => time() - 100, 'last_seen_at' => time(), 'version' => 1]]);
     }
 
@@ -66,7 +66,7 @@ final class SessionRotationSecurityTest extends CIUnitTestCase
         session_start();
         $this->assertNull($this->secureSession->get('user'));
         $this->assertNull($this->secureSession->get('_auth'));
-        $this->assertNull($this->secureSession->get('tenant_id'));
+        $this->assertNull($this->secureSession->get('branch_id'));
         $this->assertSame('dark', $this->secureSession->get('theme'));
     }
 
@@ -84,7 +84,7 @@ final class SessionRotationSecurityTest extends CIUnitTestCase
             session_start();
             $this->assertNull($this->secureSession->get('user'));
             $this->assertNull($this->secureSession->get('_auth'));
-            $this->assertNull($this->secureSession->get('tenant_id'));
+            $this->assertNull($this->secureSession->get('branch_id'));
             $this->assertSame('dark', $this->secureSession->get('theme'));
             session_write_close();
         }
@@ -93,7 +93,7 @@ final class SessionRotationSecurityTest extends CIUnitTestCase
     public function testLegacyAndMismatchedBindingsCannotBeUpgradedByRotation(): void
     {
         foreach ([null, ['session_id' => 'another-id']] as $auth) {
-            $this->secureSession->set(['user' => ['id' => 1], 'tenant_id' => 1, '_auth' => $auth]);
+            $this->secureSession->set(['user' => ['id' => 1], 'branch_id' => 1, '_auth' => $auth]);
             $this->secureSession->regenerate(false);
             $this->assertNull($this->secureSession->get('user'));
             $this->assertNull($this->secureSession->get('_auth'));

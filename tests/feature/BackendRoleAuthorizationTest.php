@@ -37,27 +37,27 @@ final class BackendRoleAuthorizationTest extends CIUnitTestCase
         $this->db = Database::connect();
         $this->assertSame(':memory:', $this->db->database);
         foreach ([
-            'tenants' => 'id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT',
-            'people' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, first_name TEXT, last_name TEXT, mis_id TEXT, email TEXT, deleted_at TEXT',
-            'employee_profiles' => 'person_id INTEGER, tenant_id INTEGER, is_teaching INTEGER',
-            'users' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, username TEXT, email TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT',
+            'branches' => 'id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT',
+            'university_users' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, first_name TEXT, last_name TEXT, mis_id TEXT, email TEXT, deleted_at TEXT, program TEXT, year_level INTEGER, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, position TEXT, employment_status TEXT, is_teaching INTEGER, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, medical_history_notes TEXT, surgical_history TEXT, immunization_notes TEXT, family_history TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT',
+            'employee_profiles' => 'person_id INTEGER, branch_id INTEGER, is_teaching INTEGER',
+            'user_accounts' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, username TEXT, email TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT',
             'permissions' => 'id INTEGER PRIMARY KEY, code TEXT, name TEXT, module TEXT',
             'role_permissions' => 'role TEXT, permission_id INTEGER',
-            'counselling_cases' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, counsellor_user_id INTEGER, status TEXT, deleted_at TEXT',
-            'counselling_sessions' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, case_id INTEGER, status TEXT, deleted_at TEXT',
-            'guidance_followups' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, case_id INTEGER',
-            'counselling_cases' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, counsellor_user_id INTEGER, status TEXT, deleted_at TEXT',
-            'queue_entries' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, unit TEXT, person_id INTEGER, queue_date TEXT, status TEXT',
-            'appointments' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, unit TEXT, person_id INTEGER, status TEXT, version INTEGER, deleted_at TEXT',
-            'queue_entries' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, unit TEXT, person_id INTEGER, queue_date TEXT, status TEXT',
+            'counselling_cases' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, counsellor_user_id INTEGER, status TEXT, deleted_at TEXT',
+            'patient_charts' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, unit_id INTEGER, chart_type TEXT DEFAULT "clinic_encounter", entry_type TEXT DEFAULT "encounter", person_id INTEGER, case_id INTEGER, appointment_id INTEGER, queue_entry_id INTEGER, attending_user_id INTEGER, encoded_by_user_id INTEGER, counsellor_user_id INTEGER, session_number INTEGER, session_type TEXT DEFAULT "regular", status TEXT, chief_complaint TEXT, complaint_category TEXT, complaint_qualifier TEXT, assessment_notes TEXT, disposition TEXT, disposition_notes TEXT, follow_up_date TEXT, started_at TEXT, visited_at TEXT, ended_at TEXT, completed_at TEXT, due_date TEXT, action_plan TEXT, completed_by INTEGER, parent_session_id INTEGER, completion_notes_cipher BLOB, completion_notes_nonce BLOB, completion_notes_tag BLOB, completion_notes_key_version INTEGER, bp_systolic INTEGER, bp_diastolic INTEGER, pulse_bpm INTEGER, temp_c REAL, spo2_pct INTEGER, weight_kg REAL, height_cm REAL, bmi REAL, vitals_recorded_by_user_id INTEGER, vitals_recorded_at TEXT, diagnosis TEXT, treatment_plan TEXT, services_rendered TEXT, addenda_json TEXT, review_requested_at TEXT, review_requested_by_user_id INTEGER, created_at TEXT, updated_at TEXT, deleted_at TEXT',
+            'guidance_followups' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, case_id INTEGER',
+            'counselling_cases' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, counsellor_user_id INTEGER, status TEXT, deleted_at TEXT',
+            'queue_entries' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, unit TEXT, person_id INTEGER, queue_date TEXT, status TEXT',
+            'appointments' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, unit TEXT, person_id INTEGER, status TEXT, version INTEGER, deleted_at TEXT',
+            'queue_entries' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, unit TEXT, person_id INTEGER, queue_date TEXT, status TEXT',
         ] as $table => $columns) {
             $this->db->query('CREATE TABLE rbac_' . $table . ' (' . $columns . ')');
         }
-        $this->db->table('tenants')->insert(['id' => 1, 'is_active' => 1]);
+        $this->db->table('branches')->insert(['id' => 1, 'is_active' => 1]);
         foreach (PortalContext::allowedRoles('main') as $offset => $role) {
             $id = $offset + 1;
-            $this->db->table('people')->insert(['id' => $id, 'tenant_id' => 1, 'first_name' => 'Fixture', 'last_name' => $role]);
-            $this->db->table('users')->insert(['id' => $id, 'tenant_id' => 1, 'person_id' => $id,
+            $this->db->table('university_users')->insert(['id' => $id, 'branch_id' => 1, 'first_name' => 'Fixture', 'last_name' => $role]);
+            $this->db->table('user_accounts')->insert(['id' => $id, 'branch_id' => 1, 'person_id' => $id,
                 'username' => $role, 'role' => $role, 'status' => 'active']);
         }
         (new PermissionsAndRolesSeeder(config('Database')))->run();
@@ -81,8 +81,8 @@ final class BackendRoleAuthorizationTest extends CIUnitTestCase
 
     private function identity(string $role): array
     {
-        $row = $this->db->table('users')->where('username', $role)->get()->getRowArray();
-        return ['tenant_id' => 1, 'user' => ['id' => (int) $row['id'], 'tenant_id' => 1, 'logged_in' => true,
+        $row = $this->db->table('user_accounts')->where('username', $role)->get()->getRowArray();
+        return ['branch_id' => 1, 'user' => ['id' => (int) $row['id'], 'branch_id' => 1, 'logged_in' => true,
             'role' => 'superadmin', 'permissions' => ['*', 'audit.read', 'rbac.manage'], 'password' => 'forged'],
             '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()]];
     }
@@ -133,7 +133,7 @@ final class BackendRoleAuthorizationTest extends CIUnitTestCase
 
         $today = \App\Services\Scheduling\SchedulingClock::today();
         foreach (['clinic', 'guidance'] as $offset => $unit) {
-            $this->db->table('queue_entries')->insert(['id' => $offset + 1, 'tenant_id' => 1, 'person_id' => 1, 'unit' => $unit, 'queue_date' => $today, 'status' => 'called']);
+            $this->db->table('queue_entries')->insert(['id' => $offset + 1, 'branch_id' => 1, 'person_id' => 1, 'unit' => $unit, 'queue_date' => $today, 'status' => 'called']);
         }
         $this->withDifferentServerDay(function () use ($today): void {
             foreach (['clinic' => 'clinic_staff', 'guidance' => 'counsellor'] as $unit => $role) {
@@ -186,9 +186,9 @@ final class BackendRoleAuthorizationTest extends CIUnitTestCase
 
     public function testInstallationPathsPreserveRecordAssignmentAndTenantDenials(): void
     {
-        $owner = $this->db->table('users')->where('username', 'counsellor')->get()->getRowArray();
+        $owner = $this->db->table('user_accounts')->where('username', 'counsellor')->get()->getRowArray();
         foreach ([[501, 1, (int) $owner['id']], [502, 1, 999], [503, 2, (int) $owner['id']]] as [$id, $tenant, $counsellor]) {
-            $this->db->table('counselling_cases')->insert(['id' => $id, 'tenant_id' => $tenant,
+            $this->db->table('counselling_cases')->insert(['id' => $id, 'branch_id' => $tenant,
                 'person_id' => (int) $owner['person_id'], 'counsellor_user_id' => $counsellor, 'status' => 'open']);
         }
         foreach (['http://localhost/', 'http://localhost/campus/', 'http://localhost/campus/public/'] as $baseURL) {
@@ -328,7 +328,7 @@ final class BackendRoleAuthorizationTest extends CIUnitTestCase
 
     public function testGuidanceQueuePickerRequiresCreateAndActiveSameTenantTicket(): void
     {
-        $ticket = ['id' => 31, 'tenant_id' => 1, 'person_id' => 1, 'unit' => 'guidance',
+        $ticket = ['id' => 31, 'branch_id' => 1, 'person_id' => 1, 'unit' => 'guidance',
             'queue_date' => \App\Services\Scheduling\SchedulingClock::today(), 'status' => 'called'];
         $this->db->table('queue_entries')->insert($ticket);
         $this->assertNull($this->boundary('counsellor', 'GET', 'guidance/cases/choose-for-ticket/31'));
@@ -393,7 +393,7 @@ final class BackendRoleAuthorizationTest extends CIUnitTestCase
     public function testOpeningSessionRequiresCreateNotMerelyWriteAndStillChecksOwnership(): void
     {
         $owner = (int) $this->identity('counsellor')['user']['id'];
-        $this->db->table('counselling_cases')->insert(['id' => 1, 'tenant_id' => 1, 'person_id' => $owner,
+        $this->db->table('counselling_cases')->insert(['id' => 1, 'branch_id' => 1, 'person_id' => $owner,
             'counsellor_user_id' => $owner, 'status' => 'open']);
         $this->assertNull($this->boundary('counsellor', 'POST', 'guidance/cases/1/session'));
         $this->revoke('counsellor', 'guidance.cases.write');
@@ -403,16 +403,16 @@ final class BackendRoleAuthorizationTest extends CIUnitTestCase
         $result = $this->requestAs('counsellor', 'POST', 'guidance/cases/1/session');
         $result->assertStatus(403);
         $this->assertStringContainsString('guidance.cases.create', $result->getBody());
-        $this->assertSame(0, $this->db->table('counselling_sessions')->countAllResults());
+        $this->assertSame(0, $this->db->table('patient_charts')->countAllResults());
     }
 
     public function testOtherCounselorsCaseSessionAndFollowupAreForbiddenWithOversightPreserved(): void
     {
         $owner = (int) $this->identity('guidance_admin')['user']['id'];
-        $this->db->table('counselling_cases')->insert(['id' => 1, 'tenant_id' => 1, 'person_id' => $owner,
+        $this->db->table('counselling_cases')->insert(['id' => 1, 'branch_id' => 1, 'person_id' => $owner,
             'counsellor_user_id' => $owner, 'status' => 'open']);
-        $this->db->table('counselling_sessions')->insert(['id' => 1, 'tenant_id' => 1, 'case_id' => 1, 'status' => 'in_progress']);
-        $this->db->table('guidance_followups')->insert(['id' => 1, 'tenant_id' => 1, 'case_id' => 1]);
+        $this->db->table('patient_charts')->insert(['id' => 1, 'branch_id' => 1, 'case_id' => 1, 'status' => 'in_progress']);
+        $this->db->table('guidance_followups')->insert(['id' => 1, 'branch_id' => 1, 'case_id' => 1]);
         foreach (['GET' => ['guidance/cases/1', 'guidance/sessions/1/read'],
             'POST' => ['guidance/cases/1/session', 'guidance/cases/1/followups', 'guidance/sessions/1/notes',
                 'guidance/sessions/1/close', 'guidance/followups/1/complete']] as $method => $paths) {
@@ -435,27 +435,27 @@ final class BackendRoleAuthorizationTest extends CIUnitTestCase
                 }
             }
         }
-        $this->db->table('counselling_cases')->where('id', 1)->update(['tenant_id' => 2]);
+        $this->db->table('counselling_cases')->where('id', 1)->update(['branch_id' => 2]);
         $this->requestAs('superadmin', 'GET', 'guidance/cases/1')->assertStatus(404);
     }
 
     public function testChangedRoleSuspensionAndAuthVersionIgnoreStaleSessionPrivileges(): void
     {
         $id = (int) $this->identity('clinic_staff')['user']['id'];
-        $this->db->table('users')->where('id', $id)->update(['role' => 'student']);
+        $this->db->table('user_accounts')->where('id', $id)->update(['role' => 'student']);
         $this->requestAs('clinic_staff', 'GET', 'clinic/queue')->assertStatus(403);
         $this->assertSame('student', session('user')['role']);
-        $this->db->table('users')->where('id', $id)->update(['status' => 'suspended']);
+        $this->db->table('user_accounts')->where('id', $id)->update(['status' => 'suspended']);
         $this->requestAs('clinic_staff', 'GET', 'clinic/queue')->assertStatus(401);
         $this->assertNull(session('user'));
-        $this->db->table('users')->where('id', $id)->update(['status' => 'active', 'auth_version' => 2]);
+        $this->db->table('user_accounts')->where('id', $id)->update(['status' => 'active', 'auth_version' => 2]);
         $this->requestAs('clinic_staff', 'POST', 'clinic/queue/call-next')->assertStatus(401);
         $this->assertNull(session('user'));
     }
 
     public function testReportsDoNotQueryAuditWithoutAuditGrant(): void
     {
-        // Deliberately no audit_events table: the real helper must return before querying it.
+        // Deliberately no audit_logs table: the real helper must return before querying it.
         $method = new \ReflectionMethod(DashboardController::class, 'auditSummary');
         foreach (['report_viewer', 'clinic_staff', 'counsellor', 'bmg_admin'] as $role) {
             session()->set($this->identity($role));

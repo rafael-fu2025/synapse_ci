@@ -4,21 +4,22 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-final class ClinicEnrollmentClearanceModel extends TenantModel
+final class ClinicEnrollmentClearanceModel extends BranchModel
 {
-    protected $table = 'clinic_enrollment_clearances';
+    protected $table = 'clinic_cases';
     protected $primaryKey = 'id';
     protected $useAutoIncrement = true;
     protected $returnType = 'array';
     protected $useSoftDeletes = true;
 
     protected $allowedFields = [
-        'tenant_id',
+        'branch_id',
+        'case_type',
         'person_id',
         'school_year',
         'semester',
         'applicant_category',
-        'required_labs_json',
+        'labs_json',
         'clearance_status',
         'remarks',
         'cleared_by_user_id',

@@ -5,9 +5,9 @@
     <div class="adm-band">
       <div class="adm-sheet-head">
         <h2 class="adm-intro-title">Local reference status</h2>
-        <span class="adm-tenant-tag">Tenant <?= esc((string) $actor['tenant_id']) ?></span>
+        <span class="adm-tenant-tag">Tenant <?= esc((string) $actor['branch_id']) ?></span>
       </div>
-      <p class="adm-intro-desc">Synchronize authoritative MIS department, program and year-level reference catalogs for tenant <?= esc((string) $actor['tenant_id']) ?>. Opening or refreshing this page reads local status only; it does not contact MIS or start synchronization.</p>
+      <p class="adm-intro-desc">Synchronize authoritative MIS department, program and year-level reference catalogs for tenant <?= esc((string) $actor['branch_id']) ?>. Opening or refreshing this page reads local status only; it does not contact MIS or start synchronization.</p>
 
       <div class="adm-note" role="note">
         <i class="bi bi-info-circle" aria-hidden="true"></i>

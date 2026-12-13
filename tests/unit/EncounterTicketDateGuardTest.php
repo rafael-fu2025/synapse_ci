@@ -8,7 +8,7 @@ use App\Models\PersonModel;
 use App\Models\QueueEntryModel;
 use App\Models\UserModel;
 use App\Services\Clinic\EncounterService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Scheduling\QueueService;
 use App\Services\Scheduling\SchedulingClock;
 use CodeIgniter\Test\DatabaseTestTrait;
@@ -45,12 +45,12 @@ final class EncounterTicketDateGuardTest extends FreshDatabaseTestCase
         // No outer transaction: startEncounter() requires an independent one (transDepth === 0) and
         // QueueService owns its own. The runner drops this disposable schema afterwards.
         $this->db->resetTransStatus();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
 
         $unique = uniqid();
         $personModel = new PersonModel($this->db);
         $personId = $personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'student',
             'mis_id'     => 'TICKET_' . $unique,
             'first_name' => 'Synthetic',
@@ -61,7 +61,7 @@ final class EncounterTicketDateGuardTest extends FreshDatabaseTestCase
 
         $userModel = new UserModel($this->db);
         $userId = $userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'username'  => 'ticket_staff_' . $unique,
             'role'      => 'clinic_staff',
             'status'    => 'active',
@@ -72,7 +72,7 @@ final class EncounterTicketDateGuardTest extends FreshDatabaseTestCase
 
     protected function tearDown(): void
     {
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         parent::tearDown();
     }
 
@@ -85,7 +85,7 @@ final class EncounterTicketDateGuardTest extends FreshDatabaseTestCase
     {
         $staleModel = new QueueEntryModel($this->db);
         $staleId = $staleModel->insert([
-            'tenant_id'   => 1,
+            'branch_id'   => 1,
             'unit'        => 'clinic',
             'queue_date'  => date('Y-m-d', strtotime('-30 days')),
             'ticket_no'   => 900,

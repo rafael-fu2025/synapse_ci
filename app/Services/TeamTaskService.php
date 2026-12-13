@@ -15,7 +15,7 @@ use Throwable;
  * Role-derived department tasks, without patient or attachment relationships.
  *
  * Units: clinic, guidance, facilities (facilities uses PortalContext's bmg roles).
- * Task arrays contain the stored fields, including server-owned tenant_id/unit;
+ * Task arrays contain the stored fields, including server-owned branch_id/unit;
  * identifiers and version are integers, assignee_user_id is ?int, due_date is
  * ?string (YYYY-MM-DD), and timestamps are UTC strings (Y-m-d H:i:s).
  * checklist is always a list of {text:string, done:bool}. Input accepts a PHP
@@ -310,8 +310,8 @@ final class TeamTaskService
      */
     private function managerIds(string $unit, array $actor): array
     {
-        $rows = $this->db->table('users')->select('id, role')
-            ->where('tenant_id', $actor['tenant_id'])
+        $rows = $this->db->table('user_accounts')->select('id, role')
+            ->where('branch_id', $actor['branch_id'])
             ->where('status', 'active')->where('deleted_at', null)
             ->whereIn('role', TeamAccess::rolesFor($unit))
             ->get()->getResultArray();
@@ -341,8 +341,8 @@ final class TeamTaskService
     /**
      * Flat task + canEdit, comments, activity, comments_total, activity_total,
      * comments_limit=50, activity_limit=50. Child rows are newest-first by id.
-     * Comments: id/tenant_id/unit/task_id/actor_user_id/body/created_at.
-     * Activity: id/tenant_id/unit/task_id/actor_user_id/event/created_at and
+     * Comments: id/branch_id/unit/task_id/actor_user_id/body/created_at.
+     * Activity: id/branch_id/unit/task_id/actor_user_id/event/created_at and
      * nullable old_status/new_status. No free-form activity metadata is stored.
      */
     public function detail(string $unit, int $id): array
@@ -352,13 +352,12 @@ final class TeamTaskService
         $task = $this->record($unit, $id, $actor);
         $task['canEdit'] = $this->canEdit($task, $actor);
         foreach (['comments' => self::COMMENTS_LIMIT, 'activity' => self::ACTIVITY_LIMIT] as $kind => $limit) {
-            $builder = $this->scope('team_task_' . $kind, $unit, $actor)->where('task_id', $id);
+            $builder = $this->timelineScope($kind, $unit, $actor)->where('task_id', $id);
             $task[$kind . '_total'] = (clone $builder)->countAllResults();
             $task[$kind . '_limit'] = $limit;
             $task[$kind] = $builder->orderBy('id', 'DESC')->limit($limit)->get()->getResultArray();
             foreach ($task[$kind] as &$entry) {
-                foreach (['id', 'tenant_id', 'task_id', 'actor_user_id'] as $field) { $entry[$field] = (int) $entry[$field]; }
-                unset($entry['api_client_nonce'], $entry['api_request_hash']);
+                $entry = $this->formatTimelineEntry($kind, $entry);
             }
             unset($entry);
         }
@@ -380,7 +379,7 @@ final class TeamTaskService
             'activity' => TablePage::forList($query, 'activity_page', 'activity_per_page', self::ACTIVITY_LIMIT),
         ];
         foreach ($pages as $kind => $page) {
-            $builder = $this->scope('team_task_' . $kind, $unit, $actor)->where('task_id', $id);
+            $builder = $this->timelineScope($kind, $unit, $actor)->where('task_id', $id);
             $total = (clone $builder)->countAllResults();
             $pagination = $page->metadata($total, $total);
             $task[$kind . '_total'] = $total;
@@ -389,8 +388,7 @@ final class TeamTaskService
             $task[$kind] = $builder->orderBy('id', 'DESC')
                 ->limit($page->perPage, ($pagination['page'] - 1) * $page->perPage)->get()->getResultArray();
             foreach ($task[$kind] as &$entry) {
-                foreach (['id', 'tenant_id', 'task_id', 'actor_user_id'] as $field) { $entry[$field] = (int) $entry[$field]; }
-                unset($entry['api_client_nonce'], $entry['api_request_hash']);
+                $entry = $this->formatTimelineEntry($kind, $entry);
             }
             unset($entry);
         }
@@ -420,7 +418,7 @@ final class TeamTaskService
                 $this->assignee($unit, $data['assignee_user_id'], $actor);
                 $now = gmdate('Y-m-d H:i:s');
                 $this->must($this->db->table('team_tasks')->insert($data + $extra + [
-                    'tenant_id' => $actor['tenant_id'], 'unit' => $unit, 'created_by_user_id' => $actor['id'],
+                    'branch_id' => $actor['branch_id'], 'unit' => $unit, 'created_by_user_id' => $actor['id'],
                     'version' => 1, 'created_at' => $now, 'updated_at' => $now,
                 ]));
                 $task = $this->record($unit, (int) $this->db->insertID(), $actor);
@@ -435,7 +433,7 @@ final class TeamTaskService
                 }
                 $this->notifications->enqueue($task, $actor, $plan);
                 $this->changed = true;
-                $this->changedTenant = (int) $task['tenant_id'];
+                $this->changedTenant = (int) $task['branch_id'];
                 $this->changedUnit = (string) $task['unit'];
                 return $task;
             });
@@ -488,14 +486,14 @@ final class TeamTaskService
                 // Re-validates membership of the existing assignee only; commenting never reassigns.
                 $this->assignee($unit, $task['assignee_user_id'], $actor, false);
                 $this->must($this->db->table('team_task_comments')->insert($extra + [
-                    'tenant_id' => $actor['tenant_id'], 'unit' => $unit, 'task_id' => $id,
+                    'branch_id' => $actor['branch_id'], 'unit' => $unit, 'task_id' => $id,
                     'actor_user_id' => $actor['id'], 'body' => $body, 'created_at' => gmdate('Y-m-d H:i:s'),
                 ]));
                 $commentId = (int) $this->db->insertID();
                 $this->activity($task, $actor, 'commented');
                 $this->notifications->enqueue($task, $actor, TeamsNotifications::taskPlan($task, $task, true), $commentId);
                 $this->changed = true;
-                $this->changedTenant = (int) $task['tenant_id'];
+                $this->changedTenant = (int) $task['branch_id'];
                 $this->changedUnit = (string) $task['unit'];
                 return $commentId;
             });
@@ -524,8 +522,8 @@ final class TeamTaskService
     {
         $unit = $task['unit'] ?? '';
         if (!in_array($unit, ['clinic', 'guidance', 'facilities'], true)
-            || (int) ($task['tenant_id'] ?? 0) <= 0
-            || (int) ($task['tenant_id'] ?? 0) !== (int) ($actor['tenant_id'] ?? 0)
+            || (int) ($task['branch_id'] ?? 0) <= 0
+            || (int) ($task['branch_id'] ?? 0) !== (int) ($actor['branch_id'] ?? 0)
             || (int) ($actor['id'] ?? 0) <= 0
             || !in_array($actor['role'] ?? '', TeamAccess::rolesFor($unit), true)) {
             return false;
@@ -564,8 +562,8 @@ final class TeamTaskService
     {
         $unit = $task['unit'] ?? '';
         if (!in_array($unit, ['clinic', 'guidance', 'facilities'], true)
-            || (int) ($task['tenant_id'] ?? 0) <= 0
-            || (int) ($task['tenant_id'] ?? 0) !== (int) ($actor['tenant_id'] ?? 0)
+            || (int) ($task['branch_id'] ?? 0) <= 0
+            || (int) ($task['branch_id'] ?? 0) !== (int) ($actor['branch_id'] ?? 0)
             || (int) ($actor['id'] ?? 0) <= 0
             || !in_array($actor['role'] ?? '', TeamAccess::rolesFor($unit), true)) {
             return false;
@@ -617,7 +615,7 @@ final class TeamTaskService
             $this->activity($updated, $actor, $move ? 'moved' : 'updated', $task['status'], $updated['status']);
             $this->notifications->enqueue($updated, $actor, TeamsNotifications::taskPlan($task, $updated));
             $this->changed = true;
-            $this->changedTenant = (int) $updated['tenant_id'];
+            $this->changedTenant = (int) $updated['branch_id'];
             $this->changedUnit = (string) $updated['unit'];
             return $updated;
         });
@@ -625,7 +623,7 @@ final class TeamTaskService
 
     private function scope(string $table, string $unit, array $actor): BaseBuilder
     {
-        return $this->db->table($table)->where('tenant_id', $actor['tenant_id'])->where('unit', $unit);
+        return $this->db->table($table)->where('branch_id', $actor['branch_id'])->where('unit', $unit);
     }
 
     private function hasTaskDeletedAt(): bool
@@ -663,7 +661,7 @@ final class TeamTaskService
     private function assignee(string $unit, ?int $id, array $actor, bool $checkDirection = true): void
     {
         if ($id === null) { return; }
-        $row = $this->row($this->db->table('users')->select('id, role')->where('id', $id)->where('tenant_id', $actor['tenant_id'])
+        $row = $this->row($this->db->table('user_accounts')->select('id, role')->where('id', $id)->where('branch_id', $actor['branch_id'])
             ->where('status', 'active')->where('deleted_at', null)->whereIn('role', TeamAccess::rolesFor($unit)), true);
         if ($row === null) { throw new RuntimeException('Assignee must be an active member of this department and tenant.', 422); }
         if ($checkDirection && !TeamCapabilities::canAssignTo(
@@ -679,7 +677,7 @@ final class TeamTaskService
 
     private function task(array $row): array
     {
-        foreach (['id', 'tenant_id', 'created_by_user_id', 'version'] as $key) { $row[$key] = (int) $row[$key]; }
+        foreach (['id', 'branch_id', 'created_by_user_id', 'version'] as $key) { $row[$key] = (int) $row[$key]; }
         $row['assignee_user_id'] = $row['assignee_user_id'] === null ? null : (int) $row['assignee_user_id'];
         try { $row['checklist'] = $this->checklist($row['checklist']); }
         catch (RuntimeException $e) { throw new RuntimeException('Stored task checklist is invalid.', 503, $e); }
@@ -809,11 +807,49 @@ final class TeamTaskService
 
     private function activity(array $task, array $actor, string $event, ?string $old = null, ?string $new = null): void
     {
+        if ($this->usesUnifiedTimeline()) {
+            $this->must($this->db->table('team_task_comments')->insert([
+                'branch_id' => $actor['branch_id'], 'unit' => $task['unit'], 'task_id' => $task['id'],
+                'actor_user_id' => $actor['id'], 'entry_type' => 'activity', 'body' => null,
+                'event' => $event, 'old_status' => $old, 'new_status' => $new,
+                'created_at' => gmdate('Y-m-d H:i:s'),
+            ]));
+            return;
+        }
         $this->must($this->db->table('team_task_activity')->insert([
-            'tenant_id' => $actor['tenant_id'], 'unit' => $task['unit'], 'task_id' => $task['id'],
+            'branch_id' => $actor['branch_id'], 'unit' => $task['unit'], 'task_id' => $task['id'],
             'actor_user_id' => $actor['id'], 'event' => $event, 'old_status' => $old, 'new_status' => $new,
             'created_at' => gmdate('Y-m-d H:i:s'),
         ]));
+    }
+
+    private function usesUnifiedTimeline(): bool
+    {
+        return \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'entry_type', 'team_task_comments');
+    }
+
+    private function timelineScope(string $kind, string $unit, array $actor): BaseBuilder
+    {
+        if ($this->usesUnifiedTimeline()) {
+            return $this->scope('team_task_comments', $unit, $actor)
+                ->where('entry_type', $kind === 'comments' ? 'comment' : 'activity');
+        }
+        return $this->scope('team_task_' . $kind, $unit, $actor);
+    }
+
+    /** @param array<string, mixed> $entry @return array<string, mixed> */
+    private function formatTimelineEntry(string $kind, array $entry): array
+    {
+        foreach (['id', 'branch_id', 'task_id', 'actor_user_id'] as $field) {
+            $entry[$field] = (int) $entry[$field];
+        }
+        unset($entry['api_client_nonce'], $entry['api_request_hash'], $entry['entry_type']);
+        if ($kind === 'comments') {
+            unset($entry['event'], $entry['old_status'], $entry['new_status']);
+        } else {
+            unset($entry['body']);
+        }
+        return $entry;
     }
 
     private function idempotencyReady(string $table): void
@@ -862,7 +898,10 @@ final class TeamTaskService
     private function ready(): void
     {
         $this->db->resetDataCache();
-        foreach (['team_tasks', 'team_task_comments', 'team_task_activity'] as $table) {
+        $required = $this->usesUnifiedTimeline()
+            ? ['team_tasks', 'team_task_comments']
+            : ['team_tasks', 'team_task_comments', 'team_task_activity'];
+        foreach ($required as $table) {
             if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, $table)) { throw new RuntimeException('Team tasks are unavailable; run the team task migration.', 503); }
         }
     }
@@ -900,7 +939,7 @@ final class TeamTaskService
                 } catch (Throwable $error) {
                     // Committed writes are authoritative; clients reconcile missed hints over HTTP.
                     \App\Services\Logging\SafeExceptionLogger::log($error, 'team.tasks.invalidation', [
-                        'tenant_id' => $this->changedTenant,
+                        'branch_id' => $this->changedTenant,
                         'unit'      => $this->changedUnit,
                     ], 'warning');
                 }

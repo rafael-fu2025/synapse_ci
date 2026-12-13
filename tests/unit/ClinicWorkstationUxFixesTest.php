@@ -11,7 +11,7 @@ use App\Services\Clinic\EncounterService;
 use App\Services\Clinic\InventoryService;
 use App\Services\Clinic\IsolationTrackingService;
 use App\Services\Clinic\PatientDirectoryService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\DashboardAccess;
 use App\Services\Reporting\ClinicMedicalCertificateLatex;
 use App\Services\Scheduling\QueueService;
@@ -54,7 +54,7 @@ final class ClinicWorkstationUxFixesTest extends FreshDatabaseTestCase
         $now = gmdate('Y-m-d H:i:s');
         $sfx = bin2hex(random_bytes(4));
 
-        $this->db->table('tenants')->insert([
+        $this->db->table('branches')->insert([
             'slug'       => 'clinic-ux-' . $sfx,
             'name'       => 'Clinic UX Test Tenant ' . $sfx,
             'is_active'  => 1,
@@ -62,7 +62,7 @@ final class ClinicWorkstationUxFixesTest extends FreshDatabaseTestCase
             'updated_at' => $now,
         ]);
         $this->tenantId = (int) $this->db->insertID();
-        CurrentTenant::set($this->tenantId);
+        CurrentBranch::set($this->tenantId);
 
         // Ensure core clinic permissions exist for clinic_staff, clinic_admin, clinic_intern.
         $permCodes = [
@@ -93,43 +93,43 @@ final class ClinicWorkstationUxFixesTest extends FreshDatabaseTestCase
         $grant('clinic_admin', $permCodes);
         $grant('clinic_intern', ['clinic.queue.read', 'clinic.queue.manage', 'clinic.encounters.read', 'clinic.encounters.create', 'clinic.encounters.write', 'clinic.patients.read', 'clinic.appointments.read', 'clinic.inventory.read', 'clinic.isolation.read']);
 
-        $this->db->table('people')->insert([
-            'tenant_id' => $this->tenantId, 'kind' => 'student', 'mis_id' => 'UX-STU-' . $sfx,
+        $this->db->table('university_users')->insert([
+            'branch_id' => $this->tenantId, 'kind' => 'student', 'mis_id' => 'UX-STU-' . $sfx,
             'first_name' => 'Student', 'last_name' => 'Subject', 'email' => 'stu-' . $sfx . '@example.test',
             'created_at' => $now, 'updated_at' => $now,
         ]);
         $this->patientId = (int) $this->db->insertID();
 
-        $this->db->table('people')->insert([
-            'tenant_id' => $this->tenantId, 'kind' => 'student', 'mis_id' => 'UX-INT-' . $sfx,
+        $this->db->table('university_users')->insert([
+            'branch_id' => $this->tenantId, 'kind' => 'student', 'mis_id' => 'UX-INT-' . $sfx,
             'first_name' => 'Intern', 'last_name' => 'Encoder', 'email' => 'int-' . $sfx . '@example.test',
             'created_at' => $now, 'updated_at' => $now,
         ]);
         $this->internPersonId = (int) $this->db->insertID();
 
-        $this->db->table('users')->insert([
-            'tenant_id' => $this->tenantId, 'person_id' => $this->internPersonId,
+        $this->db->table('user_accounts')->insert([
+            'branch_id' => $this->tenantId, 'person_id' => $this->internPersonId,
             'username' => 'ux_intern_' . $sfx, 'email' => 'int-' . $sfx . '@example.test',
             'role' => 'clinic_intern', 'status' => 'active', 'created_at' => $now, 'updated_at' => $now,
         ]);
         $this->internUserId = (int) $this->db->insertID();
 
-        $this->db->table('people')->insert([
-            'tenant_id' => $this->tenantId, 'kind' => 'employee', 'mis_id' => 'UX-NRS-' . $sfx,
+        $this->db->table('university_users')->insert([
+            'branch_id' => $this->tenantId, 'kind' => 'employee', 'mis_id' => 'UX-NRS-' . $sfx,
             'first_name' => 'Clara', 'last_name' => 'Mendoza', 'email' => 'nrs-' . $sfx . '@example.test',
             'created_at' => $now, 'updated_at' => $now,
         ]);
         $nursePersonId = (int) $this->db->insertID();
 
-        $this->db->table('users')->insert([
-            'tenant_id' => $this->tenantId, 'person_id' => $nursePersonId,
+        $this->db->table('user_accounts')->insert([
+            'branch_id' => $this->tenantId, 'person_id' => $nursePersonId,
             'username' => 'ux_nurse_' . $sfx, 'email' => 'nrs-' . $sfx . '@example.test',
             'role' => 'clinic_staff', 'status' => 'active', 'created_at' => $now, 'updated_at' => $now,
         ]);
         $this->nurseUserId = (int) $this->db->insertID();
 
-        $this->db->table('users')->insert([
-            'tenant_id' => $this->tenantId, 'person_id' => null,
+        $this->db->table('user_accounts')->insert([
+            'branch_id' => $this->tenantId, 'person_id' => null,
             'username' => 'ux_admin_' . $sfx, 'email' => 'adm-' . $sfx . '@example.test',
             'role' => 'clinic_admin', 'status' => 'active', 'created_at' => $now, 'updated_at' => $now,
         ]);
@@ -138,7 +138,7 @@ final class ClinicWorkstationUxFixesTest extends FreshDatabaseTestCase
 
     protected function tearDown(): void
     {
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         parent::tearDown();
     }
 
@@ -162,7 +162,7 @@ final class ClinicWorkstationUxFixesTest extends FreshDatabaseTestCase
 
         // Workflow event recorded & delivered to sealing clinician, never to intern
         $event = $this->db->table('workflow_events')
-            ->where('tenant_id', $this->tenantId)
+            ->where('branch_id', $this->tenantId)
             ->where('event_kind', 'clinic_encounter_review_requested')
             ->where('subject_id', $encId)
             ->get()->getRowArray();
@@ -171,7 +171,7 @@ final class ClinicWorkstationUxFixesTest extends FreshDatabaseTestCase
         $notifiedUsers = array_map('intval', array_column(
             $this->db->table('notifications')
                 ->select('recipient_user_id')
-                ->where('tenant_id', $this->tenantId)
+                ->where('branch_id', $this->tenantId)
                 ->where('workflow_event_id', (int) $event['id'])
                 ->get()->getResultArray(),
             'recipient_user_id'
@@ -266,7 +266,7 @@ final class ClinicWorkstationUxFixesTest extends FreshDatabaseTestCase
         // Expire that lot in the DB so usable=0, expired=4
         $yesterdayManila = SchedulingClock::now()->modify('-1 day')->format('Y-m-d');
         $this->db->table('clinic_medicine_batches')
-            ->where('tenant_id', $this->tenantId)
+            ->where('branch_id', $this->tenantId)
             ->where('medicine_id', (int) $med['id'])
             ->update(['expiration_date' => $yesterdayManila]);
 

@@ -26,7 +26,7 @@ final class InventoryRouteContractTest extends CIUnitTestCase
 
     private function actorWithoutId(): array
     {
-        return ['tenant_id' => 1, 'user' => ['role' => 'superadmin', 'logged_in' => true, 'permissions' => []]];
+        return ['branch_id' => 1, 'user' => ['role' => 'superadmin', 'logged_in' => true, 'permissions' => []]];
     }
 
     private function token(): string
@@ -76,7 +76,7 @@ final class InventoryRouteContractTest extends CIUnitTestCase
     public function testInventoryRoutesRetainAuthenticationAndClinicPortalGate(): void
     {
         $this->withSession([])->withHeaders([])->get('clinic/inventory')->assertRedirectTo('/auth/login');
-        $patient = ['tenant_id' => 1, 'user' => ['id' => 1, 'role' => 'student', 'logged_in' => true]];
+        $patient = ['branch_id' => 1, 'user' => ['id' => 1, 'role' => 'student', 'logged_in' => true]];
         $this->withSession($patient)->get('clinic/inventory')->assertRedirectTo('/portal');
     }
 

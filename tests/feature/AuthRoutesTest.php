@@ -49,26 +49,26 @@ final class AuthRoutesTest extends CIUnitTestCase
     {
         $username = 'Test Administrator';
         $id = (int) (new UserModel())->insert([
-            'tenant_id' => 1, 'username' => $username . uniqid(),
+            'branch_id' => 1, 'username' => $username . uniqid(),
             'role' => 'superadmin', 'status' => 'active',
         ]);
         // A real linked person supplies the display name rather than forged session data.
         $personId = (int) (new \App\Models\PersonModel())->insert([
-            'tenant_id' => 1, 'kind' => 'employee', 'mis_id' => uniqid('AUTH_ROUTE_'),
+            'branch_id' => 1, 'kind' => 'employee', 'mis_id' => uniqid('AUTH_ROUTE_'),
             'first_name' => 'Test', 'last_name' => 'Administrator',
         ]);
         (new UserModel())->update($id, ['person_id' => $personId]);
         $result = $this->withSession([
             'user' => [
                 'id'          => $id,
-                'tenant_id'   => 1,
+                'branch_id'   => 1,
                 'name'        => 'Test Administrator',
                 'username'    => 'admin@foundationu.com',
                 'role'        => 'superadmin',
                 'permissions' => ['clinic.queue.read'],
                 'logged_in'   => true,
             ],
-            'tenant_id' => 1,
+            'branch_id' => 1,
         ])->get('/');
 
         $result->assertStatus(200);

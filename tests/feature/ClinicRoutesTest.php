@@ -37,8 +37,8 @@ final class ClinicRoutesTest extends InventoryDatabaseTestCase
                 $this->db->table('role_permissions')->insert(['role' => 'clinic_staff', 'permission_id' => $id]);
             }
         }
-        $this->db->table('people')->where('id', $this->patientId)->update(['first_name' => 'Feat']);
-        $this->db->table('clinic_encounters')->where('id', $this->encounterId)
+        $this->db->table('university_users')->where('id', $this->patientId)->update(['first_name' => 'Feat']);
+        $this->db->table('patient_charts')->where('id', $this->encounterId)
             ->update(['chief_complaint' => 'Mild cough and cold', 'attending_user_id' => $this->staffUserId]);
     }
 
@@ -47,14 +47,14 @@ final class ClinicRoutesTest extends InventoryDatabaseTestCase
         return [
             'user' => [
                 'id'          => $this->staffUserId,
-                'tenant_id'   => $this->tenantId,
+                'branch_id'   => $this->tenantId,
                 'name'        => 'Clinic Nurse',
                 'username'    => 'nurse_test',
                 'role'        => 'clinic_staff',
                 'permissions' => ['clinic.encounters.read', 'clinic.encounters.create', 'clinic.encounters.write', 'clinic.patients.read', 'clinic.patients.write'],
                 'logged_in'   => true,
             ],
-            'tenant_id' => $this->tenantId,
+            'branch_id' => $this->tenantId,
             '_auth'     => $this->authMeta(),
         ];
     }
@@ -83,10 +83,10 @@ final class ClinicRoutesTest extends InventoryDatabaseTestCase
     {
         $path = 'clinic/encounters/' . $this->encounterId . '/complete';
         $this->withSession($this->authSession())->post($path, ['disposition' => 'returned_to_class'])->assertStatus(403);
-        $this->assertSame('in_progress', $this->db->table('clinic_encounters')->where('id', $this->encounterId)->get()->getRow()->status);
+        $this->assertSame('in_progress', $this->db->table('patient_charts')->where('id', $this->encounterId)->get()->getRow()->status);
         $this->withSession($this->authSession())->post($path, $this->csrfData() + ['disposition' => 'sent_home'])
             ->assertRedirectTo('/clinic/encounters');
-        $this->assertSame('completed', $this->db->table('clinic_encounters')->where('id', $this->encounterId)->get()->getRow()->status);
+        $this->assertSame('completed', $this->db->table('patient_charts')->where('id', $this->encounterId)->get()->getRow()->status);
     }
 
     public function testDraftRequiresCsrfAndAjaxSuccessHasNoRedirect(): void
@@ -106,7 +106,7 @@ final class ClinicRoutesTest extends InventoryDatabaseTestCase
         $this->assertSame(csrf_token(), $json['csrf']['name']);
         $this->assertNotEmpty($json['csrf']['hash']);
         $this->assertSame('', $result->response()->getHeaderLine('Location'));
-        $row = $this->db->table('clinic_encounters')->where('id', $this->encounterId)->get()->getRowArray();
+        $row = $this->db->table('patient_charts')->where('id', $this->encounterId)->get()->getRowArray();
         $this->assertSame('in_progress', $row['status']);
         $this->assertSame('Draft complaint', $row['chief_complaint']);
         $this->assertSame('Draft outcome', $row['disposition_notes']);
@@ -125,7 +125,7 @@ final class ClinicRoutesTest extends InventoryDatabaseTestCase
         $json = json_decode($result->response()->getJSON(), true, 512, JSON_THROW_ON_ERROR);
         $this->assertTrue($json['success']);
         $this->assertArrayHasKey('redirect', $json);
-        $row = $this->db->table('clinic_encounters')->where('id', $this->encounterId)->get()->getRowArray();
+        $row = $this->db->table('patient_charts')->where('id', $this->encounterId)->get()->getRowArray();
         $this->assertSame('completed', $row['status']);
         $this->assertSame('Headache', $row['chief_complaint']);
         $this->assertSame('Improved', $row['disposition_notes']);
@@ -141,7 +141,7 @@ final class ClinicRoutesTest extends InventoryDatabaseTestCase
             ]);
         $result->assertStatus(422);
         $this->assertFalse(json_decode($result->response()->getJSON(), true, 512, JSON_THROW_ON_ERROR)['success']);
-        $row = $this->db->table('clinic_encounters')->where('id', $this->encounterId)->get()->getRowArray();
+        $row = $this->db->table('patient_charts')->where('id', $this->encounterId)->get()->getRowArray();
         $this->assertSame('in_progress', $row['status']);
         $this->assertSame('Mild cough and cold', $row['chief_complaint']);
         $this->assertNull((new \App\Models\ClinicTreatmentModel())->findByEncounterId($this->encounterId));

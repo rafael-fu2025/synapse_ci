@@ -19,13 +19,13 @@ final class QueueInvalidationTest extends CIUnitTestCase
     public function testAudienceUsesFreshSameTenantBoardReadAuthorityAndMetadataOnly(): void
     {
         foreach (['clinic' => 'clinic_staff', 'guidance' => 'counsellor'] as $unit => $role) {
-            $actor = ['id' => 1, 'tenant_id' => 7, 'logged_in' => true, 'role' => $role, 'permissions' => [$unit . '.queue.read']];
+            $actor = ['id' => 1, 'branch_id' => 7, 'logged_in' => true, 'role' => $role, 'permissions' => [$unit . '.queue.read']];
             $actors = [
                 1 => $actor,
                 2 => array_replace($actor, ['id' => 2, 'permissions' => [$unit . '.queue.manage']]),
                 3 => array_replace($actor, ['id' => 3, 'role' => 'student']),
                 4 => null, // Disabled/deleted/unlinked identity rejected by AuthenticatedUser.
-                5 => array_replace($actor, ['id' => 5, 'tenant_id' => 8]),
+                5 => array_replace($actor, ['id' => 5, 'branch_id' => 8]),
                 6 => array_replace($actor, ['id' => 6, 'role' => 'superadmin', 'permissions' => []]),
                 7 => array_replace($actor, ['id' => 7, 'logged_in' => false]),
             ];
@@ -70,7 +70,7 @@ final class QueueInvalidationTest extends CIUnitTestCase
             static fn () => [['id' => 1], ['id' => 2], ['id' => 3]],
             static function ($id, $tenant) {
                 if ($id === 1) throw new RuntimeException('identity unavailable');
-                return ['id' => $id, 'tenant_id' => $tenant, 'logged_in' => true, 'role' => 'superadmin'];
+                return ['id' => $id, 'branch_id' => $tenant, 'logged_in' => true, 'role' => 'superadmin'];
             },
             static function ($channel) use (&$attempts) { $attempts[] = $channel; throw new RuntimeException('transport unavailable'); }, true,
         ))->publish(7, 'clinic', '2026-10-22');
@@ -83,7 +83,7 @@ final class QueueInvalidationTest extends CIUnitTestCase
             $sent = [];
             $service = new QueueInvalidation(
                 static fn () => [['id' => 1], ['id' => 2], ['id' => 3]],
-                static fn ($id, $tenant) => ['id' => $id, 'tenant_id' => $tenant, 'logged_in' => true, 'role' => 'superadmin'],
+                static fn ($id, $tenant) => ['id' => $id, 'branch_id' => $tenant, 'logged_in' => true, 'role' => 'superadmin'],
                 static function ($channel) use (&$sent, $result) { $sent[] = $channel; return $result; }, true,
             );
             $service->publish(7, 'clinic', '2026-10-22');
@@ -100,7 +100,7 @@ final class QueueInvalidationTest extends CIUnitTestCase
             static function ($id, $tenant) use (&$now, &$checked) {
                 $now += 0.2;
                 $checked[] = $id;
-                return ['id' => $id, 'tenant_id' => $tenant, 'logged_in' => true, 'role' => 'superadmin'];
+                return ['id' => $id, 'branch_id' => $tenant, 'logged_in' => true, 'role' => 'superadmin'];
             },
             static function ($channel) use (&$now, &$sent) { $now += 0.25; $sent[] = $channel; return true; }, true,
             static function () use (&$now) { return $now; },
@@ -134,7 +134,7 @@ final class QueueInvalidationTest extends CIUnitTestCase
                 static fn () => $rows,
                 static function ($id, $tenant) use ($authorized, &$checks) {
                     ++$checks;
-                    return $authorized ? ['id' => $id, 'tenant_id' => $tenant, 'logged_in' => true, 'role' => 'superadmin'] : null;
+                    return $authorized ? ['id' => $id, 'branch_id' => $tenant, 'logged_in' => true, 'role' => 'superadmin'] : null;
                 },
                 static function () use (&$sends) { ++$sends; return true; }, true, static fn () => 0.0,
             ))->publish(7, 'guidance', '2026-10-22');
@@ -183,7 +183,7 @@ final class QueueInvalidationTest extends CIUnitTestCase
         $service = $this->transactionFixture(true, true, $order);
         $record = new ReflectionMethod(QueueService::class, 'recordInvalidation');
         $result = (new ReflectionMethod(QueueService::class, 'transaction'))->invoke($service, static function () use ($service, $record) {
-            $entry = ['tenant_id' => 7, 'unit' => 'clinic', 'queue_date' => '2026-10-22', 'person_id' => 99, 'ticket_code' => 'C-001'];
+            $entry = ['branch_id' => 7, 'unit' => 'clinic', 'queue_date' => '2026-10-22', 'person_id' => 99, 'ticket_code' => 'C-001'];
             $record->invoke($service, $entry);
             $record->invoke($service, $entry);
             return $entry;
@@ -199,7 +199,7 @@ final class QueueInvalidationTest extends CIUnitTestCase
         (new ReflectionMethod(QueueService::class, 'transaction'))->invoke($service, static function () use ($service) {
             $record = new ReflectionMethod(QueueService::class, 'recordInvalidation');
             foreach ([88, 99, 88] as $person) {
-                $record->invoke($service, ['tenant_id' => 7, 'unit' => 'clinic', 'queue_date' => '2026-10-22', 'person_id' => $person]);
+                $record->invoke($service, ['branch_id' => 7, 'unit' => 'clinic', 'queue_date' => '2026-10-22', 'person_id' => $person]);
             }
             return [];
         });
@@ -213,7 +213,7 @@ final class QueueInvalidationTest extends CIUnitTestCase
         try {
             (new ReflectionMethod(QueueService::class, 'transaction'))->invoke($service, static function () use ($service) {
                 (new ReflectionMethod(QueueService::class, 'recordInvalidation'))->invoke($service,
-                    ['tenant_id' => 7, 'unit' => 'guidance', 'queue_date' => '2026-10-22']);
+                    ['branch_id' => 7, 'unit' => 'guidance', 'queue_date' => '2026-10-22']);
                 return [];
             });
             self::fail('Commit must fail');
@@ -231,7 +231,7 @@ final class QueueInvalidationTest extends CIUnitTestCase
         try {
             (new ReflectionMethod(QueueService::class, 'transaction'))->invoke($service, static function () use ($service) {
                 (new ReflectionMethod(QueueService::class, 'recordInvalidation'))->invoke($service,
-                    ['tenant_id' => 7, 'unit' => 'clinic', 'queue_date' => '2026-10-22']);
+                    ['branch_id' => 7, 'unit' => 'clinic', 'queue_date' => '2026-10-22']);
                 throw new RuntimeException('write failed');
             });
             self::fail('Mutation must fail');
@@ -248,7 +248,7 @@ final class QueueInvalidationTest extends CIUnitTestCase
         $service = $this->transactionFixture(false, true, $order);
         (new ReflectionMethod(QueueService::class, 'transaction'))->invoke($service, static function () use ($service) {
             (new ReflectionMethod(QueueService::class, 'recordInvalidation'))->invoke($service,
-                ['tenant_id' => 7, 'unit' => 'guidance', 'queue_date' => '2026-10-22']);
+                ['branch_id' => 7, 'unit' => 'guidance', 'queue_date' => '2026-10-22']);
             return [];
         });
         self::assertSame([], $order);
@@ -264,7 +264,7 @@ final class QueueInvalidationTest extends CIUnitTestCase
 
     private function personalActor(int $id = 3): array
     {
-        return ['id' => $id, 'tenant_id' => 7, 'person_id' => 88, 'logged_in' => true, 'role' => 'student',
+        return ['id' => $id, 'branch_id' => 7, 'person_id' => 88, 'logged_in' => true, 'role' => 'student',
             'permissions' => ['portal.appointments.read', 'portal.records.read']];
     }
 
@@ -285,7 +285,7 @@ final class QueueInvalidationTest extends CIUnitTestCase
             );
             $staff = new QueueInvalidation(
                 static fn () => [['id' => 4]],
-                static fn () => ['id' => 4, 'tenant_id' => 7, 'logged_in' => true, 'role' => 'superadmin'],
+                static fn () => ['id' => 4, 'branch_id' => 7, 'logged_in' => true, 'role' => 'superadmin'],
                 static function (...$hint) use (&$attempts, $failure) {
                     $attempts[] = ['staff', ...$hint];
                     if ($failure === 'staff') throw new RuntimeException('staff transport failed');
@@ -321,7 +321,7 @@ final class QueueInvalidationTest extends CIUnitTestCase
         $allowed = $this->personalActor();
         $actors = [
             $allowed,
-            array_replace($allowed, ['tenant_id' => 8]),
+            array_replace($allowed, ['branch_id' => 8]),
             array_replace($allowed, ['person_id' => 89]),
             array_replace($allowed, ['logged_in' => false]),
             array_replace($allowed, ['id' => 4]),

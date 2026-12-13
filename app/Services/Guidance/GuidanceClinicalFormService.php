@@ -23,7 +23,7 @@ use App\Models\UserModel;
 use App\Services\Audit\AuditService;
 use App\Services\Crypto\EncryptionService;
 use App\Services\Crypto\GuidanceFormCipher;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Email\TransactionalEmailService;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
@@ -199,7 +199,7 @@ class GuidanceClinicalFormService
         $canonicalKey = $this->resolveCanonicalKey($formKey);
 
         $authority = $this->resolveClinicalAuthorAuthority($actor ?? ($data['actor'] ?? null), $tenantId);
-        $tid = (int) $authority['tenant_id'];
+        $tid = (int) $authority['branch_id'];
         $actorId = (int) $authority['id'];
 
         // Resolve the real definition, then validate every supplied and inferred link.
@@ -242,7 +242,7 @@ class GuidanceClinicalFormService
         $instanceNumber = sprintf('OGC-%s-%06d', $year, random_int(1, 999999));
 
         $instanceInsert = [
-            'tenant_id'              => $tid,
+            'branch_id'              => $tid,
             'form_definition_id'     => (int) $def['id'],
             'definition_revision_id' => (int) $rev['id'],
             'person_id'              => $personId,
@@ -276,9 +276,7 @@ class GuidanceClinicalFormService
             $schemaVersion
         );
 
-        $draftId = $this->draftModel->insert([
-            'tenant_id'            => $tid,
-            'form_instance_id'     => $instanceId,
+        $draftId = $this->draftModel->upsertForInstance($tid, $instanceId, [
             'version'              => 1,
             'draft_cipher'         => $encrypted['cipher'],
             'draft_nonce'          => $encrypted['nonce'],
@@ -288,15 +286,18 @@ class GuidanceClinicalFormService
             'updated_by_user_id'   => $actorId,
         ]);
 
-        if ($draftId === false) {
+        if ($draftId <= 0) {
             throw new RuntimeException('Failed to store clinical form draft.', 500);
         }
 
         // Link appointment if provided
         if ($appointmentId !== null) {
-            $this->db->table('guidance_appointments')
+            $apptTable = \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_appointments')
+                ? 'guidance_appointments'
+                : 'appointments';
+            $this->db->table($apptTable)
                 ->where('id', $appointmentId)
-                ->where('tenant_id', $tid)
+                ->where('branch_id', $tid)
                 ->update(['form_instance_id' => $instanceId]);
         }
 
@@ -325,7 +326,7 @@ class GuidanceClinicalFormService
         ?array $actor = null
     ): array {
         $authority = $this->resolveActorIdentity($actor, $tenantId);
-        $tid = (int) $authority['tenant_id'];
+        $tid = (int) $authority['branch_id'];
 
         $instance = $this->instanceModel->scoped($tid)->find($formInstanceId);
         if ($instance === null) {
@@ -401,7 +402,7 @@ class GuidanceClinicalFormService
         ?array $actor = null
     ): array {
         $authority = $this->resolveActorIdentity($actor, $tenantId);
-        $tid = (int) $authority['tenant_id'];
+        $tid = (int) $authority['branch_id'];
         $actorId = (int) $authority['id'];
 
         $instance = $this->instanceModel->scoped($tid)->find($formInstanceId);
@@ -447,14 +448,14 @@ class GuidanceClinicalFormService
         }
 
         // Retrieve and decrypt draft
-        $draft = $this->draftModel->scoped($tid)->where('form_instance_id', $formInstanceId)->first();
+        $draft = $this->draftModel->findByInstance($tid, $formInstanceId);
         if ($draft === null) {
             throw new DomainException('Cannot finalize a form instance without saved draft data.', 422);
         }
 
-        $revRow = $this->db->table('guidance_form_definition_revisions')
+        $revRow = $this->db->table('guidance_form_definitions')
             ->where('id', (int) $instance['definition_revision_id'])
-            ->where('tenant_id', $tid)
+            ->where('branch_id', $tid)
             ->get()->getRowArray();
 
         $schemaVersion = (string) ($revRow['schema_version'] ?? '1.0.0');
@@ -498,7 +499,7 @@ class GuidanceClinicalFormService
         }
         try {
             $revisionId = (int) $this->revisionModel->insert([
-                'tenant_id'              => $tid,
+                'branch_id'              => $tid,
                 'form_instance_id'       => $formInstanceId,
                 'revision_number'        => $revisionNumber,
                 'revision_type'          => 'initial',
@@ -517,7 +518,7 @@ class GuidanceClinicalFormService
 
             // Create supervisor attestation with role 'cosigner'
             $attestationId = (int) $this->attestationModel->insert([
-                'tenant_id'                  => $tid,
+                'branch_id'                  => $tid,
                 'form_instance_id'           => $formInstanceId,
                 'form_revision_id'           => $revisionId,
                 'signer_user_id'             => $actorId,
@@ -547,7 +548,7 @@ class GuidanceClinicalFormService
             ]);
 
             // Clean up mutable draft
-            $this->draftModel->where('form_instance_id', $formInstanceId)->delete();
+            $this->draftModel->clearForInstance($tid, $formInstanceId);
 
             if ($ownsTx && (!$this->db->transStatus() || !$this->db->transCommit())) {
                 throw new \RuntimeException('Unable to commit co-sign finalization transaction.', 503);
@@ -589,7 +590,7 @@ class GuidanceClinicalFormService
         ?array $actor = null
     ): array {
         $authority = $this->resolveActorIdentity($actor, $tenantId);
-        $tid = (int) $authority['tenant_id'];
+        $tid = (int) $authority['branch_id'];
         $actorId = (int) $authority['id'];
 
         $instance = $this->instanceModel->scoped($tid)->find($formInstanceId);
@@ -642,7 +643,7 @@ class GuidanceClinicalFormService
         }
 
         $authority = $this->resolveActorIdentity($actor, $tenantId);
-        $tid = (int) $authority['tenant_id'];
+        $tid = (int) $authority['branch_id'];
         $actorId = (int) $authority['id'];
 
         $instance = $this->instanceModel->scoped($tid)->find($formInstanceId);
@@ -694,7 +695,7 @@ class GuidanceClinicalFormService
         }
 
         $authority = $this->resolveActorIdentity($actor, $tenantId);
-        $tid = (int) $authority['tenant_id'];
+        $tid = (int) $authority['branch_id'];
         $perms = $authority['permissions'] ?? [];
         $allowed = ($authority['role'] ?? '') === 'superadmin'
             || in_array('guidance.governance.manage', $perms, true)
@@ -746,7 +747,7 @@ class GuidanceClinicalFormService
         ?array $actor = null
     ): array {
         $authority = $this->resolveActorIdentity($actor, $tenantId);
-        $tid = (int) $authority['tenant_id'];
+        $tid = (int) $authority['branch_id'];
         $actorId = (int) $authority['id'];
 
         $instance = $this->instanceModel->scoped($tid)->find($formInstanceId);
@@ -807,14 +808,14 @@ class GuidanceClinicalFormService
         }
 
         // Retrieve and decrypt draft
-        $draft = $this->draftModel->scoped($tid)->where('form_instance_id', $formInstanceId)->first();
+        $draft = $this->draftModel->findByInstance($tid, $formInstanceId);
         if ($draft === null) {
             throw new DomainException('Cannot finalize a form instance without saved draft data.', 422);
         }
 
-        $revRow = $this->db->table('guidance_form_definition_revisions')
+        $revRow = $this->db->table('guidance_form_definitions')
             ->where('id', (int) $instance['definition_revision_id'])
-            ->where('tenant_id', $tid)
+            ->where('branch_id', $tid)
             ->get()->getRowArray();
 
         $schemaVersion = (string) ($revRow['schema_version'] ?? '1.0.0');
@@ -858,7 +859,7 @@ class GuidanceClinicalFormService
         }
         try {
             $revisionId = (int) $this->revisionModel->insert([
-                'tenant_id'              => $tid,
+                'branch_id'              => $tid,
                 'form_instance_id'       => $formInstanceId,
                 'revision_number'        => $revisionNumber,
                 'revision_type'          => 'initial',
@@ -877,7 +878,7 @@ class GuidanceClinicalFormService
 
             // Create author attestation with role 'primary_counselor'
             $attestationId = (int) $this->attestationModel->insert([
-                'tenant_id'                  => $tid,
+                'branch_id'                  => $tid,
                 'form_instance_id'           => $formInstanceId,
                 'form_revision_id'           => $revisionId,
                 'signer_user_id'             => $actorId,
@@ -906,7 +907,7 @@ class GuidanceClinicalFormService
             ]);
 
             // Clean up mutable draft
-            $this->draftModel->where('form_instance_id', $formInstanceId)->delete();
+            $this->draftModel->clearForInstance($tid, $formInstanceId);
 
             if ($ownsTx && (!$this->db->transStatus() || !$this->db->transCommit())) {
                 throw new \RuntimeException('Unable to commit direct finalization transaction.', 503);
@@ -943,7 +944,7 @@ class GuidanceClinicalFormService
     public function getClinicalDraft(int $instanceId, ?int $tenantId = null, ?array $actor = null): array
     {
         $authority = $this->resolveActorIdentity($actor, $tenantId);
-        $tid = (int) $authority['tenant_id'];
+        $tid = (int) $authority['branch_id'];
 
         $instance = $this->instanceModel->scoped($tid)->find($instanceId);
         if ($instance === null) {
@@ -952,7 +953,7 @@ class GuidanceClinicalFormService
 
         $authority = $this->assertInstanceCaseAccess($instance, $authority, false, true)['authority'];
 
-        $draft = $this->draftModel->scoped($tid)->where('form_instance_id', $instanceId)->first();
+        $draft = $this->draftModel->findByInstance($tid, $instanceId);
         if ($draft === null) {
             // The instance may still release confidential submission/supervisor notes.
             $this->auditRead('guidance.clinical_form.draft_read', 'guidance_form_instances', $instanceId, $authority);
@@ -963,9 +964,9 @@ class GuidanceClinicalFormService
             ];
         }
 
-        $revRow = $this->db->table('guidance_form_definition_revisions')
+        $revRow = $this->db->table('guidance_form_definitions')
             ->where('id', (int) $instance['definition_revision_id'])
-            ->where('tenant_id', $tid)
+            ->where('branch_id', $tid)
             ->get()->getRowArray();
 
         $schemaVersion = (string) ($revRow['schema_version'] ?? '1.0.0');
@@ -1004,7 +1005,7 @@ class GuidanceClinicalFormService
         ?array $actor = null
     ): array {
         $authority = $this->resolveActorIdentity($actor, $tenantId);
-        $tid = (int) $authority['tenant_id'];
+        $tid = (int) $authority['branch_id'];
 
         $instance = $this->instanceModel->scoped($tid)->find($instanceId);
         if ($instance === null) {
@@ -1071,7 +1072,7 @@ class GuidanceClinicalFormService
         ?\App\Libraries\TablePage $formsPage = null
     ): array {
         $authority = $this->resolveActorIdentity($actor, $tenantId);
-        $tid = (int) $authority['tenant_id'];
+        $tid = (int) $authority['branch_id'];
 
         $case = $this->caseModel->scoped($tid)->find($caseId);
         if ($case === null) {
@@ -1185,7 +1186,7 @@ class GuidanceClinicalFormService
                         $sessionHasPlaintext = true;
                     } catch (\Throwable $error) {
                         \App\Services\Logging\SafeExceptionLogger::log($error, 'guidance.clinical_form.session_note_decrypt', [
-                            'tenant_id'  => $tid,
+                            'branch_id'  => $tid,
                             'session_id' => $sessId,
                         ], 'warning');
                         $decryptedText = '[Encrypted note unavailable]';
@@ -1198,7 +1199,7 @@ class GuidanceClinicalFormService
                 ]);
             }
             if ($sessionHasPlaintext) {
-                $this->auditRead('guidance.session.note_history_read', 'counselling_sessions', $sessId, $authority);
+                $this->auditRead('guidance.session.note_history_read', 'patient_charts', $sessId, $authority);
             }
         }
 
@@ -1266,7 +1267,7 @@ class GuidanceClinicalFormService
         ?array $actor = null
     ): array {
         $authority = $this->resolveActorIdentity($actor, $tenantId);
-        $tid = (int) $authority['tenant_id'];
+        $tid = (int) $authority['branch_id'];
 
         $session = $this->sessionModel->scoped($tid)->find($sessionId);
         if ($session === null) {
@@ -1322,7 +1323,7 @@ class GuidanceClinicalFormService
         }
 
         if ($legacyNoteRead) {
-            $this->auditRead('guidance.session.note_read', 'counselling_sessions', $sessionId, $authority);
+            $this->auditRead('guidance.session.note_read', 'patient_charts', $sessionId, $authority);
         }
 
         // Populate contact sheet attributes (aligned with 9.1. F-OGC-GCS-CCF-009-00)
@@ -1407,7 +1408,7 @@ class GuidanceClinicalFormService
         ?array $actor = null
     ): array {
         $authority = $this->resolveClinicalAuthorAuthority($actor, $tenantId);
-        $tid = (int) $authority['tenant_id'];
+        $tid = (int) $authority['branch_id'];
         $actorId = (int) $authority['id'];
 
         $instance = $this->instanceModel->scoped($tid)->find($instanceId);
@@ -1421,9 +1422,9 @@ class GuidanceClinicalFormService
             throw new DomainException('Cannot modify non-draft clinical form instance.', 409);
         }
 
-        $revRow = $this->db->table('guidance_form_definition_revisions')
+        $revRow = $this->db->table('guidance_form_definitions')
             ->where('id', (int) $instance['definition_revision_id'])
-            ->where('tenant_id', $tid)
+            ->where('branch_id', $tid)
             ->get()->getRowArray();
 
         $schemaVersion = (string) ($revRow['schema_version'] ?? '1.0.0');
@@ -1449,11 +1450,9 @@ class GuidanceClinicalFormService
             $schemaVersion
         );
 
-        $existingDraft = $this->draftModel->scoped($tid)->where('form_instance_id', $instanceId)->first();
+        $existingDraft = $this->draftModel->findByInstance($tid, $instanceId);
         if ($existingDraft !== null) {
-            $newVersion = (int) $existingDraft['version'] + 1;
-            $this->draftModel->update((int) $existingDraft['id'], [
-                'version'              => $newVersion,
+            $this->draftModel->upsertForInstance($tid, $instanceId, [
                 'draft_cipher'         => $encrypted['cipher'],
                 'draft_nonce'          => $encrypted['nonce'],
                 'draft_tag'            => $encrypted['tag'],
@@ -1477,7 +1476,7 @@ class GuidanceClinicalFormService
     private function resolveClinicalAuthorAuthority(?array $actor, ?int $tenantId = null): array
     {
         $authority = $this->resolveActorIdentity($actor, $tenantId);
-        $tid = (int) $authority['tenant_id'];
+        $tid = (int) $authority['branch_id'];
         $actorId = (int) $authority['id'];
 
         $profile = $this->practitionerService->getPractitionerProfile($actorId, $tid);
@@ -1512,7 +1511,7 @@ class GuidanceClinicalFormService
      */
     private function resolveActorIdentity(?array $actor, ?int $tenantId = null): array
     {
-        $tid = $tenantId ?? ($actor['tenant_id'] ?? CurrentTenant::id());
+        $tid = $tenantId ?? ($actor['branch_id'] ?? CurrentBranch::id());
         try {
             return $this->accessPolicy->resolve($actor, null, lock: false);
         } catch (DomainException $e) {
@@ -1521,7 +1520,7 @@ class GuidanceClinicalFormService
             if ($actor !== null && isset($actor['id'])) {
                 return $this->accessPolicy->authorize([
                     'id'        => (int) $actor['id'],
-                    'tenant_id' => $tid,
+                    'branch_id' => $tid,
                 ], null, lock: false);
             }
             throw new DomainException('An authenticated guidance account is required.', 403, $e);

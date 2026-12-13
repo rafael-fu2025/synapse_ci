@@ -77,7 +77,7 @@ final class LikePatternTest extends TestCase
     {
         $escape = Database::connect()->likeEscapeChar;
         $sql = $this->compile(function ($builder): void {
-            $builder->where('p.tenant_id', 7);
+            $builder->where('p.branch_id', 7);
             LikePattern::applyGroup($builder, ['p.first_name', 'p.last_name'], 'a%b');
             $builder->where('p.deleted_at', null);
         });
@@ -91,7 +91,7 @@ final class LikePatternTest extends TestCase
         self::assertSame(1, preg_match_all('/\bOR\b/', $sql));
         self::assertSame(2, substr_count($sql, 'ESCAPE'));
         self::assertMatchesRegularExpression(
-            '/WHERE\s+`p`\.`tenant_id` = 7\s+AND\s+\(\s*`p`\.`first_name` LIKE [^\r\n]+\s+OR\s+`p`\.`last_name` LIKE [^\r\n]+\s*\)\s+AND `p`\.`deleted_at` IS NULL/',
+            '/WHERE\s+`p`\.`branch_id` = 7\s+AND\s+\(\s*`p`\.`first_name` LIKE [^\r\n]+\s+OR\s+`p`\.`last_name` LIKE [^\r\n]+\s*\)\s+AND `p`\.`deleted_at` IS NULL/',
             $sql,
         );
     }
@@ -105,7 +105,7 @@ final class LikePatternTest extends TestCase
 
     private function compile(callable $apply): string
     {
-        $builder = Database::connect()->table('people p');
+        $builder = Database::connect()->table('university_users p');
         $apply($builder);
 
         return $builder->getCompiledSelect(false);

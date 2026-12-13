@@ -7,7 +7,7 @@ namespace Tests\Unit;
 use App\Database\Migrations\AddAuditExplorerIndexes;
 use App\Services\Audit\AuditExplorer;
 use App\Services\Audit\AuditExplorerQuery;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\Test\CIUnitTestCase;
 use Config\Database;
@@ -22,9 +22,9 @@ final class AuditExplorerDatabaseTest extends CIUnitTestCase
     private ?BaseConnection $scratch = null;
 
     private const READER_INDEXES = [
-        'idx_audit_tenant_id' => ['tenant_id', 'id'],
-        'idx_audit_tenant_event_id' => ['tenant_id', 'event_type', 'id'],
-        'idx_audit_tenant_actor_id' => ['tenant_id', 'actor_user_id', 'id'],
+        'idx_audit_tenant_id' => ['branch_id', 'id'],
+        'idx_audit_tenant_event_id' => ['branch_id', 'event_type', 'id'],
+        'idx_audit_tenant_actor_id' => ['branch_id', 'actor_user_id', 'id'],
     ];
 
     protected function tearDown(): void
@@ -32,7 +32,7 @@ final class AuditExplorerDatabaseTest extends CIUnitTestCase
         try {
             $this->scratch?->close();
             $this->scratch = null;
-            CurrentTenant::reset();
+            CurrentBranch::reset();
         } finally {
             parent::tearDown();
         }
@@ -76,24 +76,24 @@ final class AuditExplorerDatabaseTest extends CIUnitTestCase
         $this->assertCount(1, $databases);
         $this->assertSame('', $databases[0]['file'], 'SQLite must not open a file-backed database.');
 
-        $this->scratch->query('CREATE TABLE ' . $this->scratch->prefixTable('users') . ' (
-            id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, username TEXT NOT NULL)');
-        $this->scratch->query('CREATE TABLE ' . $this->scratch->prefixTable('audit_events') . ' (
-            id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, actor_user_id INTEGER NULL,
+        $this->scratch->query('CREATE TABLE ' . $this->scratch->prefixTable('user_accounts') . ' (
+            id INTEGER PRIMARY KEY, branch_id INTEGER NOT NULL, username TEXT NOT NULL)');
+        $this->scratch->query('CREATE TABLE ' . $this->scratch->prefixTable('audit_logs') . ' (
+            id INTEGER PRIMARY KEY, branch_id INTEGER NOT NULL, actor_user_id INTEGER NULL,
             event_type TEXT NOT NULL, action TEXT NOT NULL, entity_type TEXT NOT NULL,
             entity_id TEXT NOT NULL, occurred_at TEXT NOT NULL, payload_json TEXT NOT NULL,
             previous_hash TEXT NOT NULL, event_hash TEXT NOT NULL)');
-        $this->scratch->table('users')->insertBatch([
-            ['id' => 7, 'tenant_id' => 42, 'username' => 'Local actor'],
-            ['id' => 8, 'tenant_id' => 99, 'username' => 'Foreign secret actor'],
+        $this->scratch->table('user_accounts')->insertBatch([
+            ['id' => 7, 'branch_id' => 42, 'username' => 'Local actor'],
+            ['id' => 8, 'branch_id' => 99, 'username' => 'Foreign secret actor'],
         ]);
-        CurrentTenant::set(42);
+        CurrentBranch::set(42);
     }
 
     private function insertEvent(int $id, array $overrides = []): void
     {
-        $this->assertTrue($this->scratch->table('audit_events')->insert($overrides + [
-            'id' => $id, 'tenant_id' => 42, 'actor_user_id' => 7,
+        $this->assertTrue($this->scratch->table('audit_logs')->insert($overrides + [
+            'id' => $id, 'branch_id' => 42, 'actor_user_id' => 7,
             'event_type' => 'clinic.visit', 'action' => 'UPDATE', 'entity_type' => 'patient',
             'entity_id' => "O'Neil%_0", 'occurred_at' => '2024-02-29 12:00:00',
             'payload_json' => '{"literal":"unchanged ' . $id . '"}',
@@ -121,16 +121,16 @@ final class AuditExplorerDatabaseTest extends CIUnitTestCase
         $this->insertEvent(2, ['actor_user_id' => 8]);
         $this->insertEvent(3, ['actor_user_id' => 999]);
         $this->insertEvent(4, ['actor_user_id' => null]);
-        $this->insertEvent(5, ['tenant_id' => 99, 'actor_user_id' => 8]);
+        $this->insertEvent(5, ['branch_id' => 99, 'actor_user_id' => 8]);
 
         $page = $this->page();
         $this->assertSame(['4', '3', '2', '1'], $this->ids($page));
         $this->assertSame([null, null, null, 'Local actor'], array_column($page['events'], 'actor_name'));
-        $this->assertSame([42, 42, 42, 42], array_map('intval', array_column($page['events'], 'tenant_id')));
+        $this->assertSame([42, 42, 42, 42], array_map('intval', array_column($page['events'], 'branch_id')));
         $this->assertNull($page['older_cursor']);
         $this->assertNull($page['newer_cursor']);
 
-        CurrentTenant::set(99);
+        CurrentBranch::set(99);
         $foreignPage = $this->page();
         $this->assertSame(['5'], $this->ids($foreignPage));
         $this->assertSame('Foreign secret actor', $foreignPage['events'][0]['actor_name']);
@@ -146,7 +146,7 @@ final class AuditExplorerDatabaseTest extends CIUnitTestCase
             'from' => '2024-02-29', 'to' => '2024-02-29', 'per_page' => '25',
         ];
         $distractors = [
-            ['tenant_id' => 99], ['event_type' => 'other'], ['action' => 'CREATE'],
+            ['branch_id' => 99], ['event_type' => 'other'], ['action' => 'CREATE'],
             ['entity_type' => 'other'], ['entity_id' => "O'NeilXX0"], ['actor_user_id' => 8],
             ['occurred_at' => '2024-02-28 23:59:59'], ['occurred_at' => '2024-03-01 00:00:00'],
         ];
@@ -231,7 +231,7 @@ final class AuditExplorerDatabaseTest extends CIUnitTestCase
 
     private function ledgerRows(): array
     {
-        return $this->scratch->table('audit_events')->orderBy('id')->get()->getResultArray();
+        return $this->scratch->table('audit_logs')->orderBy('id')->get()->getResultArray();
     }
 
     private function schemaObjects(): array
@@ -242,8 +242,8 @@ final class AuditExplorerDatabaseTest extends CIUnitTestCase
 
     private function addLedgerGuards(): void
     {
-        $table = $this->scratch->prefixTable('audit_events');
-        $this->scratch->query('CREATE INDEX legacy_audit_action ON ' . $table . ' (tenant_id, action)');
+        $table = $this->scratch->prefixTable('audit_logs');
+        $this->scratch->query('CREATE INDEX legacy_audit_action ON ' . $table . ' (branch_id, action)');
         $this->scratch->query('CREATE UNIQUE INDEX legacy_audit_hash ON ' . $table . ' (event_hash)');
         foreach (['UPDATE', 'DELETE'] as $operation) {
             $this->scratch->query('CREATE TRIGGER ledger_no_' . strtolower($operation) . ' BEFORE ' . $operation
@@ -256,16 +256,16 @@ final class AuditExplorerDatabaseTest extends CIUnitTestCase
     {
         $this->openDatabase($prefix);
         $this->insertEvent(1);
-        $this->insertEvent(2, ['tenant_id' => 99, 'actor_user_id' => 8]);
+        $this->insertEvent(2, ['branch_id' => 99, 'actor_user_id' => 8]);
         $this->addLedgerGuards();
         $rows = $this->ledgerRows();
         $schema = $this->schemaObjects();
-        $indexes = $this->scratch->getIndexData('audit_events');
+        $indexes = $this->scratch->getIndexData('audit_logs');
         $migration = new AddAuditExplorerIndexes(Database::forge($this->scratch));
 
         $migration->up();
         $installedSchema = $this->schemaObjects();
-        $installed = $this->scratch->getIndexData('audit_events');
+        $installed = $this->scratch->getIndexData('audit_logs');
         $this->assertCount(count($indexes) + 3, $installed);
         foreach (self::READER_INDEXES as $name => $fields) {
             $this->assertArrayHasKey($name, $installed);
@@ -282,7 +282,7 @@ final class AuditExplorerDatabaseTest extends CIUnitTestCase
         $this->assertSame($rows, $this->ledgerRows());
         $migration->down();
         $this->assertSame($schema, $this->schemaObjects(), 'Only the three reader indexes may be removed.');
-        $this->assertEquals($indexes, $this->scratch->getIndexData('audit_events'));
+        $this->assertEquals($indexes, $this->scratch->getIndexData('audit_logs'));
         $this->assertSame($rows, $this->ledgerRows());
     }
 
@@ -311,7 +311,7 @@ final class AuditExplorerDatabaseTest extends CIUnitTestCase
         $this->insertEvent(1);
         $this->addLedgerGuards();
         $this->scratch->query('CREATE ' . $kind . ' ' . $name . ' ON '
-            . $this->scratch->prefixTable('audit_events') . ' (' . implode(', ', $fields) . ')');
+            . $this->scratch->prefixTable('audit_logs') . ' (' . implode(', ', $fields) . ')');
         $rows = $this->ledgerRows();
         $schema = $this->schemaObjects();
         $migration = new AddAuditExplorerIndexes(Database::forge($this->scratch));

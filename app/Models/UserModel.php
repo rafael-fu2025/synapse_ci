@@ -4,26 +4,27 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-final class UserModel extends TenantModel
+final class UserModel extends BranchModel
 {
-    protected $table = 'users';
+    protected $table = 'user_accounts';
     protected $primaryKey = 'id';
     protected $useAutoIncrement = true;
     protected $returnType = 'array';
     protected $useSoftDeletes = true;
 
     protected $allowedFields = [
-        'tenant_id',
+        'branch_id',
         'person_id',
         'username',
         'email',
         'password_hash',
         'role',
+        'role_id',
         'status',
         'last_login_at',
     ];
 
-    protected $beforeUpdate = ['applyTenantScope', 'invalidatePasswordSessions'];
+    protected $beforeUpdate = ['applyBranchScope', 'invalidatePasswordSessions'];
 
     /** Keep replacement and revocation in one SQL UPDATE, including bulk updates. */
     protected function invalidatePasswordSessions(array $event): array

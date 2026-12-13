@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Carousel;
 
 use App\Models\CarouselSlideModel;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Realtime\Channel;
 use App\Services\Realtime\Publisher;
 use Closure;
@@ -45,7 +45,7 @@ final class CarouselService
         } catch (\Throwable $error) {
             // Invalidation is best-effort and must never turn a saved write into a failure.
             \App\Services\Logging\SafeExceptionLogger::log($error, 'carousel.publish_changed', [
-                'tenant_id' => $tenantId,
+                'branch_id' => $tenantId,
             ], 'warning');
         }
     }
@@ -136,8 +136,8 @@ final class CarouselService
         }
 
         $tenantId = $slide !== null
-            ? (int) ($slide['tenant_id'] ?? CurrentTenant::id())
-            : CurrentTenant::id();
+            ? (int) ($slide['branch_id'] ?? CurrentBranch::id())
+            : CurrentBranch::id();
 
         $values = [
             'title'    => $this->validateText($data['title'] ?? null, 'Title', 150),
@@ -181,7 +181,7 @@ final class CarouselService
             }
 
             if ($slide === null) {
-                $values['tenant_id'] = CurrentTenant::id();
+                $values['branch_id'] = CurrentBranch::id();
                 $values['sort_order'] = $this->slideModel->nextSortOrder();
                 $values['is_active'] = 1;
                 $id = $this->slideModel->insert($values);
@@ -216,7 +216,7 @@ final class CarouselService
         if ($saved === null) {
             throw new \RuntimeException('Saved carousel slide could not be loaded.');
         }
-        $this->publishChanged((int) $saved['tenant_id']);
+        $this->publishChanged((int) $saved['branch_id']);
         return $saved;
     }
 
@@ -374,7 +374,7 @@ final class CarouselService
             $this->cleanupUpload($slide[$field] ?? null);
         }
 
-        $this->publishChanged((int) $slide['tenant_id']);
+        $this->publishChanged((int) $slide['branch_id']);
         return true;
     }
 
@@ -406,7 +406,7 @@ final class CarouselService
         if ($saved === null) {
             throw new \RuntimeException('Saved carousel slide could not be loaded.');
         }
-        $this->publishChanged((int) $saved['tenant_id']);
+        $this->publishChanged((int) $saved['branch_id']);
         return $saved;
     }
 
@@ -428,7 +428,7 @@ final class CarouselService
             if (!$this->slideModel->scoped()->update((int) $id, ['sort_order' => $seq++])) {
                 throw new \RuntimeException('Unable to reorder carousel slides.');
             }
-            $tenantId = (int) $slide['tenant_id'];
+            $tenantId = (int) $slide['branch_id'];
         }
         if ($tenantId !== null) {
             $this->publishChanged($tenantId);

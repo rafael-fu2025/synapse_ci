@@ -34,7 +34,7 @@ final class GuidanceRoutesTest extends CIUnitTestCase
         $userModel = new UserModel();
         $unique = uniqid();
         $this->counsellorUserId = (int) $userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'username'  => 'counsellor_feat_' . $unique,
             'role'      => 'counsellor',
             'status'    => 'active',
@@ -42,7 +42,7 @@ final class GuidanceRoutesTest extends CIUnitTestCase
 
         $personModel = new PersonModel();
         $this->studentPersonId = (int) $personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'student',
             'mis_id'     => 'FEAT_STU_' . $unique,
             'first_name' => 'Guidance',
@@ -51,7 +51,7 @@ final class GuidanceRoutesTest extends CIUnitTestCase
 
         $caseModel = new CounsellingCaseModel();
         $this->caseId = (int) $caseModel->insert([
-            'tenant_id'          => 1,
+            'branch_id'          => 1,
             'person_id'          => $this->studentPersonId,
             'counsellor_user_id' => $this->counsellorUserId,
             'case_number'        => 'GC-2026-' . $unique,
@@ -76,7 +76,7 @@ final class GuidanceRoutesTest extends CIUnitTestCase
                 ],
                 'logged_in'   => true,
             ],
-            'tenant_id' => 1,
+            'branch_id' => 1,
         ];
     }
 

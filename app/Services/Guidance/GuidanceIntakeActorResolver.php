@@ -7,7 +7,7 @@ namespace App\Services\Guidance;
 use App\Models\PersonModel;
 use App\Models\StudentProfileModel;
 use App\Models\UserModel;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Database\BaseConnection;
 use DomainException;
 use InvalidArgumentException;
@@ -40,7 +40,7 @@ final class GuidanceIntakeActorResolver
             throw new InvalidArgumentException('Directory search or wildcard queries are not permitted. Provide an exact MIS ID.', 404);
         }
 
-        $tid = $tenantId ?? CurrentTenant::id();
+        $tid = $tenantId ?? CurrentBranch::id();
 
         $builder = $this->personModel->scoped($tid)->where('mis_id', $cleanMisId);
         if ($requiredKind !== null) {
@@ -92,18 +92,18 @@ final class GuidanceIntakeActorResolver
      */
     public function authorizeEmployeeReferrer(array $actor): array
     {
-        $tenantId = (int) ($actor['tenant_id'] ?? 0);
+        $tenantId = (int) ($actor['branch_id'] ?? 0);
         $actorId = (int) ($actor['id'] ?? 0);
         if ($tenantId <= 0 || $actorId <= 0) {
             throw new DomainException('An active employee account is required to create Guidance referrals.', 403);
         }
 
-        $row = $this->db->table('users u')
-            ->select('u.id, u.tenant_id, u.person_id, u.username, u.email, u.role, p.first_name, p.last_name, ep.department, ep.position, ep.employment_status')
-            ->join('people p', 'p.id = u.person_id AND p.tenant_id = u.tenant_id AND p.deleted_at IS NULL')
-            ->join('employee_profiles ep', 'ep.person_id = p.id AND ep.tenant_id = p.tenant_id')
+        $row = $this->db->table('user_accounts u')
+            ->select('u.id, u.branch_id, u.person_id, u.username, u.email, u.role, p.first_name, p.last_name, ep.department, ep.position, ep.employment_status')
+            ->join('university_users p', 'p.id = u.person_id AND p.branch_id = u.branch_id AND p.deleted_at IS NULL')
+            ->join('university_users ep', 'ep.id = p.id AND ep.branch_id = p.branch_id')
             ->where('u.id', $actorId)
-            ->where('u.tenant_id', $tenantId)
+            ->where('u.branch_id', $tenantId)
             ->where('u.status', 'active')
             ->where('u.deleted_at', null)
             ->where('p.kind', 'employee')
@@ -118,7 +118,7 @@ final class GuidanceIntakeActorResolver
 
         return [
             'id'          => (int) $row['id'],
-            'tenant_id'   => (int) $row['tenant_id'],
+            'branch_id'   => (int) $row['branch_id'],
             'user_id'     => (int) $row['id'],
             'person_id'   => (int) $row['person_id'],
             'username'    => (string) $row['username'],
@@ -138,7 +138,7 @@ final class GuidanceIntakeActorResolver
      */
     public function resolveReferrerActor(?array $actor): array
     {
-        $tenantId = (int) ($actor['tenant_id'] ?? CurrentTenant::id());
+        $tenantId = (int) ($actor['branch_id'] ?? CurrentBranch::id());
         $actorId = (int) ($actor['id'] ?? 0);
 
         if ($actorId > 0) {
@@ -153,7 +153,7 @@ final class GuidanceIntakeActorResolver
 
                 return [
                     'id'          => (int) $user['id'],
-                    'tenant_id'   => $tenantId,
+                    'branch_id'   => $tenantId,
                     'user_id'     => (int) $user['id'],
                     'person_id'   => $person !== null ? (int) $person['id'] : null,
                     'username'    => (string) $user['username'],
@@ -168,7 +168,7 @@ final class GuidanceIntakeActorResolver
 
         return [
             'id'          => $actorId > 0 ? $actorId : 1,
-            'tenant_id'   => $tenantId,
+            'branch_id'   => $tenantId,
             'user_id'     => $actorId > 0 ? $actorId : 1,
             'person_id'   => isset($actor['person_id']) ? (int) $actor['person_id'] : null,
             'username'    => (string) ($actor['username'] ?? 'referrer'),
@@ -197,7 +197,7 @@ final class GuidanceIntakeActorResolver
 
             return [
                 'id'          => (int) ($actor['id'] ?? 1),
-                'tenant_id'   => (int) ($actor['tenant_id'] ?? CurrentTenant::id()),
+                'branch_id'   => (int) ($actor['branch_id'] ?? CurrentBranch::id()),
                 'role'        => (string) ($actor['role'] ?? 'counsellor'),
                 'person_id'   => isset($actor['person_id']) ? (int) $actor['person_id'] : null,
                 'permissions' => $actor['permissions'],
@@ -210,22 +210,22 @@ final class GuidanceIntakeActorResolver
             throw $e;
         } catch (RuntimeException) {
             if ($actor !== null && isset($actor['id'])) {
-                $tenantId = (int) ($actor['tenant_id'] ?? CurrentTenant::id());
+                $tenantId = (int) ($actor['branch_id'] ?? CurrentBranch::id());
                 try {
                     return $this->accessPolicy->authorize([
                         'id'        => (int) $actor['id'],
-                        'tenant_id' => $tenantId,
+                        'branch_id' => $tenantId,
                     ], $permission);
                 } catch (DomainException $de) {
                     throw $de;
                 }
             }
 
-            $tenantId = (int) ($actor['tenant_id'] ?? CurrentTenant::id());
+            $tenantId = (int) ($actor['branch_id'] ?? CurrentBranch::id());
 
             return [
                 'id'          => (int) ($actor['id'] ?? 1),
-                'tenant_id'   => $tenantId,
+                'branch_id'   => $tenantId,
                 'role'        => (string) ($actor['role'] ?? 'counsellor'),
                 'person_id'   => isset($actor['person_id']) ? (int) $actor['person_id'] : null,
                 'permissions' => ['guidance.intake.process', 'guidance.safety.triage', 'guidance.cases.write'],

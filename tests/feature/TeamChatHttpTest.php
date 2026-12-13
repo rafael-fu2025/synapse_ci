@@ -35,17 +35,17 @@ final class TeamChatHttpTest extends CIUnitTestCase
         config(\Config\Realtime::class)->enabled = false;
         $this->assertSame(':memory:', $this->db->database);
         $this->db->query('CREATE TABLE chat_http_tenants (id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT)');
-        $this->db->query('CREATE TABLE chat_http_people (id INTEGER PRIMARY KEY, tenant_id INTEGER, first_name TEXT, last_name TEXT, mis_id TEXT, email TEXT, deleted_at TEXT)');
-        $this->db->query('CREATE TABLE chat_http_employee_profiles (person_id INTEGER, tenant_id INTEGER, is_teaching INTEGER)');
-        $this->db->query('CREATE TABLE chat_http_users (id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, username TEXT, email TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT)');
+        $this->db->query('CREATE TABLE chat_http_people (id INTEGER PRIMARY KEY, branch_id INTEGER, first_name TEXT, last_name TEXT, mis_id TEXT, email TEXT, deleted_at TEXT)');
+        $this->db->query('CREATE TABLE chat_http_employee_profiles (person_id INTEGER, branch_id INTEGER, is_teaching INTEGER)');
+        $this->db->query('CREATE TABLE chat_http_users (id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, username TEXT, email TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT)');
         $this->db->query('CREATE TABLE chat_http_permissions (id INTEGER PRIMARY KEY, code TEXT)');
         $this->db->query('CREATE TABLE chat_http_role_permissions (role TEXT, permission_id INTEGER)');
-        $this->db->table('tenants')->insertBatch([['id' => 1, 'is_active' => 1], ['id' => 2, 'is_active' => 1]]);
+        $this->db->table('branches')->insertBatch([['id' => 1, 'is_active' => 1], ['id' => 2, 'is_active' => 1]]);
         foreach ([1 => 'clinic_staff', 2 => 'clinic_staff', 3 => 'clinic_admin', 4 => 'counsellor',
             5 => 'facilities_op', 6 => 'student', 7 => 'superadmin', 8 => 'clinic_staff'] as $id => $role) {
             $tenant = $id === 8 ? 2 : 1;
-            $this->db->table('people')->insert(['id' => $id, 'tenant_id' => $tenant, 'first_name' => 'Person', 'last_name' => (string) $id]);
-            $this->db->table('users')->insert(['id' => $id, 'tenant_id' => $tenant, 'person_id' => $id,
+            $this->db->table('university_users')->insert(['id' => $id, 'branch_id' => $tenant, 'first_name' => 'Person', 'last_name' => (string) $id]);
+            $this->db->table('user_accounts')->insert(['id' => $id, 'branch_id' => $tenant, 'person_id' => $id,
                 'username' => 'user' . $id, 'role' => $role, 'status' => 'active']);
         }
         require_once APPPATH . 'Database/Migrations/2026-10-18-000002_CreateTeamTasks.php';
@@ -70,7 +70,7 @@ final class TeamChatHttpTest extends CIUnitTestCase
     {
         $tenant = $id === 8 ? 2 : 1;
         // Deliberately forged cache: authorization must refresh the persisted role.
-        return ['tenant_id' => $tenant, 'user' => ['id' => $id, 'tenant_id' => $tenant, 'logged_in' => true,
+        return ['branch_id' => $tenant, 'user' => ['id' => $id, 'branch_id' => $tenant, 'logged_in' => true,
             'role' => 'superadmin', 'name' => 'Forged admin', 'permissions' => ['*']],
             '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()]];
     }
@@ -111,7 +111,7 @@ final class TeamChatHttpTest extends CIUnitTestCase
 
     private function seed(int $n, int $sender = 2, string $unit = 'clinic', int $tenant = 1): int
     {
-        $this->db->table('team_chat_messages')->insert(['tenant_id' => $tenant, 'unit' => $unit,
+        $this->db->table('team_chat_messages')->insert(['branch_id' => $tenant, 'unit' => $unit,
             'sender_user_id' => $sender, 'client_nonce' => $this->input($n)['client_nonce'],
             'body' => 'Message ' . $n, 'task_id' => null, 'created_at' => '2026-10-01 16:15:00']);
         return (int) $this->db->insertID();
@@ -157,7 +157,7 @@ final class TeamChatHttpTest extends CIUnitTestCase
             $this->assertSame($expected, array_column($history['messages'], 'id'));
         }
         $this->json($this->requestAs(8, 'POST', 'clinic/teams/chat/read', ['last_read_id' => $id]), 422);
-        $this->db->table('users')->where('id', 1)->update(['auth_version' => 2]);
+        $this->db->table('user_accounts')->where('id', 1)->update(['auth_version' => 2]);
         foreach (['GET' => ['', '/history', '/tasks'], 'POST' => ['/send', '/read']] as $method => $suffixes) {
             foreach ($suffixes as $suffix) {
                 $this->requestAs(1, $method, 'clinic/teams/chat' . $suffix, $this->input())->assertStatus(401);
@@ -188,11 +188,11 @@ final class TeamChatHttpTest extends CIUnitTestCase
             foreach ([1, 4, 5, 6] as $outsider) {
                 if ($outsider !== $actor) { $this->requestAs($outsider, 'GET', $path)->assertStatus(403); }
             }
-            $this->db->table('users')->where('id', $actor)->update(['status' => 'suspended']);
+            $this->db->table('user_accounts')->where('id', $actor)->update(['status' => 'suspended']);
             $this->requestAs($actor, 'GET', $path)->assertStatus(401);
-            $this->db->table('users')->where('id', $actor)->update(['status' => 'active', 'auth_version' => 2]);
+            $this->db->table('user_accounts')->where('id', $actor)->update(['status' => 'active', 'auth_version' => 2]);
             $this->requestAs($actor, 'GET', $path)->assertStatus(401);
-            $this->db->table('users')->where('id', $actor)->update(['auth_version' => 1]);
+            $this->db->table('user_accounts')->where('id', $actor)->update(['auth_version' => 1]);
             $this->withSession([])->withHeaders([])->get($path)->assertRedirectTo('/auth/login');
         }
         $this->assertSame(['tasks' => [['id' => $foreign['id'], 'title' => 'Needle foreign']]],
@@ -360,7 +360,7 @@ final class TeamChatHttpTest extends CIUnitTestCase
     public function testViewEscapesContentAndStorageErrorsAreSanitized(): void
     {
         $attack = '<img src=x onerror="window.chatXss=1">';
-        $this->db->table('people')->where('id', 2)->update(['first_name' => $attack]);
+        $this->db->table('university_users')->where('id', 2)->update(['first_name' => $attack]);
         session()->set($this->identity(1));
         $task = (new TeamTaskService())->create('clinic', ['title' => $attack]);
         $message = $this->json($this->requestAs(2, 'POST', 'clinic/teams/chat/send', $this->input(changes: ['body' => $attack, 'task_id' => $task['id']])), 200)['data']['message'];

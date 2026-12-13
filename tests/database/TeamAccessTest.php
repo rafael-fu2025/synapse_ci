@@ -27,27 +27,27 @@ final class TeamAccessTest extends CIUnitTestCase
         ];
         $this->db = Database::connect();
         $this->db->query('CREATE TABLE access_tenants (id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT)');
-        $this->db->query('CREATE TABLE access_people (id INTEGER PRIMARY KEY, tenant_id INTEGER, kind TEXT, first_name TEXT,
-            last_name TEXT, mis_id TEXT, email TEXT, deleted_at TEXT)');
-        $this->db->query('CREATE TABLE access_employee_profiles (person_id INTEGER, tenant_id INTEGER, is_teaching INTEGER)');
-        $this->db->query('CREATE TABLE access_users (id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER,
+        $this->db->query('CREATE TABLE access_university_users (id INTEGER PRIMARY KEY, branch_id INTEGER, kind TEXT, first_name TEXT,
+            last_name TEXT, mis_id TEXT, email TEXT, deleted_at TEXT, program TEXT, year_level INTEGER, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, position TEXT, employment_status TEXT, is_teaching INTEGER, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, medical_history_notes TEXT, surgical_history TEXT, immunization_notes TEXT, family_history TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT)');
+        $this->db->query('CREATE TABLE access_employee_profiles (person_id INTEGER, branch_id INTEGER, is_teaching INTEGER)');
+        $this->db->query('CREATE TABLE access_user_accounts (id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER,
             username TEXT, email TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT)');
         $this->db->query('CREATE TABLE access_permissions (id INTEGER PRIMARY KEY, code TEXT)');
         $this->db->query('CREATE TABLE access_role_permissions (role TEXT, permission_id INTEGER)');
-        $this->db->table('tenants')->insertBatch([
+        $this->db->table('branches')->insertBatch([
             ['id' => 1, 'is_active' => 1],
             ['id' => 2, 'is_active' => 1],
         ]);
-        $this->db->table('people')->insertBatch([
-            ['id' => 1, 'tenant_id' => 1, 'kind' => 'employee', 'first_name' => 'Clinic', 'last_name' => 'Member'],
-            ['id' => 2, 'tenant_id' => 1, 'kind' => 'employee', 'first_name' => 'Guidance', 'last_name' => 'Member'],
+        $this->db->table('university_users')->insertBatch([
+            ['id' => 1, 'branch_id' => 1, 'kind' => 'employee', 'first_name' => 'Clinic', 'last_name' => 'Member'],
+            ['id' => 2, 'branch_id' => 1, 'kind' => 'employee', 'first_name' => 'Guidance', 'last_name' => 'Member'],
         ]);
-        $this->db->table('users')->insertBatch([
-            ['id' => 1, 'tenant_id' => 1, 'person_id' => 1, 'username' => 'clinic', 'role' => 'clinic_staff', 'status' => 'active'],
-            ['id' => 2, 'tenant_id' => 1, 'person_id' => 2, 'username' => 'guidance', 'role' => 'counsellor', 'status' => 'active'],
-            ['id' => 3, 'tenant_id' => 1, 'person_id' => null, 'username' => 'root', 'role' => 'superadmin', 'status' => 'active'],
-            ['id' => 4, 'tenant_id' => 1, 'person_id' => null, 'username' => 'orphan', 'role' => 'clinic_staff', 'status' => 'active'],
-            ['id' => 5, 'tenant_id' => 2, 'person_id' => null, 'username' => 'other-root', 'role' => 'superadmin', 'status' => 'active'],
+        $this->db->table('user_accounts')->insertBatch([
+            ['id' => 1, 'branch_id' => 1, 'person_id' => 1, 'username' => 'clinic', 'role' => 'clinic_staff', 'status' => 'active'],
+            ['id' => 2, 'branch_id' => 1, 'person_id' => 2, 'username' => 'guidance', 'role' => 'counsellor', 'status' => 'active'],
+            ['id' => 3, 'branch_id' => 1, 'person_id' => null, 'username' => 'root', 'role' => 'superadmin', 'status' => 'active'],
+            ['id' => 4, 'branch_id' => 1, 'person_id' => null, 'username' => 'orphan', 'role' => 'clinic_staff', 'status' => 'active'],
+            ['id' => 5, 'branch_id' => 2, 'person_id' => null, 'username' => 'other-root', 'role' => 'superadmin', 'status' => 'active'],
         ]);
     }
 
@@ -63,7 +63,7 @@ final class TeamAccessTest extends CIUnitTestCase
     {
         $access = new TeamAccess(static fn (): array => [
             'id' => 1,
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'role' => 'superadmin',
             'permissions' => ['*'],
             'name' => 'Forged',
@@ -80,7 +80,7 @@ final class TeamAccessTest extends CIUnitTestCase
 
     public function testInvalidUnitIsRejectedAndSuperadminPersonPolicyIsPreserved(): void
     {
-        $access = new TeamAccess(static fn (): array => ['id' => 3, 'tenant_id' => 1], $this->db);
+        $access = new TeamAccess(static fn (): array => ['id' => 3, 'branch_id' => 1], $this->db);
         $this->assertSame('superadmin', $access->actor('facilities')['role']);
 
         try {
@@ -90,7 +90,7 @@ final class TeamAccessTest extends CIUnitTestCase
             $this->assertSame(422, $error->getCode());
         }
 
-        $orphan = new TeamAccess(static fn (): array => ['id' => 4, 'tenant_id' => 1], $this->db);
+        $orphan = new TeamAccess(static fn (): array => ['id' => 4, 'branch_id' => 1], $this->db);
         $this->expectException(RuntimeException::class);
         $this->expectExceptionCode(401);
         $orphan->actor('clinic');
@@ -99,13 +99,13 @@ final class TeamAccessTest extends CIUnitTestCase
     public function testBearerReadsApiContextRatherThanBrowserSession(): void
     {
         session()->set([
-            'tenant_id' => 1,
-            'user' => ['id' => 2, 'tenant_id' => 1, 'logged_in' => true],
+            'branch_id' => 1,
+            'user' => ['id' => 2, 'branch_id' => 1, 'logged_in' => true],
             '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()],
         ]);
         ApiContext::set([
             'id' => 1,
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'role' => 'guidance_admin',
             'permissions' => ['forged'],
         ], str_repeat('a', 64));
@@ -123,13 +123,13 @@ final class TeamAccessTest extends CIUnitTestCase
     public function testEntitlementsRespectRolloutRolesLabelsAndPersonalIdentity(): void
     {
         $clinicAccess = new TeamAccess(static fn (): array => [
-            'id' => 1, 'tenant_id' => 1, 'role' => 'superadmin', 'permissions' => ['forged'],
+            'id' => 1, 'branch_id' => 1, 'role' => 'superadmin', 'permissions' => ['forged'],
         ], $this->db);
-        $off = (new TeamEntitlements($clinicAccess, false, $this->db))->forIdentity(['person_id' => 1, 'tenant_id' => 1]);
+        $off = (new TeamEntitlements($clinicAccess, false, $this->db))->forIdentity(['person_id' => 1, 'branch_id' => 1]);
         $this->assertTrue($off['personal']['enabled']);
         $this->assertSame(['enabled' => false, 'units' => []], $off['work']);
 
-        $clinic = (new TeamEntitlements($clinicAccess, true, $this->db))->forIdentity(['person_id' => 1, 'tenant_id' => 1]);
+        $clinic = (new TeamEntitlements($clinicAccess, true, $this->db))->forIdentity(['person_id' => 1, 'branch_id' => 1]);
         $this->assertTrue($clinic['work']['enabled']);
         $this->assertSame(['clinic'], array_column($clinic['work']['units'], 'unit'));
         $this->assertSame('Clinic', $clinic['work']['units'][0]['label']);
@@ -138,13 +138,13 @@ final class TeamAccessTest extends CIUnitTestCase
             'team_board' => true, 'my_tasks' => true, 'team_chat' => true, 'team_calendar' => true,
         ], $clinic['work']['units'][0]['features']);
 
-        $guidanceAccess = new TeamAccess(static fn (): array => ['id' => 2, 'tenant_id' => 1], $this->db);
-        $guidance = (new TeamEntitlements($guidanceAccess, true, $this->db))->forIdentity(['person_id' => 2, 'tenant_id' => 1]);
+        $guidanceAccess = new TeamAccess(static fn (): array => ['id' => 2, 'branch_id' => 1], $this->db);
+        $guidance = (new TeamEntitlements($guidanceAccess, true, $this->db))->forIdentity(['person_id' => 2, 'branch_id' => 1]);
         $this->assertSame(['guidance'], array_column($guidance['work']['units'], 'unit'));
 
-        $rootAccess = new TeamAccess(static fn (): array => ['id' => 3, 'tenant_id' => 1], $this->db);
+        $rootAccess = new TeamAccess(static fn (): array => ['id' => 3, 'branch_id' => 1], $this->db);
         $root = (new TeamEntitlements($rootAccess, true, $this->db))->forIdentity([
-            'person_id' => null, 'tenant_id' => 1, 'permissions' => ['facilities.read'],
+            'person_id' => null, 'branch_id' => 1, 'permissions' => ['facilities.read'],
         ]);
         $this->assertFalse($root['personal']['enabled']);
         $this->assertSame(['clinic', 'guidance', 'facilities'], array_column($root['work']['units'], 'unit'));
@@ -156,7 +156,7 @@ final class TeamAccessTest extends CIUnitTestCase
 
     public function testTenantAlwaysComesFromValidatedIdentity(): void
     {
-        $access = new TeamAccess(static fn (): array => ['id' => 5, 'tenant_id' => 1, 'role' => 'superadmin'], $this->db);
+        $access = new TeamAccess(static fn (): array => ['id' => 5, 'branch_id' => 1, 'role' => 'superadmin'], $this->db);
         $this->expectException(RuntimeException::class);
         $this->expectExceptionCode(401);
         $access->actor('clinic');

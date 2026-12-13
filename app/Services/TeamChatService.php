@@ -118,10 +118,10 @@ final class TeamChatService
                 $table = $this->db->protectIdentifiers($this->db->prefixTable('team_chat_messages'));
                 if ($hasTaskIdsCol && $hasMentionsCol) {
                     $sql = 'INSERT INTO ' . $table
-                        . ' (tenant_id, unit, sender_user_id, client_nonce, body, task_id, task_ids, mentions, reply_to_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
+                        . ' (branch_id, unit, sender_user_id, client_nonce, body, task_id, task_ids, mentions, reply_to_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
                 } else {
                     $sql = 'INSERT INTO ' . $table
-                        . ' (tenant_id, unit, sender_user_id, client_nonce, body, task_id, reply_to_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)';
+                        . ' (branch_id, unit, sender_user_id, client_nonce, body, task_id, reply_to_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)';
                 }
                 $mysql = $this->db->DBDriver === 'MySQLi';
                 $statement = $mysql ? $this->db->connID->prepare($sql) : $this->db->prepare(static fn () => $sql);
@@ -131,19 +131,19 @@ final class TeamChatService
                         // CI's MySQL prepared binder treats numeric strings as doubles.
                         // Explicit string binding preserves bodies like "000123" verbatim.
                         if ($hasTaskIdsCol && $hasMentionsCol) {
-                            $statement->bind_param('isississis', $actor['tenant_id'], $unit, $actor['id'],
+                            $statement->bind_param('isississis', $actor['branch_id'], $unit, $actor['id'],
                                 $data['client_nonce'], $data['body'], $data['task_id'], $taskIds, $mentions, $data['reply_to_id'], $now);
                         } else {
-                            $statement->bind_param('isissiis', $actor['tenant_id'], $unit, $actor['id'],
+                            $statement->bind_param('isissiis', $actor['branch_id'], $unit, $actor['id'],
                                 $data['client_nonce'], $data['body'], $data['task_id'], $data['reply_to_id'], $now);
                         }
                         $ok = $statement->execute();
                     } else {
                         if ($hasTaskIdsCol && $hasMentionsCol) {
-                            $ok = $statement->execute($actor['tenant_id'], $unit, $actor['id'], $data['client_nonce'],
+                            $ok = $statement->execute($actor['branch_id'], $unit, $actor['id'], $data['client_nonce'],
                                 $data['body'], $data['task_id'], $taskIds, $mentions, $data['reply_to_id'], $now);
                         } else {
-                            $ok = $statement->execute($actor['tenant_id'], $unit, $actor['id'], $data['client_nonce'],
+                            $ok = $statement->execute($actor['branch_id'], $unit, $actor['id'], $data['client_nonce'],
                                 $data['body'], $data['task_id'], $data['reply_to_id'], $now);
                         }
                     }
@@ -160,32 +160,37 @@ final class TeamChatService
                 }
                 $row = $this->nonce($unit, $actor, $data['client_nonce']);
                 if ($row === null) { throw new RuntimeException('Team chat unavailable.', 503); }
-                if (SchemaCapabilities::tableExists($this->db, 'team_chat_message_tasks') && $data['task_ids'] !== []) {
-                    $taskRows = [];
+                if (SchemaCapabilities::tableExists($this->db, 'team_chat_references')) {
+                    $refRows = [];
                     foreach (array_values($data['task_ids']) as $pos => $tid) {
-                        $taskRows[] = [
-                            'tenant_id'  => (int) $actor['tenant_id'],
-                            'unit'       => $unit,
-                            'message_id' => (int) $row['id'],
-                            'task_id'    => (int) $tid,
-                            'position'   => $pos,
-                        ];
-                    }
-                    $this->db->table('team_chat_message_tasks')->insertBatch($taskRows);
-                }
-                if (SchemaCapabilities::tableExists($this->db, 'team_chat_message_mentions') && $data['mentions'] !== []) {
-                    $mentionRows = [];
-                    foreach ($data['mentions'] as $m) {
-                        $mentionRows[] = [
-                            'tenant_id'    => (int) $actor['tenant_id'],
+                        $refRows[] = [
+                            'branch_id'    => (int) $actor['branch_id'],
                             'unit'         => $unit,
                             'message_id'   => (int) $row['id'],
+                            'ref_kind'     => 'task',
+                            'user_id'      => null,
+                            'start_offset' => null,
+                            'length'       => null,
+                            'task_id'      => (int) $tid,
+                            'position'     => $pos,
+                        ];
+                    }
+                    foreach ($data['mentions'] as $m) {
+                        $refRows[] = [
+                            'branch_id'    => (int) $actor['branch_id'],
+                            'unit'         => $unit,
+                            'message_id'   => (int) $row['id'],
+                            'ref_kind'     => 'mention',
                             'user_id'      => (int) $m['user_id'],
                             'start_offset' => (int) $m['start'],
                             'length'       => (int) $m['length'],
+                            'task_id'      => null,
+                            'position'     => 0,
                         ];
                     }
-                    $this->db->table('team_chat_message_mentions')->insertBatch($mentionRows);
+                    if ($refRows !== []) {
+                        $this->db->table('team_chat_references')->insertBatch($refRows);
+                    }
                 }
                 $notifications->enqueue($row, $actor, $data['mentions']);
                 if (!$this->db->transStatus() || !$this->db->transCommit()) {
@@ -243,12 +248,12 @@ final class TeamChatService
                     throw new RuntimeException('Read message must exist in this department.', 422);
                 }
                 $sql = $this->db->table('team_chat_reads')->set([
-                    'tenant_id' => $actor['tenant_id'], 'unit' => $unit, 'user_id' => $actor['id'], 'last_read_message_id' => 0,
+                    'branch_id' => $actor['branch_id'], 'unit' => $unit, 'user_id' => $actor['id'], 'last_read_message_id' => 0,
                 ])->getCompiledInsert();
                 // Do not reset an existing cursor, including concurrent first acknowledgements.
                 $sql .= $this->db->DBDriver === 'MySQLi'
                     ? ' ON DUPLICATE KEY UPDATE last_read_message_id = last_read_message_id'
-                    : ' ON CONFLICT (tenant_id, unit, user_id) DO NOTHING';
+                    : ' ON CONFLICT (branch_id, unit, user_id) DO NOTHING';
                 if ($this->db->query($sql) === false
                     || !$this->scope('team_chat_reads', $unit, $actor)->where('user_id', $actor['id'])
                         ->where('last_read_message_id <', $id)->update(['last_read_message_id' => $id])) {
@@ -273,14 +278,14 @@ final class TeamChatService
     {
         try {
             if ($this->invalidate !== null) {
-                ($this->invalidate)((int) $actor['tenant_id'], $unit, $onlyUser);
+                ($this->invalidate)((int) $actor['branch_id'], $unit, $onlyUser);
             } else {
-                (new TeamChatInvalidation())->publish((int) $actor['tenant_id'], $unit, $onlyUser);
+                (new TeamChatInvalidation())->publish((int) $actor['branch_id'], $unit, $onlyUser);
             }
         } catch (Throwable $error) {
             // A committed chat write must never fail because realtime is unavailable.
             \App\Services\Logging\SafeExceptionLogger::log($error, 'team.chat.changed', [
-                'tenant_id' => (int) $actor['tenant_id'],
+                'branch_id' => (int) $actor['branch_id'],
                 'unit'      => $unit,
             ], 'warning');
         }
@@ -336,41 +341,35 @@ final class TeamChatService
 
         $messageIds = [];
         foreach ($rows as $row) {
-            if (isset($row['id'], $row['tenant_id'], $row['unit'])) {
+            if (isset($row['id'], $row['branch_id'], $row['unit'])) {
                 $messageIds[] = (int) $row['id'];
             }
         }
         $messageIds = array_values(array_unique($messageIds));
 
-        $hasTaskTable = $messageIds !== [] && SchemaCapabilities::tableExists($this->db, 'team_chat_message_tasks');
+        $hasRefTable = $messageIds !== [] && SchemaCapabilities::tableExists($this->db, 'team_chat_references');
+        $hasTaskTable = $hasRefTable;
+        $hasMentionTable = $hasRefTable;
         $tasksByMessage = [];
-        if ($hasTaskTable) {
-            $taskLinkRows = $this->scope('team_chat_message_tasks', $unit, $actor)
-                ->select('message_id, task_id')
+        $mentionsByMessage = [];
+        if ($hasRefTable) {
+            $refRows = $this->scope('team_chat_references', $unit, $actor)
+                ->select('message_id, ref_kind, task_id, position, user_id, start_offset, length')
                 ->whereIn('message_id', $messageIds)
                 ->orderBy('message_id', 'ASC')
                 ->orderBy('position', 'ASC')
-                ->get()->getResultArray();
-            foreach ($taskLinkRows as $linkRow) {
-                $tasksByMessage[(int) $linkRow['message_id']][] = (int) $linkRow['task_id'];
-            }
-        }
-
-        $hasMentionTable = $messageIds !== [] && SchemaCapabilities::tableExists($this->db, 'team_chat_message_mentions');
-        $mentionsByMessage = [];
-        if ($hasMentionTable) {
-            $mentionRows = $this->scope('team_chat_message_mentions', $unit, $actor)
-                ->select('message_id, user_id, start_offset, length')
-                ->whereIn('message_id', $messageIds)
-                ->orderBy('message_id', 'ASC')
                 ->orderBy('start_offset', 'ASC')
                 ->get()->getResultArray();
-            foreach ($mentionRows as $mentionRow) {
-                $mentionsByMessage[(int) $mentionRow['message_id']][] = [
-                    'user_id' => (int) $mentionRow['user_id'],
-                    'start'   => (int) $mentionRow['start_offset'],
-                    'length'  => (int) $mentionRow['length'],
-                ];
+            foreach ($refRows as $refRow) {
+                if (($refRow['ref_kind'] ?? '') === 'task' && $refRow['task_id'] !== null) {
+                    $tasksByMessage[(int) $refRow['message_id']][] = (int) $refRow['task_id'];
+                } elseif (($refRow['ref_kind'] ?? '') === 'mention' && $refRow['user_id'] !== null) {
+                    $mentionsByMessage[(int) $refRow['message_id']][] = [
+                        'user_id' => (int) $refRow['user_id'],
+                        'start'   => (int) $refRow['start_offset'],
+                        'length'  => (int) $refRow['length'],
+                    ];
+                }
             }
         }
 
@@ -384,7 +383,7 @@ final class TeamChatService
 
             $mid = isset($row['id']) ? (int) $row['id'] : 0;
             $linked = $tasksByMessage[$mid] ?? [];
-            if ($hasTaskTable && isset($row['id'], $row['tenant_id'], $row['unit']) && ($linked !== [] || ! array_key_exists('task_ids', $row))) {
+            if ($hasTaskTable && isset($row['id'], $row['branch_id'], $row['unit']) && ($linked !== [] || ! array_key_exists('task_ids', $row))) {
                 $taskIds = $linked;
             } else {
                 $taskIds = ($row['task_ids'] ?? null) === null
@@ -439,7 +438,7 @@ final class TeamChatService
 
             $mid = isset($row['id']) ? (int) $row['id'] : 0;
             $storedMentions = $mentionsByMessage[$mid] ?? [];
-            if ($hasMentionTable && isset($row['id'], $row['tenant_id'], $row['unit']) && ($storedMentions !== [] || ! array_key_exists('mentions', $row))) {
+            if ($hasMentionTable && isset($row['id'], $row['branch_id'], $row['unit']) && ($storedMentions !== [] || ! array_key_exists('mentions', $row))) {
                 $rawMentions = $storedMentions;
             } else {
                 $rawMentions = ($row['mentions'] ?? null) === null ? [] : json_decode($row['mentions'], true, 512, JSON_THROW_ON_ERROR);
@@ -545,12 +544,13 @@ final class TeamChatService
 
     private function taskIds(array $row): array
     {
-        if (SchemaCapabilities::tableExists($this->db, 'team_chat_message_tasks') && isset($row['id'], $row['tenant_id'], $row['unit'])) {
-            $rows = $this->db->table('team_chat_message_tasks')
+        if (SchemaCapabilities::tableExists($this->db, 'team_chat_references') && isset($row['id'], $row['branch_id'], $row['unit'])) {
+            $rows = $this->db->table('team_chat_references')
                 ->select('task_id')
-                ->where('tenant_id', (int) $row['tenant_id'])
+                ->where('branch_id', (int) $row['branch_id'])
                 ->where('unit', (string) $row['unit'])
                 ->where('message_id', (int) $row['id'])
+                ->where('ref_kind', 'task')
                 ->orderBy('position', 'ASC')
                 ->get()->getResultArray();
             if ($rows !== [] || ! array_key_exists('task_ids', $row)) {
@@ -564,12 +564,13 @@ final class TeamChatService
 
     private function storedMentions(array $row): array
     {
-        if (SchemaCapabilities::tableExists($this->db, 'team_chat_message_mentions') && isset($row['id'], $row['tenant_id'], $row['unit'])) {
-            $rows = $this->db->table('team_chat_message_mentions')
+        if (SchemaCapabilities::tableExists($this->db, 'team_chat_references') && isset($row['id'], $row['branch_id'], $row['unit'])) {
+            $rows = $this->db->table('team_chat_references')
                 ->select('user_id, start_offset, length')
-                ->where('tenant_id', (int) $row['tenant_id'])
+                ->where('branch_id', (int) $row['branch_id'])
                 ->where('unit', (string) $row['unit'])
                 ->where('message_id', (int) $row['id'])
+                ->where('ref_kind', 'mention')
                 ->orderBy('start_offset', 'ASC')
                 ->get()->getResultArray();
             if ($rows !== [] || ! array_key_exists('mentions', $row)) {
@@ -628,7 +629,7 @@ final class TeamChatService
 
     private function scope(string $table, string $unit, array $actor): BaseBuilder
     {
-        return $this->db->table($table)->where('tenant_id', $actor['tenant_id'])->where('unit', $unit);
+        return $this->db->table($table)->where('branch_id', $actor['branch_id'])->where('unit', $unit);
     }
 
     private function independent(): void
@@ -643,14 +644,13 @@ final class TeamChatService
         // INFORMATION_SCHEMA / SHOW COLUMNS on every read. Callers/tests that mutate schema mid-process
         // invalidate the connection's metadata cache explicitly.
         $this->storage(function (): array {
-            $hasNormalizedTasks = SchemaCapabilities::tableExists($this->db, 'team_chat_message_tasks');
-            $hasNormalizedMentions = SchemaCapabilities::tableExists($this->db, 'team_chat_message_mentions');
-            $messageCols = ($hasNormalizedTasks && $hasNormalizedMentions)
-                ? ['id', 'tenant_id', 'unit', 'sender_user_id', 'client_nonce', 'body', 'task_id', 'reply_to_id', 'created_at']
-                : ['id', 'tenant_id', 'unit', 'sender_user_id', 'client_nonce', 'body', 'task_id', 'task_ids', 'mentions', 'reply_to_id', 'created_at'];
+            $hasNormalizedRefs = SchemaCapabilities::tableExists($this->db, 'team_chat_references');
+            $messageCols = $hasNormalizedRefs
+                ? ['id', 'branch_id', 'unit', 'sender_user_id', 'client_nonce', 'body', 'task_id', 'reply_to_id', 'created_at']
+                : ['id', 'branch_id', 'unit', 'sender_user_id', 'client_nonce', 'body', 'task_id', 'task_ids', 'mentions', 'reply_to_id', 'created_at'];
             foreach (['team_chat_messages' => $messageCols,
-                'team_chat_reads' => ['tenant_id', 'unit', 'user_id', 'last_read_message_id'],
-                'team_tasks' => ['id', 'tenant_id', 'unit', 'title', 'status']] as $table => $fields) {
+                'team_chat_reads' => ['branch_id', 'unit', 'user_id', 'last_read_message_id'],
+                'team_tasks' => ['id', 'branch_id', 'unit', 'title', 'status']] as $table => $fields) {
                 if (!SchemaCapabilities::hasColumns($this->db, $table, $fields)) {
                     throw new RuntimeException('Team chat unavailable; run the team chat migration.', 503);
                 }

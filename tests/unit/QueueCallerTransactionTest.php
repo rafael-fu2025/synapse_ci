@@ -6,7 +6,7 @@ namespace Tests\Unit;
 
 use App\Models\QueueEntryModel;
 use App\Services\Clinic\EncounterService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Guidance\GuidanceCaseService;
 use App\Services\Scheduling\QueueService;
 use CodeIgniter\Database\BaseBuilder;
@@ -24,7 +24,7 @@ final class QueueCallerTransactionTest extends CIUnitTestCase
 {
     protected function tearDown(): void
     {
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         parent::tearDown();
     }
 
@@ -35,10 +35,10 @@ final class QueueCallerTransactionTest extends CIUnitTestCase
 
     private function fixture(string $unit, string $status = 'called'): object
     {
-        CurrentTenant::set(7);
+        CurrentBranch::set(7);
         $state = (object) [
             'depth' => 0, 'commit' => true, 'healthy' => true, 'throwPublish' => false, 'order' => [], 'sent' => [],
-            'ticket' => ['id' => 12, 'tenant_id' => 7, 'unit' => $unit, 'queue_date' => '2020-01-02',
+            'ticket' => ['id' => 12, 'branch_id' => 7, 'unit' => $unit, 'queue_date' => '2020-01-02',
                 'person_id' => 88, 'appointment_id' => null, 'status' => $status],
         ];
         $db = $this->createMock(BaseConnection::class);
@@ -56,7 +56,7 @@ final class QueueCallerTransactionTest extends CIUnitTestCase
             $state->order[] = 'commit';
             if ($state->commit) --$state->depth;
             // Post-commit publication must use captured metadata, not ambient context.
-            CurrentTenant::set(99);
+            CurrentBranch::set(99);
             return $state->commit;
         });
         $db->method('transRollback')->willReturnCallback(static function () use ($state) {
@@ -74,8 +74,8 @@ final class QueueCallerTransactionTest extends CIUnitTestCase
         $state->clinicalBuilder = null;
         $db->method('query')->willReturnCallback(static function ($sql) use ($row, $tenant, $state) {
             if (str_starts_with($sql, 'SET TRANSACTION')) return true;
-            if (str_contains($sql, 'FROM clinic_encounters') && $state->clinicalRow !== null) return $state->clinicalRow;
-            return str_contains($sql, 'FROM tenants') ? $tenant : $row;
+            if (str_contains($sql, 'FROM patient_charts') && $state->clinicalRow !== null) return $state->clinicalRow;
+            return str_contains($sql, 'FROM branches') ? $tenant : $row;
         });
         $builder = $this->createMock(BaseBuilder::class);
         $builder->method('where')->willReturnSelf();
@@ -89,7 +89,7 @@ final class QueueCallerTransactionTest extends CIUnitTestCase
             $state->order[] = 'queue-write';
             return true;
         });
-        $db->method('table')->willReturnCallback(static fn ($table) => $table === 'clinic_encounters' && $state->clinicalBuilder !== null
+        $db->method('table')->willReturnCallback(static fn ($table) => $table === 'patient_charts' && $state->clinicalBuilder !== null
             ? $state->clinicalBuilder : $builder);
         $db->method('affectedRows')->willReturn(1);
         $queue = (new ReflectionClass(QueueService::class))->newInstanceWithoutConstructor();
@@ -160,7 +160,7 @@ final class QueueCallerTransactionTest extends CIUnitTestCase
         self::assertSame([], $state->sent);
         self::assertNull((new ReflectionProperty($state->queue, 'captureInvalidation'))->getValue($state->queue));
         $state->commit = true;
-        CurrentTenant::set(7);
+        CurrentBranch::set(7);
         $this->invoke($state->owner, 'transaction', static fn () => []);
         self::assertSame([], $state->sent, 'Unrelated writes must not flush failed transaction hints');
     }

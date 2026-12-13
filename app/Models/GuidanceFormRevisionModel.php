@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-final class GuidanceFormRevisionModel extends TenantModel
+final class GuidanceFormRevisionModel extends BranchModel
 {
     protected $table = 'guidance_form_revisions';
     protected $primaryKey = 'id';
@@ -13,7 +13,7 @@ final class GuidanceFormRevisionModel extends TenantModel
     protected $useSoftDeletes = false;
 
     protected $allowedFields = [
-        'tenant_id',
+        'branch_id',
         'form_instance_id',
         'revision_number',
         'revision_type',
@@ -26,6 +26,17 @@ final class GuidanceFormRevisionModel extends TenantModel
         'schema_version',
         'definition_revision_id',
         'created_by_user_id',
+        'signer_user_id',
+        'signer_person_id',
+        'signer_role',
+        'signer_auth_version',
+        'credential_snapshot',
+        'attestation_statement_hash',
+        'attested_at',
+        'attestation_method',
+        'attestation_ip',
+        'attestation_user_agent',
+        'attestations_json',
     ];
 
     protected $useTimestamps = true;

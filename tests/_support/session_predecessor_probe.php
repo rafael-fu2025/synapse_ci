@@ -13,7 +13,7 @@ session_id($argv[2]);
 file_put_contents($argv[1] . '/waiting', 'ready');
 session_start();
 echo json_encode([
-    'authenticated' => isset($_SESSION['user']) || isset($_SESSION['_auth']) || isset($_SESSION['tenant_id']),
+    'authenticated' => isset($_SESSION['user']) || isset($_SESSION['_auth']) || isset($_SESSION['branch_id']),
     'strict_mode' => ini_get('session.use_strict_mode') === '1',
     'same_id' => session_id() === $argv[2],
 ]);

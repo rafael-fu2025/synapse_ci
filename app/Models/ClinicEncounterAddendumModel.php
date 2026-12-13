@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-final class ClinicEncounterAddendumModel extends TenantModel
+final class ClinicEncounterAddendumModel extends BranchModel
 {
     protected $table = 'clinic_encounter_addenda';
     protected $primaryKey = 'id';
@@ -13,7 +13,7 @@ final class ClinicEncounterAddendumModel extends TenantModel
     protected $useSoftDeletes = false;
 
     protected $allowedFields = [
-        'tenant_id',
+        'branch_id',
         'encounter_id',
         'addendum_type',
         'note',

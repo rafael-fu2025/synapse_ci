@@ -25,8 +25,8 @@ final class QuestionBankService
     private function query(array $actor)
     {
         return Database::connect()->table('survey_question_bank b')
-            ->join('survey_question_bank_revisions r', 'r.tenant_id=b.tenant_id AND r.question_id=b.id AND r.revision=b.current_revision')
-            ->where('b.tenant_id', $actor['tenant_id']);
+            ->join('survey_question_bank_revisions r', 'r.branch_id=b.branch_id AND r.question_id=b.id AND r.revision=b.current_revision')
+            ->where('b.branch_id', $actor['branch_id']);
     }
 
     public function listing(array $input, bool $catalog = false): array
@@ -64,10 +64,10 @@ final class QuestionBankService
     {
         $actor = $this->actor();
         $db = Database::connect();
-        $entry = $db->table('survey_question_bank')->where(['tenant_id' => $actor['tenant_id'], 'id' => $id])->get()->getRowArray();
+        $entry = $db->table('survey_question_bank')->where(['branch_id' => $actor['branch_id'], 'id' => $id])->get()->getRowArray();
         if ($entry === null) throw new RuntimeException('Question bank entry not found.', 404);
         $number = $revision === null ? (int) $entry['current_revision'] : SurveyQuestion::positive($revision);
-        $row = $db->table('survey_question_bank_revisions')->where(['tenant_id' => $actor['tenant_id'], 'question_id' => $id, 'revision' => $number])->get()->getRowArray();
+        $row = $db->table('survey_question_bank_revisions')->where(['branch_id' => $actor['branch_id'], 'question_id' => $id, 'revision' => $number])->get()->getRowArray();
         if ($row === null) throw new RuntimeException('Question bank revision not found.', 404);
         $row['question'] = json_decode($row['question_json'], true, 512, JSON_THROW_ON_ERROR);
         unset($row['question_json']);
@@ -79,7 +79,7 @@ final class QuestionBankService
     {
         $entry = $this->get($id);
         $query = Database::connect()->table('survey_question_bank_revisions')
-            ->where(['tenant_id' => $entry['tenant_id'], 'question_id' => $id]);
+            ->where(['branch_id' => $entry['branch_id'], 'question_id' => $id]);
         $pagination = null;
         if ($historyPage !== null) {
             $total = (clone $query)->countAllResults();
@@ -97,7 +97,7 @@ final class QuestionBankService
         $data = $this->validate($input);
         return $this->transaction(function () use ($actor, $data): int {
             $db = Database::connect();
-            $this->must($db->table('survey_question_bank')->insert(['tenant_id' => $actor['tenant_id'], 'status' => 'active',
+            $this->must($db->table('survey_question_bank')->insert(['branch_id' => $actor['branch_id'], 'status' => 'active',
                 'current_revision' => 1, 'version' => 1, 'created_by' => $actor['id'], 'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s')]));
             $id = (int) $db->insertID();
             $this->revision($id, 1, $data, $actor);
@@ -117,7 +117,7 @@ final class QuestionBankService
             if ($entry['status'] !== 'active' || (int) $entry['version'] !== $version) throw new RuntimeException('Bank entry changed or was archived. Reload before editing.', 409);
             $number = (int) $entry['current_revision'] + 1;
             $this->revision($id, $number, $data, $actor);
-            $this->must(Database::connect()->table('survey_question_bank')->where(['tenant_id' => $actor['tenant_id'], 'id' => $id, 'version' => $version])
+            $this->must(Database::connect()->table('survey_question_bank')->where(['branch_id' => $actor['branch_id'], 'id' => $id, 'version' => $version])
                 ->update(['current_revision' => $number, 'version' => $version + 1, 'updated_at' => gmdate('Y-m-d H:i:s')]));
             $this->audit('revised', $id, $number, $actor);
         });
@@ -132,8 +132,8 @@ final class QuestionBankService
             if ((int) $entry['version'] !== $version || $entry['status'] !== 'active') throw new RuntimeException('Bank entry changed or was already archived. Reload the list.', 409);
             $db = Database::connect();
             (new \App\Services\Archive\ArchiveService($db, new AuditService(db: $db)))
-                ->recordExternalArchive((int) $actor['tenant_id'], 'question_bank', $id, $entry, (int) $actor['id'], 'Archived from question bank');
-            $this->must($db->table('survey_question_bank')->where(['tenant_id' => $actor['tenant_id'], 'id' => $id, 'version' => $version])
+                ->recordExternalArchive((int) $actor['branch_id'], 'question_bank', $id, $entry, (int) $actor['id'], 'Archived from question bank');
+            $this->must($db->table('survey_question_bank')->where(['branch_id' => $actor['branch_id'], 'id' => $id, 'version' => $version])
                 ->update(['status' => 'archived', 'version' => $version + 1, 'updated_at' => gmdate('Y-m-d H:i:s')]));
             $this->audit('archived', $id, (int) $entry['current_revision'], $actor);
         });
@@ -149,10 +149,10 @@ final class QuestionBankService
                 throw new RuntimeException('Bank entry changed or is not archived. Reload the list.', 409);
             }
             $db = Database::connect();
-            $this->must($db->table('survey_question_bank')->where(['tenant_id' => $actor['tenant_id'], 'id' => $id, 'version' => $version])
+            $this->must($db->table('survey_question_bank')->where(['branch_id' => $actor['branch_id'], 'id' => $id, 'version' => $version])
                 ->update(['status' => 'active', 'version' => $version + 1, 'updated_at' => gmdate('Y-m-d H:i:s')]));
             (new \App\Services\Archive\ArchiveService($db, new AuditService(db: $db)))
-                ->recordExternalRestore((int) $actor['tenant_id'], 'question_bank', $id, $entry, (int) $actor['id'], $reason);
+                ->recordExternalRestore((int) $actor['branch_id'], 'question_bank', $id, $entry, (int) $actor['id'], $reason);
             $this->audit('restored', $id, (int) $entry['current_revision'], $actor);
         });
     }
@@ -193,7 +193,7 @@ final class QuestionBankService
     private function revision(int $id, int $number, array $data, array $actor): void
     {
         $this->must(Database::connect()->table('survey_question_bank_revisions')->insert($data + [
-            'tenant_id' => $actor['tenant_id'], 'question_id' => $id, 'revision' => $number,
+            'branch_id' => $actor['branch_id'], 'question_id' => $id, 'revision' => $number,
             'created_by' => $actor['id'], 'created_at' => gmdate('Y-m-d H:i:s')]));
     }
 
@@ -212,7 +212,7 @@ final class QuestionBankService
         if ($db->DBDriver === 'MySQLi') $this->must($db->query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED') !== false);
         $this->must($db->transBegin());
         try {
-            (new AuditService(null, $db))->lockTenant($actor['tenant_id']);
+            (new AuditService(null, $db))->lockTenant($actor['branch_id']);
             $this->actor();
             $result = $operation();
             $this->must($db->transStatus() && $db->transCommit());

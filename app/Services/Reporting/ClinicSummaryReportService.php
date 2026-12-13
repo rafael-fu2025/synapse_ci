@@ -7,7 +7,7 @@ namespace App\Services\Reporting;
 use App\Services\Clinic\InventoryService;
 use App\Services\Clinic\IsolationTrackingService;
 use App\Services\Clinic\PatientHistoryService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Scheduling\SchedulingClock;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
@@ -98,15 +98,15 @@ final class ClinicSummaryReportService
 
     public function buildSummary(array $input, ?int $tenantId = null): array
     {
-        $tenantId ??= CurrentTenant::id();
+        $tenantId ??= CurrentBranch::id();
         $period = $this->resolvePeriod($input);
-        $hasVisitedAt = \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'visited_at', 'clinic_encounters');
+        $hasVisitedAt = \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'visited_at', 'patient_charts');
         $timeExpr = $hasVisitedAt ? 'COALESCE(e.visited_at, e.started_at)' : 'e.started_at';
 
-        $rows = $this->db->table('clinic_encounters e')
+        $rows = $this->db->table('patient_charts e')
             ->select('e.id, e.status, e.chief_complaint, ' . ($hasVisitedAt ? 'e.complaint_category, ' : '') . 'e.disposition, ' . $timeExpr . ' AS effective_at, p.kind', false)
-            ->join('people p', 'p.id = e.person_id AND p.tenant_id = e.tenant_id')
-            ->where('e.tenant_id', $tenantId)
+            ->join('university_users p', 'p.id = e.person_id AND p.branch_id = e.branch_id')
+            ->where('e.branch_id', $tenantId)
             ->where('e.deleted_at', null)
             ->where($timeExpr . ' >= ' . $this->db->escape($period['utc_start']), null, false)
             ->where($timeExpr . ' < ' . $this->db->escape($period['utc_end']), null, false)
@@ -173,17 +173,17 @@ final class ClinicSummaryReportService
         $topMedicines = [];
         $dispensedUnits = 0;
         if ((new InventoryService($this->db))->isInstalled()) {
-            $operations = $this->db->escapeIdentifiers($this->db->prefixTable('inventory_operations'));
-            $medRows = $this->db->table('clinic_encounters e')
+            $operations = $this->db->escapeIdentifiers($this->db->prefixTable('clinic_stock_ledger'));
+            $medRows = $this->db->table('patient_charts e')
                 ->select('m.name, m.strength, m.dosage_form, m.unit_of_measure, SUM(d.quantity) AS total_qty, COUNT(DISTINCT e.id) AS encounter_count', false)
-                ->join('clinic_dispensations d', 'd.encounter_id = e.id AND d.tenant_id = e.tenant_id')
-                ->join('inventory_operations o', 'o.id = d.operation_id AND o.tenant_id = d.tenant_id')
-                ->join('clinic_medicines m', 'm.id = d.medicine_id AND m.tenant_id = d.tenant_id')
-                ->where('e.tenant_id', $tenantId)->where('e.deleted_at', null)
+                ->join('clinic_dispensations d', 'd.encounter_id = e.id AND d.branch_id = e.branch_id')
+                ->join('clinic_stock_ledger o', 'o.id = d.operation_id AND o.branch_id = d.branch_id')
+                ->join('clinic_medicines m', 'm.id = d.medicine_id AND m.branch_id = d.branch_id')
+                ->where('e.branch_id', $tenantId)->where('e.deleted_at', null)
                 ->where($timeExpr . ' >= ' . $this->db->escape($period['utc_start']), null, false)
                 ->where($timeExpr . ' < ' . $this->db->escape($period['utc_end']), null, false)
                 ->where('o.type', 'dispense')->where('o.reversal_of', null)->where('d.quantity >', 0)
-                ->where('NOT EXISTS (SELECT 1 FROM ' . $operations . ' r WHERE r.tenant_id = o.tenant_id AND r.reversal_of = o.id)', null, false)
+                ->where('NOT EXISTS (SELECT 1 FROM ' . $operations . ' r WHERE r.branch_id = o.branch_id AND r.reversal_of = o.id)', null, false)
                 ->groupBy(['m.id', 'm.name', 'm.strength', 'm.dosage_form', 'm.unit_of_measure'])
                 ->orderBy('total_qty', 'DESC')->limit(10)->get()->getResultArray();
             foreach ($medRows as $mr) {
@@ -200,11 +200,11 @@ final class ClinicSummaryReportService
 
         $isolationSummary = [];
         $isolationTotal = 0;
-        if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'clinic_isolation_cases')) {
-            $hasHmac = \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'condition_code_hmac', 'clinic_isolation_cases');
-            $isoBuilder = $this->db->table('clinic_isolation_cases')
+        if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'clinic_cases')) {
+            $hasHmac = \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'condition_code_hmac', 'clinic_cases');
+            $isoBuilder = $this->db->table('clinic_cases')
                 ->select($hasHmac ? 'condition_code, condition_code_hmac, COUNT(*) AS cnt' : 'condition_code, COUNT(*) AS cnt')
-                ->where('tenant_id', $tenantId)->where('deleted_at', null)
+                ->where('branch_id', $tenantId)->where('deleted_at', null)
                 ->where('isolation_start_date >=', $period['from'])
                 ->where('isolation_start_date <=', $period['to'])
                 ->groupBy($hasHmac ? ['condition_code', 'condition_code_hmac'] : 'condition_code');
@@ -228,10 +228,10 @@ final class ClinicSummaryReportService
 
         $clearanceSummary = ['pending' => 0, 'cleared' => 0, 'hold_followup' => 0];
         $currentSy = PatientHistoryService::currentSchoolYear();
-        if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'clinic_enrollment_clearances')) {
-            foreach ($this->db->table('clinic_enrollment_clearances')
+        if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'clinic_cases')) {
+            foreach ($this->db->table('clinic_cases')
                 ->select('clearance_status, COUNT(*) AS cnt')
-                ->where('tenant_id', $tenantId)->where('deleted_at', null)
+                ->where('branch_id', $tenantId)->where('deleted_at', null)
                 ->where('school_year', $currentSy)
                 ->groupBy('clearance_status')->get()->getResultArray() as $cr) {
                 if (isset($clearanceSummary[$cr['clearance_status']])) {

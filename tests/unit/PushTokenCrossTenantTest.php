@@ -14,7 +14,7 @@ use RuntimeException;
  * Executing coverage for the SEC-06 cross-tenant push-token guards.
  *
  * Before the fix, `register()` looked the token up globally (the table has a UNIQUE key on `token`),
- * then reassigned the row's tenant_id/user_id to whoever presented it — so a caller in tenant B could
+ * then reassigned the row's branch_id/user_id to whoever presented it — so a caller in tenant B could
  * take over a device token belonging to tenant A. The LAN retirement query was likewise unscoped, so a
  * client-supplied installation_id could revoke another tenant's activations.
  */
@@ -35,7 +35,7 @@ final class PushTokenCrossTenantTest extends CIUnitTestCase
 
         $this->conn->query('CREATE TABLE push_tokens (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            tenant_id INTEGER NOT NULL,
+            branch_id INTEGER NOT NULL,
             user_id INTEGER NOT NULL,
             token TEXT NOT NULL,
             platform TEXT NOT NULL,
@@ -64,7 +64,7 @@ final class PushTokenCrossTenantTest extends CIUnitTestCase
     public function testTenantACanRegisterItsOwnToken(): void
     {
         $result = $this->service()->register(
-            ['tenant_id' => 1, 'id' => 5],
+            ['branch_id' => 1, 'id' => 5],
             self::TOKEN,
             'android',
             'Pixel',
@@ -75,14 +75,14 @@ final class PushTokenCrossTenantTest extends CIUnitTestCase
 
         $row = $this->conn->table('push_tokens')->where('token', self::TOKEN)->get()->getRowArray();
         self::assertNotNull($row);
-        self::assertSame(1, (int) $row['tenant_id']);
+        self::assertSame(1, (int) $row['branch_id']);
         self::assertSame(5, (int) $row['user_id']);
     }
 
     public function testTenantBCannotTakeOverATenantAToken(): void
     {
         $this->service()->register(
-            ['tenant_id' => 1, 'id' => 5],
+            ['branch_id' => 1, 'id' => 5],
             self::TOKEN,
             'android',
             'Pixel',
@@ -93,7 +93,7 @@ final class PushTokenCrossTenantTest extends CIUnitTestCase
         $this->expectExceptionCode(409);
 
         $this->service()->register(
-            ['tenant_id' => 2, 'id' => 9],
+            ['branch_id' => 2, 'id' => 9],
             self::TOKEN,
             'android',
             'Attacker',
@@ -104,7 +104,7 @@ final class PushTokenCrossTenantTest extends CIUnitTestCase
     public function testTenantATokenIsNotReassignedAfterTheRejectedAttempt(): void
     {
         $this->service()->register(
-            ['tenant_id' => 1, 'id' => 5],
+            ['branch_id' => 1, 'id' => 5],
             self::TOKEN,
             'android',
             'Pixel',
@@ -113,7 +113,7 @@ final class PushTokenCrossTenantTest extends CIUnitTestCase
 
         try {
             $this->service()->register(
-                ['tenant_id' => 2, 'id' => 9],
+                ['branch_id' => 2, 'id' => 9],
                 self::TOKEN,
                 'android',
                 'Attacker',
@@ -126,14 +126,14 @@ final class PushTokenCrossTenantTest extends CIUnitTestCase
 
         $row = $this->conn->table('push_tokens')->where('token', self::TOKEN)->get()->getRowArray();
         self::assertNotNull($row);
-        self::assertSame(1, (int) $row['tenant_id'], 'Ownership must remain with tenant A.');
+        self::assertSame(1, (int) $row['branch_id'], 'Ownership must remain with tenant A.');
         self::assertSame(5, (int) $row['user_id'], 'Ownership must remain with user 5.');
     }
 
     public function testSameTenantCanRefreshItsOwnToken(): void
     {
         $this->service()->register(
-            ['tenant_id' => 1, 'id' => 5],
+            ['branch_id' => 1, 'id' => 5],
             self::TOKEN,
             'android',
             'Pixel',
@@ -141,7 +141,7 @@ final class PushTokenCrossTenantTest extends CIUnitTestCase
         );
 
         $result = $this->service()->register(
-            ['tenant_id' => 1, 'id' => 5],
+            ['branch_id' => 1, 'id' => 5],
             self::TOKEN,
             'ios',
             'Pixel renamed',
@@ -156,7 +156,7 @@ final class PushTokenCrossTenantTest extends CIUnitTestCase
     }
 
     /**
-     * Also verifies the UPDATE path itself stays explicitly tenant-scoped (tenant_id predicate on
+     * Also verifies the UPDATE path itself stays explicitly tenant-scoped (branch_id predicate on
      * push_tokens updates, clearing the obsolete #push_tokens#2 allowlist exemption).
      */
     public function testUpdatePathIsTenantScoped(): void
@@ -165,9 +165,9 @@ final class PushTokenCrossTenantTest extends CIUnitTestCase
         self::assertIsString($source);
 
         self::assertStringContainsString(
-            "->where('id', (int) \$existing['id'])->where('tenant_id', \$tenant)->update(\$values)",
+            "->where('id', (int) \$existing['id'])->where('branch_id', \$tenant)->update(\$values)",
             $source,
-            'Device token update must remain explicitly scoped to tenant_id.'
+            'Device token update must remain explicitly scoped to branch_id.'
         );
     }
 }

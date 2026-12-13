@@ -178,7 +178,7 @@ final class AiSettingsHttpTest extends CIUnitTestCase
         self::assertFalse($saved['allow_private_network']);
         self::assertSame(self::SECRET, $this->store->configuration()->apiKey);
         self::assertSame(23, $this->record()['history'][0]['actor_id']);
-        self::assertSame(17, $this->record()['tenant_id']);
+        self::assertSame(17, $this->record()['branch_id']);
         $encrypted = file_get_contents($this->directory . '/settings/provider.enc');
         self::assertStringStartsWith('v1.', $encrypted);
         self::assertStringNotContainsString(self::SECRET, $encrypted);
@@ -245,7 +245,7 @@ final class AiSettingsHttpTest extends CIUnitTestCase
 
     public static function forbiddenFields(): iterable
     {
-        foreach (['storage_key', 'encryptionKey', 'api_key_header', 'allowed_origins', 'approved_revision', 'tenant_id', 'messages', 'enabled'] as $field) {
+        foreach (['storage_key', 'encryptionKey', 'api_key_header', 'allowed_origins', 'approved_revision', 'branch_id', 'messages', 'enabled'] as $field) {
             foreach (['save', 'test', 'enable', 'disable'] as $action) { yield "$action/$field" => [$action, $field]; }
         }
         foreach (['api_key', 'base_url', 'model', 'reasoning_effort', 'thinking_mode', 'max_input_tokens', 'max_output_tokens'] as $field) {
@@ -266,7 +266,7 @@ final class AiSettingsHttpTest extends CIUnitTestCase
 
     public function testStoreIndependentlyRejectsNonContractWriteFields(): void
     {
-        foreach (['storage_key', 'apiKeyHeader', 'tenant_id', 'enabled', 'tested_revision', 'csrf_fixture'] as $field) {
+        foreach (['storage_key', 'apiKeyHeader', 'branch_id', 'enabled', 'tested_revision', 'csrf_fixture'] as $field) {
             try {
                 $this->store->save(17, 23, $this->input() + [$field => 'untrusted']);
                 self::fail('Unexpected SettingsStore write field: ' . $field);
@@ -331,7 +331,7 @@ final class AiSettingsHttpTest extends CIUnitTestCase
                 case 'role': $fixture->identity['role'] = 'clinic_admin'; break;
                 case 'auth_version': $fixture->identity['auth_version'] = 2; break;
                 case 'actor': $fixture->identity['id'] = 24; break;
-                case 'tenant': $fixture->identity['tenant_id'] = 18; break;
+                case 'tenant': $fixture->identity['branch_id'] = 18; break;
                 case 'version': $this->store->save(17, 23, $this->input(['version' => $saved['version'], 'model' => 'racing-model'])); break;
             }
         };
@@ -459,7 +459,7 @@ final class AiSettingsHttpFixtureController extends AiConfigurationController
     public int $providerStatus = 200;
     public ?array $result = null;
     public ?\Closure $duringProbe = null;
-    public ?array $identity = ['id' => 23, 'tenant_id' => 17, 'logged_in' => true, 'role' => 'superadmin', 'auth_version' => 1, 'permissions' => ['rbac.manage']];
+    public ?array $identity = ['id' => 23, 'branch_id' => 17, 'logged_in' => true, 'role' => 'superadmin', 'auth_version' => 1, 'permissions' => ['rbac.manage']];
 
     protected function actor(string $permission): array
     {

@@ -36,7 +36,7 @@ final class GuidanceEpisodeController extends BaseController
         $this->response->setHeader('Cache-Control', 'private, no-store');
         try {
             $actor = $this->resolveStaffActor();
-            $tenantId = (int) $actor['tenant_id'];
+            $tenantId = (int) $actor['branch_id'];
             $page = TablePage::forList($this->request->getGet());
             $status = trim((string) ($this->request->getGet('status') ?? ''));
             $perms = $actor['permissions'] ?? [];
@@ -55,11 +55,11 @@ final class GuidanceEpisodeController extends BaseController
 
             $db = Database::connect();
             $baseBuilder = $db->table('guidance_episodes ge')
-                ->join('people p', 'p.id = ge.person_id AND p.tenant_id = ge.tenant_id')
-                ->join('users cu', 'cu.id = ge.primary_counselor_user_id AND cu.tenant_id = ge.tenant_id', 'left')
-                ->join('people cp', 'cp.id = cu.person_id AND cp.tenant_id = cu.tenant_id', 'left')
-                ->join('counselling_cases cc', 'cc.id = ge.case_id AND cc.tenant_id = ge.tenant_id', 'left')
-                ->where('ge.tenant_id', $tenantId)
+                ->join('university_users p', 'p.id = ge.person_id AND p.branch_id = ge.branch_id')
+                ->join('user_accounts cu', 'cu.id = ge.primary_counselor_user_id AND cu.branch_id = ge.branch_id', 'left')
+                ->join('university_users cp', 'cp.id = cu.person_id AND cp.branch_id = cu.branch_id', 'left')
+                ->join('counselling_cases cc', 'cc.id = ge.case_id AND cc.branch_id = ge.branch_id', 'left')
+                ->where('ge.branch_id', $tenantId)
                 ->where('p.deleted_at', null);
 
             $hasOversight = ($actor['role'] ?? '') === 'superadmin'
@@ -192,13 +192,13 @@ final class GuidanceEpisodeController extends BaseController
         $this->response->setHeader('Cache-Control', 'private, no-store');
         try {
             $actor = $this->resolveStaffActor();
-            $tenantId = (int) $actor['tenant_id'];
+            $tenantId = (int) $actor['branch_id'];
             $details = $this->episodeService->getEpisodeDetails($id, $tenantId, $actor);
 
             // Enrich controlled form evaluations with definition metadata
             $db = Database::connect();
             $defsById = [];
-            foreach ($db->table('guidance_form_definitions')->where('tenant_id', $tenantId)->get()->getResultArray() as $d) {
+            foreach ($db->table('guidance_form_definitions')->where('branch_id', $tenantId)->get()->getResultArray() as $d) {
                 $defsById[(int) $d['id']] = $d;
             }
             $enrichedEvaluations = [];
@@ -243,7 +243,7 @@ final class GuidanceEpisodeController extends BaseController
     public function open()
     {
         return $this->mutate(function (array $actor): array {
-            $tenantId = (int) $actor['tenant_id'];
+            $tenantId = (int) $actor['branch_id'];
             $personId = (int) $this->request->getPost('person_id');
             if ($personId <= 0) {
                 throw new InvalidArgumentException('Select a valid person to open an episode.', 422);
@@ -273,7 +273,7 @@ final class GuidanceEpisodeController extends BaseController
     public function close(int $id)
     {
         return $this->mutate(function (array $actor) use ($id): array {
-            $tenantId = (int) $actor['tenant_id'];
+            $tenantId = (int) $actor['branch_id'];
             $reason = trim((string) $this->request->getPost('closure_reason'));
             $notes = $this->request->getPost('closure_notes');
             $notes = is_string($notes) && trim($notes) !== '' ? trim($notes) : null;
@@ -290,7 +290,7 @@ final class GuidanceEpisodeController extends BaseController
     public function transfer(int $id)
     {
         return $this->mutate(function (array $actor) use ($id): array {
-            $tenantId = (int) $actor['tenant_id'];
+            $tenantId = (int) $actor['branch_id'];
             $newCounselorId = (int) $this->request->getPost('new_counselor_user_id');
             $reason = trim((string) $this->request->getPost('reason'));
 
@@ -422,11 +422,11 @@ final class GuidanceEpisodeController extends BaseController
         $db = Database::connect();
         $today = date('Y-m-d');
 
-        $rows = $db->table('guidance_practitioner_profiles gpp')
+        $rows = $db->table('unit_staff gpp')
             ->select('gpp.user_id, gpp.credential_tier, gpp.credential_expiry, u.username, u.role, p.first_name, p.last_name')
-            ->join('users u', 'u.id = gpp.user_id AND u.tenant_id = gpp.tenant_id')
-            ->join('people p', 'p.id = u.person_id AND p.tenant_id = u.tenant_id AND p.deleted_at IS NULL', 'left')
-            ->where('gpp.tenant_id', $tenantId)
+            ->join('user_accounts u', 'u.id = gpp.user_id AND u.branch_id = gpp.branch_id')
+            ->join('university_users p', 'p.id = u.person_id AND p.branch_id = u.branch_id AND p.deleted_at IS NULL', 'left')
+            ->where('gpp.branch_id', $tenantId)
             ->where('gpp.is_active', 1)
             ->where('gpp.professional_standing', 'active')
             ->whereIn('gpp.credential_tier', GuidancePractitionerService::QUALIFIED_TIERS)
@@ -452,7 +452,7 @@ final class GuidanceEpisodeController extends BaseController
             }
             $actor = $this->accessPolicy->authorize([
                 'id'        => (int) $user['id'],
-                'tenant_id' => (int) $user['tenant_id'],
+                'branch_id' => (int) $user['branch_id'],
             ]);
         }
 

@@ -135,7 +135,7 @@ final class PushTokenService
                 // An old/unscoped request must never strip the privacy envelope from a LAN token.
                 throw new InvalidArgumentException('This device token requires a scoped registration.', 422);
             }
-            if ($existing !== null && (int) $existing['tenant_id'] !== $tenant) {
+            if ($existing !== null && (int) $existing['branch_id'] !== $tenant) {
                 // A device token is globally unique, so it can only ever belong to one tenant. Without this
                 // guard a caller in tenant B could present a token belonging to tenant A and have the row
                 // silently reassigned to tenant B and to their own user.
@@ -147,7 +147,7 @@ final class PushTokenService
                     throw new RuntimeException('Unable to read device activation.', 503);
                 }
                 foreach ($query->getResultArray() as $context) {
-                    if ((int) $context['tenant_id'] !== $tenant || (int) $context['user_id'] !== $user
+                    if ((int) $context['branch_id'] !== $tenant || (int) $context['user_id'] !== $user
                         || $context['audience'] !== self::LAN_AUDIENCE
                         || $context['installation_id'] !== $installationId || $context['api_family_id'] !== $apiFamilyId
                         || $context['deployment_id'] !== $this->config()->deploymentId) {
@@ -167,7 +167,7 @@ final class PushTokenService
                 }
             }
             $values = [
-                'tenant_id' => $tenant,
+                'branch_id' => $tenant,
                 'user_id' => $user,
                 'platform' => $platform,
                 'device_label' => $deviceLabel,
@@ -193,7 +193,7 @@ final class PushTokenService
                 ];
             }
             if ($existing !== null) {
-                if (!$db->table('push_tokens')->where('id', (int) $existing['id'])->where('tenant_id', $tenant)->update($values)) {
+                if (!$db->table('push_tokens')->where('id', (int) $existing['id'])->where('branch_id', $tenant)->update($values)) {
                     throw new RuntimeException('Unable to save device token.', 503);
                 }
                 $savedId = (int) $existing['id'];
@@ -253,13 +253,13 @@ final class PushTokenService
         }
         $db = $this->db();
         if (!$scoped) {
-            $row = $db->table('push_tokens')->where('tenant_id', $tenant)->where('user_id', $user)
+            $row = $db->table('push_tokens')->where('branch_id', $tenant)->where('user_id', $user)
                 ->where('token', $token)->get()->getRowArray();
             if ($row !== null && $this->hasScopeMetadata($row)) {
                 throw new InvalidArgumentException('This device token requires audience and registration_id.', 422);
             }
         }
-        $query = $db->table('push_tokens')->where('tenant_id', $tenant)->where('user_id', $user)->where('token', $token);
+        $query = $db->table('push_tokens')->where('branch_id', $tenant)->where('user_id', $user)->where('token', $token);
         if ($scoped) {
             $query->where('audience', self::LAN_AUDIENCE)->where('registration_id', strtolower($registrationId))
                 ->where('api_family_id', strtolower($apiFamilyId));
@@ -276,7 +276,7 @@ final class PushTokenService
     {
         if ($tenant < 1) { return; }
         $fields = $this->fields();
-        $query = $this->db()->table('push_tokens')->where('tenant_id', $tenant)->where('token', $token);
+        $query = $this->db()->table('push_tokens')->where('branch_id', $tenant)->where('token', $token);
         if ($audience !== null || $registrationId !== null) {
             if ($audience !== self::LAN_AUDIENCE || $registrationId === null
                 || preg_match(self::UUID_V4_PATTERN, $registrationId) !== 1 || !$this->scopeFields($fields)) {
@@ -308,7 +308,7 @@ final class PushTokenService
         $bindingFields = array_values(array_intersect(['installation_id', 'api_family_id'], $fields));
         $query = $this->db()->table('push_tokens')
             ->select(implode(',', array_merge(['token', 'platform'], $scopeFields, $bindingFields)))
-            ->where('tenant_id', $tenant)->where('user_id', $user)->where('revoked_at', null);
+            ->where('branch_id', $tenant)->where('user_id', $user)->where('revoked_at', null);
         if ($requireTeamCapability) {
             $query->where('team_workspace_capable', 1);
         }
@@ -334,7 +334,7 @@ final class PushTokenService
     public function revokeFamily(int $tenant, string $familyId): void
     {
         if ($tenant < 1 || preg_match('/\A[0-9a-f]{32}\z/iD', $familyId) !== 1 || !$this->capabilityFields()) { return; }
-        $this->db()->table('push_tokens')->where('tenant_id', $tenant)
+        $this->db()->table('push_tokens')->where('branch_id', $tenant)
             ->where('api_family_id', strtolower($familyId))->where('revoked_at', null)
             ->update($this->revocation($this->fields()));
     }
@@ -417,11 +417,11 @@ final class PushTokenService
     {
         $cap = max(1, $this->config()->maxActiveTokens);
         $db = $this->db();
-        $ids = $db->table('push_tokens')->select('id')->where('tenant_id', $tenant)->where('user_id', $user)
+        $ids = $db->table('push_tokens')->select('id')->where('branch_id', $tenant)->where('user_id', $user)
             ->where('revoked_at', null)->where('id !=', $savedId)
             ->orderBy('last_used_at', 'DESC')->orderBy('id', 'DESC')->get()->getResultArray();
         $stale = array_map(static fn (array $row): int => (int) $row['id'], array_slice($ids, $cap - 1));
-        if ($stale !== [] && !$db->table('push_tokens')->where('tenant_id', $tenant)->where('user_id', $user)
+        if ($stale !== [] && !$db->table('push_tokens')->where('branch_id', $tenant)->where('user_id', $user)
             ->whereIn('id', $stale)->update($this->revocation($this->fields()))) {
             throw new RuntimeException('Unable to enforce device registration limit.', 503);
         }
@@ -430,7 +430,7 @@ final class PushTokenService
     /** @return array{0: int, 1: int} */
     private function identity(array $identity): array
     {
-        $tenant = (int) ($identity['tenant_id'] ?? 0);
+        $tenant = (int) ($identity['branch_id'] ?? 0);
         $user = (int) ($identity['id'] ?? 0);
         if ($tenant < 1 || $user < 1) {
             throw new RuntimeException('Authentication required.', 401);

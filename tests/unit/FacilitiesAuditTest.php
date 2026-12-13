@@ -36,24 +36,24 @@ final class FacilitiesAuditTest extends CIUnitTestCase
         $this->connections = $instances->getValue();
         $instances->setValue(null, ['tests' => $this->auditDb]);
         foreach ([
-            'CREATE TABLE tenants (id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT)',
-            'CREATE TABLE users (id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, role TEXT, username TEXT, email TEXT, status TEXT, deleted_at TEXT, auth_version INTEGER DEFAULT 1)',
-            'CREATE TABLE people (id INTEGER PRIMARY KEY, tenant_id INTEGER, first_name TEXT, last_name TEXT, mis_id TEXT, deleted_at TEXT)',
-            'CREATE TABLE employee_profiles (id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, is_teaching INTEGER)',
+            'CREATE TABLE branches (id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT)',
+            'CREATE TABLE user_accounts (id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, role TEXT, username TEXT, email TEXT, status TEXT, deleted_at TEXT, auth_version INTEGER DEFAULT 1)',
+            'CREATE TABLE university_users (id INTEGER PRIMARY KEY, branch_id INTEGER, first_name TEXT, last_name TEXT, mis_id TEXT, deleted_at TEXT)',
+            'CREATE TABLE employee_profiles (id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, is_teaching INTEGER)',
             'CREATE TABLE permissions (id INTEGER PRIMARY KEY, code TEXT)',
             'CREATE TABLE role_permissions (role TEXT, permission_id INTEGER)',
-            'CREATE TABLE bmg_units (id INTEGER PRIMARY KEY, tenant_id INTEGER, unit_code TEXT, name TEXT, status TEXT, drum_capacity_kg TEXT, deleted_at TEXT)',
-            'CREATE TABLE bmg_batches (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, unit_id INTEGER, batch_code TEXT, status TEXT, total_input_weight_kg TEXT, output_weight_kg TEXT, quality_grade TEXT, started_at TEXT, completed_at TEXT, release_notes TEXT, created_at TEXT, updated_at TEXT)',
-            'CREATE TABLE audit_events (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, event_type TEXT, entity_type TEXT, entity_id TEXT, actor_user_id INTEGER, actor_role TEXT, actor_ip TEXT, action TEXT, payload_json TEXT, prev_hash TEXT, curr_hash TEXT, hash_version INTEGER DEFAULT 1, occurred_at TEXT)',
-            'INSERT INTO tenants (id, is_active) VALUES (1, 1)',
-            "INSERT INTO people (id, tenant_id, first_name, last_name) VALUES (7, 1, 'Audit', 'Operator')",
-            "INSERT INTO users (id, tenant_id, person_id, role, username, status) VALUES (7, 1, 7, 'facilities_op', 'audit-op', 'active')",
+            'CREATE TABLE bmg_units (id INTEGER PRIMARY KEY, branch_id INTEGER, unit_code TEXT, name TEXT, status TEXT, drum_capacity_kg TEXT, deleted_at TEXT)',
+            'CREATE TABLE bmg_batches (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, unit_id INTEGER, batch_code TEXT, status TEXT, total_input_weight_kg TEXT, output_weight_kg TEXT, quality_grade TEXT, started_at TEXT, completed_at TEXT, release_notes TEXT, created_at TEXT, updated_at TEXT)',
+            'CREATE TABLE audit_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, event_type TEXT, entity_type TEXT, entity_id TEXT, actor_user_id INTEGER, actor_role TEXT, actor_ip TEXT, action TEXT, payload_json TEXT, prev_hash TEXT, curr_hash TEXT, hash_version INTEGER DEFAULT 1, occurred_at TEXT)',
+            'INSERT INTO branches (id, is_active) VALUES (1, 1)',
+            "INSERT INTO university_users (id, branch_id, first_name, last_name) VALUES (7, 1, 'Audit', 'Operator')",
+            "INSERT INTO user_accounts (id, branch_id, person_id, role, username, status) VALUES (7, 1, 7, 'facilities_op', 'audit-op', 'active')",
             "INSERT INTO permissions (id, code) VALUES (1, 'facilities.read'), (2, 'facilities.manage'), (3, 'facilities.configure'), (4, 'facilities.hardware.manage')",
             "INSERT INTO role_permissions (role, permission_id) VALUES ('facilities_op', 1), ('facilities_op', 2)",
-            "INSERT INTO bmg_units (id, tenant_id, unit_code, name, status, drum_capacity_kg) VALUES (1, 1, 'audit', 'Audit drum', 'active', '500.00')",
+            "INSERT INTO bmg_units (id, branch_id, unit_code, name, status, drum_capacity_kg) VALUES (1, 1, 'audit', 'Audit drum', 'active', '500.00')",
         ] as $sql) { $this->auditDb->query($sql); }
         session()->set('_auth', ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()]);
-        session()->set(['tenant_id' => 1, 'user' => ['id' => 7, 'tenant_id' => 1, 'logged_in' => true,
+        session()->set(['branch_id' => 1, 'user' => ['id' => 7, 'branch_id' => 1, 'logged_in' => true,
             'role' => 'superadmin', 'permissions' => ['facilities.configure', 'facilities.hardware.manage']]]);
         service('request')->removeHeader('X-Device-Token');
         service('request')->removeHeader('Authorization');
@@ -83,18 +83,18 @@ final class FacilitiesAuditTest extends CIUnitTestCase
 
     public function testAddingOptionalColumnToFixturePreservesRowsWithoutAuditBackfill(): void
     {
-        $this->auditDb->table('bmg_batches')->insert(['id' => 90, 'tenant_id' => 1, 'batch_code' => 'old',
+        $this->auditDb->table('bmg_batches')->insert(['id' => 90, 'branch_id' => 1, 'batch_code' => 'old',
             'status' => 'released', 'release_notes' => 'Original completion']);
-        $this->auditDb->table('audit_events')->insert(['event_type' => 'bmg.batch.created', 'entity_id' => '90',
+        $this->auditDb->table('audit_logs')->insert(['event_type' => 'bmg.batch.created', 'entity_id' => '90',
             'payload_json' => '{"notes":"Audit-only old note"}']);
         $before = $this->auditDb->table('bmg_batches')->get()->getRowArray();
-        $audit = $this->auditDb->table('audit_events')->get()->getResultArray();
+        $audit = $this->auditDb->table('audit_logs')->get()->getResultArray();
         $this->addNotesFixtureColumn();
         $after = $this->auditDb->table('bmg_batches')->get()->getRowArray();
         $this->assertNull($after['notes']);
         unset($after['notes']);
         $this->assertSame($before, $after);
-        $this->assertSame($audit, $this->auditDb->table('audit_events')->get()->getResultArray());
+        $this->assertSame($audit, $this->auditDb->table('audit_logs')->get()->getResultArray());
     }
 
     public function testCreationNotesPersistIndependentlyThroughCompletionAndCancellation(): void
@@ -124,7 +124,7 @@ final class FacilitiesAuditTest extends CIUnitTestCase
             $this->assertStringContainsString('2000', $error->getMessage());
         }
         $this->assertSame(0, $this->auditDb->table('bmg_batches')->countAllResults());
-        $this->assertSame(0, $this->auditDb->table('audit_events')->countAllResults());
+        $this->assertSame(0, $this->auditDb->table('audit_logs')->countAllResults());
         $batch = $service->createBatch(1, '10', str_repeat('界', 2000));
         $this->assertSame(2000, mb_strlen($batch['notes']));
         $service->cancelBatch((int) $batch['id'], 'Next');
@@ -179,14 +179,24 @@ final class FacilitiesAuditTest extends CIUnitTestCase
 
     public function testReadOnlyDisablePayloadIsAcceptedByServiceWithoutHardwareAuthority(): void
     {
+        $this->auditDb->query('PRAGMA foreign_keys = OFF');
         $this->auditDb->query('CREATE TABLE bmg_devices (id INTEGER PRIMARY KEY)');
         require_once APPPATH . 'Database/Migrations/2026-10-17-000005_CreateBmgRotationOperations.php';
         (new \App\Database\Migrations\CreateBmgRotationOperations(Database::forge($this->auditDb)))->up();
         require_once APPPATH . 'Database/Migrations/2026-11-24-000001_ReplaceBmgDurationWithRotations.php';
         (new \App\Database\Migrations\ReplaceBmgDurationWithRotations(Database::forge($this->auditDb)))->up();
+        $this->auditDb->query('PRAGMA foreign_keys = OFF');
+        foreach (['bmg_rotation_schedules', 'bmg_rotation_commands', 'bmg_rotation_runs'] as $bmgTbl) {
+            $this->auditDb->query("ALTER TABLE {$bmgTbl} RENAME COLUMN tenant_id TO branch_id");
+        }
+        $this->auditDb->query('ALTER TABLE bmg_rotation_commands RENAME TO bmg_device_records');
+        $this->auditDb->query("ALTER TABLE bmg_device_records ADD COLUMN record_type TEXT NOT NULL DEFAULT 'command'");
+        $this->auditDb->query('ALTER TABLE bmg_device_records ADD COLUMN run_uid TEXT NULL');
+        $this->auditDb->query('ALTER TABLE bmg_device_records ADD COLUMN motor_state TEXT NULL');
+        $this->auditDb->query('ALTER TABLE bmg_device_records ADD COLUMN occurred_at TEXT NULL');
         $this->auditDb->table('role_permissions')->insert(['role' => 'facilities_op', 'permission_id' => 3]);
         $this->auditDb->table('bmg_rotation_schedules')->insert([
-            'tenant_id' => 1, 'unit_id' => 1, 'enabled' => 1, 'version' => 3,
+            'branch_id' => 1, 'unit_id' => 1, 'enabled' => 1, 'version' => 3,
             'times_json' => '["08:00"]', 'rotations' => 7, 'pwm' => 120, 'updated_by_user_id' => 7,
             'created_at' => '2026-10-19 00:00:00', 'updated_at' => '2026-10-19 00:00:00',
         ]);
@@ -269,16 +279,15 @@ final class FacilitiesAuditTest extends CIUnitTestCase
     {
         $this->addNotesFixtureColumn();
         foreach ([
-            'CREATE TABLE bmg_devices (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, unit_id INTEGER, chip_mac TEXT, device_token_hash TEXT, status TEXT, revoked_at TEXT, rotation_bound_at TEXT, reported_firmware_version TEXT, rtc_valid INTEGER, applied_schedule_version INTEGER, last_seen_at TEXT, firmware_reported_at TEXT, rtc_reported_at TEXT, schedule_reported_at TEXT, created_at TEXT, updated_at TEXT)',
-            'CREATE TABLE bmg_rotation_schedules (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, unit_id INTEGER, enabled INTEGER, version INTEGER, times_json TEXT, rotations INTEGER, pwm INTEGER, updated_by_user_id INTEGER, created_at TEXT, updated_at TEXT)',
-            'CREATE TABLE bmg_rotation_commands (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, unit_id INTEGER, device_id INTEGER, command TEXT, rotations INTEGER, pwm INTEGER, status TEXT, ack_status TEXT, ack_message TEXT, created_by_user_id INTEGER, created_at TEXT, expires_at TEXT, acknowledged_at TEXT)',
-            'CREATE TABLE bmg_rotation_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, unit_id INTEGER, device_id INTEGER, run_uid TEXT, motor_state TEXT, rotations INTEGER, occurred_at TEXT, created_at TEXT)',
+            'CREATE TABLE bmg_devices (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, unit_id INTEGER, chip_mac TEXT, device_token_hash TEXT, status TEXT, revoked_at TEXT, rotation_bound_at TEXT, reported_firmware_version TEXT, rtc_valid INTEGER, applied_schedule_version INTEGER, last_seen_at TEXT, firmware_reported_at TEXT, rtc_reported_at TEXT, schedule_reported_at TEXT, created_at TEXT, updated_at TEXT)',
+            'CREATE TABLE bmg_rotation_schedules (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, unit_id INTEGER, enabled INTEGER, version INTEGER, times_json TEXT, slots_json TEXT, rotations INTEGER, pwm INTEGER, updated_by_user_id INTEGER, created_at TEXT, updated_at TEXT)',
+            'CREATE TABLE bmg_device_records (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, record_type TEXT NOT NULL DEFAULT "command", unit_id INTEGER, device_id INTEGER, run_uid TEXT, command TEXT, motor_state TEXT, rotations INTEGER, pwm INTEGER, status TEXT, ack_status TEXT, ack_message TEXT, created_by_user_id INTEGER, created_at TEXT, expires_at TEXT, acknowledged_at TEXT, occurred_at TEXT)',
         ] as $sql) {
             $this->auditDb->query($sql);
         }
         $this->auditDb->table('role_permissions')->insert(['role' => 'facilities_op', 'permission_id' => 3]);
         $this->auditDb->table('bmg_devices')->insert([
-            'id' => 5, 'tenant_id' => 1, 'unit_id' => 1, 'chip_mac' => 'aa:bb:cc:dd:ee:01',
+            'id' => 5, 'branch_id' => 1, 'unit_id' => 1, 'chip_mac' => 'aa:bb:cc:dd:ee:01',
             'device_token_hash' => hash('sha256', 'secret-token'), 'status' => 'active',
             'rotation_bound_at' => '2026-10-17 08:00:00',
             'created_at' => '2026-10-17 08:00:00', 'updated_at' => '2026-10-17 08:00:00',
@@ -304,7 +313,7 @@ final class FacilitiesAuditTest extends CIUnitTestCase
         $controller = new FacilitiesController();
         $controller->initController($request, service('response'), service('logger'));
 
-        \App\Services\CurrentTenant::set(1);
+        \App\Services\CurrentBranch::set(1);
         \App\Services\DashboardCache::enable(true);
         \App\Services\DashboardCache::forget('facilities.dashboard');
         try {
@@ -323,11 +332,11 @@ final class FacilitiesAuditTest extends CIUnitTestCase
             $this->assertSame(403, $deniedBearer->getStatusCode());
             $request->removeHeader('Authorization');
 
-            $this->auditDb->table('users')->where('id', 7)->update(['role' => 'superadmin']);
+            $this->auditDb->table('user_accounts')->where('id', 7)->update(['role' => 'superadmin']);
             $deniedRole = $controller->dashboard();
             $this->assertSame(403, $deniedRole->getStatusCode());
 
-            $this->auditDb->table('users')->where('id', 7)->update(['role' => 'facilities_op']);
+            $this->auditDb->table('user_accounts')->where('id', 7)->update(['role' => 'facilities_op']);
             $request->setGlobal('post', ['input_weight_kg' => '25.00']);
             $started = json_decode($controller->startBatch(1)->getBody(), true);
             $this->assertTrue($started['success']);
@@ -347,7 +356,7 @@ final class FacilitiesAuditTest extends CIUnitTestCase
         } finally {
             \App\Services\DashboardCache::forget('facilities.dashboard');
             \App\Services\DashboardCache::enable(null);
-            \App\Services\CurrentTenant::reset();
+            \App\Services\CurrentBranch::reset();
             \Config\Services::resetSingle('renderer');
             $request->removeHeader('X-Device-Token');
             $request->removeHeader('Authorization');

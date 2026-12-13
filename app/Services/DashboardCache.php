@@ -163,7 +163,7 @@ final class DashboardCache
      */
     public static function key(string $scope): string
     {
-        $tenantId = CurrentTenant::id();
+        $tenantId = CurrentBranch::id();
         $today = SchedulingClock::today();
         $gen = self::groupGeneration(self::scopeGroup($scope));
         $genSegment = $gen > 0 ? 'g' . $gen . '.' : '';
@@ -278,7 +278,7 @@ final class DashboardCache
 
     private static function generationKey(string $group): string
     {
-        return self::GEN_PREFIX . CurrentTenant::id() . '.' . SchedulingClock::today() . '.' . $group;
+        return self::GEN_PREFIX . CurrentBranch::id() . '.' . SchedulingClock::today() . '.' . $group;
     }
 
     private static function groupGeneration(string $group): int

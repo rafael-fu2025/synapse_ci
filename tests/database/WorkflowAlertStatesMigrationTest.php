@@ -26,15 +26,15 @@ final class WorkflowAlertStatesMigrationTest extends FreshDatabaseTestCase
         $config['DBPrefix'] = $this->prefix;
         $this->db = Database::connect($config, false);
         $this->migration = new CreateWorkflowAlertStates(Database::forge($this->db));
-        $this->db->query('CREATE TABLE ' . $this->table('tenants') . ' (id INT UNSIGNED PRIMARY KEY) ENGINE=InnoDB');
+        $this->db->query('CREATE TABLE ' . $this->table('branches') . ' (id INT UNSIGNED PRIMARY KEY) ENGINE=InnoDB');
         $this->db->query('CREATE TABLE ' . $this->table('workflow_events') . ' (id BIGINT UNSIGNED PRIMARY KEY) ENGINE=InnoDB');
-        $this->db->table('tenants')->insert(['id' => 1]);
+        $this->db->table('branches')->insert(['id' => 1]);
     }
 
     protected function tearDown(): void
     {
         if (isset($this->prefix)) {
-            foreach (['workflow_alert_states', 'workflow_events', 'tenants'] as $table) {
+            foreach (['workflow_alert_states', 'workflow_events', 'branches'] as $table) {
                 $this->db->query('DROP TABLE IF EXISTS ' . $this->table($table));
             }
             $this->db->close();
@@ -60,7 +60,7 @@ final class WorkflowAlertStatesMigrationTest extends FreshDatabaseTestCase
     private function history(array $values = []): void
     {
         self::assertTrue($this->db->table('workflow_alert_states')->insert(array_replace([
-            'tenant_id' => 1, 'event_kind' => 'inventory_low_stock', 'subject_id' => 9,
+            'branch_id' => 1, 'event_kind' => 'inventory_low_stock', 'subject_id' => 9,
             'active' => 1, 'episode_number' => 7, 'started_at' => '2026-10-23 00:00:00', 'resolved_at' => null,
         ], $values)));
     }
@@ -101,12 +101,12 @@ final class WorkflowAlertStatesMigrationTest extends FreshDatabaseTestCase
     {
         // Same complete schema as the original 000004, not a migration-history/tableExists shortcut.
         $this->db->query('CREATE TABLE ' . $this->table('workflow_alert_states') . ' (
-            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, tenant_id INT UNSIGNED NOT NULL,
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, branch_id INT UNSIGNED NOT NULL,
             event_kind VARCHAR(64) NOT NULL, subject_id BIGINT UNSIGNED NOT NULL,
             active BOOLEAN NOT NULL DEFAULT 0, episode_number BIGINT UNSIGNED NOT NULL DEFAULT 0,
             started_at DATETIME NULL, resolved_at DATETIME NULL,
-            UNIQUE KEY workflow_alert_identity (tenant_id,event_kind,subject_id),
-            CONSTRAINT ' . $this->prefix . 'legacy_tenant_fk FOREIGN KEY (tenant_id) REFERENCES ' . $this->table('tenants') . '(id)
+            UNIQUE KEY workflow_alert_identity (branch_id,event_kind,subject_id),
+            CONSTRAINT ' . $this->prefix . 'legacy_tenant_fk FOREIGN KEY (branch_id) REFERENCES ' . $this->table('branches') . '(id)
                 ON DELETE RESTRICT ON UPDATE RESTRICT) ENGINE=InnoDB');
         $this->history();
         $before = [$this->definition(), $this->rows()];
@@ -123,11 +123,11 @@ final class WorkflowAlertStatesMigrationTest extends FreshDatabaseTestCase
             'wrong nullability' => ['ALTER TABLE %s MODIFY started_at DATETIME NOT NULL'],
             'wrong default' => ['ALTER TABLE %s ALTER active SET DEFAULT 1'],
             'unexpected column' => ['ALTER TABLE %s ADD extra INT NULL'],
-            'wrong primary key' => ['ALTER TABLE %s DROP PRIMARY KEY, ADD PRIMARY KEY (id,tenant_id)'],
-            'missing identity' => ['ALTER TABLE %s DROP INDEX workflow_alert_identity, ADD KEY tenant_lookup (tenant_id)'],
-            'nonunique identity' => ['ALTER TABLE %s DROP INDEX workflow_alert_identity, ADD KEY workflow_alert_identity (tenant_id,event_kind,subject_id)'],
-            'partial identity' => ['ALTER TABLE %s DROP INDEX workflow_alert_identity, ADD UNIQUE KEY workflow_alert_identity (tenant_id,event_kind(16),subject_id)'],
-            'wrong order' => ['ALTER TABLE %s DROP INDEX workflow_alert_identity, ADD UNIQUE KEY workflow_alert_identity (tenant_id,subject_id,event_kind)'],
+            'wrong primary key' => ['ALTER TABLE %s DROP PRIMARY KEY, ADD PRIMARY KEY (id,branch_id)'],
+            'missing identity' => ['ALTER TABLE %s DROP INDEX workflow_alert_identity, ADD KEY tenant_lookup (branch_id)'],
+            'nonunique identity' => ['ALTER TABLE %s DROP INDEX workflow_alert_identity, ADD KEY workflow_alert_identity (branch_id,event_kind,subject_id)'],
+            'partial identity' => ['ALTER TABLE %s DROP INDEX workflow_alert_identity, ADD UNIQUE KEY workflow_alert_identity (branch_id,event_kind(16),subject_id)'],
+            'wrong order' => ['ALTER TABLE %s DROP INDEX workflow_alert_identity, ADD UNIQUE KEY workflow_alert_identity (branch_id,subject_id,event_kind)'],
             'extra unique' => ['ALTER TABLE %s ADD UNIQUE KEY subject_only (subject_id)'],
             'unexpected check restriction' => ['ALTER TABLE %s ADD CHECK (episode_number<10)'],
         ];
@@ -146,12 +146,12 @@ final class WorkflowAlertStatesMigrationTest extends FreshDatabaseTestCase
         $this->migration->up();
         $this->db->query('ALTER TABLE ' . $this->table('workflow_alert_states') . ' DROP FOREIGN KEY ' . $this->fk());
         $this->rejectWithoutMutation();
-        $this->db->query('ALTER TABLE ' . $this->table('workflow_alert_states') . ' ADD FOREIGN KEY (tenant_id) REFERENCES '
-            . $this->table('tenants') . '(id) ON DELETE CASCADE ON UPDATE RESTRICT');
+        $this->db->query('ALTER TABLE ' . $this->table('workflow_alert_states') . ' ADD FOREIGN KEY (branch_id) REFERENCES '
+            . $this->table('branches') . '(id) ON DELETE CASCADE ON UPDATE RESTRICT');
         $this->rejectWithoutMutation();
         $this->db->query('ALTER TABLE ' . $this->table('workflow_alert_states') . ' DROP FOREIGN KEY ' . $this->fk());
-        $this->db->query('ALTER TABLE ' . $this->table('workflow_alert_states') . ' ADD FOREIGN KEY (tenant_id) REFERENCES '
-            . $this->table('tenants') . '(id) ON DELETE RESTRICT ON UPDATE CASCADE');
+        $this->db->query('ALTER TABLE ' . $this->table('workflow_alert_states') . ' ADD FOREIGN KEY (branch_id) REFERENCES '
+            . $this->table('branches') . '(id) ON DELETE RESTRICT ON UPDATE CASCADE');
         $this->rejectWithoutMutation();
     }
 
@@ -160,7 +160,7 @@ final class WorkflowAlertStatesMigrationTest extends FreshDatabaseTestCase
         $this->migration->up();
         $this->db->query('ALTER TABLE ' . $this->table('workflow_alert_states') . ' DROP FOREIGN KEY ' . $this->fk());
         $this->db->query('ALTER TABLE ' . $this->table('workflow_events') . ' MODIFY id INT UNSIGNED NOT NULL');
-        $this->db->query('ALTER TABLE ' . $this->table('workflow_alert_states') . ' ADD FOREIGN KEY (tenant_id) REFERENCES '
+        $this->db->query('ALTER TABLE ' . $this->table('workflow_alert_states') . ' ADD FOREIGN KEY (branch_id) REFERENCES '
             . $this->table('workflow_events') . '(id) ON DELETE RESTRICT ON UPDATE RESTRICT');
         $this->rejectWithoutMutation();
     }
@@ -214,7 +214,7 @@ final class WorkflowAlertStatesMigrationTest extends FreshDatabaseTestCase
         $this->migration->up();
         $this->db->query('SET FOREIGN_KEY_CHECKS=0');
         try {
-            $this->history(['tenant_id' => 999]);
+            $this->history(['branch_id' => 999]);
         } finally {
             $this->db->query('SET FOREIGN_KEY_CHECKS=1');
         }

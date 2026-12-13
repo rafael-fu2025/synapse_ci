@@ -37,7 +37,7 @@ final class CustomWidgetsTest extends CIUnitTestCase
                 'permissions' => ['rbac.manage'],
                 'logged_in'   => true,
             ],
-            'tenant_id' => 1,
+            'branch_id' => 1,
         ];
     }
 
@@ -86,7 +86,7 @@ final class CustomWidgetsTest extends CIUnitTestCase
                 'permissions' => ['clinic.encounters.read', 'clinic.patients.read'],
                 'logged_in'   => true,
             ],
-            'tenant_id' => 1,
+            'branch_id' => 1,
         ])->get('clinic/encounters');
 
         $res->assertStatus(200);
@@ -122,7 +122,7 @@ final class CustomWidgetsTest extends CIUnitTestCase
                 'permissions' => ['clinic.encounters.read'],
                 'logged_in'   => true,
             ],
-            'tenant_id' => 1,
+            'branch_id' => 1,
         ])->get('clinic/encounters');
 
         $body = $res->getBody();

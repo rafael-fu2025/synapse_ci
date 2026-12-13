@@ -42,36 +42,36 @@ final class GuidanceCasePhotoTest extends CIUnitTestCase
         } while (file_exists($folder));
 
         foreach ([
-            'tenants' => 'id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT',
-            'people' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, kind TEXT, first_name TEXT, last_name TEXT, mis_id TEXT, email TEXT, deleted_at TEXT',
-            'employee_profiles' => 'id INTEGER PRIMARY KEY, person_id INTEGER, tenant_id INTEGER, is_teaching INTEGER',
-            'student_profiles' => 'id INTEGER PRIMARY KEY, person_id INTEGER, tenant_id INTEGER',
-            'users' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, username TEXT, email TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT',
+            'branches' => 'id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT',
+            'university_users' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, kind TEXT, first_name TEXT, last_name TEXT, mis_id TEXT, email TEXT, deleted_at TEXT, program TEXT, year_level INTEGER, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, position TEXT, employment_status TEXT, is_teaching INTEGER, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, medical_history_notes TEXT, surgical_history TEXT, immunization_notes TEXT, family_history TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT',
+            'employee_profiles' => 'id INTEGER PRIMARY KEY, person_id INTEGER, branch_id INTEGER, is_teaching INTEGER',
+            'student_profiles' => 'id INTEGER PRIMARY KEY, person_id INTEGER, branch_id INTEGER',
+            'user_accounts' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, username TEXT, email TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT',
             'permissions' => 'id INTEGER PRIMARY KEY, code TEXT, name TEXT, module TEXT',
             'role_permissions' => 'role TEXT, permission_id INTEGER',
-            'counselling_cases' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, counsellor_user_id INTEGER, status TEXT, deleted_at TEXT',
-            'counselling_sessions' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, case_id INTEGER, counsellor_user_id INTEGER, session_number INTEGER, deleted_at TEXT',
-            'guidance_followups' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, case_id INTEGER, due_date TEXT',
+            'counselling_cases' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, counsellor_user_id INTEGER, status TEXT, deleted_at TEXT',
+            'patient_charts' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, unit_id INTEGER, chart_type TEXT DEFAULT "clinic_encounter", entry_type TEXT DEFAULT "encounter", person_id INTEGER, case_id INTEGER, appointment_id INTEGER, queue_entry_id INTEGER, attending_user_id INTEGER, encoded_by_user_id INTEGER, counsellor_user_id INTEGER, session_number INTEGER, session_type TEXT DEFAULT "regular", status TEXT, chief_complaint TEXT, complaint_category TEXT, complaint_qualifier TEXT, assessment_notes TEXT, disposition TEXT, disposition_notes TEXT, follow_up_date TEXT, started_at TEXT, visited_at TEXT, ended_at TEXT, completed_at TEXT, due_date TEXT, action_plan TEXT, completed_by INTEGER, parent_session_id INTEGER, completion_notes_cipher BLOB, completion_notes_nonce BLOB, completion_notes_tag BLOB, completion_notes_key_version INTEGER, bp_systolic INTEGER, bp_diastolic INTEGER, pulse_bpm INTEGER, temp_c REAL, spo2_pct INTEGER, weight_kg REAL, height_cm REAL, bmi REAL, vitals_recorded_by_user_id INTEGER, vitals_recorded_at TEXT, diagnosis TEXT, treatment_plan TEXT, services_rendered TEXT, addenda_json TEXT, review_requested_at TEXT, review_requested_by_user_id INTEGER, created_at TEXT, updated_at TEXT, deleted_at TEXT',
+            'guidance_followups' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, case_id INTEGER, due_date TEXT',
         ] as $table => $columns) {
             $this->db->query('CREATE TABLE gphoto_' . $table . ' (' . $columns . ')');
         }
-        $this->db->table('tenants')->insertBatch([
+        $this->db->table('branches')->insertBatch([
             ['id' => $this->tenantId, 'is_active' => 1], ['id' => $this->tenantId + 1, 'is_active' => 1],
         ]);
         foreach ([1 => 'counsellor', 2 => 'counsellor', 3 => 'guidance_supervisor',
             4 => 'superadmin', 5 => 'clinic_staff', 6 => 'student'] as $id => $role) {
             $this->person($id, 'Staff', 'Viewer');
-            $this->db->table('users')->insert(['id' => $id, 'tenant_id' => $this->tenantId, 'person_id' => $id,
+            $this->db->table('user_accounts')->insert(['id' => $id, 'branch_id' => $this->tenantId, 'person_id' => $id,
                 'username' => 'staff' . $id, 'role' => $role, 'status' => 'active']);
         }
         (new PermissionsAndRolesSeeder(config('Database')))->run();
         $this->person(11, 'Alice', 'Subject');
         $this->person(12, 'Edgar', 'Client', ['kind' => 'employee']);
         $this->person(13, 'Deleted', 'Subject', ['deleted_at' => '2026-01-01']);
-        $this->person(14, 'Foreign', 'Subject', ['tenant_id' => $this->tenantId + 1]);
+        $this->person(14, 'Foreign', 'Subject', ['branch_id' => $this->tenantId + 1]);
         foreach ([1 => [11, 1], 2 => [12, 2], 3 => [13, 1], 4 => [14, 1], 5 => [11, 1], 6 => [14, 1]] as $id => [$person, $owner]) {
             $this->db->table('counselling_cases')->insert(['id' => $id,
-                'tenant_id' => $id === 6 ? $this->tenantId + 1 : $this->tenantId,
+                'branch_id' => $id === 6 ? $this->tenantId + 1 : $this->tenantId,
                 'person_id' => $person, 'counsellor_user_id' => $owner, 'status' => 'open',
                 'deleted_at' => $id === 5 ? '2026-01-01' : null]);
         }
@@ -89,14 +89,14 @@ final class GuidanceCasePhotoTest extends CIUnitTestCase
 
     private function person(int $id, string $first, string $last, array $extra = []): void
     {
-        $this->db->table('people')->insert($extra + ['id' => $id, 'tenant_id' => $this->tenantId,
+        $this->db->table('university_users')->insert($extra + ['id' => $id, 'branch_id' => $this->tenantId,
             'kind' => 'student', 'first_name' => $first, 'last_name' => $last, 'mis_id' => 'PHOTO-TEST-' . $id]);
     }
 
     private function identity(int $id): array
     {
         // Stale/forged session privileges must be replaced by the database grants.
-        return ['tenant_id' => $this->tenantId, 'user' => ['id' => $id, 'tenant_id' => $this->tenantId,
+        return ['branch_id' => $this->tenantId, 'user' => ['id' => $id, 'branch_id' => $this->tenantId,
             'logged_in' => true, 'role' => 'superadmin', 'permissions' => ['guidance.cases.read', 'guidance.cases.read_any']],
             '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()]];
     }

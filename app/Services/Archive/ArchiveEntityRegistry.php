@@ -59,7 +59,7 @@ final class ArchiveEntityRegistry
             'label'        => 'Clinic Encounter',
             'module'       => 'clinic',
             'unit_scoped'  => false,
-            'table'        => 'clinic_encounters',
+            'table'        => 'patient_charts',
             'mechanism'    => 'deleted_at',
             'confidential' => true,
         ],
@@ -67,7 +67,7 @@ final class ArchiveEntityRegistry
             'label'        => 'Isolation Case',
             'module'       => 'clinic',
             'unit_scoped'  => false,
-            'table'        => 'clinic_isolation_cases',
+            'table'        => 'clinic_cases',
             'mechanism'    => 'deleted_at',
             'confidential' => true,
         ],
@@ -75,7 +75,7 @@ final class ArchiveEntityRegistry
             'label'        => 'Enrollment Clearance',
             'module'       => 'clinic',
             'unit_scoped'  => false,
-            'table'        => 'clinic_enrollment_clearances',
+            'table'        => 'clinic_cases',
             'mechanism'    => 'deleted_at',
             'confidential' => true,
         ],
@@ -139,9 +139,8 @@ final class ArchiveEntityRegistry
 
     /** Append-only compliance, audit, financial/stock, and clinical provenance ledgers. */
     public const IMMUTABLE_ENTITIES = [
-        'audit_events'                => 'SHA-256 hash-chained audit ledger',
-        'inventory_operations'        => 'Append-only clinic medicine stock operation ledger',
-        'stock_movements'             => 'Append-only clinic medicine stock movement ledger',
+        'audit_logs'                  => 'SHA-256 hash-chained audit ledger',
+        'clinic_stock_ledger'         => 'Append-only clinic medicine stock operation and movement ledger',
         'clinic_inventory_operations' => 'Append-only clinic medicine stock operation ledger',
         'clinic_inventory_movements'  => 'Append-only clinic medicine stock movement ledger',
         'guidance_form_revisions'     => 'Immutable clinical/guidance form revision snapshot',

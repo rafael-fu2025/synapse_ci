@@ -7,7 +7,7 @@ namespace Tests\Unit;
 use App\Database\Migrations\HardenAuditLedger;
 use App\Services\Audit\AuditHash;
 use App\Services\Audit\AuditService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Database\BaseConnection;
 use PHPUnit\Framework\TestCase;
 
@@ -36,18 +36,18 @@ final class AuditLedgerIsolationTest extends TestCase
         $db = \Config\Database::connect();
         \QueueIsolatedSafety::connection($db);
         $this->db = $db;
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         // Exact legacy production types, defaults, indexes and FK; no production seed/migration execution.
-        $db->query("CREATE TABLE tenants (
+        $db->query("CREATE TABLE branches (
             id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
             slug VARCHAR(50) NOT NULL, name VARCHAR(150) NOT NULL,
             is_active TINYINT(1) NOT NULL DEFAULT 1,
             created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, deleted_at DATETIME NULL,
             UNIQUE KEY slug (slug)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
-        $db->query("CREATE TABLE audit_events (
+        $db->query("CREATE TABLE audit_logs (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-            tenant_id INT UNSIGNED NOT NULL DEFAULT 1,
+            branch_id INT UNSIGNED NOT NULL DEFAULT 1,
             event_type VARCHAR(64) NOT NULL COMMENT 'e.g. encounter.created, batch.released, notes.finalized',
             entity_type VARCHAR(64) NOT NULL, entity_id VARCHAR(64) NOT NULL,
             actor_user_id BIGINT UNSIGNED NULL, actor_role VARCHAR(50) NULL,
@@ -56,19 +56,19 @@ final class AuditLedgerIsolationTest extends TestCase
             prev_hash CHAR(64) NOT NULL COMMENT 'SHA-256 hash of previous row; genesis is 64 zeros',
             curr_hash CHAR(64) NOT NULL COMMENT 'SHA-256(prev_hash . event_type . entity_id . actor . payload . time)',
             occurred_at DATETIME NOT NULL,
-            KEY idx_audit_tenant_time (tenant_id, occurred_at),
-            KEY idx_audit_entity (tenant_id, entity_type, entity_id),
-            CONSTRAINT audit_events_tenant_id_foreign FOREIGN KEY (tenant_id) REFERENCES tenants(id)
+            KEY idx_audit_tenant_time (branch_id, occurred_at),
+            KEY idx_audit_entity (branch_id, entity_type, entity_id),
+            CONSTRAINT audit_events_tenant_id_foreign FOREIGN KEY (branch_id) REFERENCES branches(id)
                 ON DELETE RESTRICT ON UPDATE RESTRICT
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
         foreach ([1, 2] as $id) {
-            $this->assertTrue($db->table('tenants')->insert([
+            $this->assertTrue($db->table('branches')->insert([
                 'id' => $id, 'slug' => 'synthetic-' . $id, 'name' => 'Synthetic tenant ' . $id,
                 'created_at' => '2037-04-23 01:02:03', 'updated_at' => '2037-04-23 01:02:03',
             ]));
         }
         $fixture = [
-            'tenant_id' => 1, 'event_type' => 'legacy.created', 'entity_type' => 'synthetic',
+            'branch_id' => 1, 'event_type' => 'legacy.created', 'entity_type' => 'synthetic',
             'entity_id' => 'legacy|boundary', 'actor_user_id' => null, 'actor_role' => null,
             'actor_ip' => '127.0.0.1', 'action' => 'create',
             'payload_json' => "{ \"label\": \"café/土|fixture\", \"n\": 1 }\n",
@@ -79,7 +79,7 @@ final class AuditLedgerIsolationTest extends TestCase
             $fixture['prev_hash'], $fixture['event_type'], $fixture['entity_type'], $fixture['entity_id'],
             'system', $fixture['occurred_at'], $fixture['payload_json'],
         ]));
-        $this->assertTrue($db->table('audit_events')->insert($fixture));
+        $this->assertTrue($db->table('audit_logs')->insert($fixture));
         $this->legacy = $this->rows(1)[0];
         require_once APPPATH . 'Database/Migrations/2026-10-19-000003_HardenAuditLedger.php';
         $forge = \Config\Database::forge($db);
@@ -100,17 +100,17 @@ final class AuditLedgerIsolationTest extends TestCase
             $this->db->query('DROP TABLE IF EXISTS audit_isolation_business');
             $this->db->query('DROP TABLE IF EXISTS role_permissions');
             $this->db->query('DROP TABLE IF EXISTS permissions');
-            $this->db->query('DROP TABLE IF EXISTS users');
-            $this->db->query('DROP TABLE IF EXISTS audit_events');
-            $this->db->query('DROP TABLE IF EXISTS tenants');
-            CurrentTenant::reset();
+            $this->db->query('DROP TABLE IF EXISTS user_accounts');
+            $this->db->query('DROP TABLE IF EXISTS audit_logs');
+            $this->db->query('DROP TABLE IF EXISTS branches');
+            CurrentBranch::reset();
         }
         parent::tearDown();
     }
 
     private function rows(int $tenant): array
     {
-        return $this->db->query('SELECT * FROM audit_events WHERE tenant_id=? ORDER BY id', [$tenant])->getResultArray();
+        return $this->db->query('SELECT * FROM audit_logs WHERE branch_id=? ORDER BY id', [$tenant])->getResultArray();
     }
 
     private function observer(): BaseConnection
@@ -155,10 +155,10 @@ final class AuditLedgerIsolationTest extends TestCase
         $this->assertSame(1, (int) $row['hash_version']);
         unset($row['hash_version']);
         $this->assertSame($this->legacy, $row);
-        $hex = $this->db->query('SELECT HEX(payload_json) AS payload, HEX(curr_hash) AS digest FROM audit_events')->getRowArray();
+        $hex = $this->db->query('SELECT HEX(payload_json) AS payload, HEX(curr_hash) AS digest FROM audit_logs')->getRowArray();
         $this->assertSame(strtoupper(bin2hex($this->legacy['payload_json'])), $hex['payload']);
         $this->assertSame(strtoupper(bin2hex($this->legacy['curr_hash'])), $hex['digest']);
-        $column = $this->db->query("SHOW COLUMNS FROM audit_events LIKE 'hash_version'")->getRowArray();
+        $column = $this->db->query("SHOW COLUMNS FROM audit_logs LIKE 'hash_version'")->getRowArray();
         $this->assertStringContainsString('smallint', $column['Type']);
         $this->assertStringContainsString('unsigned', $column['Type']);
         $this->assertSame('NO', $column['Null']);
@@ -179,7 +179,7 @@ final class AuditLedgerIsolationTest extends TestCase
         $this->assertSame($this->legacy['curr_hash'], $event['prev_hash']);
         $this->assertSame(AuditHash::compute($event), $event['curr_hash']);
         $this->assertChain(1, 2);
-        CurrentTenant::set(2);
+        CurrentBranch::set(2);
         $other = $this->append(null, 'other-tenant');
         $this->assertSame(AuditHash::GENESIS, $other['prev_hash']);
         $this->assertChain(2, 1);
@@ -190,8 +190,8 @@ final class AuditLedgerIsolationTest extends TestCase
     {
         $this->append();
         $before = $this->rows(1);
-        $this->rejected(fn () => $this->db->query("UPDATE audit_events SET action='tamper' WHERE tenant_id=1"), 'Audit history is append-only');
-        $this->rejected(fn () => $this->db->query('DELETE FROM audit_events WHERE tenant_id=1'), 'Audit history is append-only');
+        $this->rejected(fn () => $this->db->query("UPDATE audit_logs SET action='tamper' WHERE branch_id=1"), 'Audit history is append-only');
+        $this->rejected(fn () => $this->db->query('DELETE FROM audit_logs WHERE branch_id=1'), 'Audit history is append-only');
         $fixture = $this->legacy;
         unset($fixture['id']);
         foreach ([null, 1] as $version) {
@@ -199,7 +199,7 @@ final class AuditLedgerIsolationTest extends TestCase
             if ($version !== null) {
                 $insert['hash_version'] = $version;
             }
-            $this->rejected(fn () => $this->db->table('audit_events')->insert($insert), 'New audit events require hash_version 2');
+            $this->rejected(fn () => $this->db->table('audit_logs')->insert($insert), 'New audit events require hash_version 2');
         }
         $this->assertSame($before, $this->rows(1));
         $this->assertChain(1, 2);
@@ -212,7 +212,7 @@ final class AuditLedgerIsolationTest extends TestCase
         $this->rejected(fn () => $this->migration->down(), 'Refusing audit downgrade');
         $this->assertSame($before, $this->rows(1));
         $this->migration->up();
-        $this->rejected(fn () => $this->db->query('DELETE FROM audit_events'), 'Audit history is append-only');
+        $this->rejected(fn () => $this->db->query('DELETE FROM audit_logs'), 'Audit history is append-only');
         $this->assertChain(1, 2);
     }
 
@@ -221,15 +221,15 @@ final class AuditLedgerIsolationTest extends TestCase
         $observer = $this->observer();
         try {
             $this->assertTrue($this->db->transBegin());
-            $this->db->query("UPDATE tenants SET name='Uncommitted synthetic' WHERE id=1");
+            $this->db->query("UPDATE branches SET name='Uncommitted synthetic' WHERE id=1");
             $this->append();
             $this->assertSame(1, $this->db->transDepth);
             $this->assertCount(2, $this->rows(1));
-            $this->assertSame(1, (int) $observer->query('SELECT COUNT(*) AS n FROM audit_events WHERE tenant_id=1')->getRowArray()['n']);
-            $this->assertSame('Synthetic tenant 1', $observer->query('SELECT name FROM tenants WHERE id=1')->getRowArray()['name']);
+            $this->assertSame(1, (int) $observer->query('SELECT COUNT(*) AS n FROM audit_logs WHERE branch_id=1')->getRowArray()['n']);
+            $this->assertSame('Synthetic tenant 1', $observer->query('SELECT name FROM branches WHERE id=1')->getRowArray()['name']);
             $this->assertTrue($this->db->transRollback());
             $this->assertCount(1, $this->rows(1));
-            $this->assertSame('Synthetic tenant 1', $this->db->query('SELECT name FROM tenants WHERE id=1')->getRowArray()['name']);
+            $this->assertSame('Synthetic tenant 1', $this->db->query('SELECT name FROM branches WHERE id=1')->getRowArray()['name']);
         } finally {
             $observer->close();
         }
@@ -237,7 +237,7 @@ final class AuditLedgerIsolationTest extends TestCase
 
     public function testSqlFailureRollsBackOwnedTransactionAndCallerCanRollback(): void
     {
-        $this->db->query("CREATE TRIGGER audit_isolation_failure AFTER INSERT ON audit_events FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Synthetic audit SQL failure'");
+        $this->db->query("CREATE TRIGGER audit_isolation_failure AFTER INSERT ON audit_logs FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Synthetic audit SQL failure'");
         $before = $this->rows(1);
         $this->rejected(fn () => $this->append(), 'Unable to persist audit event');
         $this->assertSame(0, $this->db->transDepth);
@@ -246,16 +246,16 @@ final class AuditLedgerIsolationTest extends TestCase
         $observer = $this->observer();
         try {
             $this->assertTrue($observer->transBegin());
-            $this->assertNotFalse($observer->query('SELECT id FROM tenants WHERE id=1 FOR UPDATE'));
+            $this->assertNotFalse($observer->query('SELECT id FROM branches WHERE id=1 FOR UPDATE'));
             $observer->transRollback();
             $this->assertTrue($this->db->transBegin());
-            $this->db->query("UPDATE tenants SET name='Must rollback' WHERE id=1");
+            $this->db->query("UPDATE branches SET name='Must rollback' WHERE id=1");
             $this->rejected(fn () => $this->append(), 'Unable to persist audit event');
             $this->assertSame(1, $this->db->transDepth);
             $this->db->transRollback();
             $this->db->resetTransStatus();
             $this->assertSame($before, $this->rows(1));
-            $this->assertSame('Synthetic tenant 1', $observer->query('SELECT name FROM tenants WHERE id=1')->getRowArray()['name']);
+            $this->assertSame('Synthetic tenant 1', $observer->query('SELECT name FROM branches WHERE id=1')->getRowArray()['name']);
         } finally {
             $observer->close();
             $this->db->query('DROP TRIGGER audit_isolation_failure');
@@ -267,7 +267,7 @@ final class AuditLedgerIsolationTest extends TestCase
     public function testBeforeInsertHashTamperingIsRefusedAndRolledBack(): void
     {
         $before = $this->rows(1);
-        $this->db->query("CREATE TRIGGER audit_isolation_tamper_hash BEFORE INSERT ON audit_events
+        $this->db->query("CREATE TRIGGER audit_isolation_tamper_hash BEFORE INSERT ON audit_logs
             FOR EACH ROW SET NEW.curr_hash = REPEAT('f', 64)");
         try {
             $this->rejected(fn () => $this->append(), 'Stored audit event differs from its hash. Append refused.');
@@ -276,9 +276,9 @@ final class AuditLedgerIsolationTest extends TestCase
             $this->assertSame($before, $this->rows(1));
             $observer = $this->observer();
             try {
-                $this->assertSame($before, $observer->query('SELECT * FROM audit_events WHERE tenant_id=1 ORDER BY id')->getResultArray());
+                $this->assertSame($before, $observer->query('SELECT * FROM audit_logs WHERE branch_id=1 ORDER BY id')->getResultArray());
                 $this->assertTrue($observer->transBegin());
-                $this->assertNotFalse($observer->query('SELECT id FROM tenants WHERE id=1 FOR UPDATE'));
+                $this->assertNotFalse($observer->query('SELECT id FROM branches WHERE id=1 FOR UPDATE'));
                 $this->assertTrue($observer->transRollback());
             } finally {
                 $observer->close();
@@ -342,22 +342,22 @@ final class AuditLedgerIsolationTest extends TestCase
 
     private function engagementFixtures(): void
     {
-        $this->db->query("CREATE TABLE users (
-            id BIGINT UNSIGNED NOT NULL PRIMARY KEY, tenant_id INT UNSIGNED NOT NULL,
+        $this->db->query("CREATE TABLE user_accounts (
+            id BIGINT UNSIGNED NOT NULL PRIMARY KEY, branch_id INT UNSIGNED NOT NULL,
             person_id BIGINT UNSIGNED NULL, username VARCHAR(100) NOT NULL, email VARCHAR(254) NULL,
             role VARCHAR(50) NOT NULL, status VARCHAR(20) NOT NULL, auth_version INT NOT NULL,
             deleted_at DATETIME NULL
         ) ENGINE=InnoDB");
         $this->db->query('CREATE TABLE permissions (id INT UNSIGNED NOT NULL PRIMARY KEY, code VARCHAR(100) NOT NULL) ENGINE=InnoDB');
         $this->db->query('CREATE TABLE role_permissions (role VARCHAR(50) NOT NULL, permission_id INT UNSIGNED NOT NULL, PRIMARY KEY(role, permission_id)) ENGINE=InnoDB');
-        $this->db->query("INSERT INTO users (id, tenant_id, person_id, username, role, status, auth_version)
+        $this->db->query("INSERT INTO user_accounts (id, branch_id, person_id, username, role, status, auth_version)
             VALUES (7, 1, NULL, 'synthetic-superadmin', 'superadmin', 'active', 3)");
         $this->db->query("INSERT INTO permissions VALUES (1, 'isolation.authoritative')");
         $this->db->query("INSERT INTO role_permissions VALUES ('superadmin', 1)");
         $this->db->query('CREATE TABLE audit_isolation_business (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-            tenant_id INT UNSIGNED NOT NULL, label VARCHAR(32) NOT NULL, wrapper VARCHAR(32) NOT NULL,
-            FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE RESTRICT ON DELETE RESTRICT
+            branch_id INT UNSIGNED NOT NULL, label VARCHAR(32) NOT NULL, wrapper VARCHAR(32) NOT NULL,
+            FOREIGN KEY (branch_id) REFERENCES branches(id) ON UPDATE RESTRICT ON DELETE RESTRICT
         ) ENGINE=InnoDB');
     }
 
@@ -386,7 +386,7 @@ final class AuditLedgerIsolationTest extends TestCase
                 'synthetic-role', '127.0.0.1');
             $this->assertSame($actor, (string) $event['actor_user_id']);
             $this->assertSame($ids[$i], (string) $event['id']);
-            $stored = $this->db->query('SELECT * FROM audit_events WHERE id=?', [$ids[$i]])->getRowArray();
+            $stored = $this->db->query('SELECT * FROM audit_logs WHERE id=?', [$ids[$i]])->getRowArray();
             $this->assertSame($actor, (string) $stored['actor_user_id']);
             $this->assertSame(AuditHash::compute($stored), $stored['curr_hash']);
             $events[] = $stored;
@@ -396,7 +396,7 @@ final class AuditLedgerIsolationTest extends TestCase
         foreach ($actors as $actor) {
             $event = array_replace($events[0], ['actor_user_id' => $actor]);
             $expected = hash('sha256', json_encode([
-                'format' => 'humus.audit.v2', 'hash_version' => 2, 'tenant_id' => 1,
+                'format' => 'humus.audit.v2', 'hash_version' => 2, 'branch_id' => 1,
                 'prev_hash' => $event['prev_hash'], 'event_type' => 'isolation.bigint',
                 'entity_type' => 'synthetic', 'entity_id' => 'same-entity', 'actor_user_id' => $actor,
                 'actor_role' => 'synthetic-role', 'actor_ip' => '127.0.0.1', 'action' => 'create',
@@ -421,11 +421,11 @@ final class AuditLedgerIsolationTest extends TestCase
         $previous = AuditHash::GENESIS;
         $ids = ['9223372036854775808', '9223372036854775809', '18446744073709551615'];
         foreach ($ids as $id) {
-            $event = array_replace($template, ['id' => $id, 'tenant_id' => 2, 'prev_hash' => $previous,
+            $event = array_replace($template, ['id' => $id, 'branch_id' => 2, 'prev_hash' => $previous,
                 'actor_user_id' => '18446744073709551615']);
             $event['curr_hash'] = AuditHash::compute($event);
             // Builder insert avoids the framework's int-only insertID() API; verify reads real BIGINTs.
-            $this->assertTrue($this->db->table('audit_events')->insert($event));
+            $this->assertTrue($this->db->table('audit_logs')->insert($event));
             $previous = $event['curr_hash'];
         }
         $this->assertChain(2, 3);
@@ -445,7 +445,7 @@ final class AuditLedgerIsolationTest extends TestCase
 
     public function testServiceAppendSupportsRowIdAboveSignedIntegerRange(): void
     {
-        $this->db->query('ALTER TABLE audit_events AUTO_INCREMENT=9223372036854775808');
+        $this->db->query('ALTER TABLE audit_logs AUTO_INCREMENT=9223372036854775808');
         $event = $this->append();
         $this->assertSame('9223372036854775808', (string) $event['id']);
         $this->assertChain(1, 2);
@@ -473,7 +473,7 @@ final class AuditLedgerIsolationTest extends TestCase
         try {
             $this->assertCount($initialCount, $this->rows($tenant));
             $this->assertTrue($this->db->transBegin());
-            $this->db->query('SELECT id FROM tenants WHERE id=? FOR UPDATE', [$tenant]);
+            $this->db->query('SELECT id FROM branches WHERE id=? FOR UPDATE', [$tenant]);
             for ($i = 0; $i < 2; ++$i) {
                 $command = [PHP_BINARY, '-n', '-d', 'extension_dir=' . ini_get('extension_dir')];
                 foreach (['mysqli', 'mbstring', 'intl'] as $extension) {
@@ -545,7 +545,7 @@ final class AuditLedgerIsolationTest extends TestCase
             $this->assertSame($initialCount === 0 ? AuditHash::GENESIS : $this->legacy['curr_hash'], $events[0]['prev_hash']);
             $this->assertSame($events[0]['curr_hash'], $events[1]['prev_hash']);
             foreach ($events as $event) {
-                $this->assertSame($tenant, (int) $event['tenant_id']);
+                $this->assertSame($tenant, (int) $event['branch_id']);
                 $this->assertSame(2, (int) $event['hash_version']);
                 $this->assertSame(AuditHash::compute($event), $event['curr_hash']);
             }
@@ -554,7 +554,7 @@ final class AuditLedgerIsolationTest extends TestCase
                 $business = $this->db->table('audit_isolation_business')->orderBy('label')->get()->getResultArray();
                 $this->assertCount(2, $business);
                 foreach ($business as $i => $row) {
-                    $this->assertSame($tenant, (int) $row['tenant_id']);
+                    $this->assertSame($tenant, (int) $row['branch_id']);
                     $this->assertSame($i === 0 ? 'worker-a' : 'worker-b', $row['label']);
                     $this->assertSame($modes[$i], $row['wrapper']);
                 }

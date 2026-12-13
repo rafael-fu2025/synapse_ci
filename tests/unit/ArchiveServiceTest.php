@@ -12,7 +12,7 @@ use App\Services\Archive\ArchiveService;
 use App\Services\Archive\LegalHoldService;
 use App\Services\Archive\RetentionPolicyService;
 use App\Services\Audit\AuditService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\Test\CIUnitTestCase;
 use Config\Database;
@@ -30,7 +30,7 @@ final class ArchiveServiceTest extends CIUnitTestCase
     /** @var array<string, mixed> */
     private array $actor = [
         'id'          => 1,
-        'tenant_id'   => 1,
+        'branch_id'   => 1,
         'role'        => 'superadmin',
         'status'      => 'active',
         'permissions' => [
@@ -69,7 +69,7 @@ final class ArchiveServiceTest extends CIUnitTestCase
             'dateFormat' => ['date' => 'Y-m-d', 'datetime' => 'Y-m-d H:i:s', 'time' => 'H:i:s'],
         ], false);
         $this->db->initialize();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
 
         $this->installBaseSchema();
     }
@@ -79,7 +79,7 @@ final class ArchiveServiceTest extends CIUnitTestCase
         try {
             $this->db?->close();
             $this->db = null;
-            CurrentTenant::reset();
+            CurrentBranch::reset();
         } finally {
             parent::tearDown();
         }
@@ -89,20 +89,20 @@ final class ArchiveServiceTest extends CIUnitTestCase
     {
         $now = '2026-11-01 08:00:00';
         $this->db->table('announcements')->insert([
-            'id' => 91, 'tenant_id' => 1, 'unit' => 'clinic', 'title' => 'Legacy Clinic Notice',
+            'id' => 91, 'branch_id' => 1, 'unit' => 'clinic', 'title' => 'Legacy Clinic Notice',
             'audience' => 'all', 'status' => 'archived', 'published_at' => null, 'version' => 2,
             'created_by' => 1, 'created_at' => $now, 'updated_at' => $now,
         ]);
         $this->db->table('survey_question_bank')->insert([
-            'id' => 92, 'tenant_id' => 1, 'status' => 'archived', 'current_revision' => 3,
+            'id' => 92, 'branch_id' => 1, 'status' => 'archived', 'current_revision' => 3,
             'version' => 2, 'created_by' => 1, 'created_at' => $now, 'updated_at' => $now,
         ]);
         $this->db->table('clinic_medicines')->insert([
-            'id' => 93, 'tenant_id' => 1, 'name' => 'Amoxicillin', 'strength' => '500mg',
+            'id' => 93, 'branch_id' => 1, 'name' => 'Amoxicillin', 'strength' => '500mg',
             'is_active' => 0, 'version' => 1, 'created_at' => $now, 'updated_at' => $now,
         ]);
         $this->db->table('bmg_units')->insert([
-            'id' => 94, 'tenant_id' => 1, 'unit_code' => 'DRUM-OLD', 'name' => 'Legacy Drum',
+            'id' => 94, 'branch_id' => 1, 'unit_code' => 'DRUM-OLD', 'name' => 'Legacy Drum',
             'status' => 'offline', 'deleted_at' => $now, 'created_at' => $now, 'updated_at' => $now,
         ]);
 
@@ -117,7 +117,7 @@ final class ArchiveServiceTest extends CIUnitTestCase
             $this->assertTrue($this->db->fieldExists('deleted_at', $table), "Missing deleted_at on {$table}");
         }
 
-        $policies = $this->db->table('archive_retention_policies')->where('tenant_id', 1)->get()->getResultArray();
+        $policies = $this->db->table('archive_retention_policies')->where('branch_id', 1)->get()->getResultArray();
         $this->assertCount(5, $policies);
         foreach ($policies as $policy) {
             $this->assertSame(0, (int) $policy['purge_enabled']);
@@ -129,7 +129,7 @@ final class ArchiveServiceTest extends CIUnitTestCase
         $this->assertSame(4, $permCount);
 
         $backfilled = $this->db->table('archive_records')
-            ->where('tenant_id', 1)
+            ->where('branch_id', 1)
             ->where('state', 'archived')
             ->orderBy('entity_id', 'ASC')
             ->get()
@@ -139,8 +139,8 @@ final class ArchiveServiceTest extends CIUnitTestCase
 
         // Running up() a second time must be idempotent without duplicating policies or backfills.
         $migration->up();
-        $this->assertSame(5, $this->db->table('archive_retention_policies')->where('tenant_id', 1)->countAllResults());
-        $this->assertSame(4, $this->db->table('archive_records')->where('tenant_id', 1)->where('state', 'archived')->countAllResults());
+        $this->assertSame(5, $this->db->table('archive_retention_policies')->where('branch_id', 1)->countAllResults());
+        $this->assertSame(4, $this->db->table('archive_records')->where('branch_id', 1)->where('state', 'archived')->countAllResults());
 
         $migration->down();
         $this->assertFalse($this->db->tableExists('archive_legal_holds'));
@@ -159,15 +159,15 @@ final class ArchiveServiceTest extends CIUnitTestCase
 
         // Bind a device, rotation schedule, and pending rotation command to BMG drum #11 to verify safety cleanup.
         $this->db->table('bmg_devices')->insert([
-            'id' => 50, 'tenant_id' => 1, 'unit_id' => 11, 'status' => 'active',
+            'id' => 50, 'branch_id' => 1, 'unit_id' => 11, 'status' => 'active',
             'revoked_at' => null, 'updated_at' => '2026-11-24 00:00:00',
         ]);
         $this->db->table('bmg_rotation_schedules')->insert([
-            'id' => 51, 'tenant_id' => 1, 'unit_id' => 11, 'enabled' => 1,
+            'id' => 51, 'branch_id' => 1, 'unit_id' => 11, 'enabled' => 1,
             'version' => 2, 'updated_by_user_id' => 1, 'updated_at' => '2026-11-24 00:00:00',
         ]);
         $this->db->table('bmg_rotation_commands')->insert([
-            'id' => 52, 'tenant_id' => 1, 'unit_id' => 11, 'status' => 'pending',
+            'id' => 52, 'branch_id' => 1, 'unit_id' => 11, 'status' => 'pending',
             'cancelled_at' => null, 'updated_at' => '2026-11-24 00:00:00',
         ]);
 
@@ -246,44 +246,44 @@ final class ArchiveServiceTest extends CIUnitTestCase
         $future = gmdate('Y-m-d H:i:s', time() + 86400);
 
         $this->db->table('surveys')->insert([
-            'id' => 101, 'tenant_id' => 1, 'title' => 'Active Survey', 'status' => 'published',
+            'id' => 101, 'branch_id' => 1, 'title' => 'Active Survey', 'status' => 'published',
             'published_version' => 1, 'version' => 1, 'created_by' => 1, 'created_at' => $now, 'updated_at' => $now,
         ]);
-        $this->db->table('clinic_encounters')->insert([
-            'id' => 102, 'tenant_id' => 1, 'person_id' => 1, 'status' => 'in_progress',
+        $this->db->table('patient_charts')->insert([
+            'id' => 102, 'branch_id' => 1, 'person_id' => 1, 'status' => 'in_progress',
             'visited_at' => $now, 'created_at' => $now, 'updated_at' => $now,
         ]);
-        $this->db->table('clinic_isolation_cases')->insert([
-            'id' => 103, 'tenant_id' => 1, 'person_id' => 1, 'condition_code' => 'dengue',
+        $this->db->table('clinic_cases')->insert([
+            'id' => 103, 'branch_id' => 1, 'person_id' => 1, 'condition_code' => 'dengue',
             'clearance_status' => 'active_isolation', 'isolation_start_date' => '2026-11-20',
             'isolation_end_date' => '2026-11-27', 'created_at' => $now, 'updated_at' => $now,
         ]);
         $this->db->table('counselling_cases')->insert([
-            'id' => 104, 'tenant_id' => 1, 'person_id' => 1, 'counsellor_user_id' => 1,
+            'id' => 104, 'branch_id' => 1, 'person_id' => 1, 'counsellor_user_id' => 1,
             'case_number' => 'GC-OPEN-104', 'category' => 'personal', 'status' => 'open',
             'title' => 'Active Case', 'opened_at' => $now, 'created_at' => $now, 'updated_at' => $now,
         ]);
         $this->db->table('guidance_episodes')->insert([
-            'id' => 105, 'tenant_id' => 1, 'person_id' => 1, 'primary_counselor_user_id' => 1,
+            'id' => 105, 'branch_id' => 1, 'person_id' => 1, 'primary_counselor_user_id' => 1,
             'status' => 'open', 'opened_at' => $now, 'created_at' => $now, 'updated_at' => $now,
         ]);
         $this->db->table('guidance_form_instances')->insert([
-            'id' => 106, 'tenant_id' => 1, 'instance_number' => 'GF-106', 'person_id' => 1,
+            'id' => 106, 'branch_id' => 1, 'instance_number' => 'GF-106', 'person_id' => 1,
             'status' => 'draft', 'version' => 1, 'created_at' => $now, 'updated_at' => $now,
         ]);
         $this->db->table('bmg_units')->insert([
-            'id' => 107, 'tenant_id' => 1, 'unit_code' => 'DRUM-BUSY', 'name' => 'Busy Drum',
+            'id' => 107, 'branch_id' => 1, 'unit_code' => 'DRUM-BUSY', 'name' => 'Busy Drum',
             'status' => 'online', 'created_at' => $now, 'updated_at' => $now,
         ]);
         $this->db->table('bmg_batches')->insert([
-            'id' => 201, 'tenant_id' => 1, 'unit_id' => 107, 'status' => 'processing',
+            'id' => 201, 'branch_id' => 1, 'unit_id' => 107, 'status' => 'processing',
         ]);
         $this->db->table('team_tasks')->insert([
-            'id' => 108, 'tenant_id' => 1, 'unit' => 'clinic', 'title' => 'Open Work',
+            'id' => 108, 'branch_id' => 1, 'unit' => 'clinic', 'title' => 'Open Work',
             'status' => 'in_progress', 'priority' => 'normal', 'version' => 1, 'created_at' => $now, 'updated_at' => $now,
         ]);
         $this->db->table('team_events')->insert([
-            'id' => 109, 'tenant_id' => 1, 'unit' => 'clinic', 'title' => 'Upcoming Briefing',
+            'id' => 109, 'branch_id' => 1, 'unit' => 'clinic', 'title' => 'Upcoming Briefing',
             'status' => 'scheduled', 'starts_at' => $future, 'ends_at' => $future, 'version' => 1, 'created_at' => $now, 'updated_at' => $now,
         ]);
 
@@ -345,7 +345,7 @@ final class ArchiveServiceTest extends CIUnitTestCase
 
         // 2. Cross-check legacy guidance_legal_holds table on closed counselling_case #8
         $this->db->table('guidance_legal_holds')->insert([
-            'id' => 301, 'tenant_id' => 1, 'entity_type' => 'case', 'entity_id' => 8, 'is_active' => 1,
+            'id' => 301, 'branch_id' => 1, 'entity_type' => 'case', 'entity_id' => 8, 'is_active' => 1,
         ]);
 
         try {
@@ -416,30 +416,30 @@ final class ArchiveServiceTest extends CIUnitTestCase
             'CONFIDENTIAL_FORM_NOTES_CANARY',
         ];
 
-        $this->db->table('clinic_encounters')->insert([
-            'id' => 205, 'tenant_id' => 1, 'person_id' => 1, 'status' => 'completed',
+        $this->db->table('patient_charts')->insert([
+            'id' => 205, 'branch_id' => 1, 'person_id' => 1, 'status' => 'completed',
             'visited_at' => $now, 'chief_complaint' => $canaries[0], 'clinical_notes' => $canaries[1],
             'created_at' => $now, 'updated_at' => $now,
         ]);
-        $this->db->table('clinic_isolation_cases')->insert([
-            'id' => 206, 'tenant_id' => 1, 'person_id' => 1, 'condition_code' => 'measles',
+        $this->db->table('clinic_cases')->insert([
+            'id' => 206, 'branch_id' => 1, 'person_id' => 1, 'condition_code' => 'measles',
             'clearance_status' => 'cleared', 'isolation_start_date' => '2026-10-01',
             'isolation_end_date' => '2026-10-08', 'notes' => $canaries[2],
             'created_at' => $now, 'updated_at' => $now,
         ]);
         $this->db->table('counselling_cases')->insert([
-            'id' => 208, 'tenant_id' => 1, 'person_id' => 1, 'counsellor_user_id' => 1,
+            'id' => 208, 'branch_id' => 1, 'person_id' => 1, 'counsellor_user_id' => 1,
             'case_number' => 'GC-CANARY-208', 'category' => 'personal', 'status' => 'closed',
             'title' => $canaries[3], 'confidential_notes' => $canaries[4],
             'opened_at' => $now, 'closed_at' => $now, 'created_at' => $now, 'updated_at' => $now,
         ]);
         $this->db->table('guidance_episodes')->insert([
-            'id' => 209, 'tenant_id' => 1, 'person_id' => 1, 'primary_counselor_user_id' => 1,
+            'id' => 209, 'branch_id' => 1, 'person_id' => 1, 'primary_counselor_user_id' => 1,
             'status' => 'closed', 'summary_notes' => $canaries[5],
             'opened_at' => $now, 'closed_at' => $now, 'created_at' => $now, 'updated_at' => $now,
         ]);
         $this->db->table('guidance_form_instances')->insert([
-            'id' => 210, 'tenant_id' => 1, 'instance_number' => 'GF-CANARY-210', 'person_id' => 1,
+            'id' => 210, 'branch_id' => 1, 'instance_number' => 'GF-CANARY-210', 'person_id' => 1,
             'status' => 'finalized', 'payload_notes' => $canaries[6], 'finalized_at' => $now,
             'version' => 1, 'created_at' => $now, 'updated_at' => $now,
         ]);
@@ -463,7 +463,7 @@ final class ArchiveServiceTest extends CIUnitTestCase
 
         $serializedArchive = json_encode($this->db->table('archive_records')->get()->getResultArray()) ?: '';
         $serializedHolds   = json_encode($this->db->table('archive_legal_holds')->get()->getResultArray()) ?: '';
-        $serializedAudit   = json_encode($this->db->table('audit_events')->get()->getResultArray()) ?: '';
+        $serializedAudit   = json_encode($this->db->table('audit_logs')->get()->getResultArray()) ?: '';
         $combined          = $serializedArchive . "\n" . $serializedHolds . "\n" . $serializedAudit;
 
         foreach ($canaries as $canary) {
@@ -492,38 +492,38 @@ final class ArchiveServiceTest extends CIUnitTestCase
     private function installBaseSchema(): void
     {
         $queries = [
-            'CREATE TABLE tenants (id INTEGER PRIMARY KEY, is_active INTEGER DEFAULT 1, deleted_at TEXT NULL)',
-            'CREATE TABLE users (id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, username TEXT NOT NULL, role TEXT NOT NULL, status TEXT NOT NULL)',
+            'CREATE TABLE branches (id INTEGER PRIMARY KEY, is_active INTEGER DEFAULT 1, deleted_at TEXT NULL)',
+            'CREATE TABLE user_accounts (id INTEGER PRIMARY KEY, branch_id INTEGER NOT NULL, username TEXT NOT NULL, role TEXT NOT NULL, status TEXT NOT NULL)',
             'CREATE TABLE permissions (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL, name TEXT NULL, module TEXT NULL)',
             'CREATE TABLE role_permissions (role TEXT NOT NULL, permission_id INTEGER NOT NULL)',
-            'CREATE TABLE audit_events (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, event_type TEXT NOT NULL, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, actor_user_id INTEGER NULL, actor_role TEXT NULL, actor_ip TEXT NULL, action TEXT NOT NULL, payload_json TEXT NULL, prev_hash TEXT NOT NULL, curr_hash TEXT NOT NULL, hash_version INTEGER NOT NULL DEFAULT 2, occurred_at TEXT NOT NULL)',
-            'CREATE TABLE announcements (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, unit TEXT NOT NULL, title TEXT NOT NULL, audience TEXT NULL, status TEXT NOT NULL, published_at TEXT NULL, version INTEGER NOT NULL DEFAULT 1, created_by INTEGER NULL, created_at TEXT NULL, updated_at TEXT NULL)',
-            'CREATE TABLE surveys (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, title TEXT NOT NULL, audience TEXT NULL, status TEXT NOT NULL, published_version INTEGER NULL, version INTEGER NOT NULL DEFAULT 1, created_by INTEGER NULL, created_at TEXT NULL, updated_at TEXT NULL)',
-            'CREATE TABLE survey_question_bank (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, status TEXT NOT NULL, current_revision INTEGER NOT NULL DEFAULT 1, version INTEGER NOT NULL DEFAULT 1, created_by INTEGER NULL, created_at TEXT NULL, updated_at TEXT NULL)',
-            'CREATE TABLE clinic_medicines (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, name TEXT NOT NULL, strength TEXT NULL, category TEXT NULL, dosage_form TEXT NULL, is_active INTEGER NOT NULL DEFAULT 1, version INTEGER NOT NULL DEFAULT 1, created_at TEXT NULL, updated_at TEXT NULL)',
-            'CREATE TABLE clinic_encounters (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, person_id INTEGER NOT NULL, status TEXT NOT NULL, visited_at TEXT NULL, chief_complaint TEXT NULL, clinical_notes TEXT NULL, deleted_at TEXT NULL, created_at TEXT NULL, updated_at TEXT NULL)',
-            'CREATE TABLE clinic_isolation_cases (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, person_id INTEGER NOT NULL, condition_code TEXT NOT NULL, clearance_status TEXT NOT NULL, isolation_start_date TEXT NOT NULL, isolation_end_date TEXT NOT NULL, notes TEXT NULL, deleted_at TEXT NULL, created_at TEXT NULL, updated_at TEXT NULL)',
-            'CREATE TABLE clinic_enrollment_clearances (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, person_id INTEGER NOT NULL, school_year TEXT NULL, semester TEXT NULL, clearance_status TEXT NULL, deleted_at TEXT NULL, created_at TEXT NULL, updated_at TEXT NULL)',
-            'CREATE TABLE counselling_cases (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, person_id INTEGER NOT NULL, counsellor_user_id INTEGER NOT NULL, case_number TEXT NOT NULL, category TEXT NULL, status TEXT NOT NULL, title TEXT NULL, confidential_notes TEXT NULL, deleted_at TEXT NULL, opened_at TEXT NULL, closed_at TEXT NULL, created_at TEXT NULL, updated_at TEXT NULL)',
-            'CREATE TABLE guidance_episodes (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, person_id INTEGER NOT NULL, primary_counselor_user_id INTEGER NULL, status TEXT NOT NULL, summary_notes TEXT NULL, deleted_at TEXT NULL, opened_at TEXT NULL, closed_at TEXT NULL, created_at TEXT NULL, updated_at TEXT NULL)',
-            'CREATE TABLE guidance_form_instances (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, instance_number TEXT NULL, person_id INTEGER NOT NULL, status TEXT NOT NULL, payload_notes TEXT NULL, finalized_at TEXT NULL, version INTEGER NOT NULL DEFAULT 1, created_at TEXT NULL, updated_at TEXT NULL)',
-            'CREATE TABLE guidance_legal_holds (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, entity_type TEXT NOT NULL, entity_id INTEGER NOT NULL, is_active INTEGER NOT NULL DEFAULT 1)',
-            'CREATE TABLE bmg_units (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, unit_code TEXT NOT NULL, name TEXT NOT NULL, status TEXT NOT NULL, deleted_at TEXT NULL, created_at TEXT NULL, updated_at TEXT NULL)',
-            'CREATE TABLE bmg_batches (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, unit_id INTEGER NOT NULL, status TEXT NOT NULL)',
-            'CREATE TABLE bmg_devices (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, unit_id INTEGER NULL, status TEXT NOT NULL, revoked_at TEXT NULL, updated_at TEXT NULL)',
-            'CREATE TABLE bmg_rotation_schedules (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, unit_id INTEGER NOT NULL, enabled INTEGER NOT NULL DEFAULT 0, version INTEGER NOT NULL DEFAULT 1, updated_by_user_id INTEGER NULL, updated_at TEXT NULL)',
-            'CREATE TABLE bmg_rotation_commands (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, unit_id INTEGER NOT NULL, status TEXT NOT NULL, cancelled_at TEXT NULL, updated_at TEXT NULL)',
-            'CREATE TABLE team_tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, unit TEXT NOT NULL, title TEXT NOT NULL, status TEXT NOT NULL, priority TEXT NULL, version INTEGER NOT NULL DEFAULT 1, created_at TEXT NULL, updated_at TEXT NULL)',
-            'CREATE TABLE team_events (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, unit TEXT NOT NULL, title TEXT NOT NULL, status TEXT NOT NULL, starts_at TEXT NULL, ends_at TEXT NULL, version INTEGER NOT NULL DEFAULT 1, created_at TEXT NULL, updated_at TEXT NULL)',
-            'CREATE TABLE carousel_slides (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, title TEXT NOT NULL, is_default INTEGER NOT NULL DEFAULT 0, is_active INTEGER NOT NULL DEFAULT 0, fit_mode TEXT NULL, created_at TEXT NULL, updated_at TEXT NULL)',
+            'CREATE TABLE audit_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER NOT NULL, event_type TEXT NOT NULL, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, actor_user_id INTEGER NULL, actor_role TEXT NULL, actor_ip TEXT NULL, action TEXT NOT NULL, payload_json TEXT NULL, prev_hash TEXT NOT NULL, curr_hash TEXT NOT NULL, hash_version INTEGER NOT NULL DEFAULT 2, occurred_at TEXT NOT NULL)',
+            'CREATE TABLE announcements (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER NOT NULL, unit TEXT NOT NULL, title TEXT NOT NULL, audience TEXT NULL, status TEXT NOT NULL, published_at TEXT NULL, version INTEGER NOT NULL DEFAULT 1, created_by INTEGER NULL, created_at TEXT NULL, updated_at TEXT NULL)',
+            'CREATE TABLE surveys (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER NOT NULL, title TEXT NOT NULL, audience TEXT NULL, status TEXT NOT NULL, published_version INTEGER NULL, version INTEGER NOT NULL DEFAULT 1, created_by INTEGER NULL, created_at TEXT NULL, updated_at TEXT NULL)',
+            'CREATE TABLE survey_question_bank (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER NOT NULL, status TEXT NOT NULL, current_revision INTEGER NOT NULL DEFAULT 1, version INTEGER NOT NULL DEFAULT 1, created_by INTEGER NULL, created_at TEXT NULL, updated_at TEXT NULL)',
+            'CREATE TABLE clinic_medicines (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER NOT NULL, name TEXT NOT NULL, strength TEXT NULL, category TEXT NULL, dosage_form TEXT NULL, is_active INTEGER NOT NULL DEFAULT 1, version INTEGER NOT NULL DEFAULT 1, created_at TEXT NULL, updated_at TEXT NULL)',
+            'CREATE TABLE patient_charts (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER NOT NULL, person_id INTEGER NOT NULL, status TEXT NOT NULL, visited_at TEXT NULL, chief_complaint TEXT NULL, clinical_notes TEXT NULL, deleted_at TEXT NULL, created_at TEXT NULL, updated_at TEXT NULL)',
+            'CREATE TABLE clinic_cases (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER NOT NULL, person_id INTEGER NOT NULL, condition_code TEXT NOT NULL, clearance_status TEXT NOT NULL, isolation_start_date TEXT NOT NULL, isolation_end_date TEXT NOT NULL, notes TEXT NULL, deleted_at TEXT NULL, created_at TEXT NULL, updated_at TEXT NULL)',
+            'CREATE TABLE clinic_cases (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER NOT NULL, person_id INTEGER NOT NULL, school_year TEXT NULL, semester TEXT NULL, clearance_status TEXT NULL, deleted_at TEXT NULL, created_at TEXT NULL, updated_at TEXT NULL)',
+            'CREATE TABLE counselling_cases (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER NOT NULL, person_id INTEGER NOT NULL, counsellor_user_id INTEGER NOT NULL, case_number TEXT NOT NULL, category TEXT NULL, status TEXT NOT NULL, title TEXT NULL, confidential_notes TEXT NULL, deleted_at TEXT NULL, opened_at TEXT NULL, closed_at TEXT NULL, created_at TEXT NULL, updated_at TEXT NULL)',
+            'CREATE TABLE guidance_episodes (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER NOT NULL, person_id INTEGER NOT NULL, primary_counselor_user_id INTEGER NULL, status TEXT NOT NULL, summary_notes TEXT NULL, deleted_at TEXT NULL, opened_at TEXT NULL, closed_at TEXT NULL, created_at TEXT NULL, updated_at TEXT NULL)',
+            'CREATE TABLE guidance_form_instances (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER NOT NULL, instance_number TEXT NULL, person_id INTEGER NOT NULL, status TEXT NOT NULL, payload_notes TEXT NULL, finalized_at TEXT NULL, version INTEGER NOT NULL DEFAULT 1, created_at TEXT NULL, updated_at TEXT NULL)',
+            'CREATE TABLE guidance_legal_holds (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER NOT NULL, entity_type TEXT NOT NULL, entity_id INTEGER NOT NULL, is_active INTEGER NOT NULL DEFAULT 1)',
+            'CREATE TABLE bmg_units (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER NOT NULL, unit_code TEXT NOT NULL, name TEXT NOT NULL, status TEXT NOT NULL, deleted_at TEXT NULL, created_at TEXT NULL, updated_at TEXT NULL)',
+            'CREATE TABLE bmg_batches (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER NOT NULL, unit_id INTEGER NOT NULL, status TEXT NOT NULL)',
+            'CREATE TABLE bmg_devices (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER NOT NULL, unit_id INTEGER NULL, status TEXT NOT NULL, revoked_at TEXT NULL, updated_at TEXT NULL)',
+            'CREATE TABLE bmg_rotation_schedules (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER NOT NULL, unit_id INTEGER NOT NULL, enabled INTEGER NOT NULL DEFAULT 0, version INTEGER NOT NULL DEFAULT 1, updated_by_user_id INTEGER NULL, updated_at TEXT NULL)',
+            'CREATE TABLE bmg_rotation_commands (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER NOT NULL, unit_id INTEGER NOT NULL, status TEXT NOT NULL, cancelled_at TEXT NULL, updated_at TEXT NULL)',
+            'CREATE TABLE team_tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER NOT NULL, unit TEXT NOT NULL, title TEXT NOT NULL, status TEXT NOT NULL, priority TEXT NULL, version INTEGER NOT NULL DEFAULT 1, created_at TEXT NULL, updated_at TEXT NULL)',
+            'CREATE TABLE team_events (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER NOT NULL, unit TEXT NOT NULL, title TEXT NOT NULL, status TEXT NOT NULL, starts_at TEXT NULL, ends_at TEXT NULL, version INTEGER NOT NULL DEFAULT 1, created_at TEXT NULL, updated_at TEXT NULL)',
+            'CREATE TABLE carousel_slides (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER NOT NULL, title TEXT NOT NULL, is_default INTEGER NOT NULL DEFAULT 0, is_active INTEGER NOT NULL DEFAULT 0, fit_mode TEXT NULL, created_at TEXT NULL, updated_at TEXT NULL)',
         ];
 
         foreach ($queries as $sql) {
             $this->db->query($sql);
         }
 
-        $this->db->table('tenants')->insert(['id' => 1, 'is_active' => 1, 'deleted_at' => null]);
-        $this->db->table('users')->insert(['id' => 1, 'tenant_id' => 1, 'username' => 'superadmin', 'role' => 'superadmin', 'status' => 'active']);
+        $this->db->table('branches')->insert(['id' => 1, 'is_active' => 1, 'deleted_at' => null]);
+        $this->db->table('user_accounts')->insert(['id' => 1, 'branch_id' => 1, 'username' => 'superadmin', 'role' => 'superadmin', 'status' => 'active']);
     }
 
     private function seedAllArchivableFixtures(): void
@@ -532,67 +532,67 @@ final class ArchiveServiceTest extends CIUnitTestCase
         $past = gmdate('Y-m-d H:i:s', time() - 86400);
 
         $this->db->table('announcements')->insert([
-            'id' => 1, 'tenant_id' => 1, 'unit' => 'clinic', 'title' => 'Clinic Advisory',
+            'id' => 1, 'branch_id' => 1, 'unit' => 'clinic', 'title' => 'Clinic Advisory',
             'audience' => 'all', 'status' => 'published', 'published_at' => $now, 'version' => 1,
             'created_by' => 1, 'created_at' => $now, 'updated_at' => $now,
         ]);
         $this->db->table('surveys')->insert([
-            'id' => 2, 'tenant_id' => 1, 'title' => 'Wellness Survey', 'audience' => 'students',
+            'id' => 2, 'branch_id' => 1, 'title' => 'Wellness Survey', 'audience' => 'students',
             'status' => 'closed', 'published_version' => 1, 'version' => 1, 'created_by' => 1,
             'created_at' => $now, 'updated_at' => $now,
         ]);
         $this->db->table('survey_question_bank')->insert([
-            'id' => 3, 'tenant_id' => 1, 'status' => 'active', 'current_revision' => 1,
+            'id' => 3, 'branch_id' => 1, 'status' => 'active', 'current_revision' => 1,
             'version' => 1, 'created_by' => 1, 'created_at' => $now, 'updated_at' => $now,
         ]);
         $this->db->table('clinic_medicines')->insert([
-            'id' => 4, 'tenant_id' => 1, 'name' => 'Paracetamol', 'strength' => '500mg',
+            'id' => 4, 'branch_id' => 1, 'name' => 'Paracetamol', 'strength' => '500mg',
             'is_active' => 1, 'version' => 1, 'created_at' => $now, 'updated_at' => $now,
         ]);
-        $this->db->table('clinic_encounters')->insert([
-            'id' => 5, 'tenant_id' => 1, 'person_id' => 1, 'status' => 'completed',
+        $this->db->table('patient_charts')->insert([
+            'id' => 5, 'branch_id' => 1, 'person_id' => 1, 'status' => 'completed',
             'visited_at' => $now, 'created_at' => $now, 'updated_at' => $now,
         ]);
-        $this->db->table('clinic_isolation_cases')->insert([
-            'id' => 6, 'tenant_id' => 1, 'person_id' => 1, 'condition_code' => 'influenza',
+        $this->db->table('clinic_cases')->insert([
+            'id' => 6, 'branch_id' => 1, 'person_id' => 1, 'condition_code' => 'influenza',
             'clearance_status' => 'cleared', 'isolation_start_date' => '2026-10-10',
             'isolation_end_date' => '2026-10-15', 'created_at' => $now, 'updated_at' => $now,
         ]);
-        $this->db->table('clinic_enrollment_clearances')->insert([
-            'id' => 7, 'tenant_id' => 1, 'person_id' => 1, 'school_year' => '2026-2027',
+        $this->db->table('clinic_cases')->insert([
+            'id' => 7, 'branch_id' => 1, 'person_id' => 1, 'school_year' => '2026-2027',
             'semester' => '1st', 'clearance_status' => 'fit', 'created_at' => $now, 'updated_at' => $now,
         ]);
         $this->db->table('counselling_cases')->insert([
-            'id' => 8, 'tenant_id' => 1, 'person_id' => 1, 'counsellor_user_id' => 1,
+            'id' => 8, 'branch_id' => 1, 'person_id' => 1, 'counsellor_user_id' => 1,
             'case_number' => 'GC-2026-0008', 'category' => 'academic', 'status' => 'closed',
             'title' => 'Closed Consultation', 'opened_at' => $past, 'closed_at' => $now,
             'created_at' => $now, 'updated_at' => $now,
         ]);
         $this->db->table('guidance_episodes')->insert([
-            'id' => 9, 'tenant_id' => 1, 'person_id' => 1, 'primary_counselor_user_id' => 1,
+            'id' => 9, 'branch_id' => 1, 'person_id' => 1, 'primary_counselor_user_id' => 1,
             'status' => 'closed', 'opened_at' => $past, 'closed_at' => $now,
             'created_at' => $now, 'updated_at' => $now,
         ]);
         $this->db->table('guidance_form_instances')->insert([
-            'id' => 10, 'tenant_id' => 1, 'instance_number' => 'GF-2026-0010', 'person_id' => 1,
+            'id' => 10, 'branch_id' => 1, 'instance_number' => 'GF-2026-0010', 'person_id' => 1,
             'status' => 'finalized', 'finalized_at' => $now, 'version' => 1,
             'created_at' => $now, 'updated_at' => $now,
         ]);
         $this->db->table('bmg_units')->insert([
-            'id' => 11, 'tenant_id' => 1, 'unit_code' => 'DRUM-11', 'name' => 'North Bay Drum',
+            'id' => 11, 'branch_id' => 1, 'unit_code' => 'DRUM-11', 'name' => 'North Bay Drum',
             'status' => 'online', 'created_at' => $now, 'updated_at' => $now,
         ]);
         $this->db->table('team_tasks')->insert([
-            'id' => 12, 'tenant_id' => 1, 'unit' => 'clinic', 'title' => 'Stock Reconciliation',
+            'id' => 12, 'branch_id' => 1, 'unit' => 'clinic', 'title' => 'Stock Reconciliation',
             'status' => 'done', 'priority' => 'normal', 'version' => 1, 'created_at' => $now, 'updated_at' => $now,
         ]);
         $this->db->table('team_events')->insert([
-            'id' => 13, 'tenant_id' => 1, 'unit' => 'guidance', 'title' => 'Completed Workshop',
+            'id' => 13, 'branch_id' => 1, 'unit' => 'guidance', 'title' => 'Completed Workshop',
             'status' => 'scheduled', 'starts_at' => $past, 'ends_at' => $past, 'version' => 1,
             'created_at' => $now, 'updated_at' => $now,
         ]);
         $this->db->table('carousel_slides')->insert([
-            'id' => 14, 'tenant_id' => 1, 'title' => 'Campus Orientation', 'is_default' => 0,
+            'id' => 14, 'branch_id' => 1, 'title' => 'Campus Orientation', 'is_default' => 0,
             'is_active' => 1, 'fit_mode' => 'cover', 'created_at' => $now, 'updated_at' => $now,
         ]);
     }

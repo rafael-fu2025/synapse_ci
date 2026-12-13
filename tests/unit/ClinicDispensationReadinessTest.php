@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit;
 
 use App\Models\ClinicDispensationModel;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Database\BaseBuilder;
 use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\Database\BaseResult;
@@ -31,7 +31,7 @@ final class ClinicDispensationReadinessTest extends CIUnitTestCase
         $db->method('table')->with('clinic_dispensations')->willReturn($builder);
         $builder->expects($this->exactly(2))->method('where')->willReturnCallback(function ($field, $value) use ($builder) {
             $this->assertContains([$field, $value], [
-                ['clinic_dispensations.tenant_id', CurrentTenant::id()],
+                ['clinic_dispensations.branch_id', CurrentBranch::id()],
                 ['clinic_dispensations.encounter_id', 42],
             ]);
             return $builder;
@@ -53,10 +53,10 @@ final class ClinicDispensationReadinessTest extends CIUnitTestCase
             return true;
         }), false)->willReturnSelf();
         $builder->expects($this->exactly($ledger ? 3 : 2))->method('join')->willReturnCallback(function ($table, $condition) use ($builder, $ledger) {
-            $this->assertStringContainsString('tenant_id=clinic_dispensations.tenant_id', $condition);
+            $this->assertStringContainsString('branch_id=clinic_dispensations.branch_id', $condition);
             if ($table === 'clinic_medicine_batches b') {
                 $this->assertStringContainsString('b.medicine_id=clinic_dispensations.medicine_id', $condition);
-            } elseif ($table === 'inventory_operations correction') {
+            } elseif ($table === 'clinic_stock_ledger correction') {
                 $this->assertTrue($ledger);
                 $this->assertStringContainsString('correction.reversal_of=clinic_dispensations.operation_id', $condition);
             } else {

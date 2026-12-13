@@ -6,7 +6,7 @@ namespace Tests\Unit;
 
 use App\Libraries\TablePage;
 use App\Services\Api\ApiContext;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\Events\Events;
 use CodeIgniter\HTTP\IncomingRequest;
@@ -35,7 +35,7 @@ final class DetailFormsPaginationViewTest extends CIUnitTestCase
         if (!extension_loaded('sqlite3')) $this->markTestSkipped('Private SQLite fixtures require sqlite3.');
         parent::setUp();
         $this->savedConnections = (new ReflectionProperty(Database::class, 'instances'))->getValue();
-        $this->savedTenant = (new ReflectionProperty(CurrentTenant::class, 'id'))->getValue();
+        $this->savedTenant = (new ReflectionProperty(CurrentBranch::class, 'id'))->getValue();
         $this->savedApiContext = (new ReflectionProperty(ApiContext::class, 'state'))->getValue();
         $this->fixture = Database::connect([
             'DSN' => '', 'DBDriver' => 'SQLite3', 'database' => ':memory:', 'DBPrefix' => 'detail_view_',
@@ -43,7 +43,7 @@ final class DetailFormsPaginationViewTest extends CIUnitTestCase
         ], false);
         $this->fixture->initialize();
         (new ReflectionProperty(Database::class, 'instances'))->setValue(null, ['tests' => $this->fixture, 'default' => $this->fixture]);
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         ApiContext::clear();
         session()->remove('user');
         helper(['url', 'form']);
@@ -56,7 +56,7 @@ final class DetailFormsPaginationViewTest extends CIUnitTestCase
             $this->fixture->close();
             (new ReflectionProperty(Database::class, 'instances'))->setValue(null, $this->savedConnections);
             (new ReflectionProperty(ApiContext::class, 'state'))->setValue(null, $this->savedApiContext);
-            CurrentTenant::set($this->savedTenant);
+            CurrentBranch::set($this->savedTenant);
         }
         parent::tearDown();
     }
@@ -114,7 +114,7 @@ final class DetailFormsPaginationViewTest extends CIUnitTestCase
         }
         return [
             'title' => 'Synthetic Case', 'caseTab' => 'clinical-forms',
-            'case' => ['id' => 101, 'tenant_id' => 1, 'person_id' => 10, 'counsellor_user_id' => 7,
+            'case' => ['id' => 101, 'branch_id' => 1, 'person_id' => 10, 'counsellor_user_id' => 7,
                 'case_number' => 'SYNTH-CASE-101', 'title' => 'Synthetic case', 'category' => 'personal',
                 'status' => 'closed', 'opened_at' => '2026-11-01 08:00:00'],
             'package' => ['student' => null, 'employee' => null,

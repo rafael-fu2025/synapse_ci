@@ -82,13 +82,13 @@ final class PushPublisher
                 'appointment_id', 'announcement_id', 'survey_id',
                 'team_unit', 'team_event_id', 'team_task_id', 'chat_unit', 'chat_message_id',
             ], $present));
-            $select = ['n.id', 'n.tenant_id', 'COALESCE(n.recipient_user_id,u.id) AS recipient_user_id', 'n.type'];
+            $select = ['n.id', 'n.branch_id', 'COALESCE(n.recipient_user_id,u.id) AS recipient_user_id', 'n.type'];
             foreach ($optional as $field) {
                 $select[] = 'n.' . $field;
             }
             return $db->table('notifications n')->distinct()->select(implode(',', $select), false)
-                ->join('users u', 'u.tenant_id=n.tenant_id AND u.person_id=n.recipient_person_id AND u.status=\'active\' AND u.deleted_at IS NULL', 'left')
-                ->where('n.tenant_id', $tenant)->whereIn('n.id', $ids)->get()->getResultArray();
+                ->join('user_accounts u', 'u.branch_id=n.branch_id AND u.person_id=n.recipient_person_id AND u.status=\'active\' AND u.deleted_at IS NULL', 'left')
+                ->where('n.branch_id', $tenant)->whereIn('n.id', $ids)->get()->getResultArray();
         });
         $this->permitted = \Closure::fromCallable($permitted ?? [new NotificationService(), 'canReceiveInvalidation']);
         $transport = new PushTransport();
@@ -131,7 +131,7 @@ final class PushPublisher
                     return;
                 }
                 $user = (int) ($recipient['recipient_user_id'] ?? 0);
-                if ($user < 1 || (int) ($recipient['tenant_id'] ?? 0) !== $tenant) {
+                if ($user < 1 || (int) ($recipient['branch_id'] ?? 0) !== $tenant) {
                     continue;
                 }
                 $message = $this->message($recipient);
@@ -145,7 +145,7 @@ final class PushPublisher
                     // Silently dropping a recipient because authorization threw is indistinguishable
                     // from an unauthorized recipient, so the failure must be recorded (CWE-390).
                     \App\Services\Logging\SafeExceptionLogger::log($error, 'push.publisher.authorization', [
-                        'tenant_id'    => $tenant,
+                        'branch_id'    => $tenant,
                         'recipient_id' => $recipient['id'] ?? 0,
                     ], 'warning');
                     continue;
@@ -161,7 +161,7 @@ final class PushPublisher
                         }
                     } catch (Throwable $error) {
                         \App\Services\Logging\SafeExceptionLogger::log($error, 'push.publisher.team_capability', [
-                            'tenant_id'    => $tenant,
+                            'branch_id'    => $tenant,
                             'recipient_id' => $recipient['id'] ?? 0,
                         ], 'warning');
                         continue;
@@ -180,7 +180,7 @@ final class PushPublisher
                 } catch (Throwable $error) {
                     // A transport outage is request-wide, not a reason to retry every recipient.
                     \App\Services\Logging\SafeExceptionLogger::log($error, 'push.publisher.transport', [
-                        'tenant_id'    => $tenant,
+                        'branch_id'    => $tenant,
                         'recipient_id' => $recipient['id'] ?? 0,
                     ], 'warning');
                 }
@@ -190,7 +190,7 @@ final class PushPublisher
         } catch (Throwable $error) {
             // The durable inbox row remains available through reconciliation polling.
             \App\Services\Logging\SafeExceptionLogger::log($error, 'push.publisher.audience', [
-                'tenant_id' => $tenant,
+                'branch_id' => $tenant,
             ], 'warning');
         }
     }

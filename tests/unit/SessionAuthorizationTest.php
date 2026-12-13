@@ -12,7 +12,7 @@ use App\Models\PersonModel;
 use App\Models\UserModel;
 use App\Services\AuthenticatedUser;
 use App\Services\AuthService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
 
@@ -32,13 +32,13 @@ final class SessionAuthorizationTest extends CIUnitTestCase
     {
         parent::setUp();
         AuthenticatedUser::clear();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         $this->personId = (int) (new PersonModel())->insert([
-            'tenant_id' => 1, 'kind' => 'employee', 'mis_id' => uniqid('AUTH_PERSON_'),
+            'branch_id' => 1, 'kind' => 'employee', 'mis_id' => uniqid('AUTH_PERSON_'),
             'first_name' => 'Current', 'last_name' => 'Identity',
         ]);
         $this->userId = (int) (new UserModel())->insert([
-            'tenant_id' => 1, 'person_id' => $this->personId, 'username' => uniqid('AUTH_USER_'),
+            'branch_id' => 1, 'person_id' => $this->personId, 'username' => uniqid('AUTH_USER_'),
             'role' => 'clinic_staff', 'status' => 'active',
         ]);
         $this->signIn();
@@ -54,8 +54,8 @@ final class SessionAuthorizationTest extends CIUnitTestCase
     {
         session()->set('_auth', ['started_at' => time(), 'last_seen_at' => time(),
             'version' => (int) (new UserModel())->find($this->userId)['auth_version'], 'session_id' => session_id()]);
-        session()->set(['tenant_id' => 1, 'user' => [
-            'id' => $this->userId, 'tenant_id' => 1, 'logged_in' => true,
+        session()->set(['branch_id' => 1, 'user' => [
+            'id' => $this->userId, 'branch_id' => 1, 'logged_in' => true,
             'role' => 'superadmin', 'permissions' => ['rbac.manage'], 'password' => 'secret',
         ]]);
     }
@@ -68,14 +68,14 @@ final class SessionAuthorizationTest extends CIUnitTestCase
         $this->assertSame((new UserModel())->getPermissionsForRole('clinic_staff'), $user['permissions']);
         $this->assertArrayNotHasKey('password', $user);
         $this->assertSame($user, session('user'));
-        $this->assertSame(1, CurrentTenant::id());
+        $this->assertSame(1, CurrentBranch::id());
     }
 
     public function testMalformedAndMissingTenantIdentityFailsClosed(): void
     {
         foreach ([null, 0, -1, [], true, '1x', 1.5] as $tenant) {
             $this->signIn();
-            session()->set('tenant_id', $tenant);
+            session()->set('branch_id', $tenant);
             $this->assertNull((new AuthenticatedUser())->current());
             $this->assertNull(session('user'));
         }
@@ -84,7 +84,7 @@ final class SessionAuthorizationTest extends CIUnitTestCase
         $this->assertNull((new AuthenticatedUser())->current());
         $this->signIn();
         $user = session('user');
-        $user['tenant_id'] = 2;
+        $user['branch_id'] = 2;
         session()->set('user', $user);
         $this->assertNull((new AuthenticatedUser())->current());
         foreach ([0, -1, [], true, '1x'] as $id) {
@@ -101,7 +101,7 @@ final class SessionAuthorizationTest extends CIUnitTestCase
         session()->set('theme', 'dark');
         (new UserModel())->update($this->userId, ['status' => 'suspended']);
         $this->assertNull((new AuthenticatedUser())->current());
-        $this->assertNull(session('tenant_id'));
+        $this->assertNull(session('branch_id'));
         $this->assertSame('dark', session('theme'));
         (new UserModel())->update($this->userId, ['status' => 'active']);
         $this->signIn();
@@ -113,16 +113,16 @@ final class SessionAuthorizationTest extends CIUnitTestCase
     {
         (new PersonModel())->delete($this->personId);
         $this->assertNull((new AuthenticatedUser())->current());
-        $this->db->table('people')->where('id', $this->personId)->update(['deleted_at' => null]);
+        $this->db->table('university_users')->where('id', $this->personId)->update(['deleted_at' => null]);
         $this->signIn();
         $slug = uniqid('auth_tenant_');
-        $this->db->table('tenants')->insert([
+        $this->db->table('branches')->insert([
             'slug' => $slug, 'name' => 'Other tenant', 'is_active' => 1,
             'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s'),
         ]);
         $otherTenant = (int) $this->db->insertID();
         // A mismatched linkage is denied even if both rows exist.
-        $this->db->table('people')->where('id', $this->personId)->update(['tenant_id' => $otherTenant]);
+        $this->db->table('university_users')->where('id', $this->personId)->update(['branch_id' => $otherTenant]);
         $this->assertNull((new AuthenticatedUser())->current());
         $this->assertNull((new AuthenticatedUser())->forIdentity($this->userId, $otherTenant));
     }
@@ -230,7 +230,7 @@ final class SessionAuthorizationTest extends CIUnitTestCase
         $auth->logout();
         $this->assertSame($lastQuery, $this->db->getLastQuery());
         $this->assertNull(session('user'));
-        $this->assertNull(session('tenant_id'));
+        $this->assertNull(session('branch_id'));
         $this->assertSame('dark', session('theme'));
     }
 

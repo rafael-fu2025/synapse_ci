@@ -9,7 +9,7 @@ use App\Models\GuidanceCaseAssignmentModel;
 use App\Models\GuidanceCaseTransferModel;
 use App\Models\UserModel;
 use App\Services\Audit\AuditService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Database\SchemaCapabilities;
 use App\Services\WorkflowNotifications;
 use CodeIgniter\Database\BaseConnection;
@@ -79,7 +79,7 @@ final class GuidanceTransferService
         }
 
         $authority = $this->resolveActor($actor);
-        $tenantId = (int) $authority['tenant_id'];
+        $tenantId = (int) $authority['branch_id'];
 
         // Enforce permission if user permissions are loaded
         if (!empty($authority['permissions'])
@@ -117,7 +117,7 @@ final class GuidanceTransferService
         $created = $this->transaction(function () use ($caseId, $toCounsellorUserId, $type, $reason, $authority, $tenantId, &$workflowRecorded): array {
             $now = date('Y-m-d H:i:s');
             $transferData = [
-                'tenant_id' => $tenantId,
+                'branch_id' => $tenantId,
                 'case_id' => $caseId,
                 'from_counsellor_user_id' => (int) $authority['id'],
                 'to_counsellor_user_id' => $toCounsellorUserId,
@@ -178,7 +178,7 @@ final class GuidanceTransferService
         ?array $actor = null
     ): array {
         $authority = $this->resolveActor($actor);
-        $tenantId = (int) $authority['tenant_id'];
+        $tenantId = (int) $authority['branch_id'];
 
         $transfer = $this->transferModel->scoped($tenantId)->find($transferId);
         if ($transfer === null) {
@@ -208,7 +208,7 @@ final class GuidanceTransferService
             $forUpdate = $this->db->DBDriver === 'MySQLi' ? ' FOR UPDATE' : '';
             $tTable = $this->db->protectIdentifiers($this->db->prefixTable('guidance_case_transfers'));
             $transfer = $this->db->query(
-                "SELECT * FROM {$tTable} WHERE tenant_id = ? AND id = ?{$forUpdate}",
+                "SELECT * FROM {$tTable} WHERE branch_id = ? AND id = ?{$forUpdate}",
                 [$tenantId, $transferId]
             )->getRowArray();
             if ($transfer === null) {
@@ -223,7 +223,7 @@ final class GuidanceTransferService
 
             $cTable = $this->db->protectIdentifiers($this->db->prefixTable('counselling_cases'));
             $case = $this->db->query(
-                "SELECT * FROM {$cTable} WHERE tenant_id = ? AND id = ? AND deleted_at IS NULL{$forUpdate}",
+                "SELECT * FROM {$cTable} WHERE branch_id = ? AND id = ? AND deleted_at IS NULL{$forUpdate}",
                 [$tenantId, $caseId]
             )->getRowArray();
             if ($case === null) {
@@ -247,14 +247,14 @@ final class GuidanceTransferService
 
                     // Close previous assignment row(s)
                     $this->assignmentModel->db->table('guidance_case_assignments')
-                        ->where('tenant_id', $tenantId)
+                        ->where('branch_id', $tenantId)
                         ->where('case_id', $caseId)
                         ->where('relinquished_at IS NULL')
                         ->update(['relinquished_at' => $now]);
 
                     // Insert new assignment with assignment_type = 'transfer_accepted'
                     $newAssignmentId = $this->assignmentModel->insert([
-                        'tenant_id' => $tenantId,
+                        'branch_id' => $tenantId,
                         'case_id' => $caseId,
                         'counsellor_user_id' => (int) $authority['id'],
                         'assigned_by_user_id' => (int) $transfer['from_counsellor_user_id'],
@@ -335,7 +335,7 @@ final class GuidanceTransferService
 
         // Requires guidance.cases.reassign permission (guidance_supervisor, guidance_admin, superadmin)
         $authority = $this->resolveActor($actor, 'guidance.cases.reassign');
-        $tenantId = (int) $authority['tenant_id'];
+        $tenantId = (int) $authority['branch_id'];
 
         $case = $this->caseModel->scoped($tenantId)->find($caseId);
         if ($case === null) {
@@ -350,9 +350,9 @@ final class GuidanceTransferService
             throw new InvalidArgumentException('Target counselor not found in active tenant.', 404);
         }
 
-        if (!$forceActiveSession && SchemaCapabilities::tableExists($this->db, 'counselling_sessions')) {
-            $activeSessions = $this->db->table('counselling_sessions')
-                ->where('tenant_id', $tenantId)
+        if (!$forceActiveSession && SchemaCapabilities::tableExists($this->db, 'patient_charts')) {
+            $activeSessions = $this->db->table('patient_charts')
+                ->where('branch_id', $tenantId)
                 ->where('case_id', $caseId)
                 ->where('status', 'in_progress')
                 ->where('deleted_at', null)
@@ -381,14 +381,14 @@ final class GuidanceTransferService
 
             // Closes previous assignment row(s)
             $this->assignmentModel->db->table('guidance_case_assignments')
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
                 ->where('case_id', $caseId)
                 ->where('relinquished_at IS NULL')
                 ->update(['relinquished_at' => $now]);
 
             // Inserts new assignment with assignment_type = 'manager_reassigned'
             $assignmentId = $this->assignmentModel->insert([
-                'tenant_id' => $tenantId,
+                'branch_id' => $tenantId,
                 'case_id' => $caseId,
                 'counsellor_user_id' => $newCounsellorUserId,
                 'assigned_by_user_id' => (int) $authority['id'],
@@ -434,7 +434,7 @@ final class GuidanceTransferService
         array $authority,
         ?int $caseId = null
     ): void {
-        $tenantId = (int) $authority['tenant_id'];
+        $tenantId = (int) $authority['branch_id'];
         $now = date('Y-m-d H:i:s');
 
         if ($caseId !== null && $caseId > 0) {
@@ -445,13 +445,13 @@ final class GuidanceTransferService
             $this->cancelPendingTransfers($tenantId, $caseId, $now);
 
             $this->assignmentModel->db->table('guidance_case_assignments')
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
                 ->where('case_id', $caseId)
                 ->where('relinquished_at IS NULL')
                 ->update(['relinquished_at' => $now]);
 
             $this->assignmentModel->insert([
-                'tenant_id' => $tenantId,
+                'branch_id' => $tenantId,
                 'case_id' => $caseId,
                 'counsellor_user_id' => $toCounselorUserId,
                 'assigned_by_user_id' => (int) $authority['id'],
@@ -484,7 +484,7 @@ final class GuidanceTransferService
      */
     public function getAssignmentHistory(int $caseId, ?int $tenantId = null): array
     {
-        $tid = $tenantId ?? CurrentTenant::id();
+        $tid = $tenantId ?? CurrentBranch::id();
 
         return $this->assignmentModel->scoped($tid)
             ->where('case_id', $caseId)
@@ -505,16 +505,16 @@ final class GuidanceTransferService
         $casesTable = $this->db->protectIdentifiers($this->db->prefixTable('counselling_cases'));
         $assignmentsTable = $this->db->protectIdentifiers($this->db->prefixTable('guidance_case_assignments'));
 
-        $sql = "SELECT c.id, c.tenant_id, c.counsellor_user_id, c.opened_at, c.created_at
+        $sql = "SELECT c.id, c.branch_id, c.counsellor_user_id, c.opened_at, c.created_at
                 FROM {$casesTable} c
                 WHERE c.deleted_at IS NULL
                   AND NOT EXISTS (
                       SELECT 1 FROM {$assignmentsTable} a
-                      WHERE a.case_id = c.id AND a.tenant_id = c.tenant_id
+                      WHERE a.case_id = c.id AND a.branch_id = c.branch_id
                   )";
         $params = [];
         if ($tenantId !== null) {
-            $sql .= " AND c.tenant_id = ?";
+            $sql .= " AND c.branch_id = ?";
             $params[] = $tenantId;
         }
         $sql .= " ORDER BY c.id ASC";
@@ -539,7 +539,7 @@ final class GuidanceTransferService
                     : (!empty($case['created_at']) ? $case['created_at'] : $now);
 
                 $inserted = $this->assignmentModel->insert([
-                    'tenant_id' => (int) $case['tenant_id'],
+                    'branch_id' => (int) $case['branch_id'],
                     'case_id' => (int) $case['id'],
                     'counsellor_user_id' => $counsellorId,
                     'assigned_by_user_id' => $counsellorId,
@@ -568,7 +568,7 @@ final class GuidanceTransferService
      */
     public function getTransfer(int $transferId, ?int $tenantId = null): ?array
     {
-        $tid = $tenantId ?? CurrentTenant::id();
+        $tid = $tenantId ?? CurrentBranch::id();
         return $this->transferModel->scoped($tid)->find($transferId);
     }
 
@@ -581,7 +581,7 @@ final class GuidanceTransferService
      */
     public function getCaseTransfers(int $caseId, ?int $tenantId = null): array
     {
-        $tid = $tenantId ?? CurrentTenant::id();
+        $tid = $tenantId ?? CurrentBranch::id();
         return $this->transferModel->scoped($tid)
             ->where('case_id', $caseId)
             ->orderBy('requested_at', 'ASC')
@@ -606,11 +606,11 @@ final class GuidanceTransferService
         ?string $reason = null,
         ?int $tenantId = null
     ): array {
-        $tid = $tenantId ?? CurrentTenant::id();
+        $tid = $tenantId ?? CurrentBranch::id();
         $now = date('Y-m-d H:i:s');
 
         $id = $this->assignmentModel->insert([
-            'tenant_id' => $tid,
+            'branch_id' => $tid,
             'case_id' => $caseId,
             'counsellor_user_id' => $counsellorUserId,
             'assigned_by_user_id' => $assignedByUserId ?? $counsellorUserId,
@@ -645,10 +645,10 @@ final class GuidanceTransferService
             throw $e;
         } catch (RuntimeException $e) {
             if ($actor !== null && isset($actor['id'])) {
-                $tenantId = (int) ($actor['tenant_id'] ?? CurrentTenant::id());
+                $tenantId = (int) ($actor['branch_id'] ?? CurrentBranch::id());
                 return $this->accessPolicy->authorize([
                     'id' => (int) $actor['id'],
-                    'tenant_id' => $tenantId,
+                    'branch_id' => $tenantId,
                 ], $permission, $expectedActorId, $lock);
             }
             throw $e;
@@ -699,25 +699,48 @@ final class GuidanceTransferService
      */
     public function getIncomingPendingTransfers(int $userId, ?int $tenantId = null): array
     {
-        $tid = $tenantId ?? CurrentTenant::id();
-        if ($userId <= 0 || $tid <= 0 || !SchemaCapabilities::tableExists($this->db, 'guidance_case_transfers')) {
+        $tid = $tenantId ?? CurrentBranch::id();
+        if ($userId <= 0 || $tid <= 0) {
             return [];
         }
 
-        $rows = $this->db->table('guidance_case_transfers t')
-            ->select('t.id, t.case_id, t.from_counsellor_user_id, t.to_counsellor_user_id, t.transfer_type, t.status, t.reason, t.requested_at')
-            ->select('c.case_number, c.category, c.status AS case_status')
-            ->select('u.username AS from_username, p.first_name AS from_first_name, p.last_name AS from_last_name')
-            ->join('counselling_cases c', 'c.id = t.case_id AND c.tenant_id = t.tenant_id AND c.deleted_at IS NULL')
-            ->join('users u', 'u.id = t.from_counsellor_user_id AND u.tenant_id = t.tenant_id', 'left')
-            ->join('people p', 'p.id = u.person_id AND p.tenant_id = u.tenant_id AND p.deleted_at IS NULL', 'left')
-            ->where('t.tenant_id', $tid)
-            ->where('t.to_counsellor_user_id', $userId)
-            ->where('t.status', 'pending')
-            ->orderBy('t.requested_at', 'DESC')
-            ->orderBy('t.id', 'DESC')
-            ->get()
-            ->getResultArray();
+        $useLegacy = SchemaCapabilities::tableExists($this->db, 'guidance_case_transfers');
+        if (! $useLegacy && ! SchemaCapabilities::fieldExists($this->db, 'transfer_type', 'guidance_case_assignments')) {
+            return [];
+        }
+
+        if ($useLegacy) {
+            $rows = $this->db->table('guidance_case_transfers t')
+                ->select('t.id, t.case_id, t.from_counsellor_user_id, t.to_counsellor_user_id, t.transfer_type, t.status, t.reason, t.requested_at')
+                ->select('c.case_number, c.category, c.status AS case_status')
+                ->select('u.username AS from_username, p.first_name AS from_first_name, p.last_name AS from_last_name')
+                ->join('counselling_cases c', 'c.id = t.case_id AND c.branch_id = t.branch_id AND c.deleted_at IS NULL')
+                ->join('user_accounts u', 'u.id = t.from_counsellor_user_id AND u.branch_id = t.branch_id', 'left')
+                ->join('university_users p', 'p.id = u.person_id AND p.branch_id = u.branch_id AND p.deleted_at IS NULL', 'left')
+                ->where('t.branch_id', $tid)
+                ->where('t.to_counsellor_user_id', $userId)
+                ->where('t.status', 'pending')
+                ->orderBy('t.requested_at', 'DESC')
+                ->orderBy('t.id', 'DESC')
+                ->get()
+                ->getResultArray();
+        } else {
+            $rows = $this->db->table('guidance_case_assignments t')
+                ->select('t.id, t.case_id, t.from_counsellor_user_id, t.counsellor_user_id AS to_counsellor_user_id, t.transfer_type, t.status, t.reason, t.requested_at')
+                ->select('c.case_number, c.category, c.status AS case_status')
+                ->select('u.username AS from_username, p.first_name AS from_first_name, p.last_name AS from_last_name')
+                ->join('counselling_cases c', 'c.id = t.case_id AND c.branch_id = t.branch_id AND c.deleted_at IS NULL')
+                ->join('user_accounts u', 'u.id = t.from_counsellor_user_id AND u.branch_id = t.branch_id', 'left')
+                ->join('university_users p', 'p.id = u.person_id AND p.branch_id = u.branch_id AND p.deleted_at IS NULL', 'left')
+                ->where('t.branch_id', $tid)
+                ->where('t.counsellor_user_id', $userId)
+                ->where('t.transfer_type IS NOT NULL', null, false)
+                ->where('t.status', 'pending')
+                ->orderBy('t.requested_at', 'DESC')
+                ->orderBy('t.id', 'DESC')
+                ->get()
+                ->getResultArray();
+        }
 
         foreach ($rows as &$row) {
             $full = trim(((string) ($row['from_first_name'] ?? '')) . ' ' . ((string) ($row['from_last_name'] ?? '')));
@@ -737,7 +760,7 @@ final class GuidanceTransferService
             return;
         }
         $this->db->table('guidance_episodes')
-            ->where('tenant_id', $tenantId)
+            ->where('branch_id', $tenantId)
             ->where('case_id', $caseId)
             ->whereIn('status', ['open', 'active', 'monitoring'])
             ->update([
@@ -751,10 +774,16 @@ final class GuidanceTransferService
      */
     private function cancelPendingTransfers(int $tenantId, int $caseId, string $now, ?int $excludeTransferId = null): void
     {
-        $builder = $this->db->table('guidance_case_transfers')
-            ->where('tenant_id', $tenantId)
+        $useLegacy = SchemaCapabilities::tableExists($this->db, 'guidance_case_transfers');
+        $table = $useLegacy ? 'guidance_case_transfers' : 'guidance_case_assignments';
+        $builder = $this->db->table($table)
+            ->where('branch_id', $tenantId)
             ->where('case_id', $caseId)
             ->where('status', 'pending');
+
+        if (! $useLegacy) {
+            $builder->where('transfer_type IS NOT NULL', null, false);
+        }
 
         if ($excludeTransferId !== null) {
             $builder->where('id !=', $excludeTransferId);

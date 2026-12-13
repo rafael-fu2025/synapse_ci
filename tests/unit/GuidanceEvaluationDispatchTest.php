@@ -27,28 +27,40 @@ final class GuidanceEvaluationDispatchTest extends CIUnitTestCase
             'DBDebug'  => true,
         ], false);
 
-        $this->conn->query('CREATE TABLE people (
+        $this->conn->query('CREATE TABLE university_users (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            tenant_id INTEGER NOT NULL DEFAULT 1,
+            branch_id INTEGER NOT NULL DEFAULT 1,
             first_name TEXT NOT NULL,
             last_name TEXT NOT NULL,
             email TEXT NULL
         )');
 
-        $this->conn->query('CREATE TABLE guidance_evaluation_tokens (
+        $this->conn->query('CREATE TABLE guidance_service_evaluations (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            tenant_id INTEGER NOT NULL DEFAULT 1,
+            branch_id INTEGER NOT NULL DEFAULT 1,
+            record_kind TEXT NOT NULL DEFAULT "response",
+            evaluation_type TEXT NOT NULL,
+            form_code TEXT NULL,
+            provider_user_id INTEGER NOT NULL,
+            academic_term TEXT NULL,
+            academic_year TEXT NULL,
+            visit_type TEXT NULL,
+            ratings_json TEXT NULL,
+            boolean_response INTEGER NULL,
+            comments_cipher TEXT NULL,
+            comment_moderation_status TEXT NOT NULL DEFAULT "pending_review",
+            moderated_by_user_id INTEGER NULL,
+            moderated_at TEXT NULL,
+            submitted_date TEXT NULL,
             episode_id INTEGER NULL,
             session_id INTEGER NULL,
             appointment_id INTEGER NULL,
             person_id INTEGER NULL,
-            evaluation_type TEXT NOT NULL,
-            provider_user_id INTEGER NOT NULL,
-            eligibility_hmac TEXT NOT NULL,
-            token_hash TEXT NOT NULL,
+            eligibility_hmac TEXT NULL,
+            token_hash TEXT NULL,
             encrypted_token TEXT NULL,
-            status TEXT NOT NULL DEFAULT "issued",
-            issued_at TEXT NOT NULL,
+            token_status TEXT NULL,
+            issued_at TEXT NULL,
             email_sent_at TEXT NULL,
             redeemed_at TEXT NULL,
             expires_at TEXT NULL,
@@ -56,29 +68,9 @@ final class GuidanceEvaluationDispatchTest extends CIUnitTestCase
             updated_at TEXT NULL
         )');
 
-        $this->conn->query('CREATE TABLE guidance_service_evaluations (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            tenant_id INTEGER NOT NULL DEFAULT 1,
-            evaluation_type TEXT NOT NULL,
-            form_code TEXT NOT NULL,
-            provider_user_id INTEGER NOT NULL,
-            academic_term TEXT NULL,
-            academic_year TEXT NULL,
-            visit_type TEXT NOT NULL,
-            ratings_json TEXT NOT NULL,
-            boolean_response INTEGER NOT NULL,
-            comments_cipher TEXT NULL,
-            comment_moderation_status TEXT NOT NULL DEFAULT "pending_review",
-            moderated_by_user_id INTEGER NULL,
-            moderated_at TEXT NULL,
-            submitted_date TEXT NOT NULL,
-            created_at TEXT NULL,
-            updated_at TEXT NULL
-        )');
-
-        $this->conn->table('people')->insert([
+        $this->conn->table('university_users')->insert([
             'id'         => 101,
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'first_name' => 'Maria',
             'last_name'  => 'Santos',
             'email'      => 'maria.santos@foundationu.com',
@@ -198,8 +190,8 @@ final class GuidanceEvaluationDispatchTest extends CIUnitTestCase
         $this->assertArrayNotHasKey('person_id', $saved);
 
         // 4. Token row is redeemed, person_id + encrypted_token are wiped to NULL; appointment marked evaluated
-        $tokenRow = $this->conn->table('guidance_evaluation_tokens')->where('tenant_id', 1)->where('id', $result['token_id'])->get()->getRowArray();
-        $this->assertSame('redeemed', $tokenRow['status']);
+        $tokenRow = $this->conn->table('guidance_service_evaluations')->where('branch_id', 1)->where('record_kind', 'token')->where('id', $result['token_id'])->get()->getRowArray();
+        $this->assertSame('redeemed', $tokenRow['token_status']);
         $this->assertNull($tokenRow['person_id']);
         $this->assertNull($tokenRow['encrypted_token']);
 
@@ -223,7 +215,7 @@ final class GuidanceEvaluationDispatchTest extends CIUnitTestCase
 
         $first = $dispatch->onGuidanceTicketCompleted([
             'id'             => 201,
-            'tenant_id'      => 1,
+            'branch_id'      => 1,
             'unit'           => 'guidance',
             'person_id'      => 101,
             'appointment_id' => null,
@@ -234,7 +226,7 @@ final class GuidanceEvaluationDispatchTest extends CIUnitTestCase
         // Re-running for the same walk-in ticket remains idempotent
         $dup = $dispatch->onGuidanceTicketCompleted([
             'id'             => 201,
-            'tenant_id'      => 1,
+            'branch_id'      => 1,
             'unit'           => 'guidance',
             'person_id'      => 101,
             'appointment_id' => null,
@@ -246,7 +238,7 @@ final class GuidanceEvaluationDispatchTest extends CIUnitTestCase
         // A later walk-in visit for the same student gets a fresh evaluation invite
         $second = $dispatch->onGuidanceTicketCompleted([
             'id'             => 202,
-            'tenant_id'      => 1,
+            'branch_id'      => 1,
             'unit'           => 'guidance',
             'person_id'      => 101,
             'appointment_id' => null,
@@ -262,15 +254,15 @@ final class GuidanceEvaluationDispatchTest extends CIUnitTestCase
 
     public function testTicketLinkedToCounselingSessionSkipsPsychosocialDispatch(): void
     {
-        $this->conn->query('CREATE TABLE counselling_sessions (
+        $this->conn->query('CREATE TABLE patient_charts (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            tenant_id INTEGER NOT NULL DEFAULT 1,
+            branch_id INTEGER NOT NULL DEFAULT 1,
             queue_entry_id INTEGER NULL,
             deleted_at TEXT NULL
         )');
-        $this->conn->table('counselling_sessions')->insert([
+        $this->conn->table('patient_charts')->insert([
             'id'             => 401,
-            'tenant_id'      => 1,
+            'branch_id'      => 1,
             'queue_entry_id' => 301,
             'deleted_at'     => null,
         ]);
@@ -288,7 +280,7 @@ final class GuidanceEvaluationDispatchTest extends CIUnitTestCase
 
         $ticketResult = $dispatch->onGuidanceTicketCompleted([
             'id'             => 301,
-            'tenant_id'      => 1,
+            'branch_id'      => 1,
             'unit'           => 'guidance',
             'person_id'      => 101,
             'appointment_id' => 88,
@@ -298,8 +290,8 @@ final class GuidanceEvaluationDispatchTest extends CIUnitTestCase
 
         // Session closure dispatches the counseling evaluation (including fallback to actorUserId)
         $sessionResult = $dispatch->onGuidanceSessionCompleted(
-            ['id' => 401, 'tenant_id' => 1, 'appointment_id' => 88, 'counsellor_user_id' => null],
-            ['person_id' => 101, 'tenant_id' => 1],
+            ['id' => 401, 'branch_id' => 1, 'appointment_id' => 88, 'counsellor_user_id' => null],
+            ['person_id' => 101, 'branch_id' => 1],
             7
         );
         $this->assertNotNull($sessionResult);

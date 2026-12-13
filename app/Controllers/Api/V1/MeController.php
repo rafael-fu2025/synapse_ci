@@ -38,7 +38,7 @@ final class MeController extends ApiV1Controller
                 config('TeamWorkspace')->enabled,
                 Database::connect()
             ))->forIdentity($identity);
-            $tenantId = max(1, (int) ($identity['tenant_id'] ?? 1));
+            $tenantId = max(1, (int) ($identity['branch_id'] ?? 1));
             $profileCardLogo = (new ProfileCardLogoService(Database::connect()))->mobilePayload($tenantId);
             return $this->ok([
                 'user' => $this->presentUser($identity),
@@ -154,10 +154,10 @@ final class MeController extends ApiV1Controller
     {
         $identity = $this->identity();
         $personId = (int) ($identity['person_id'] ?? 0);
-        $tenantId = (int) ($identity['tenant_id'] ?? 0);
+        $tenantId = (int) ($identity['branch_id'] ?? 0);
         $person = null;
         if ($personId > 0 && $tenantId > 0) {
-            $person = Database::connect()->table('people')->where('id', $personId)->where('tenant_id', $tenantId)
+            $person = Database::connect()->table('university_users')->where('id', $personId)->where('branch_id', $tenantId)
                 ->where('deleted_at', null)->get()->getRowArray();
         }
         if ($person === null || !in_array($person['kind'], ['student', 'employee'], true)) {

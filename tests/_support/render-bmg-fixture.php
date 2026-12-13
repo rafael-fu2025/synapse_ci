@@ -28,7 +28,7 @@ $request->setGlobal('get', $_GET);
 \Config\Services::injectMock('request', $request);
 \Config\Services::injectMock('uri', $request->getUri());
 helper(['url', 'form']);
-session()->set(['user' => ['id' => 1, 'name' => 'BMG Fixture', 'username' => 'bmg-fixture', 'role' => 'superadmin', 'logged_in' => true], 'tenant_id' => 1]);
+session()->set(['user' => ['id' => 1, 'name' => 'BMG Fixture', 'username' => 'bmg-fixture', 'role' => 'superadmin', 'logged_in' => true], 'branch_id' => 1]);
 $variant = $_GET['variant'] ?? '';
 $literal = '<img src=x onerror="window.bmgXss=1"><script>window.bmgXss=1</script>&"';
 $unit = ['id' => 11, 'unit_code' => 'DRUM-11', 'drum_capacity_kg' => '275.50', 'name' => $variant === 'malicious' ? $literal : 'North drum', 'status' => $variant === 'maintenance' ? 'maintenance' : 'active'];

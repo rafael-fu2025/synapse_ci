@@ -206,7 +206,7 @@ final class AiSettingsStoreTest extends TestCase
         self::assertSame('', $config->approvedRevision);
         self::assertSame('', $config->compatibilityApprovedRevision);
         self::assertSame($summary, (new SettingsStore($this->directory, $this->defaults))->summary(self::TENANT));
-        self::assertSame(self::TENANT, $this->record()['tenant_id']);
+        self::assertSame(self::TENANT, $this->record()['branch_id']);
         self::assertSame(self::ACTOR, $this->record()['history'][0]['actor_id']);
         foreach ($this->diskSnapshot() as $file) {
             self::assertStringNotContainsString(self::SECRET, $file['contents']);
@@ -504,7 +504,7 @@ final class AiSettingsStoreTest extends TestCase
     {
         foreach (['enabled', 'governanceApproved', 'programLibraryApproved', 'approvedRevision', 'compatibilityApprovedRevision',
             'approvedTenants', 'allowedOrigins', 'privateOrigins', 'allowLocalHttp', 'allowPrivateHttpDispatch', 'encryptionKey',
-            'storage_key', 'tenant_id', 'actor_id', 'tested_revision', 'tested_at', 'history', 'resolverPhpBinary', 'provider'] as $field) {
+            'storage_key', 'branch_id', 'actor_id', 'tested_revision', 'tested_at', 'history', 'resolverPhpBinary', 'provider'] as $field) {
             yield $field => [$field];
         }
     }
@@ -702,7 +702,7 @@ final class AiSettingsStoreTest extends TestCase
 
     public static function malformedRecords(): iterable
     {
-        foreach (['schema' => 2, 'tenant_id' => '17', 'version' => 'not-a-version', 'enabled' => 'true',
+        foreach (['schema' => 2, 'branch_id' => '17', 'version' => 'not-a-version', 'enabled' => 'true',
             'allow_private_network' => 1, 'history' => null] as $field => $value) {
             yield $field => [$field, $value];
         }

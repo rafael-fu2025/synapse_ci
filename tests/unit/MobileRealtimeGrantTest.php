@@ -9,7 +9,7 @@ use App\Models\UserModel;
 use App\Services\Api\ApiContext;
 use App\Services\Api\TokenService;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Realtime\Channel;
 use App\Services\Realtime\Hub;
 use App\Services\Realtime\TicketSigner;
@@ -67,7 +67,7 @@ final class MobileRealtimeGrantTest extends FreshDatabaseTestCase
         parent::setUp();
         $this->savedSession = $_SESSION ?? [];
         $_SESSION = [];
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         $this->settings = new Realtime();
         $this->settings->enabled = true;
         $this->settings->signingKey = str_repeat('s', 32);
@@ -88,14 +88,14 @@ final class MobileRealtimeGrantTest extends FreshDatabaseTestCase
     {
         AuthenticatedUser::clear();
         ApiContext::clear();
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         $db = Database::connect();
         if ($this->userId !== 0) {
             $db->table('api_tokens')->where('user_id', $this->userId)->delete();
-            $db->table('users')->where('id', $this->userId)->delete();
+            $db->table('user_accounts')->where('id', $this->userId)->delete();
         }
         if ($this->personId !== 0) {
-            $db->table('people')->where('id', $this->personId)->delete();
+            $db->table('university_users')->where('id', $this->personId)->delete();
         }
         $this->userId = 0;
         $this->personId = 0;
@@ -109,14 +109,14 @@ final class MobileRealtimeGrantTest extends FreshDatabaseTestCase
     {
         $unique = uniqid('mobile_realtime_', true);
         $this->personId = (int) (new PersonModel())->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'kind' => 'student',
             'mis_id' => $unique,
             'first_name' => 'Realtime',
             'last_name' => 'Fixture',
         ]);
         $this->userId = (int) (new UserModel())->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $this->personId,
             'username' => $unique,
             'role' => 'student',
@@ -196,7 +196,7 @@ final class MobileRealtimeGrantTest extends FreshDatabaseTestCase
         $userId = $this->account();
         $grant = $this->body($this->send($this->accessToken(), [
             'Origin' => self::ORIGIN, 'X-Tenant-ID' => '99',
-        ], self::PATH . '?tenant_id=99&user_id=99&channel=private.tenant.99.user.99'
+        ], self::PATH . '?branch_id=99&user_id=99&channel=private.tenant.99.user.99'
             . '&channels[]=private.user.99&channels[]=public.tenant.99.login-carousel'))['data'];
         self::assertSame(Channel::user(1, $userId), $grant['channel']);
         self::assertSame([Channel::user(1, $userId)], $this->signer()->verify($grant['ticket'], self::ORIGIN)['channels']);

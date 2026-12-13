@@ -15,7 +15,7 @@ use App\Models\StudentProfileModel;
 use App\Models\UserModel;
 use App\Services\AuthenticatedUser;
 use App\Services\AuthService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Test\DatabaseTestTrait;
 use Tests\Support\FreshDatabaseTestCase;
 
@@ -39,7 +39,7 @@ final class AuthServiceTest extends FreshDatabaseTestCase
     {
         parent::setUp();
         AuthenticatedUser::clear();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
 
         $this->userModel = new UserModel();
         $this->personModel = new PersonModel();
@@ -111,7 +111,7 @@ final class AuthServiceTest extends FreshDatabaseTestCase
     {
         // Insert local superadmin
         $this->userModel->insert([
-            'tenant_id'     => 1,
+            'branch_id'     => 1,
             'username'      => 'admin@foundationu.com',
             'email'         => 'admin@foundationu.com',
             'password_hash' => password_hash('secret123', PASSWORD_DEFAULT),
@@ -226,7 +226,7 @@ final class AuthServiceTest extends FreshDatabaseTestCase
         $this->assertSame('EMP-FIXTURE-CASE', $first['identifier']);
 
         AuthenticatedUser::clear();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
 
         $second = $auth->login('taylor.fixture@example.test', 'secret');
         $this->assertNotNull($second);
@@ -420,7 +420,7 @@ final class AuthServiceTest extends FreshDatabaseTestCase
         $this->assertSame('student', $student['role']);
 
         AuthenticatedUser::clear();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
 
         $employee = $auth->login('SHARED-FIXTURE-ID', 'employee-pass');
         $this->assertNotNull($employee);
@@ -461,7 +461,7 @@ final class AuthServiceTest extends FreshDatabaseTestCase
     public function testSyncedEmployeeSkipsStudentNamespaceOnSharedPortalAndFallsBackOnRejection(): void
     {
         $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'SYNCED-EMP-77',
             'first_name' => 'Maria',
@@ -493,7 +493,7 @@ final class AuthServiceTest extends FreshDatabaseTestCase
         $this->assertSame('employee', $session['role']);
 
         AuthenticatedUser::clear();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
 
         // If employeeLogin rejects credentials, shared portal still falls back to studentLogin.
         $fallbackCalls = [];
@@ -546,18 +546,18 @@ final class AuthServiceTest extends FreshDatabaseTestCase
         $this->assertNotNull($session);
         $this->assertSame('juan.delacruz@foundationu.com', $session['email']);
 
-        $rawPerson = $this->db->table('people')->where('id', $session['person_id'])->get()->getRowArray();
-        $rawUser = $this->db->table('users')->where('id', $session['id'])->get()->getRowArray();
-        $this->assertNull($rawPerson['email'], 'Derived display emails must not be persisted in people.email.');
-        $this->assertNull($rawUser['email'], 'Derived display emails must not be persisted in users.email.');
+        $rawPerson = $this->db->table('university_users')->where('id', $session['person_id'])->get()->getRowArray();
+        $rawUser = $this->db->table('user_accounts')->where('id', $session['id'])->get()->getRowArray();
+        $this->assertNull($rawPerson['email'], 'Derived display emails must not be persisted in university_users.email.');
+        $this->assertNull($rawUser['email'], 'Derived display emails must not be persisted in user_accounts.email.');
 
         AuthenticatedUser::clear();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
 
         // 2. If two people share an email in DB (e.g., legacy persisted derived email), email login
         // must never silently map Person B to Person A's mis_id.
         $personA = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'student',
             'mis_id'     => 'DUP-A-001',
             'first_name' => 'Alex',
@@ -565,7 +565,7 @@ final class AuthServiceTest extends FreshDatabaseTestCase
             'email'      => 'alex.santos@foundationu.com',
         ]);
         $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'student',
             'mis_id'     => 'DUP-B-002',
             'first_name' => 'Alex',
@@ -573,7 +573,7 @@ final class AuthServiceTest extends FreshDatabaseTestCase
             'email'      => 'alex.santos@foundationu.com',
         ]);
         $this->userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $personA,
             'username'  => 'DUP-A-001',
             'email'     => 'alex.santos@foundationu.com',
@@ -607,14 +607,14 @@ final class AuthServiceTest extends FreshDatabaseTestCase
     public function testBlockedEmployeeDoesNotFallBackToStudentNamespaceAfterMisAuth(): void
     {
         $personId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'SUSPENDED-EMP-1',
             'first_name' => 'Suspended',
             'last_name'  => 'Staff',
         ]);
         $this->userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $personId,
             'username'  => 'legacy_suspended_emp_1',
             'role'      => 'clinic_staff',
@@ -698,7 +698,7 @@ final class AuthServiceTest extends FreshDatabaseTestCase
         $this->assertSame('210470', $session['identifier']);
 
         AuthenticatedUser::clear();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
 
         // 2. Soft hint: an unsynced 6-digit ID that employeeLogin rejects still falls back to studentLogin.
         $callOrder = [];
@@ -736,7 +736,7 @@ final class AuthServiceTest extends FreshDatabaseTestCase
         $this->assertSame(['employee', 'student'], $callOrder);
 
         AuthenticatedUser::clear();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
 
         // 3. Local directory truth overrides the 6-digit hint: now that 299999 is a student in people,
         // subsequent logins try studentLogin first and skip employeeLogin.

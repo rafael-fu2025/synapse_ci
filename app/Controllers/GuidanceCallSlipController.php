@@ -52,7 +52,7 @@ final class GuidanceCallSlipController extends BaseController
         $this->response->setHeader('Cache-Control', 'private, no-store');
         try {
             $actor = $this->resolveStaffActor();
-            $tenantId = (int) $actor['tenant_id'];
+            $tenantId = (int) $actor['branch_id'];
             $page = TablePage::forList($this->request->getGet());
             $status = trim((string) ($this->request->getGet('status') ?? ''));
             if ($status !== '' && !in_array($status, GuidanceCallSlipService::VALID_STATUSES, true)) {
@@ -64,12 +64,12 @@ final class GuidanceCallSlipController extends BaseController
                 ->select('cs.*, p.first_name, p.last_name, p.mis_id, sp.program, sp.year_level')
                 ->select('cu.username AS counselor_username, cp.first_name AS counselor_first_name, cp.last_name AS counselor_last_name')
                 ->select('fi.instance_number AS form_instance_number, fi.status AS form_instance_status')
-                ->join('people p', 'p.id = cs.person_id AND p.tenant_id = cs.tenant_id')
-                ->join('student_profiles sp', 'sp.person_id = p.id AND sp.tenant_id = p.tenant_id', 'left')
-                ->join('users cu', 'cu.id = cs.issuing_counselor_user_id AND cu.tenant_id = cs.tenant_id', 'left')
-                ->join('people cp', 'cp.id = cu.person_id AND cp.tenant_id = cu.tenant_id', 'left')
-                ->join('guidance_form_instances fi', 'fi.id = cs.form_instance_id AND fi.tenant_id = cs.tenant_id', 'left')
-                ->where('cs.tenant_id', $tenantId)
+                ->join('university_users p', 'p.id = cs.person_id AND p.branch_id = cs.branch_id')
+                ->join('university_users sp', 'sp.id = p.id AND sp.branch_id = p.branch_id', 'left')
+                ->join('user_accounts cu', 'cu.id = cs.issuing_counselor_user_id AND cu.branch_id = cs.branch_id', 'left')
+                ->join('university_users cp', 'cp.id = cu.person_id AND cp.branch_id = cu.branch_id', 'left')
+                ->join('guidance_form_instances fi', 'fi.id = cs.form_instance_id AND fi.branch_id = cs.branch_id', 'left')
+                ->where('cs.branch_id', $tenantId)
                 ->where('cs.deleted_at', null)
                 ->where('p.deleted_at', null);
             InternRecordGuard::excludeSelf($builder, $actor, 'cs.person_id');
@@ -97,9 +97,9 @@ final class GuidanceCallSlipController extends BaseController
                 $prefillPersonId = 0;
             }
             if ($prefillPersonId > 0) {
-                $prefillPerson = $db->table('people')
+                $prefillPerson = $db->table('university_users')
                     ->select('id, mis_id, first_name, middle_name, last_name, kind')
-                    ->where('tenant_id', $tenantId)
+                    ->where('branch_id', $tenantId)
                     ->where('id', $prefillPersonId)
                     ->where('deleted_at', null)
                     ->get()->getRowArray();
@@ -136,7 +136,7 @@ final class GuidanceCallSlipController extends BaseController
     public function issue()
     {
         return $this->mutate(function (array $actor): array {
-            $tenantId = (int) $actor['tenant_id'];
+            $tenantId = (int) $actor['branch_id'];
             $personId = (int) $this->request->getPost('person_id');
             $episodeId = (int) ($this->request->getPost('episode_id') ?: 0);
             InternRecordGuard::assertNotSelf($actor, $personId, 'Student interns cannot issue call slips for their own record.');
@@ -163,7 +163,7 @@ final class GuidanceCallSlipController extends BaseController
     public function updateStatus(int $id)
     {
         return $this->mutate(function (array $actor) use ($id): array {
-            $tenantId = (int) $actor['tenant_id'];
+            $tenantId = (int) $actor['branch_id'];
             $status = trim((string) ($this->request->getPost('attendance_status') ?? $this->request->getPost('status') ?? ''));
             $slip = $this->callSlipService->getCallSlip($id, $tenantId, $actor);
             InternRecordGuard::assertNotSelf($actor, (int) ($slip['person_id'] ?? 0), 'Student interns cannot modify their own call slips on staff workstations.');
@@ -182,7 +182,7 @@ final class GuidanceCallSlipController extends BaseController
     {
         try {
             $actor = $this->resolveStaffActor();
-            $tenantId = (int) $actor['tenant_id'];
+            $tenantId = (int) $actor['branch_id'];
             $slip = $this->callSlipService->getCallSlip($id, $tenantId, $actor);
             InternRecordGuard::assertNotSelf($actor, (int) ($slip['person_id'] ?? 0), 'Student interns cannot view or export their own call slips on staff workstations.');
 
@@ -237,7 +237,7 @@ final class GuidanceCallSlipController extends BaseController
     {
         try {
             $actor = $this->resolveStaffActor();
-            $tenantId = (int) $actor['tenant_id'];
+            $tenantId = (int) $actor['branch_id'];
             $appointment = $this->appointmentService->getAppointment($appointmentId, $tenantId, $actor);
             InternRecordGuard::assertNotSelf($actor, (int) ($appointment['person_id'] ?? 0), 'Student interns cannot export their own appointments on staff workstations.');
 
@@ -301,7 +301,7 @@ final class GuidanceCallSlipController extends BaseController
                 throw new RuntimeException(AuthenticatedUser::AUTHENTICATION_MESSAGE, 401);
             }
 
-            $tenantId = (int) $user['tenant_id'];
+            $tenantId = (int) $user['branch_id'];
             $this->callSlipService->recordCallSlipStatus($id, 'acknowledged', $tenantId, $user);
 
             $message = 'Call slip acknowledged.';
@@ -349,7 +349,7 @@ final class GuidanceCallSlipController extends BaseController
         $db = Database::connect();
         $instance = $db->table('guidance_form_instances')
             ->where('id', $formInstanceId)
-            ->where('tenant_id', $tenantId)
+            ->where('branch_id', $tenantId)
             ->get()->getRowArray();
 
         if ($instance === null) {
@@ -451,7 +451,7 @@ final class GuidanceCallSlipController extends BaseController
             }
             $actor = $this->accessPolicy->authorize([
                 'id'        => (int) $user['id'],
-                'tenant_id' => (int) $user['tenant_id'],
+                'branch_id' => (int) $user['branch_id'],
             ]);
         }
 

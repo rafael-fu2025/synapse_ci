@@ -6,7 +6,7 @@ namespace Tests\Unit;
 
 use App\Database\Seeds\PermissionsAndRolesSeeder;
 use App\Services\Crypto\EncryptionService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Guidance\GuidanceCaseService;
 use App\Services\Referrals\ReferralService;
 use CodeIgniter\Database\BaseConnection;
@@ -32,7 +32,7 @@ final class ReferralEncounterAuthorizationTest extends CIUnitTestCase
         if (!extension_loaded('sqlite3')) {
             $this->markTestSkipped('Private SQLite fixtures require sqlite3.');
         }
-        $this->savedTenant = CurrentTenant::id();
+        $this->savedTenant = CurrentBranch::id();
         $instances = new ReflectionProperty(\CodeIgniter\Database\Config::class, 'instances');
         $this->savedConnections = $instances->getValue();
         $this->fixture = Database::connect([
@@ -41,22 +41,22 @@ final class ReferralEncounterAuthorizationTest extends CIUnitTestCase
         ], false);
         $instances->setValue(null, ['tests' => $this->fixture, 'default' => $this->fixture]);
         self::assertSame($this->fixture, Database::connect());
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         foreach ([
-            'tenants' => 'id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT',
-            'people' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, mis_id TEXT, first_name TEXT, last_name TEXT, email TEXT, deleted_at TEXT',
-            'users' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, username TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT',
-            'employee_profiles' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, is_teaching INTEGER',
+            'branches' => 'id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT',
+            'university_users' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, mis_id TEXT, first_name TEXT, last_name TEXT, email TEXT, deleted_at TEXT, program TEXT, year_level INTEGER, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, position TEXT, employment_status TEXT, is_teaching INTEGER, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, medical_history_notes TEXT, surgical_history TEXT, immunization_notes TEXT, family_history TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT',
+            'user_accounts' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, username TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT',
+            'employee_profiles' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, is_teaching INTEGER',
             'permissions' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, name TEXT, module TEXT',
             'role_permissions' => 'role TEXT, permission_id INTEGER',
         ] as $table => $columns) {
             $this->fixture->query('CREATE TABLE ' . $table . ' (' . $columns . ')');
         }
         (new PermissionsAndRolesSeeder(config('Database'), $this->fixture))->run();
-        $this->fixture->table('tenants')->insert(['id' => 1, 'is_active' => 1]);
-        $this->fixture->table('people')->insert(['id' => 1, 'tenant_id' => 1, 'mis_id' => 'AUTH04',
+        $this->fixture->table('branches')->insert(['id' => 1, 'is_active' => 1]);
+        $this->fixture->table('university_users')->insert(['id' => 1, 'branch_id' => 1, 'mis_id' => 'AUTH04',
             'first_name' => 'Synthetic', 'last_name' => 'Staff']);
-        $this->fixture->table('users')->insert(['id' => 1, 'tenant_id' => 1, 'person_id' => 1,
+        $this->fixture->table('user_accounts')->insert(['id' => 1, 'branch_id' => 1, 'person_id' => 1,
             'username' => 'auth04', 'role' => 'clinic_staff', 'status' => 'active']);
         $this->service = new ReferralService(caseService: new GuidanceCaseService(
             encryptionService: new EncryptionService(str_repeat('ab', 32)), db: $this->fixture));
@@ -67,8 +67,8 @@ final class ReferralEncounterAuthorizationTest extends CIUnitTestCase
         if ($this->fixture !== null) {
             $this->fixture->close();
             (new ReflectionProperty(\CodeIgniter\Database\Config::class, 'instances'))->setValue(null, $this->savedConnections);
-            CurrentTenant::reset();
-            if ($this->savedTenant !== null) CurrentTenant::set($this->savedTenant);
+            CurrentBranch::reset();
+            if ($this->savedTenant !== null) CurrentBranch::set($this->savedTenant);
         }
         parent::tearDown();
     }
@@ -83,7 +83,7 @@ final class ReferralEncounterAuthorizationTest extends CIUnitTestCase
 
     private function identity(): array
     {
-        return ['id' => 1, 'tenant_id' => 1];
+        return ['id' => 1, 'branch_id' => 1];
     }
 
     private function revoke(string $permission, string $role = 'clinic_staff'): void
@@ -111,7 +111,7 @@ final class ReferralEncounterAuthorizationTest extends CIUnitTestCase
         }
         self::assertNotEmpty($queries, 'Observe the real identity/grant queries.');
         foreach ($queries as $query) {
-            foreach (['FOR UPDATE', 'SET TRANSACTION', 'referrals', 'clinic_encounters'] as $forbidden) {
+            foreach (['FOR UPDATE', 'SET TRANSACTION', 'referrals', 'patient_charts'] as $forbidden) {
                 self::assertStringNotContainsString(strtolower($forbidden), strtolower($query));
             }
         }
@@ -172,7 +172,7 @@ final class ReferralEncounterAuthorizationTest extends CIUnitTestCase
         $data = $this->data();
         unset($data['source_encounter_id']);
         $this->assertReachesTransaction($data);
-        $this->fixture->table('users')->where('id', 1)->update(['role' => 'counsellor']);
+        $this->fixture->table('user_accounts')->where('id', 1)->update(['role' => 'counsellor']);
         $this->assertReachesTransaction(array_replace($data, ['source_module' => 'guidance',
             'target_module' => 'clinic', 'reason_code' => 'medical_assessment']));
     }
@@ -186,7 +186,7 @@ final class ReferralEncounterAuthorizationTest extends CIUnitTestCase
 
     public function testRealSuperadminKeepsExplicitClinicWorkstationPolicy(): void
     {
-        $this->fixture->table('users')->where('id', 1)->update(['role' => 'superadmin']);
+        $this->fixture->table('user_accounts')->where('id', 1)->update(['role' => 'superadmin']);
         $this->fixture->table('role_permissions')->where('role', 'superadmin')->delete();
         $this->assertReachesTransaction($this->data() + ['workstation' => 'clinic']);
         $this->assertRejected(422, $this->data());
@@ -194,7 +194,7 @@ final class ReferralEncounterAuthorizationTest extends CIUnitTestCase
 
     public function testWrongSourceStillFailsValidationEvenWithAnExplicitReadGrant(): void
     {
-        $this->fixture->table('users')->where('id', 1)->update(['role' => 'counsellor']);
+        $this->fixture->table('user_accounts')->where('id', 1)->update(['role' => 'counsellor']);
         $permission = $this->fixture->table('permissions')->where('code', 'clinic.encounters.read')->get()->getRowArray();
         $this->fixture->table('role_permissions')->insert(['role' => 'counsellor', 'permission_id' => $permission['id']]);
         $this->assertRejected(422, array_replace($this->data(), ['source_module' => 'guidance',
@@ -228,7 +228,7 @@ final class ReferralEncounterAuthorizationTest extends CIUnitTestCase
         $this->assertRejected(403, array_replace($this->data(), ['source_module' => 'guidance']));
         $this->expectException(RuntimeException::class);
         $this->expectExceptionCode(403);
-        $this->service->createReferral($this->data(), ['id' => 1, 'tenant_id' => 2]);
+        $this->service->createReferral($this->data(), ['id' => 1, 'branch_id' => 2]);
     }
 
     public function testTransactionRechecksFreshAuthorityAfterMutexBeforeAnyRecordLookup(): void

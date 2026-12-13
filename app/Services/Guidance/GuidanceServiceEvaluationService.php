@@ -10,7 +10,7 @@ use App\Services\Api\ApiContext;
 use App\Services\Audit\AuditService;
 use App\Services\AuthenticatedUser;
 use App\Services\Crypto\EncryptionService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Logging\SafeExceptionLogger;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
@@ -289,7 +289,7 @@ class GuidanceServiceEvaluationService
 
         $canonicalType = $this->resolveEvaluationType($evaluationType);
         $formCode = self::FORM_CODES[$canonicalType];
-        $tid = $tenantId ?? (isset($context['tenant_id']) ? (int) $context['tenant_id'] : null) ?? CurrentTenant::id();
+        $tid = $tenantId ?? (isset($context['branch_id']) ? (int) $context['branch_id'] : null) ?? CurrentBranch::id();
 
         $episodeId = !empty($context['episode_id']) ? (int) $context['episode_id'] : null;
         $sessionId = !empty($context['session_id']) ? (int) $context['session_id'] : null;
@@ -317,7 +317,7 @@ class GuidanceServiceEvaluationService
             : date('Y-m-d H:i:s', strtotime('+14 days'));
 
         $insertData = [
-            'tenant_id'        => $tid,
+            'branch_id'        => $tid,
             'episode_id'       => $episodeId,
             'session_id'       => $sessionId,
             'evaluation_type'  => $canonicalType,
@@ -329,13 +329,13 @@ class GuidanceServiceEvaluationService
             'redeemed_at'      => null,
             'expires_at'       => $expiresAt,
         ];
-        if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'appointment_id', 'guidance_evaluation_tokens')) {
+        if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'appointment_id', 'guidance_service_evaluations')) {
             $insertData['appointment_id'] = $appointmentId;
         }
-        if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'person_id', 'guidance_evaluation_tokens')) {
+        if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'person_id', 'guidance_service_evaluations')) {
             $insertData['person_id'] = $personId;
         }
-        if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'encrypted_token', 'guidance_evaluation_tokens')) {
+        if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'encrypted_token', 'guidance_service_evaluations')) {
             try {
                 $insertData['encrypted_token'] = $this->encryptComment($rawToken);
             } catch (Throwable $error) {
@@ -373,7 +373,7 @@ class GuidanceServiceEvaluationService
         return [
             'id'               => $tokenId,
             'token_id'         => $tokenId,
-            'tenant_id'        => $tid,
+            'branch_id'        => $tid,
             'episode_id'       => $episodeId,
             'session_id'       => $sessionId,
             'evaluation_type'  => $canonicalType,
@@ -411,7 +411,7 @@ class GuidanceServiceEvaluationService
         ?int $tenantId = null,
         ?array $actor = null
     ): array {
-        $tid = $tenantId ?? (isset($payload['tenant_id']) ? (int) $payload['tenant_id'] : null) ?? CurrentTenant::id();
+        $tid = $tenantId ?? (isset($payload['branch_id']) ? (int) $payload['branch_id'] : null) ?? CurrentBranch::id();
 
         $effectiveActor = $actor ?? (isset($payload['actor']) && is_array($payload['actor']) ? $payload['actor'] : $this->defaultActor);
         if ($effectiveActor !== null) {
@@ -440,7 +440,7 @@ class GuidanceServiceEvaluationService
 
         if (!empty($tokenRow['expires_at']) && strtotime((string) $tokenRow['expires_at']) < time()) {
             $expireUpdate = ['status' => 'expired'];
-            if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'encrypted_token', 'guidance_evaluation_tokens')) {
+            if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'encrypted_token', 'guidance_service_evaluations')) {
                 $expireUpdate['encrypted_token'] = null;
             }
             $this->tokenModel->update((int) $tokenRow['id'], $expireUpdate);
@@ -506,7 +506,7 @@ class GuidanceServiceEvaluationService
 
         try {
             $redeemUpdate = [
-                'status' => 'redeemed',
+                'token_status' => 'redeemed',
                 // PRV-01: a second-precision redemption timestamp is a quasi-identifier that joins this row
                 // back to guidance_service_evaluations.created_at. Date-only removes that correlation.
                 'redeemed_at' => date('Y-m-d') . ' 00:00:00',
@@ -515,17 +515,18 @@ class GuidanceServiceEvaluationService
                 'episode_id' => null,
                 'session_id' => null,
             ];
-            if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'person_id', 'guidance_evaluation_tokens')) {
+            if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'person_id', 'guidance_service_evaluations')) {
                 $redeemUpdate['person_id'] = null;
             }
-            if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'encrypted_token', 'guidance_evaluation_tokens')) {
+            if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'encrypted_token', 'guidance_service_evaluations')) {
                 $redeemUpdate['encrypted_token'] = null;
             }
 
-            $claimed = $this->db->table('guidance_evaluation_tokens')
+            $claimed = $this->db->table('guidance_service_evaluations')
                 ->where('id', (int) $tokenRow['id'])
-                ->where('tenant_id', $tid)
-                ->where('status', 'issued')
+                ->where('branch_id', $tid)
+                ->where('record_kind', 'token')
+                ->where('token_status', 'issued')
                 ->update($redeemUpdate);
 
             if (! $claimed || $this->db->affectedRows() !== 1) {
@@ -535,14 +536,14 @@ class GuidanceServiceEvaluationService
             $appointmentId = ! empty($tokenRow['appointment_id']) ? (int) $tokenRow['appointment_id'] : 0;
             if ($appointmentId > 0 && \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'evaluation_completed', 'appointments')) {
                 $this->db->table('appointments')
-                    ->where('tenant_id', $tid)
+                    ->where('branch_id', $tid)
                     ->where('id', $appointmentId)
                     ->update(['evaluation_completed' => 1]);
             }
 
             // Insert unlinkable pseudonymous evaluation row (NO person_id, NO session_id, NO episode_id, NO token_id)
             $evalInsert = [
-                'tenant_id'                 => $tid,
+                'branch_id'                 => $tid,
                 'evaluation_type'           => $evaluationType,
                 'form_code'                 => $formCode,
                 'provider_user_id'          => $providerUserId,
@@ -568,7 +569,7 @@ class GuidanceServiceEvaluationService
                 $ratingRows = [];
                 foreach ($validated['ratings'] as $dim => $score) {
                     $ratingRows[] = [
-                        'tenant_id'      => $tid,
+                        'branch_id'      => $tid,
                         'evaluation_id'  => $evalId,
                         'dimension_code' => (string) $dim,
                         'score'          => (int) $score,
@@ -638,13 +639,13 @@ class GuidanceServiceEvaluationService
     ): array {
         if (is_array($tenantId)) {
             $actor = $tenantId;
-            $tenantId = isset($actor['tenant_id']) ? (int) $actor['tenant_id'] : null;
+            $tenantId = isset($actor['branch_id']) ? (int) $actor['branch_id'] : null;
         }
         if (is_int($actor)) {
             $actor = ['id' => $actor];
         }
 
-        $tid = $tenantId ?? (is_array($actor) && isset($actor['tenant_id']) ? (int) $actor['tenant_id'] : null) ?? CurrentTenant::id();
+        $tid = $tenantId ?? (is_array($actor) && isset($actor['branch_id']) ? (int) $actor['branch_id'] : null) ?? CurrentBranch::id();
 
         $normalizedStatus = strtolower(trim($status));
         if (!in_array($normalizedStatus, ['approved', 'redacted'], true)) {
@@ -716,7 +717,7 @@ class GuidanceServiceEvaluationService
     ): array {
         if (is_array($tenantId)) {
             $actor = $tenantId;
-            $tenantId = isset($actor['tenant_id']) ? (int) $actor['tenant_id'] : null;
+            $tenantId = isset($actor['branch_id']) ? (int) $actor['branch_id'] : null;
         }
         if (is_int($actor)) {
             $actor = ['id' => $actor];
@@ -732,15 +733,15 @@ class GuidanceServiceEvaluationService
             } elseif (isset($filters['actor_user_id']) && is_numeric($filters['actor_user_id'])) {
                 $actor = ['id' => (int) $filters['actor_user_id']];
             } elseif (isset($filters['id']) && is_numeric($filters['id'])
-                && (isset($filters['role']) || isset($filters['tenant_id']) || isset($filters['permissions']))) {
+                && (isset($filters['role']) || isset($filters['branch_id']) || isset($filters['permissions']))) {
                 $actor = $filters;
             }
         }
 
         $tid = $tenantId
-            ?? (is_array($actor) && isset($actor['tenant_id']) ? (int) $actor['tenant_id'] : null)
-            ?? (isset($filters['tenant_id']) ? (int) $filters['tenant_id'] : null)
-            ?? CurrentTenant::id();
+            ?? (is_array($actor) && isset($actor['branch_id']) ? (int) $actor['branch_id'] : null)
+            ?? (isset($filters['branch_id']) ? (int) $filters['branch_id'] : null)
+            ?? CurrentBranch::id();
 
         $canonicalType = $this->resolveEvaluationType($evaluationType);
         $formCode = self::FORM_CODES[$canonicalType];
@@ -1078,15 +1079,15 @@ class GuidanceServiceEvaluationService
             return null;
         }
 
-        if (isset($actor['tenant_id']) && (int) $actor['tenant_id'] !== $tenantId) {
+        if (isset($actor['branch_id']) && (int) $actor['branch_id'] !== $tenantId) {
             throw new DomainException('Cross-tenant evaluation access forbidden.', 403);
         }
 
         $userId = isset($actor['id']) && is_numeric($actor['id']) ? (int) $actor['id'] : 0;
         if ($userId > 0) {
-            $userRow = $this->db->table('users')
+            $userRow = $this->db->table('user_accounts')
                 ->where('id', $userId)
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
                 ->where('deleted_at', null)
                 ->get()
                 ->getRowArray();
@@ -1118,7 +1119,7 @@ class GuidanceServiceEvaluationService
 
                 return [
                     'id'          => (int) $userRow['id'],
-                    'tenant_id'   => (int) $userRow['tenant_id'],
+                    'branch_id'   => (int) $userRow['branch_id'],
                     'person_id'   => $userRow['person_id'] !== null ? (int) $userRow['person_id'] : null,
                     'role'        => $role,
                     'permissions' => $permissions,
@@ -1209,7 +1210,7 @@ class GuidanceServiceEvaluationService
         if ($evaluationId > 0 && \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_service_evaluation_ratings')) {
             $rows = $this->db->table('guidance_service_evaluation_ratings')
                 ->select('dimension_code, score')
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
                 ->where('evaluation_id', $evaluationId)
                 ->get()->getResultArray();
             if ($rows !== []) {
@@ -1235,7 +1236,7 @@ class GuidanceServiceEvaluationService
         }
         $rows = $this->db->table('guidance_service_evaluation_ratings')
             ->select('evaluation_id, dimension_code, score')
-            ->where('tenant_id', $tenantId)
+            ->where('branch_id', $tenantId)
             ->whereIn('evaluation_id', $evaluationIds)
             ->get()->getResultArray();
         $out = [];

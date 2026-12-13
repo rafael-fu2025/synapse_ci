@@ -10,7 +10,7 @@ use App\Models\GuidanceMultipleIntelligenceSubmissionModel;
 use App\Models\PersonModel;
 use App\Services\AuthenticatedUser;
 use App\Services\Crypto\EncryptionService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Guidance\GuidanceMultipleIntelligenceService;
 use CodeIgniter\Test\DatabaseTestTrait;
 use DomainException;
@@ -39,7 +39,7 @@ final class GuidanceMultipleIntelligenceTest extends FreshDatabaseTestCase
     {
         parent::setUp();
         AuthenticatedUser::clear();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
 
         (new PermissionsAndRolesSeeder(config('Database'), $this->db))->run();
 
@@ -57,7 +57,7 @@ final class GuidanceMultipleIntelligenceTest extends FreshDatabaseTestCase
 
         $unique = bin2hex(random_bytes(4));
         $this->studentPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'student',
             'mis_id'     => 'STU_' . $unique,
             'first_name' => 'Test',
@@ -65,8 +65,8 @@ final class GuidanceMultipleIntelligenceTest extends FreshDatabaseTestCase
             'email'      => 'student_' . $unique . '@example.com',
         ]);
         $now = gmdate('Y-m-d H:i:s');
-        $this->db->table('users')->insert([
-            'tenant_id'  => 1,
+        $this->db->table('user_accounts')->insert([
+            'branch_id'  => 1,
             'person_id'  => $this->studentPersonId,
             'username'   => 'mi_stu_' . $unique,
             'role'       => 'student',
@@ -77,7 +77,7 @@ final class GuidanceMultipleIntelligenceTest extends FreshDatabaseTestCase
         $this->studentUserId = (int) $this->db->insertID();
 
         $this->otherPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'student',
             'mis_id'     => 'OTH_' . $unique,
             'first_name' => 'Other',
@@ -94,7 +94,7 @@ final class GuidanceMultipleIntelligenceTest extends FreshDatabaseTestCase
 
         $assignmentFields = $this->db->getFieldNames('guidance_mi_assignments');
         self::assertContains('id', $assignmentFields);
-        self::assertContains('tenant_id', $assignmentFields);
+        self::assertContains('branch_id', $assignmentFields);
         self::assertContains('person_id', $assignmentFields);
         self::assertContains('assigned_by_user_id', $assignmentFields);
         self::assertContains('status', $assignmentFields);
@@ -106,7 +106,7 @@ final class GuidanceMultipleIntelligenceTest extends FreshDatabaseTestCase
 
         $submissionFields = $this->db->getFieldNames('guidance_mi_submissions');
         self::assertContains('id', $submissionFields);
-        self::assertContains('tenant_id', $submissionFields);
+        self::assertContains('branch_id', $submissionFields);
         self::assertContains('assignment_id', $submissionFields);
         self::assertContains('person_id', $submissionFields);
         self::assertContains('status', $submissionFields);
@@ -525,7 +525,7 @@ final class GuidanceMultipleIntelligenceTest extends FreshDatabaseTestCase
 
         // Create person records for counselor, supervisor, and nurse
         $counselorPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'CNS_' . $unique,
             'first_name' => 'Guidance',
@@ -534,7 +534,7 @@ final class GuidanceMultipleIntelligenceTest extends FreshDatabaseTestCase
         ]);
 
         $supervisorPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'SUP_' . $unique,
             'first_name' => 'Guidance',
@@ -543,7 +543,7 @@ final class GuidanceMultipleIntelligenceTest extends FreshDatabaseTestCase
         ]);
 
         $nursePersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'NRS_' . $unique,
             'first_name' => 'Clinic',
@@ -555,8 +555,8 @@ final class GuidanceMultipleIntelligenceTest extends FreshDatabaseTestCase
         $now            = date('Y-m-d H:i:s');
         $studentAUserId = $this->studentUserId;
 
-        $this->db->table('users')->insert([
-            'tenant_id'     => 1,
+        $this->db->table('user_accounts')->insert([
+            'branch_id'     => 1,
             'person_id'     => $this->otherPersonId,
             'username'      => 'student_b_' . $unique,
             'email'         => 'student_b_' . $unique . '@example.com',
@@ -568,8 +568,8 @@ final class GuidanceMultipleIntelligenceTest extends FreshDatabaseTestCase
         ]);
         $studentBUserId = (int) $this->db->insertID();
 
-        $this->db->table('users')->insert([
-            'tenant_id'     => 1,
+        $this->db->table('user_accounts')->insert([
+            'branch_id'     => 1,
             'person_id'     => $counselorPersonId,
             'username'      => 'counselor_' . $unique,
             'email'         => 'counselor_' . $unique . '@example.com',
@@ -581,8 +581,8 @@ final class GuidanceMultipleIntelligenceTest extends FreshDatabaseTestCase
         ]);
         $counselorUserId = (int) $this->db->insertID();
 
-        $this->db->table('users')->insert([
-            'tenant_id'     => 1,
+        $this->db->table('user_accounts')->insert([
+            'branch_id'     => 1,
             'person_id'     => $supervisorPersonId,
             'username'      => 'supervisor_' . $unique,
             'email'         => 'supervisor_' . $unique . '@example.com',
@@ -594,8 +594,8 @@ final class GuidanceMultipleIntelligenceTest extends FreshDatabaseTestCase
         ]);
         $supervisorUserId = (int) $this->db->insertID();
 
-        $this->db->table('users')->insert([
-            'tenant_id'     => 1,
+        $this->db->table('user_accounts')->insert([
+            'branch_id'     => 1,
             'person_id'     => $nursePersonId,
             'username'      => 'nurse_' . $unique,
             'email'         => 'nurse_' . $unique . '@example.com',
@@ -607,11 +607,11 @@ final class GuidanceMultipleIntelligenceTest extends FreshDatabaseTestCase
         ]);
         $nurseUserId = (int) $this->db->insertID();
 
-        $studentAActor   = ['id' => $studentAUserId, 'tenant_id' => 1];
-        $studentBActor   = ['id' => $studentBUserId, 'tenant_id' => 1];
-        $counselorActor  = ['id' => $counselorUserId, 'tenant_id' => 1];
-        $supervisorActor = ['id' => $supervisorUserId, 'tenant_id' => 1];
-        $nurseActor      = ['id' => $nurseUserId, 'tenant_id' => 1];
+        $studentAActor   = ['id' => $studentAUserId, 'branch_id' => 1];
+        $studentBActor   = ['id' => $studentBUserId, 'branch_id' => 1];
+        $counselorActor  = ['id' => $counselorUserId, 'branch_id' => 1];
+        $supervisorActor = ['id' => $supervisorUserId, 'branch_id' => 1];
+        $nurseActor      = ['id' => $nurseUserId, 'branch_id' => 1];
 
         // 1. Student cannot assign a survey (lacks guidance.assessments.assign)
         try {

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-final class BmgBatchModel extends TenantModel
+final class BmgBatchModel extends BranchModel
 {
     protected $table = 'bmg_batches';
     protected $primaryKey = 'id';
@@ -13,7 +13,7 @@ final class BmgBatchModel extends TenantModel
     protected $useSoftDeletes = false;
 
     protected $allowedFields = [
-        'tenant_id',
+        'branch_id',
         'unit_id',
         'batch_code',
         'status',

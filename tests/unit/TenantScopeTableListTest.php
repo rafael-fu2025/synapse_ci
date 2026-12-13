@@ -116,35 +116,35 @@ final class TenantScopeTableListTest extends CIUnitTestCase
     {
         require_once self::LINT_PATH;
 
-        $known = ['people', 'audit_events'];
+        $known = ['university_users', 'audit_logs'];
 
-        // 1. Comment mentioning tenant_id must NOT satisfy the predicate check
-        $commentBypass = '<?php $db->table(\'people\')->where(\'id\', $id)->get(); // tenant_id checked elsewhere';
+        // 1. Comment mentioning branch_id must NOT satisfy the predicate check
+        $commentBypass = '<?php $db->table(\'people\')->where(\'id\', $id)->get(); // branch_id checked elsewhere';
         $refs1 = \tableReferences($commentBypass, $known);
         self::assertCount(1, $refs1);
         self::assertFalse(\statementHasTenantPredicate($refs1[0]['statement'], $refs1[0]['is_raw_query']));
 
-        // 2. SELECTing tenant_id without filtering by tenant_id must fail
-        $selectOnly = '<?php $db->table(\'people\')->select(\'id, tenant_id\')->where(\'id\', $id)->get();';
+        // 2. SELECTing branch_id without filtering by branch_id must fail
+        $selectOnly = '<?php $db->table(\'people\')->select(\'id, branch_id\')->where(\'id\', $id)->get();';
         $refs2 = \tableReferences($selectOnly, $known);
         self::assertCount(1, $refs2);
         self::assertFalse(\statementHasTenantPredicate($refs2[0]['statement'], $refs2[0]['is_raw_query']));
 
         // 3. Unscoped raw ->query() touching a tenant-scoped table must be detected and rejected
-        $unscopedRaw = '<?php $db->query("SELECT tenant_id, id FROM people WHERE id = ?", [$id]);';
+        $unscopedRaw = '<?php $db->query("SELECT branch_id, id FROM university_users WHERE id = ?", [$id]);';
         $refs3 = \tableReferences($unscopedRaw, $known);
         self::assertCount(1, $refs3);
         self::assertTrue($refs3[0]['is_raw_query']);
         self::assertFalse(\statementHasTenantPredicate($refs3[0]['statement'], $refs3[0]['is_raw_query']));
 
-        // 4. Scoped raw ->query() with WHERE tenant_id passes
-        $scopedRaw = '<?php $db->query("SELECT id FROM people WHERE tenant_id = ? AND id = ?", [$tid, $id]);';
+        // 4. Scoped raw ->query() with WHERE branch_id passes
+        $scopedRaw = '<?php $db->query("SELECT id FROM university_users WHERE branch_id = ? AND id = ?", [$tid, $id]);';
         $refs4 = \tableReferences($scopedRaw, $known);
         self::assertCount(1, $refs4);
         self::assertTrue(\statementHasTenantPredicate($refs4[0]['statement'], $refs4[0]['is_raw_query']));
 
         // 5. Scoped builder statement passes
-        $scopedBuilder = '<?php $db->table(\'people\')->where(\'tenant_id\', $tid)->where(\'id\', $id)->get();';
+        $scopedBuilder = '<?php $db->table(\'people\')->where(\'branch_id\', $tid)->where(\'id\', $id)->get();';
         $refs5 = \tableReferences($scopedBuilder, $known);
         self::assertCount(1, $refs5);
         self::assertTrue(\statementHasTenantPredicate($refs5[0]['statement'], $refs5[0]['is_raw_query']));

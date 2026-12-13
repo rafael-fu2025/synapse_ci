@@ -16,9 +16,9 @@ $request->setGlobal('cookie', $_COOKIE);
 \Config\Services::injectMock('uri', $request->getUri());
 helper(['url', 'form']);
 $kind = ($fixture['kind'] ?? $_GET['kind'] ?? '') === 'employee' ? 'employee' : 'student';
-$actor = ['id' => 1, 'person_id' => 999999999, 'tenant_id' => 999999999, 'name' => 'Synthetic ' . ucfirst($kind), 'role' => $kind,
+$actor = ['id' => 1, 'person_id' => 999999999, 'branch_id' => 999999999, 'name' => 'Synthetic ' . ucfirst($kind), 'role' => $kind,
     'email' => 'fixture@example.test', 'permissions' => [], 'logged_in' => true];
-session()->set(['user' => $actor, 'tenant_id' => $actor['tenant_id']]);
+session()->set(['user' => $actor, 'branch_id' => $actor['branch_id']]);
 $person = ['id' => $actor['person_id'], 'kind' => $kind, 'mis_id' => 'FIXTURE-123', 'first_name' => 'Synthetic', 'middle_name' => '',
     'last_name' => ucfirst($kind), 'email' => 'fixture@example.test'];
 $actor['avatar_initials'] = \App\Services\ProfileAvatar::initials($person);

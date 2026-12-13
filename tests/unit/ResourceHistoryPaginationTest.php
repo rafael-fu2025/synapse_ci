@@ -7,7 +7,7 @@ namespace Tests\Unit;
 use App\Controllers\FacilitiesController;
 use App\Services\AuthenticatedUser;
 use App\Services\Clinic\InventoryService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Facilities\BmgRotationService;
 use App\Services\Facilities\BmgService;
 use App\Services\TeamAccess;
@@ -46,55 +46,55 @@ final class ResourceHistoryPaginationTest extends CIUnitTestCase
         $this->connections = $instances->getValue();
         $instances->setValue(null, ['tests' => $this->historyDb, 'default' => $this->historyDb]);
         foreach ([
-            'CREATE TABLE tenants (id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT)',
-            'CREATE TABLE users (id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, username TEXT, email TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT)',
+            'CREATE TABLE branches (id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT)',
+            'CREATE TABLE user_accounts (id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, username TEXT, email TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT)',
             'CREATE TABLE permissions (id INTEGER PRIMARY KEY, code TEXT)',
             'CREATE TABLE role_permissions (role TEXT, permission_id INTEGER)',
-            'CREATE TABLE team_tasks (id INTEGER PRIMARY KEY, tenant_id INTEGER, unit TEXT, title TEXT, description TEXT, status TEXT, priority TEXT, assignee_user_id INTEGER, created_by_user_id INTEGER, due_date TEXT, version INTEGER, checklist TEXT, created_at TEXT, updated_at TEXT, api_client_nonce TEXT, api_request_hash TEXT)',
-            'CREATE TABLE team_task_comments (id INTEGER PRIMARY KEY, tenant_id INTEGER, unit TEXT, task_id INTEGER, actor_user_id INTEGER, body TEXT, created_at TEXT, api_client_nonce TEXT, api_request_hash TEXT)',
-            'CREATE TABLE team_task_activity (id INTEGER PRIMARY KEY, tenant_id INTEGER, unit TEXT, task_id INTEGER, actor_user_id INTEGER, event TEXT, old_status TEXT, new_status TEXT, created_at TEXT, api_client_nonce TEXT, api_request_hash TEXT)',
-            'CREATE TABLE bmg_units (id INTEGER PRIMARY KEY, tenant_id INTEGER, unit_code TEXT, name TEXT, status TEXT, drum_capacity_kg TEXT, deleted_at TEXT)',
-            'CREATE TABLE bmg_devices (id INTEGER PRIMARY KEY, tenant_id INTEGER, unit_id INTEGER, status TEXT, revoked_at TEXT, rotation_bound_at TEXT)',
-            'CREATE TABLE bmg_rotation_schedules (id INTEGER PRIMARY KEY, tenant_id INTEGER, unit_id INTEGER)',
-            'CREATE TABLE bmg_rotation_commands (id INTEGER PRIMARY KEY, tenant_id INTEGER, unit_id INTEGER, command TEXT, status TEXT, created_at TEXT, expires_at TEXT)',
-            'CREATE TABLE bmg_rotation_runs (id INTEGER PRIMARY KEY, tenant_id INTEGER, unit_id INTEGER, motor_state TEXT, rotations INTEGER, occurred_at TEXT, created_at TEXT)',
-            'CREATE TABLE bmg_batches (id INTEGER PRIMARY KEY, tenant_id INTEGER, unit_id INTEGER, batch_code TEXT, status TEXT, started_at TEXT, completed_at TEXT, total_input_weight_kg TEXT, output_weight_kg TEXT, notes TEXT, release_notes TEXT)',
-            'CREATE TABLE clinic_medicines (id INTEGER PRIMARY KEY, tenant_id INTEGER, is_active INTEGER, minimum_stock_level INTEGER)',
-            'CREATE TABLE clinic_medicine_batches (id INTEGER PRIMARY KEY, tenant_id INTEGER, medicine_id INTEGER, remaining_quantity INTEGER, status TEXT, expiration_date TEXT)',
-            'CREATE TABLE stock_movements (id INTEGER PRIMARY KEY, tenant_id INTEGER, medicine_id INTEGER)',
-            'CREATE TABLE inventory_operations (id INTEGER PRIMARY KEY, tenant_id INTEGER, medicine_id INTEGER, actor_id INTEGER, reversal_of INTEGER, reversal_mode TEXT)',
+            'CREATE TABLE team_tasks (id INTEGER PRIMARY KEY, branch_id INTEGER, unit TEXT, title TEXT, description TEXT, status TEXT, priority TEXT, assignee_user_id INTEGER, created_by_user_id INTEGER, due_date TEXT, version INTEGER, checklist TEXT, created_at TEXT, updated_at TEXT, api_client_nonce TEXT, api_request_hash TEXT)',
+            'CREATE TABLE team_task_comments (id INTEGER PRIMARY KEY, branch_id INTEGER, unit TEXT, task_id INTEGER, actor_user_id INTEGER, body TEXT, created_at TEXT, api_client_nonce TEXT, api_request_hash TEXT)',
+            'CREATE TABLE team_task_activity (id INTEGER PRIMARY KEY, branch_id INTEGER, unit TEXT, task_id INTEGER, actor_user_id INTEGER, event TEXT, old_status TEXT, new_status TEXT, created_at TEXT, api_client_nonce TEXT, api_request_hash TEXT)',
+            'CREATE TABLE bmg_units (id INTEGER PRIMARY KEY, branch_id INTEGER, unit_code TEXT, name TEXT, status TEXT, drum_capacity_kg TEXT, deleted_at TEXT)',
+            'CREATE TABLE bmg_devices (id INTEGER PRIMARY KEY, branch_id INTEGER, unit_id INTEGER, status TEXT, revoked_at TEXT, rotation_bound_at TEXT)',
+            'CREATE TABLE bmg_rotation_schedules (id INTEGER PRIMARY KEY, branch_id INTEGER, unit_id INTEGER)',
+            'CREATE TABLE bmg_rotation_commands (id INTEGER PRIMARY KEY, branch_id INTEGER, unit_id INTEGER, command TEXT, status TEXT, created_at TEXT, expires_at TEXT)',
+            'CREATE TABLE bmg_rotation_runs (id INTEGER PRIMARY KEY, branch_id INTEGER, unit_id INTEGER, motor_state TEXT, rotations INTEGER, occurred_at TEXT, created_at TEXT)',
+            'CREATE TABLE bmg_batches (id INTEGER PRIMARY KEY, branch_id INTEGER, unit_id INTEGER, batch_code TEXT, status TEXT, started_at TEXT, completed_at TEXT, total_input_weight_kg TEXT, output_weight_kg TEXT, notes TEXT, release_notes TEXT)',
+            'CREATE TABLE clinic_medicines (id INTEGER PRIMARY KEY, branch_id INTEGER, is_active INTEGER, minimum_stock_level INTEGER)',
+            'CREATE TABLE clinic_medicine_batches (id INTEGER PRIMARY KEY, branch_id INTEGER, medicine_id INTEGER, remaining_quantity INTEGER, status TEXT, expiration_date TEXT)',
+            'CREATE TABLE clinic_stock_ledger (id INTEGER PRIMARY KEY, branch_id INTEGER, medicine_id INTEGER)',
+            'CREATE TABLE clinic_stock_ledger (id INTEGER PRIMARY KEY, branch_id INTEGER, medicine_id INTEGER, actor_id INTEGER, reversal_of INTEGER, reversal_mode TEXT)',
         ] as $sql) { $this->historyDb->query($sql); }
-        $this->historyDb->table('tenants')->insertBatch([['id' => 7, 'is_active' => 1], ['id' => 8, 'is_active' => 1]]);
-        $this->historyDb->table('users')->insertBatch([
-            ['id' => 1, 'tenant_id' => 7, 'person_id' => null, 'username' => 'History reader', 'role' => 'superadmin', 'status' => 'active'],
-            ['id' => 2, 'tenant_id' => 8, 'person_id' => null, 'username' => 'Foreign reader', 'role' => 'superadmin', 'status' => 'active'],
+        $this->historyDb->table('branches')->insertBatch([['id' => 7, 'is_active' => 1], ['id' => 8, 'is_active' => 1]]);
+        $this->historyDb->table('user_accounts')->insertBatch([
+            ['id' => 1, 'branch_id' => 7, 'person_id' => null, 'username' => 'History reader', 'role' => 'superadmin', 'status' => 'active'],
+            ['id' => 2, 'branch_id' => 8, 'person_id' => null, 'username' => 'Foreign reader', 'role' => 'superadmin', 'status' => 'active'],
         ]);
         $this->historyDb->table('permissions')->insert(['id' => 1, 'code' => 'facilities.read']);
         $this->historyDb->table('role_permissions')->insert(['role' => 'superadmin', 'permission_id' => 1]);
         foreach ([[11, 7, 'clinic'], [12, 7, 'clinic'], [13, 8, 'clinic'], [14, 7, 'guidance']] as [$id, $tenant, $unit]) {
             $this->historyDb->table('team_tasks')->insert([
-                'id' => $id, 'tenant_id' => $tenant, 'unit' => $unit, 'title' => 'Task ' . $id,
+                'id' => $id, 'branch_id' => $tenant, 'unit' => $unit, 'title' => 'Task ' . $id,
                 'description' => '', 'status' => 'todo', 'priority' => 'normal', 'created_by_user_id' => 1,
                 'version' => 1, 'checklist' => '[]', 'created_at' => '2026-11-01 00:00:00',
             ]);
         }
         foreach ([[11, 7, null], [12, 7, null], [13, 8, null], [14, 7, '2026-11-01 00:00:00']] as [$id, $tenant, $deleted]) {
             $this->historyDb->table('bmg_units')->insert([
-                'id' => $id, 'tenant_id' => $tenant, 'unit_code' => 'DRUM-' . $id,
+                'id' => $id, 'branch_id' => $tenant, 'unit_code' => 'DRUM-' . $id,
                 'name' => 'Drum ' . $id, 'status' => 'active', 'drum_capacity_kg' => '80.00', 'deleted_at' => $deleted,
             ]);
         }
         $this->historyDb->table('clinic_medicines')->insertBatch([
-            ['id' => 11, 'tenant_id' => 7, 'is_active' => 1, 'minimum_stock_level' => 0],
-            ['id' => 12, 'tenant_id' => 7, 'is_active' => 1, 'minimum_stock_level' => 0],
-            ['id' => 13, 'tenant_id' => 8, 'is_active' => 1, 'minimum_stock_level' => 0],
+            ['id' => 11, 'branch_id' => 7, 'is_active' => 1, 'minimum_stock_level' => 0],
+            ['id' => 12, 'branch_id' => 7, 'is_active' => 1, 'minimum_stock_level' => 0],
+            ['id' => 13, 'branch_id' => 8, 'is_active' => 1, 'minimum_stock_level' => 0],
         ]);
         service('request')->removeHeader('Authorization');
         service('request')->removeHeader('X-Device-Token');
         service('request')->removeHeader('X-Synapse-Refresh-Owner');
         service('request')->removeHeader('X-Synapse-Refresh-Url');
         $this->signIn(7);
-        $this->tasks = new TeamTaskService(new TeamAccess(static fn (): array => ['id' => 1, 'tenant_id' => 7], $this->historyDb), $this->historyDb);
+        $this->tasks = new TeamTaskService(new TeamAccess(static fn (): array => ['id' => 1, 'branch_id' => 7], $this->historyDb), $this->historyDb);
         $this->rotation = new BmgRotationService($this->historyDb);
         $this->batches = new BmgService($this->historyDb);
         $this->inventory = new InventoryService($this->historyDb);
@@ -117,9 +117,9 @@ final class ResourceHistoryPaginationTest extends CIUnitTestCase
     private function signIn(int $tenant): void
     {
         AuthenticatedUser::clear();
-        session()->set(['tenant_id' => $tenant, 'user' => ['id' => $tenant === 7 ? 1 : 2, 'tenant_id' => $tenant, 'logged_in' => true],
+        session()->set(['branch_id' => $tenant, 'user' => ['id' => $tenant === 7 ? 1 : 2, 'branch_id' => $tenant, 'logged_in' => true],
             '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()]]);
-        CurrentTenant::set($tenant);
+        CurrentBranch::set($tenant);
     }
 
     private function seedTaskHistory(): void
@@ -127,14 +127,14 @@ final class ResourceHistoryPaginationTest extends CIUnitTestCase
         foreach (['comments' => 121, 'activity' => 111] as $kind => $count) {
             for ($id = 1; $id <= $count; $id++) {
                 $this->historyDb->table('team_task_' . $kind)->insert([
-                    'id' => $id, 'tenant_id' => 7, 'unit' => 'clinic', 'task_id' => 11,
+                    'id' => $id, 'branch_id' => 7, 'unit' => 'clinic', 'task_id' => 11,
                     'actor_user_id' => 1, 'created_at' => '2026-11-01 00:00:00',
                     'api_client_nonce' => 'not-in-view', 'api_request_hash' => 'not-in-view',
                 ] + ($kind === 'comments' ? ['body' => 'Comment ' . $id] : ['event' => 'updated']));
             }
             foreach ([[7, 'clinic', 12], [8, 'clinic', 11], [7, 'guidance', 11]] as $offset => [$tenant, $unit, $task]) {
                 $this->historyDb->table('team_task_' . $kind)->insert([
-                    'id' => 1000 + $offset, 'tenant_id' => $tenant, 'unit' => $unit, 'task_id' => $task, 'actor_user_id' => 1,
+                    'id' => 1000 + $offset, 'branch_id' => $tenant, 'unit' => $unit, 'task_id' => $task, 'actor_user_id' => 1,
                 ]);
             }
         }
@@ -207,12 +207,12 @@ final class ResourceHistoryPaginationTest extends CIUnitTestCase
         foreach (['commands' => 45, 'runs' => 43] as $kind => $count) {
             for ($id = 1; $id <= $count; $id++) {
                 $this->historyDb->table('bmg_rotation_' . $kind)->insert([
-                    'id' => $id, 'tenant_id' => 7, 'unit_id' => 11,
+                    'id' => $id, 'branch_id' => 7, 'unit_id' => 11,
                 ] + ($kind === 'commands' ? ['command' => 'stop', 'status' => 'pending', 'expires_at' => '2020-01-01 00:00:00'] : ['motor_state' => 'stopped']));
             }
             $this->historyDb->table('bmg_rotation_' . $kind)->insertBatch([
-                ['id' => 1000, 'tenant_id' => 7, 'unit_id' => 12],
-                ['id' => 1001, 'tenant_id' => 8, 'unit_id' => 11],
+                ['id' => 1000, 'branch_id' => 7, 'unit_id' => 12],
+                ['id' => 1001, 'branch_id' => 8, 'unit_id' => 11],
             ]);
         }
         $first = $this->rotation->unitPage(11);
@@ -228,7 +228,7 @@ final class ResourceHistoryPaginationTest extends CIUnitTestCase
         $this->assertCount(20, $legacy['commands']);
         $this->assertCount(20, $legacy['runs']);
         $this->assertArrayNotHasKey('commandsPagination', $legacy);
-        $this->assertSame(45, $this->historyDb->table('bmg_rotation_commands')->where('tenant_id', 7)->where('unit_id', 11)->where('status', 'pending')->countAllResults());
+        $this->assertSame(45, $this->historyDb->table('bmg_rotation_commands')->where('branch_id', 7)->where('unit_id', 11)->where('status', 'pending')->countAllResults());
         $this->reject(fn () => $this->rotation->unitPage(13), 404);
         $this->reject(fn () => $this->rotation->unitPage(14), 404);
         $this->signIn(8);
@@ -241,15 +241,15 @@ final class ResourceHistoryPaginationTest extends CIUnitTestCase
     {
         for ($id = 1; $id <= 111; $id++) {
             $this->historyDb->table('bmg_batches')->insert([
-                'id' => $id, 'tenant_id' => 7, 'unit_id' => 11, 'batch_code' => 'BATCH-' . $id,
+                'id' => $id, 'branch_id' => 7, 'unit_id' => 11, 'batch_code' => 'BATCH-' . $id,
                 'status' => $id % 2 === 0 ? 'released' : 'voided',
                 'started_at' => $id === 1 ? '2026-11-02 00:00:00' : '2026-11-01 00:00:00',
             ]);
         }
         $this->historyDb->table('bmg_batches')->insertBatch([
-            ['id' => 200, 'tenant_id' => 7, 'unit_id' => 11, 'status' => 'processing'],
-            ['id' => 201, 'tenant_id' => 7, 'unit_id' => 12, 'status' => 'released'],
-            ['id' => 202, 'tenant_id' => 8, 'unit_id' => 11, 'status' => 'released'],
+            ['id' => 200, 'branch_id' => 7, 'unit_id' => 11, 'status' => 'processing'],
+            ['id' => 201, 'branch_id' => 7, 'unit_id' => 12, 'status' => 'released'],
+            ['id' => 202, 'branch_id' => 8, 'unit_id' => 11, 'status' => 'released'],
         ]);
         $first = $this->batches->batchOverviewPage(11);
         $this->assertPage($first['batchesPagination'], 1, 50, 111);
@@ -273,18 +273,18 @@ final class ResourceHistoryPaginationTest extends CIUnitTestCase
     public function testInventoryOperationPagingIsIndependentFromExistingMovementCursor(): void
     {
         for ($id = 1; $id <= 231; $id++) {
-            $this->historyDb->table('inventory_operations')->insert(['id' => $id, 'tenant_id' => 7, 'medicine_id' => 11, 'actor_id' => 1]);
+            $this->historyDb->table('clinic_stock_ledger')->insert(['id' => $id, 'branch_id' => 7, 'medicine_id' => 11, 'actor_id' => 1]);
         }
         for ($id = 1; $id <= 141; $id++) {
-            $this->historyDb->table('stock_movements')->insert(['id' => $id, 'tenant_id' => 7, 'medicine_id' => 11]);
+            $this->historyDb->table('clinic_stock_ledger')->insert(['id' => $id, 'branch_id' => 7, 'medicine_id' => 11]);
         }
-        $this->historyDb->table('inventory_operations')->insertBatch([
-            ['id' => 1000, 'tenant_id' => 7, 'medicine_id' => 12, 'actor_id' => 1],
-            ['id' => 1001, 'tenant_id' => 8, 'medicine_id' => 11, 'actor_id' => 2],
+        $this->historyDb->table('clinic_stock_ledger')->insertBatch([
+            ['id' => 1000, 'branch_id' => 7, 'medicine_id' => 12, 'actor_id' => 1],
+            ['id' => 1001, 'branch_id' => 8, 'medicine_id' => 11, 'actor_id' => 2],
         ]);
-        $this->historyDb->table('stock_movements')->insertBatch([
-            ['id' => 1000, 'tenant_id' => 7, 'medicine_id' => 12],
-            ['id' => 1001, 'tenant_id' => 8, 'medicine_id' => 11],
+        $this->historyDb->table('clinic_stock_ledger')->insertBatch([
+            ['id' => 1000, 'branch_id' => 7, 'medicine_id' => 12],
+            ['id' => 1001, 'branch_id' => 8, 'medicine_id' => 11],
         ]);
         $first = $this->inventory->detailsPage(11);
         $this->assertPage($first['operationsPagination'], 1, 100, 231);
@@ -305,7 +305,7 @@ final class ResourceHistoryPaginationTest extends CIUnitTestCase
         $this->assertCount(100, $legacy['operations']);
         $this->assertSame($legacy['movements'], $paged['movements']);
         $this->reject(fn () => $this->inventory->detailsPage(13), 404);
-        CurrentTenant::set(8);
+        CurrentBranch::set(8);
         $empty = $this->inventory->detailsPage(13, ['operations_page' => 1000000, 'page' => 1000000]);
         $this->assertPage($empty['operationsPagination'], 1, 100, 0);
         $this->assertSame(1, $empty['movementPagination']['page']);
@@ -336,7 +336,7 @@ final class ResourceHistoryPaginationTest extends CIUnitTestCase
         $method = new ReflectionMethod(FacilitiesController::class, 'unitHistoryTarget');
         $query = 'commands_page=3&commands_per_page=20&runs_page=2&runs_per_page=25&batches_page=4&batches_per_page=50';
         service('request')->setHeader('X-Synapse-Refresh-Owner', 'facilities.unit.11');
-        service('request')->setHeader('X-Synapse-Refresh-Url', $target . '?' . $query . '&tenant_id=8&command=run_now&token=discarded');
+        service('request')->setHeader('X-Synapse-Refresh-Url', $target . '?' . $query . '&branch_id=8&command=run_now&token=discarded');
         $this->assertSame($target . '?' . $query, $method->invoke($controller, 11, $target));
         foreach ([
             str_replace('/unit/11', '/unit/12', $target) . '?' . $query,
@@ -347,7 +347,7 @@ final class ResourceHistoryPaginationTest extends CIUnitTestCase
             $target . '?runs_page=0',
             $target . '?batches_per_page=51',
             $target . '?' . $query . '#foreign',
-            $target . '?tenant_id=8',
+            $target . '?branch_id=8',
         ] as $hint) {
             service('request')->setHeader('X-Synapse-Refresh-Url', $hint);
             $this->assertSame($target, $method->invoke($controller, 11, $target));

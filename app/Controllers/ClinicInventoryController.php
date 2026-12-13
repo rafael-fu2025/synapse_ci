@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Services\Clinic\InventoryService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use Config\Database;
 use InvalidArgumentException;
 use RuntimeException;
@@ -277,7 +277,7 @@ final class ClinicInventoryController extends BaseController
 
     private function batchContext(int $id): array
     {
-        $batch = Database::connect()->table('clinic_medicine_batches')->where('tenant_id', CurrentTenant::id())
+        $batch = Database::connect()->table('clinic_medicine_batches')->where('branch_id', CurrentBranch::id())
             ->where('id', $id)->get()->getRowArray();
         if ($batch === null) {
             throw new RuntimeException('Batch not found.', 404);
@@ -288,7 +288,7 @@ final class ClinicInventoryController extends BaseController
 
     private function operationContext(int $id): array
     {
-        $operation = Database::connect()->table('inventory_operations')->where('tenant_id', CurrentTenant::id())
+        $operation = Database::connect()->table('clinic_stock_ledger')->where('branch_id', CurrentBranch::id())
             ->where('id', $id)->get()->getRowArray();
         if ($operation === null) {
             throw new RuntimeException('Operation not found.', 404);

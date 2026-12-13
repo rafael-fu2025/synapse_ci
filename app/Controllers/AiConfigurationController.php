@@ -54,7 +54,7 @@ class AiConfigurationController extends BaseController
                 'max_input_tokens', 'max_output_tokens', 'auth_mode', 'token_field', 'structured_output', 'allow_private_network',
                 'unit_selection', 'allow_clinic', 'allow_guidance', 'allow_bmg']);
             $this->control()->pause();
-            $settings = $this->settings()->save((int) $actor['tenant_id'], (int) $actor['id'], $input);
+            $settings = $this->settings()->save((int) $actor['branch_id'], (int) $actor['id'], $input);
             return ['message' => 'AI settings saved securely. Test the connection next. Aggregate analytics is paused until you enable it.', 'settings' => $settings];
         });
     }
@@ -66,20 +66,20 @@ class AiConfigurationController extends BaseController
             $actor = $this->actor('ai.configuration.write');
             if (($denied = $this->verifyCsrf()) !== null) { return $denied; }
             $input = $this->input(['version', 'base_url', 'api_key', 'remove_api_key', 'auth_mode', 'allow_private_network']);
-            $profile = $this->settings()->discoveryProfile((int) $actor['tenant_id'], $input);
+            $profile = $this->settings()->discoveryProfile((int) $actor['branch_id'], $input);
             $catalog = $this->catalog();
-            $catalog->reserveDiscovery((int) $actor['tenant_id'], (int) $actor['id']);
+            $catalog->reserveDiscovery((int) $actor['branch_id'], (int) $actor['id']);
             $csrf = ['name' => csrf_token(), 'hash' => csrf_hash()];
             $this->releaseSession();
             $models = $this->discoverModels($profile);
-            $fresh = AiAccess::assertActor($this->freshIdentity((int) $actor['id'], (int) $actor['tenant_id']),
-                (int) $actor['tenant_id'], 'ai.configuration.write');
+            $fresh = AiAccess::assertActor($this->freshIdentity((int) $actor['id'], (int) $actor['branch_id']),
+                (int) $actor['branch_id'], 'ai.configuration.write');
             if ((int) $fresh['id'] !== (int) $actor['id'] || ($fresh['auth_version'] ?? null) !== ($actor['auth_version'] ?? null)) {
                 throw new AiFailure('authentication_required', 401);
             }
-            $current = $this->settings()->discoveryProfile((int) $actor['tenant_id'], $input);
+            $current = $this->settings()->discoveryProfile((int) $actor['branch_id'], $input);
             if (!hash_equals($profile->revision(), $current->revision())) { throw new AiFailure('settings_conflict', 409); }
-            $preview = $catalog->stage((int) $actor['tenant_id'], (int) $actor['id'], $profile->config->baseUrl, $models);
+            $preview = $catalog->stage((int) $actor['branch_id'], (int) $actor['id'], $profile->config->baseUrl, $models);
             return $this->response->setHeader('Cache-Control', 'private, no-store')->setJSON(['success' => true,
                 'preview' => $preview, 'message' => count($models) . ' models discovered. Select models to import; provider settings and analytics are unchanged.',
                 'csrf' => $csrf]);
@@ -97,7 +97,7 @@ class AiConfigurationController extends BaseController
             try { $ids = json_decode($input['model_ids'], true, 3, JSON_THROW_ON_ERROR); }
             catch (\JsonException) { throw new AiFailure('invalid_request', 422); }
             if (!is_array($ids) || !array_is_list($ids)) { throw new AiFailure('invalid_request', 422); }
-            $catalog = $this->catalog()->import((int) $actor['tenant_id'], (int) $actor['id'], $input['preview_token'], $ids, $input['import_all'] === '1');
+            $catalog = $this->catalog()->import((int) $actor['branch_id'], (int) $actor['id'], $input['preview_token'], $ids, $input['import_all'] === '1');
             return ['catalog' => $catalog, 'message' => $catalog['imported_count'] . ' models imported. Choose an imported model to fill recommended settings, then save and test.'];
         });
     }
@@ -124,17 +124,17 @@ class AiConfigurationController extends BaseController
             $input = $this->input(['version', 'confirm_analytics']);
             if (($input['confirm_analytics'] ?? null) !== '1') { throw new AiFailure('privacy_confirmation_required', 422); }
             $version = $this->version($input);
-            $profile = $this->settings()->enable((int) $actor['tenant_id'], (int) $actor['id'], $version);
+            $profile = $this->settings()->enable((int) $actor['branch_id'], (int) $actor['id'], $version);
             try {
                 if (!$this->storageReady()) { throw new AiFailure('store_unavailable'); }
-                $this->control()->resume($profile, (int) $actor['tenant_id']);
+                $this->control()->resume($profile, (int) $actor['branch_id']);
             } catch (Throwable $error) {
                 $this->control()->pause();
-                $this->settings()->disable((int) $actor['tenant_id'], (int) $actor['id'], $version);
+                $this->settings()->disable((int) $actor['branch_id'], (int) $actor['id'], $version);
                 throw $error;
             }
             return ['message' => 'Protected aggregate analytics enabled for this tenant. Patient charts and counseling notes remain excluded. Department source-data permissions still apply.',
-                'settings' => $this->settings()->summary((int) $actor['tenant_id'])];
+                'settings' => $this->settings()->summary((int) $actor['branch_id'])];
         });
     }
 
@@ -143,9 +143,9 @@ class AiConfigurationController extends BaseController
         return $this->mutation('ai.configuration.write', function (array $actor): array {
             $input = $this->input(['version']);
             $this->control()->pause();
-            $this->settings()->disable((int) $actor['tenant_id'], (int) $actor['id'], $this->version($input));
+            $this->settings()->disable((int) $actor['branch_id'], (int) $actor['id'], $this->version($input));
             return ['message' => 'AI analytics paused. Your provider settings and saved key were kept. Already sent requests cannot be recalled.',
-                'settings' => $this->settings()->summary((int) $actor['tenant_id'])];
+                'settings' => $this->settings()->summary((int) $actor['branch_id'])];
         });
     }
 
@@ -157,10 +157,10 @@ class AiConfigurationController extends BaseController
             if (($denied = $this->verifyCsrf()) !== null) { return $denied; }
             $input = $this->input(['version', 'confirm_pause']);
             $settings = $this->settings();
-            $saved = $settings->summary((int) $actor['tenant_id']);
+            $saved = $settings->summary((int) $actor['branch_id']);
             $managed = $saved['saved'];
             if ($managed) {
-                AiAccess::assertActor($actor, (int) $actor['tenant_id'], 'ai.configuration.write');
+                AiAccess::assertActor($actor, (int) $actor['branch_id'], 'ai.configuration.write');
                 $version = $this->version($input);
                 $control = $this->control();
                 if (!hash_equals($saved['version'], $version)) { throw new AiFailure('settings_conflict', 409); }
@@ -168,17 +168,17 @@ class AiConfigurationController extends BaseController
                     throw new \RuntimeException('pause_confirmation_required', 422);
                 }
                 $control->pause();
-                $settings->disable((int) $actor['tenant_id'], (int) $actor['id'], $version);
-                $profile = $settings->testingProfile((int) $actor['tenant_id'], $version);
+                $settings->disable((int) $actor['branch_id'], (int) $actor['id'], $version);
+                $profile = $settings->testingProfile((int) $actor['branch_id'], $version);
             } else { $profile = $this->profile(); }
             $revision = $profile->revision();
             $csrf = ['name' => csrf_token(), 'hash' => csrf_hash()];
             $this->releaseSession();
             $result = null; $failure = null;
-            try { $result = $this->probe($profile, (int) $actor['tenant_id']); }
+            try { $result = $this->probe($profile, (int) $actor['branch_id']); }
             catch (Throwable $error) { $failure = $error; }
-            $fresh = AiAccess::assertActor($this->freshIdentity((int) $actor['id'], (int) $actor['tenant_id']),
-                (int) $actor['tenant_id'], 'ai.configuration.test');
+            $fresh = AiAccess::assertActor($this->freshIdentity((int) $actor['id'], (int) $actor['branch_id']),
+                (int) $actor['branch_id'], 'ai.configuration.test');
             if ((int) $fresh['id'] !== (int) $actor['id'] || ($fresh['auth_version'] ?? null) !== ($actor['auth_version'] ?? null)) {
                 throw new AiFailure('authentication_required', 401);
             }
@@ -187,8 +187,8 @@ class AiConfigurationController extends BaseController
             if (($result['success'] ?? null) !== true || ($result['verified'] ?? null) !== true) { throw new AiFailure('probe_failed'); }
             $payload = ['success' => true, 'verified' => true, 'revision' => $revision, 'csrf' => $csrf];
             if ($managed) {
-                AiAccess::assertActor($fresh, (int) $actor['tenant_id'], 'ai.configuration.write');
-                $payload['settings'] = $this->settings()->markTested((int) $actor['tenant_id'], (int) $actor['id'], $version, $revision);
+                AiAccess::assertActor($fresh, (int) $actor['branch_id'], 'ai.configuration.write');
+                $payload['settings'] = $this->settings()->markTested((int) $actor['branch_id'], (int) $actor['id'], $version, $revision);
                 $payload['message'] = 'Connection successful. Endpoint, API key, model, and selected options worked. No patient data was sent. You can now enable aggregate analytics below.';
             } else {
                 if (!hash_equals($revision, $this->profile()->revision())) { throw new AiFailure('revision_not_approved', 409); }
@@ -207,15 +207,15 @@ class AiConfigurationController extends BaseController
     protected function discoverModels(Profile $profile): array { return (new ModelDiscovery($profile))->discover(); }
     protected function catalogSummary(array $actor): array
     {
-        try { return $this->catalog()->summary((int) $actor['tenant_id']); }
+        try { return $this->catalog()->summary((int) $actor['branch_id']); }
         catch (Throwable) { return ['base_url' => '', 'models' => [], 'imported_at' => null, 'unavailable' => true]; }
     }
-    protected function accessSummary(array $actor): array { return $this->grants()->summary((int) $actor['tenant_id']); }
+    protected function accessSummary(array $actor): array { return $this->grants()->summary((int) $actor['branch_id']); }
     protected function summary(array $actor): array
     {
-        $settings = $this->settings()->summary((int) $actor['tenant_id']);
+        $settings = $this->settings()->summary((int) $actor['branch_id']);
         if ($settings['enabled']) {
-            try { $this->control()->assertAllowed(Profile::fromConfig($this->settings()->configuration()), (int) $actor['tenant_id']); }
+            try { $this->control()->assertAllowed(Profile::fromConfig($this->settings()->configuration()), (int) $actor['branch_id']); }
             catch (AiFailure) { $settings['enabled'] = false; }
         }
         return $settings;

@@ -148,7 +148,7 @@ final class AiModelConnectionTest extends TestCase
                 yield "$field/$i" => [[$field => $value], 'invalid_settings', 422];
             }
         }
-        foreach (['model', 'enabled', 'tenant_id', 'allowed_origins', 'approved_revision', 'api_key_header', 'messages'] as $field) {
+        foreach (['model', 'enabled', 'branch_id', 'allowed_origins', 'approved_revision', 'api_key_header', 'messages'] as $field) {
             yield $field => [[$field => 'forged'], 'invalid_settings', 422];
         }
         yield 'array base' => [['base_url' => []], 'invalid_settings', 422];

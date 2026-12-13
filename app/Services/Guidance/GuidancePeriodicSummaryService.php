@@ -46,23 +46,23 @@ final class GuidancePeriodicSummaryService
         $toUtc = $endLocal->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
 
         $casesOpened = (int) $this->db->table('counselling_cases')
-            ->where('tenant_id', $tenantId)
+            ->where('branch_id', $tenantId)
             ->where('deleted_at IS NULL')
             ->where('opened_at >=', $fromUtc)
             ->where('opened_at <=', $toUtc)
             ->countAllResults();
 
         $casesClosed = (int) $this->db->table('counselling_cases')
-            ->where('tenant_id', $tenantId)
+            ->where('branch_id', $tenantId)
             ->where('deleted_at IS NULL')
             ->where('status', 'closed')
             ->where('closed_at >=', $fromUtc)
             ->where('closed_at <=', $toUtc)
             ->countAllResults();
 
-        $sessionsCompleted = (int) $this->db->table('counselling_sessions s')
-            ->join('counselling_cases c', 'c.id = s.case_id AND c.tenant_id = s.tenant_id', 'inner')
-            ->where('s.tenant_id', $tenantId)
+        $sessionsCompleted = (int) $this->db->table('patient_charts s')
+            ->join('counselling_cases c', 'c.id = s.case_id AND c.branch_id = s.branch_id', 'inner')
+            ->where('s.branch_id', $tenantId)
             ->where('c.deleted_at IS NULL')
             ->where('s.deleted_at IS NULL')
             ->where('s.status', 'completed')
@@ -72,11 +72,11 @@ final class GuidancePeriodicSummaryService
 
         $pspSessionsCompleted = 0;
         $counselingSessionsCompleted = $sessionsCompleted;
-        if (SchemaCapabilities::tableExists($this->db, 'guidance_practitioner_profiles')) {
-            $pspSessionsCompleted = (int) $this->db->table('counselling_sessions s')
-                ->join('counselling_cases c', 'c.id = s.case_id AND c.tenant_id = s.tenant_id', 'inner')
-                ->join('guidance_practitioner_profiles gp', 'gp.user_id = s.counsellor_user_id AND gp.tenant_id = s.tenant_id AND gp.is_active = 1', 'inner')
-                ->where('s.tenant_id', $tenantId)
+        if (SchemaCapabilities::tableExists($this->db, 'unit_staff')) {
+            $pspSessionsCompleted = (int) $this->db->table('patient_charts s')
+                ->join('counselling_cases c', 'c.id = s.case_id AND c.branch_id = s.branch_id', 'inner')
+                ->join('unit_staff gp', 'gp.user_id = s.counsellor_user_id AND gp.branch_id = s.branch_id AND gp.is_active = 1', 'inner')
+                ->where('s.branch_id', $tenantId)
                 ->where('c.deleted_at IS NULL')
                 ->where('s.deleted_at IS NULL')
                 ->where('s.status', 'completed')
@@ -87,9 +87,10 @@ final class GuidancePeriodicSummaryService
             $counselingSessionsCompleted = max(0, $sessionsCompleted - $pspSessionsCompleted);
         }
 
-        $intakesSubmitted = SchemaCapabilities::tableExists($this->db, 'guidance_intake_referrals')
-            ? (int) $this->db->table('guidance_intake_referrals')
-                ->where('tenant_id', $tenantId)
+        $intakesSubmitted = SchemaCapabilities::tableExists($this->db, 'referrals')
+            ? (int) $this->db->table('referrals')
+                ->where('branch_id', $tenantId)
+                ->where('referral_scope', 'guidance_intake')
                 ->where('status !=', 'draft')
                 ->where('submitted_at >=', $fromUtc)
                 ->where('submitted_at <=', $toUtc)
@@ -98,7 +99,7 @@ final class GuidancePeriodicSummaryService
 
         $callSlipsIssued = SchemaCapabilities::tableExists($this->db, 'guidance_call_slips')
             ? (int) $this->db->table('guidance_call_slips')
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
                 ->where('deleted_at IS NULL')
                 ->where('call_date >=', $from)
                 ->where('call_date <=', $to)
@@ -107,7 +108,7 @@ final class GuidancePeriodicSummaryService
 
         $surveysSubmitted = SchemaCapabilities::tableExists($this->db, 'survey_responses')
             ? (int) $this->db->table('survey_responses')
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
                 ->where('submitted_at >=', $fromUtc)
                 ->where('submitted_at <=', $toUtc)
                 ->countAllResults()

@@ -13,7 +13,7 @@ use App\Models\StudentProfileModel;
 use App\Models\UserModel;
 use App\Services\AuthenticatedUser;
 use App\Services\Crypto\EncryptionService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Guidance\GuidanceAccessPolicy;
 use App\Services\Guidance\GuidanceCaseService;
 use App\Services\Guidance\GuidanceIntakeService;
@@ -52,7 +52,7 @@ final class GuidanceIntakeServiceTest extends FreshDatabaseTestCase
     {
         parent::setUp();
         AuthenticatedUser::clear();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
 
         (new PermissionsAndRolesSeeder(config('Database'), $this->db))->run();
 
@@ -92,7 +92,7 @@ final class GuidanceIntakeServiceTest extends FreshDatabaseTestCase
         // 1. Student person + profile
         $this->studentMisId = 'STU_INT_' . $unique;
         $this->studentPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'student',
             'mis_id'     => $this->studentMisId,
             'first_name' => 'Carla',
@@ -100,7 +100,7 @@ final class GuidanceIntakeServiceTest extends FreshDatabaseTestCase
         ]);
 
         $this->studentProfileModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'person_id'  => $this->studentPersonId,
             'program'    => 'BS Information Technology',
             'year_level' => 3,
@@ -109,14 +109,14 @@ final class GuidanceIntakeServiceTest extends FreshDatabaseTestCase
         ]);
 
         $this->secondStudentPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'student',
             'mis_id'     => 'STU_INT_SECOND_' . $unique,
             'first_name' => 'Nina',
             'last_name'  => 'Lopez',
         ]);
         $this->studentProfileModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'person_id'  => $this->secondStudentPersonId,
             'program'    => 'BS Education',
             'year_level' => 2,
@@ -126,7 +126,7 @@ final class GuidanceIntakeServiceTest extends FreshDatabaseTestCase
 
         // 2. Referrer User (Teacher / Faculty)
         $teacherPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'FAC_' . $unique,
             'first_name' => 'Professor',
@@ -134,14 +134,14 @@ final class GuidanceIntakeServiceTest extends FreshDatabaseTestCase
         ]);
 
         $this->referrerUserId = (int) $this->userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $teacherPersonId,
             'username'  => 'prof_oak_' . $unique,
             'role'      => 'employee',
             'status'    => 'active',
         ]);
         $this->db->table('employee_profiles')->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $teacherPersonId,
             'department' => 'Faculty',
             'position' => 'Professor',
@@ -153,7 +153,7 @@ final class GuidanceIntakeServiceTest extends FreshDatabaseTestCase
 
         // 3. Other Referrer User (for unauthorized withdrawal check)
         $otherPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'FAC_OTHER_' . $unique,
             'first_name' => 'Instructor',
@@ -161,14 +161,14 @@ final class GuidanceIntakeServiceTest extends FreshDatabaseTestCase
         ]);
 
         $this->otherReferrerUserId = (int) $this->userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $otherPersonId,
             'username'  => 'prof_birch_' . $unique,
             'role'      => 'employee',
             'status'    => 'active',
         ]);
         $this->db->table('employee_profiles')->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $otherPersonId,
             'department' => 'Faculty',
             'position' => 'Instructor',
@@ -180,7 +180,7 @@ final class GuidanceIntakeServiceTest extends FreshDatabaseTestCase
 
         // 4. Counselor User
         $counsellorPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'COUNS_' . $unique,
             'first_name' => 'Grace',
@@ -188,7 +188,7 @@ final class GuidanceIntakeServiceTest extends FreshDatabaseTestCase
         ]);
 
         $this->counsellorUserId = (int) $this->userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $counsellorPersonId,
             'username'  => 'counsellor_' . $unique,
             'role'      => 'counsellor',
@@ -204,7 +204,7 @@ final class GuidanceIntakeServiceTest extends FreshDatabaseTestCase
 
     private function signInUser(int $userId, int $tenantId = 1): array
     {
-        CurrentTenant::set($tenantId);
+        CurrentBranch::set($tenantId);
         $authority = new AuthenticatedUser();
         $identity = $authority->forIdentity($userId, $tenantId);
         $this->assertNotNull($identity, 'User identity must exist.');
@@ -212,7 +212,7 @@ final class GuidanceIntakeServiceTest extends FreshDatabaseTestCase
         $now = time();
         session()->set([
             'user' => $identity,
-            'tenant_id' => $identity['tenant_id'],
+            'branch_id' => $identity['branch_id'],
             '_auth' => [
                 'started_at' => $now,
                 'last_seen_at' => $now,
@@ -408,7 +408,7 @@ final class GuidanceIntakeServiceTest extends FreshDatabaseTestCase
     {
         $actor = $this->signInUser($this->referrerUserId);
         $this->db->table('employee_profiles')
-            ->where('tenant_id', 1)
+            ->where('branch_id', 1)
             ->where('person_id', (int) $actor['person_id'])
             ->update(['employment_status' => 'inactive']);
 
@@ -694,7 +694,7 @@ final class GuidanceIntakeServiceTest extends FreshDatabaseTestCase
     {
         // 1. Create clinic referral in existing `referrals` table
         $this->db->table('referrals')->insert([
-            'tenant_id'          => 1,
+            'branch_id'          => 1,
             'patient_person_id'  => $this->studentPersonId,
             'issuer_user_id'     => $this->referrerUserId,
             'referral_code'      => 'REF-CLINIC-TEST-001',

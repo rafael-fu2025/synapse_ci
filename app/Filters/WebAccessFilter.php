@@ -195,7 +195,7 @@ final class WebAccessFilter implements FilterInterface
 
     private function record(string $table, int $id, bool $softDelete = false): array
     {
-        $builder = Database::connect()->table($table)->where('tenant_id', $this->actor['tenant_id'])->where('id', $id);
+        $builder = Database::connect()->table($table)->where('branch_id', $this->actor['branch_id'])->where('id', $id);
         if ($softDelete) $builder->where('deleted_at', null);
         $row = $builder->get()->getRowArray();
         if ($row === null) throw new RuntimeException('Record not found.', 404);
@@ -214,7 +214,7 @@ final class WebAccessFilter implements FilterInterface
     private function caseAccess(int $id, bool $write = false): array
     {
         $case = $this->record('counselling_cases', $id, true);
-        $this->record('people', (int) $case['person_id'], true);
+        $this->record('university_users', (int) $case['person_id'], true);
         $this->assertNotInternSelfRecord((int) $case['person_id']);
         if (!$write) {
             // Use the same authoritative rule as the cumulative record's workspace links.
@@ -239,7 +239,7 @@ final class WebAccessFilter implements FilterInterface
     {
         $row = $this->record('queue_entries', $id);
         if ($row['unit'] !== $unit) throw new RuntimeException('Queue ticket not found.', 404);
-        $this->record('people', (int) $row['person_id'], true);
+        $this->record('university_users', (int) $row['person_id'], true);
         $this->assertNotInternSelfRecord((int) $row['person_id']);
         return $row;
     }
@@ -248,7 +248,7 @@ final class WebAccessFilter implements FilterInterface
     {
         if (!$write && preg_match('~^guidance/(?:clients/(\d+)|students/(\d+)/cumulative)$~D', $path, $m)) {
             $personId = (int) ($m[1] !== '' ? $m[1] : $m[2]);
-            $this->record('people', $personId, true);
+            $this->record('university_users', $personId, true);
             $this->assertNotInternSelfRecord($personId);
         }
         if (!$write && str_contains($path, '/start-for-ticket/')) return;
@@ -258,7 +258,7 @@ final class WebAccessFilter implements FilterInterface
             if ($ticket['queue_date'] !== SchedulingClock::today() || !in_array($ticket['status'], ['called', 'in_consultation'], true)) {
                 throw new RuntimeException('The queue ticket is not ready for a counseling session.', 409);
             }
-            $case = Database::connect()->table('counselling_cases')->where('tenant_id', $this->actor['tenant_id'])
+            $case = Database::connect()->table('counselling_cases')->where('branch_id', $this->actor['branch_id'])
                 ->where('person_id', $ticket['person_id'])->where('deleted_at', null)->whereIn('status', ['open','active','monitoring'])->get()->getRowArray();
             if ($case !== null) $this->caseAccess((int) $case['id'], $write);
         }
@@ -268,22 +268,22 @@ final class WebAccessFilter implements FilterInterface
                 throw new RuntimeException('The queue ticket is not active today.', 409);
             }
             if ($m[1] === 'guidance') {
-                $case = Database::connect()->table('counselling_cases')->where('tenant_id', $this->actor['tenant_id'])
+                $case = Database::connect()->table('counselling_cases')->where('branch_id', $this->actor['branch_id'])
                     ->where('person_id', $ticket['person_id'])->where('deleted_at', null)->whereIn('status', ['open','active','monitoring'])->get()->getRowArray();
                 if ($case !== null) $this->caseAccess((int) $case['id'], $write);
             }
         }
         if (preg_match('~^clinic/(?:patients|encounters/start-direct)/(\d+)(?:/(?:health|labs|clearances))?$~', $path, $m)) {
-            $this->record('people', (int) $m[1], true);
+            $this->record('university_users', (int) $m[1], true);
             $this->assertNotInternSelfRecord((int) $m[1]);
         }
         if (preg_match('~^clinic/encounters/(\d+)/(archive|restore)$~', $path, $m)) {
-            $encounter = $this->record('clinic_encounters', (int) $m[1], false);
-            $this->record('people', (int) $encounter['person_id'], false);
+            $encounter = $this->record('patient_charts', (int) $m[1], false);
+            $this->record('university_users', (int) $encounter['person_id'], false);
             $this->assertNotInternSelfRecord((int) $encounter['person_id']);
         } elseif (preg_match('~^clinic/encounters/(\d+)(?:/|$)~', $path, $m)) {
-            $encounter = $this->record('clinic_encounters', (int) $m[1], true);
-            $this->record('people', (int) $encounter['person_id'], true);
+            $encounter = $this->record('patient_charts', (int) $m[1], true);
+            $this->record('university_users', (int) $encounter['person_id'], true);
             $this->assertNotInternSelfRecord((int) $encounter['person_id']);
             if ($write && !str_ends_with($path, '/addendum') && $encounter['status'] !== 'in_progress') {
                 throw new RuntimeException('Encounter is no longer open.', 409);
@@ -291,22 +291,25 @@ final class WebAccessFilter implements FilterInterface
         }
         if (preg_match('~^guidance/cases/(\d+)/(archive|restore)$~', $path, $m)) {
             $case = $this->record('counselling_cases', (int) $m[1], false);
-            $this->record('people', (int) $case['person_id'], false);
+            $this->record('university_users', (int) $case['person_id'], false);
         } elseif (preg_match('~^guidance/cases/(\d+)(?:/|$)~', $path, $m)) {
             $this->caseAccess((int) $m[1], $write);
         }
         if (preg_match('~^guidance/sessions/(\d+)(?:/|$)~', $path, $m)) {
-            $session = $this->record('counselling_sessions', (int) $m[1], true);
+            $session = $this->record('patient_charts', (int) $m[1], true);
             $this->caseAccess((int) $session['case_id'], $write);
             if ($write && $session['status'] !== 'in_progress') throw new RuntimeException('Counseling session is no longer open.', 409);
         }
         if (preg_match('~^guidance/followups/(\d+)(?:/|$)~', $path, $m)) {
-            $followup = $this->record('guidance_followups', (int) $m[1]);
+            $followupTable = \App\Services\Database\SchemaCapabilities::tableExists(\Config\Database::connect(), 'guidance_followups')
+                ? 'guidance_followups'
+                : 'patient_charts';
+            $followup = $this->record($followupTable, (int) $m[1], $followupTable === 'patient_charts');
             $this->caseAccess((int) $followup['case_id'], $write);
         }
         if (preg_match('~^guidance/call-slips/(\d+)(?:/|$)~', $path, $m)) {
             $slip = $this->record('guidance_call_slips', (int) $m[1], true);
-            $this->record('people', (int) $slip['person_id'], true);
+            $this->record('university_users', (int) $slip['person_id'], true);
             $this->assertNotInternSelfRecord((int) $slip['person_id']);
         }
         // Intake referrals expose decrypted narratives and crisis safety history, so an intern must
@@ -314,21 +317,22 @@ final class WebAccessFilter implements FilterInterface
         // Clinic-side `referrals` row, which carries its own subject column.
         if (preg_match('~^guidance/intake/bridge-clinic/(\d+)$~', $path, $m)) {
             $clinicReferral = $this->record('referrals', (int) $m[1], false);
-            $this->record('people', (int) $clinicReferral['patient_person_id'], true);
+            $this->record('university_users', (int) $clinicReferral['patient_person_id'], true);
             $this->assertNotInternSelfRecord((int) $clinicReferral['patient_person_id']);
         } elseif (preg_match('~^guidance/intake/(\d+)(?:/|$)~', $path, $m)) {
-            $intake = $this->record('guidance_intake_referrals', (int) $m[1], false);
-            $this->record('people', (int) $intake['subject_person_id'], true);
-            $this->assertNotInternSelfRecord((int) $intake['subject_person_id']);
+            $intake = $this->record('referrals', (int) $m[1], false);
+            $personId = (int) ($intake['patient_person_id'] ?? $intake['subject_person_id'] ?? 0);
+            $this->record('university_users', $personId, true);
+            $this->assertNotInternSelfRecord($personId);
         }
         if (preg_match('~^clinic/clearances/(\d+)/certificate$~', $path, $m)) {
-            $clearance = $this->record('clinic_enrollment_clearances', (int) $m[1], true);
-            $this->record('people', (int) $clearance['person_id'], true);
+            $clearance = $this->record('clinic_cases', (int) $m[1], true);
+            $this->record('university_users', (int) $clearance['person_id'], true);
             $this->assertNotInternSelfRecord((int) $clearance['person_id']);
         }
         if (preg_match('~^clinic/isolation/(\d+)(?:/|$)~', $path, $m)) {
-            $isolation = $this->record('clinic_isolation_cases', (int) $m[1], true);
-            $this->record('people', (int) $isolation['person_id'], true);
+            $isolation = $this->record('clinic_cases', (int) $m[1], true);
+            $this->record('university_users', (int) $isolation['person_id'], true);
             $this->assertNotInternSelfRecord((int) $isolation['person_id']);
         }
         if (preg_match('~^facilities/(unit|batch)/(\d+)(?:/|$)~', $path, $m)) {
@@ -343,7 +347,7 @@ final class WebAccessFilter implements FilterInterface
             if ((!is_string($person) && !is_int($person)) || !preg_match('/\A[1-9][0-9]*\z/D', (string) $person)) {
                 throw new RuntimeException('A valid person ID is required.', 422);
             }
-            $this->record('people', (int) $person, true);
+            $this->record('university_users', (int) $person, true);
             $this->assertNotInternSelfRecord((int) $person);
         }
     }

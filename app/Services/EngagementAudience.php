@@ -21,16 +21,17 @@ final class EngagementAudience
 
     public static function audiences(array $actor): array
     {
-        if (empty($actor['person_id']) || empty($actor['tenant_id'])) { return []; }
+        if (empty($actor['person_id']) || empty($actor['branch_id'])) { return []; }
         $db = Database::connect();
-        $person = $db->table('people')->where('tenant_id', $actor['tenant_id'])->where('id', $actor['person_id'])
+        $person = $db->table('university_users')->where('branch_id', $actor['branch_id'])->where('id', $actor['person_id'])
             ->where('deleted_at', null)->get()->getRowArray();
         if ($person === null) { return []; }
         $audiences = [];
-        foreach (['students' => 'student_profiles', 'employees' => 'employee_profiles'] as $audience => $table) {
-            if ($db->table($table)->where('tenant_id', $actor['tenant_id'])->where('person_id', $actor['person_id'])->countAllResults() > 0) {
-                $audiences[] = $audience;
-            }
+        if (($person['kind'] ?? null) === 'student' || $person['program'] !== null || $person['year_level'] !== null) {
+            $audiences[] = 'students';
+        }
+        if (($person['kind'] ?? null) === 'employee' || $person['position'] !== null || $person['employment_status'] !== null) {
+            $audiences[] = 'employees';
         }
         return $audiences === [] ? [] : ['all', ...$audiences];
     }
@@ -78,9 +79,13 @@ final class EngagementAudience
 
     private static function student(array $actor): ?array
     {
-        if (empty($actor['person_id']) || empty($actor['tenant_id'])) { return null; }
-        return Database::connect()->table('student_profiles')->where('tenant_id', $actor['tenant_id'])
-            ->where('person_id', $actor['person_id'])->get()->getRowArray();
+        if (empty($actor['person_id']) || empty($actor['branch_id'])) { return null; }
+        $row = Database::connect()->table('university_users')->where('branch_id', $actor['branch_id'])
+            ->where('id', $actor['person_id'])->where('deleted_at', null)->get()->getRowArray();
+        if ($row === null || (($row['kind'] ?? null) !== 'student' && $row['program'] === null && $row['year_level'] === null)) {
+            return null;
+        }
+        return $row;
     }
 
     private static function categories(array $profile): array
@@ -121,29 +126,40 @@ final class EngagementAudience
         if (! isset($map[$parentTable]) || $tenantId <= 0 || $recordId <= 0) {
             return;
         }
-        [$fkColumn, $yearTable, $categoryTable] = $map[$parentTable];
+        [$fkColumn, $legacyYearTable, $legacyCategoryTable] = $map[$parentTable];
+        $otherFkColumn = $fkColumn === 'announcement_id' ? 'survey_id' : 'announcement_id';
 
-        if (\App\Services\Database\SchemaCapabilities::tableExists($db, $yearTable)) {
-            $db->table($yearTable)->where('tenant_id', $tenantId)->where($fkColumn, $recordId)->delete();
+        if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'engagement_targets')) {
+            $db->table('engagement_targets')->where('branch_id', $tenantId)->where($fkColumn, $recordId)->delete();
+            $batch = [];
             $years = json_decode((string) ($storedData['target_year_levels'] ?? '[]'), true);
-            if (is_array($years) && $years !== []) {
-                $batch = [];
+            if (is_array($years)) {
                 foreach ($years as $yr) {
-                    $batch[] = ['tenant_id' => $tenantId, $fkColumn => $recordId, 'year_level' => (int) $yr];
+                    $batch[] = [
+                        'branch_id'        => $tenantId,
+                        'target_kind'      => 'year_level',
+                        $fkColumn          => $recordId,
+                        $otherFkColumn     => null,
+                        'year_level'       => (int) $yr,
+                        'student_category' => null,
+                    ];
                 }
-                $db->table($yearTable)->insertBatch($batch);
             }
-        }
-
-        if (\App\Services\Database\SchemaCapabilities::tableExists($db, $categoryTable)) {
-            $db->table($categoryTable)->where('tenant_id', $tenantId)->where($fkColumn, $recordId)->delete();
             $cats = json_decode((string) ($storedData['target_student_categories'] ?? '[]'), true);
-            if (is_array($cats) && $cats !== []) {
-                $batch = [];
+            if (is_array($cats)) {
                 foreach ($cats as $cat) {
-                    $batch[] = ['tenant_id' => $tenantId, $fkColumn => $recordId, 'student_category' => (string) $cat];
+                    $batch[] = [
+                        'branch_id'        => $tenantId,
+                        'target_kind'      => 'category',
+                        $fkColumn          => $recordId,
+                        $otherFkColumn     => null,
+                        'year_level'       => null,
+                        'student_category' => (string) $cat,
+                    ];
                 }
-                $db->table($categoryTable)->insertBatch($batch);
+            }
+            if ($batch !== []) {
+                $db->table('engagement_targets')->insertBatch($batch);
             }
         }
     }
@@ -151,36 +167,40 @@ final class EngagementAudience
     /** @return array{target_year_levels: list<int>, target_student_categories: list<string>}|null */
     private static function loadChildTargetValues(array $row): ?array
     {
-        if (empty($row['id']) || empty($row['tenant_id'])) {
+        if (empty($row['id']) || empty($row['branch_id'])) {
             return null;
         }
         $db = Database::connect();
-        $tenantId = (int) $row['tenant_id'];
+        $tenantId = (int) $row['branch_id'];
         $recordId = (int) $row['id'];
         if (array_key_exists('unit', $row)) {
             $fkColumn = 'announcement_id';
-            $yearTable = 'announcement_target_year_levels';
-            $catTable = 'announcement_target_categories';
         } elseif (array_key_exists('questions_json', $row) || array_key_exists('survey_mode', $row) || array_key_exists('closed_at', $row)) {
             $fkColumn = 'survey_id';
-            $yearTable = 'survey_target_year_levels';
-            $catTable = 'survey_target_categories';
         } else {
             return null;
         }
 
-        if (! \App\Services\Database\SchemaCapabilities::tableExists($db, $yearTable) || ! \App\Services\Database\SchemaCapabilities::tableExists($db, $catTable)) {
+        if (! \App\Services\Database\SchemaCapabilities::tableExists($db, 'engagement_targets')) {
             return null;
         }
 
-        $years = array_values(array_map(
-            static fn (array $r): int => (int) $r['year_level'],
-            $db->table($yearTable)->select('year_level')->where('tenant_id', $tenantId)->where($fkColumn, $recordId)->orderBy('year_level', 'ASC')->get()->getResultArray()
-        ));
-        $cats = array_values(array_map(
-            static fn (array $r): string => (string) $r['student_category'],
-            $db->table($catTable)->select('student_category')->where('tenant_id', $tenantId)->where($fkColumn, $recordId)->get()->getResultArray()
-        ));
+        $rows = $db->table('engagement_targets')
+            ->select('target_kind, year_level, student_category')
+            ->where('branch_id', $tenantId)
+            ->where($fkColumn, $recordId)
+            ->orderBy('year_level', 'ASC')
+            ->get()->getResultArray();
+
+        $years = [];
+        $cats = [];
+        foreach ($rows as $r) {
+            if (($r['target_kind'] ?? '') === 'year_level' && $r['year_level'] !== null) {
+                $years[] = (int) $r['year_level'];
+            } elseif (($r['target_kind'] ?? '') === 'category' && $r['student_category'] !== null) {
+                $cats[] = (string) $r['student_category'];
+            }
+        }
 
         if ($years === [] && $cats === []) {
             return null;

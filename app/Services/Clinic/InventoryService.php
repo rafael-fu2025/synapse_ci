@@ -6,7 +6,7 @@ namespace App\Services\Clinic;
 
 use App\Libraries\LikePattern;
 use App\Libraries\TablePage;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Scheduling\SchedulingClock;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
@@ -21,7 +21,7 @@ final class InventoryService
     private const MAX_STOCK = 4294967295;
     /** The medicine columns the catalogue exposes; the catalogue never selects the table blindly. */
     private const MEDICINE_COLUMNS = [
-        'id', 'tenant_id', 'name', 'generic_name', 'category', 'dosage_form', 'strength',
+        'id', 'branch_id', 'name', 'generic_name', 'category', 'dosage_form', 'strength',
         'unit_of_measure', 'minimum_stock_level', 'total_stock', 'is_active', 'version',
         'created_at', 'updated_at',
     ];
@@ -79,10 +79,9 @@ final class InventoryService
         $this->db->resetDataCache();
         $required = [
             'clinic_medicines' => self::MEDICINE_COLUMNS,
-            'clinic_medicine_batches' => ['id', 'tenant_id', 'medicine_id', 'batch_number', 'expiration_date', 'initial_quantity', 'remaining_quantity', 'status', 'created_at', 'updated_at'],
-            'clinic_dispensations' => ['id', 'tenant_id', 'encounter_id', 'medicine_id', 'batch_id', 'quantity', 'instructions', 'dispensed_by_user_id', 'created_at', 'operation_id', 'snapshot_name', 'snapshot_generic_name', 'snapshot_strength', 'snapshot_dosage_form', 'snapshot_unit', 'snapshot_batch_number', 'snapshot_expiration_date', 'snapshot_reconstructed'],
-            'inventory_operations' => ['id', 'tenant_id', 'medicine_id', 'encounter_id', 'actor_id', 'idempotency_key', 'payload_hash', 'type', 'reason', 'supplier', 'reference', 'reversal_of', 'reversal_mode', 'created_at'],
-            'stock_movements' => ['id', 'tenant_id', 'medicine_id', 'batch_id', 'operation_id', 'actor_id', 'delta', 'reason', 'original_movement_id', 'created_at'],
+            'clinic_medicine_batches' => ['id', 'branch_id', 'medicine_id', 'batch_number', 'expiration_date', 'initial_quantity', 'remaining_quantity', 'status', 'created_at', 'updated_at'],
+            'clinic_dispensations' => ['id', 'branch_id', 'encounter_id', 'medicine_id', 'batch_id', 'quantity', 'instructions', 'dispensed_by_user_id', 'created_at', 'operation_id', 'snapshot_name', 'snapshot_generic_name', 'snapshot_strength', 'snapshot_dosage_form', 'snapshot_unit', 'snapshot_batch_number', 'snapshot_expiration_date', 'snapshot_reconstructed'],
+            'clinic_stock_ledger' => ['id', 'branch_id', 'entry_kind', 'medicine_id', 'batch_id', 'operation_id', 'encounter_id', 'actor_id', 'idempotency_key', 'payload_hash', 'type', 'delta', 'reason', 'supplier', 'reference', 'reversal_of', 'reversal_mode', 'original_movement_id', 'created_at'],
             $history => ['version', 'namespace'],
         ];
         foreach ($required as $table => $columns) {
@@ -105,7 +104,7 @@ final class InventoryService
     /** No session permission cache: role, account state and grants are read afresh. */
     public function assertAccess(int $actorId, bool $write = false, bool $manager = false): void
     {
-        $actor = $this->db->table('users')->where('id', $actorId)->where('tenant_id', CurrentTenant::id())->where('deleted_at', null)->get()->getRowArray();
+        $actor = $this->db->table('user_accounts')->where('id', $actorId)->where('branch_id', CurrentBranch::id())->where('deleted_at', null)->get()->getRowArray();
         if (!$actor || $actor['status'] !== 'active') {
             throw new RuntimeException('Active inventory account required.', 403);
         }
@@ -134,7 +133,7 @@ final class InventoryService
         if (!in_array($status, ['all', 'active', 'archived', 'low_stock', 'expiring_soon', 'expired'], true)) {
             throw new InvalidArgumentException('Invalid medicine status.', 422);
         }
-        $builder = $this->db->table('clinic_medicines')->where('tenant_id', CurrentTenant::id());
+        $builder = $this->db->table('clinic_medicines')->where('branch_id', CurrentBranch::id());
         if ($query !== '') {
             LikePattern::applyGroup($builder, ['name', 'generic_name'], trim($query));
         }
@@ -172,15 +171,15 @@ final class InventoryService
     /** Scalar count of medicines matching the `low_stock` catalog filter, in one SQL aggregate. */
     public function countLowStock(): int
     {
-        $tenant = CurrentTenant::id();
+        $tenant = CurrentBranch::id();
         $today = $this->db->escape($this->today());
         $usable = "status='active' AND expiration_date >= {$today}";
-        $batches = "SELECT tenant_id, medicine_id, SUM(CASE WHEN {$usable} THEN remaining_quantity ELSE 0 END) AS usable_stock
-            FROM " . $this->t('clinic_medicine_batches') . ' WHERE tenant_id=? GROUP BY tenant_id, medicine_id';
+        $batches = "SELECT branch_id, medicine_id, SUM(CASE WHEN {$usable} THEN remaining_quantity ELSE 0 END) AS usable_stock
+            FROM " . $this->t('clinic_medicine_batches') . ' WHERE branch_id=? GROUP BY branch_id, medicine_id';
         $row = $this->db->query(
             'SELECT COUNT(*) AS low_count FROM ' . $this->t('clinic_medicines') . " m LEFT JOIN ({$batches}) b
-             ON b.tenant_id=m.tenant_id AND b.medicine_id=m.id
-             WHERE m.tenant_id=? AND (CASE WHEN m.is_active=1 THEN COALESCE(b.usable_stock,0) ELSE 0 END) <= m.minimum_stock_level",
+             ON b.branch_id=m.branch_id AND b.medicine_id=m.id
+             WHERE m.branch_id=? AND (CASE WHEN m.is_active=1 THEN COALESCE(b.usable_stock,0) ELSE 0 END) <= m.minimum_stock_level",
             [$tenant, $tenant]
         )->getRowArray();
 
@@ -190,19 +189,19 @@ final class InventoryService
     /** Three bounded read queries; alert counts cover the complete filtered catalog. */
     public function paginateMedicines(\App\Libraries\TablePage $page): array
     {
-        $tenant = CurrentTenant::id();
-        $total = $this->db->table('clinic_medicines')->where('tenant_id', $tenant)->countAllResults();
+        $tenant = CurrentBranch::id();
+        $total = $this->db->table('clinic_medicines')->where('branch_id', $tenant)->countAllResults();
         $today = $this->db->escape($this->today());
         $near = $this->db->escape($this->nearExpiryLimit());
         $usable = "status='active' AND expiration_date >= {$today}";
-        $batches = "SELECT tenant_id, medicine_id, SUM(remaining_quantity) AS physical_stock,
+        $batches = "SELECT branch_id, medicine_id, SUM(remaining_quantity) AS physical_stock,
             SUM(CASE WHEN {$usable} THEN remaining_quantity ELSE 0 END) AS usable_stock,
             SUM(CASE WHEN expiration_date < {$today} THEN remaining_quantity ELSE 0 END) AS expired_stock,
             SUM(CASE WHEN status='quarantined' THEN remaining_quantity ELSE 0 END) AS quarantined_stock,
             SUM(CASE WHEN {$usable} AND expiration_date <= {$near} THEN remaining_quantity ELSE 0 END) AS near_expiry_stock,
             MIN(CASE WHEN {$usable} AND remaining_quantity > 0 THEN expiration_date ELSE NULL END) AS next_expiration_date,
             MIN(CASE WHEN expiration_date < {$today} AND remaining_quantity > 0 THEN expiration_date ELSE NULL END) AS earliest_expired_date
-            FROM " . $this->t('clinic_medicine_batches') . ' WHERE tenant_id=? GROUP BY tenant_id, medicine_id';
+            FROM " . $this->t('clinic_medicine_batches') . ' WHERE branch_id=? GROUP BY branch_id, medicine_id';
         $catalog = 'SELECT m.' . implode(', m.', self::MEDICINE_COLUMNS) . ', COALESCE(b.physical_stock,0) AS batch_total_stock,
             CASE WHEN m.is_active=1 THEN COALESCE(b.usable_stock,0) ELSE 0 END AS usable_stock,
             COALESCE(b.expired_stock,0) AS expired_stock, COALESCE(b.quarantined_stock,0) AS quarantined_stock,
@@ -210,7 +209,7 @@ final class InventoryService
             CASE WHEN m.is_active=1 THEN b.next_expiration_date ELSE NULL END AS next_expiration_date,
             b.earliest_expired_date AS earliest_expired_date
             FROM ' . $this->t('clinic_medicines') . " m LEFT JOIN ({$batches}) b
-            ON b.tenant_id=m.tenant_id AND b.medicine_id=m.id WHERE m.tenant_id=?";
+            ON b.branch_id=m.branch_id AND b.medicine_id=m.id WHERE m.branch_id=?";
         $params = [$tenant, $tenant];
         $where = ' WHERE 1=1';
         if ($page->q !== '') {
@@ -440,8 +439,8 @@ final class InventoryService
     private function detailRows(int $medicineId, int $movementPage, int $movementPageSize, ?TablePage $operationsPage = null): array
     {
         $medicine = $this->stockSummary($this->medicine($medicineId));
-        $batches = $this->db->table('clinic_medicine_batches')->where('tenant_id', CurrentTenant::id())->where('medicine_id', $medicineId)->orderBy('expiration_date')->orderBy('id')->get()->getResultArray();
-        $movementQuery = $this->db->table('stock_movements')->where('tenant_id', CurrentTenant::id())->where('medicine_id', $medicineId);
+        $batches = $this->db->table('clinic_medicine_batches')->where('branch_id', CurrentBranch::id())->where('medicine_id', $medicineId)->orderBy('expiration_date')->orderBy('id')->get()->getResultArray();
+        $movementQuery = $this->db->table('clinic_stock_ledger')->where('branch_id', CurrentBranch::id())->where('medicine_id', $medicineId);
         $total = (clone $movementQuery)->countAllResults();
         $pages = max(1, (int) ceil($total / $movementPageSize));
         $movementPage = min($movementPage, $pages);
@@ -456,14 +455,14 @@ final class InventoryService
         $operationMetadata = [];
         if ($operationsPage !== null) {
             // Count base operations, not actor/correction joins, over the full matching medicine scope.
-            $operationTotal = $this->db->table('inventory_operations')->where('tenant_id', CurrentTenant::id())
+            $operationTotal = $this->db->table('clinic_stock_ledger')->where('branch_id', CurrentBranch::id())
                 ->where('medicine_id', $medicineId)->countAllResults();
             $operationPagination = $operationsPage->metadata($operationTotal, $operationTotal);
             $operationLimit = $operationsPage->perPage;
             $operationOffset = ($operationPagination['page'] - 1) * $operationLimit;
             $operationMetadata['operationsPagination'] = $operationPagination;
         }
-        $operations = $this->db->query('SELECT o.*, actor.username AS actor_name, r.id AS reversed_by_operation_id, r.reversal_mode AS correction_mode FROM ' . $this->t('inventory_operations') . ' o LEFT JOIN ' . $this->t('users') . ' actor ON actor.id=o.actor_id AND actor.tenant_id=o.tenant_id LEFT JOIN ' . $this->t('inventory_operations') . ' r ON r.reversal_of=o.id AND r.tenant_id=o.tenant_id WHERE o.tenant_id=? AND o.medicine_id=? ORDER BY o.id DESC LIMIT ' . $operationLimit . ' OFFSET ' . $operationOffset, [CurrentTenant::id(), $medicineId])->getResultArray();
+        $operations = $this->db->query('SELECT o.*, actor.username AS actor_name, r.id AS reversed_by_operation_id, r.reversal_mode AS correction_mode FROM ' . $this->t('clinic_stock_ledger') . ' o LEFT JOIN ' . $this->t('user_accounts') . ' actor ON actor.id=o.actor_id AND actor.branch_id=o.branch_id LEFT JOIN ' . $this->t('clinic_stock_ledger') . ' r ON r.reversal_of=o.id AND r.branch_id=o.branch_id WHERE o.branch_id=? AND o.medicine_id=? ORDER BY o.id DESC LIMIT ' . $operationLimit . ' OFFSET ' . $operationOffset, [CurrentBranch::id(), $medicineId])->getResultArray();
         return ['medicine' => $medicine, 'batches' => $batches, 'movements' => $movements, 'operations' => $operations, 'movement_page' => $movementPage, 'movement_page_size' => $movementPageSize, 'movementPagination' => $pagination] + $operationMetadata;
     }
 
@@ -541,13 +540,13 @@ final class InventoryService
                         $existingId = (int) $locked['id'];
                         $this->active($locked);
                         $this->verifyStock($locked);
-                        $opId = $this->insert('inventory_operations', [
-                            'tenant_id'=>CurrentTenant::id(), 'medicine_id'=>$existingId, 'actor_id'=>$actorId,
+                        $opId = $this->insert('clinic_stock_ledger', [
+                            'branch_id'=>CurrentBranch::id(), 'medicine_id'=>$existingId, 'actor_id'=>$actorId,
                             'idempotency_key'=>$key, 'payload_hash'=>$hash, 'type'=>'receipt',
                             'reason'=>'receipt', 'supplier'=>$initialBatch['supplier'], 'reference'=>$initialBatch['reference'], 'created_at'=>$now,
                         ]);
                         $batch = $this->db->table('clinic_medicine_batches')
-                            ->where('tenant_id', CurrentTenant::id())
+                            ->where('branch_id', CurrentBranch::id())
                             ->where('medicine_id', $existingId)
                             ->where('batch_number', $initialBatch['batch_number'])
                             ->get()->getRowArray();
@@ -558,18 +557,18 @@ final class InventoryService
                             if ((int) $batch['initial_quantity'] + $initialStock > self::MAX_STOCK) {
                                 throw new RuntimeException('Lot receipt quantity exceeds storage range.', 409);
                             }
-                            $ok = $this->db->query('UPDATE ' . $this->t('clinic_medicine_batches') . ' SET initial_quantity=initial_quantity+?, remaining_quantity=remaining_quantity+?, updated_at=? WHERE tenant_id=? AND id=?', [$initialStock, $initialStock, $now, CurrentTenant::id(), $batch['id']]);
+                            $ok = $this->db->query('UPDATE ' . $this->t('clinic_medicine_batches') . ' SET initial_quantity=initial_quantity+?, remaining_quantity=remaining_quantity+?, updated_at=? WHERE branch_id=? AND id=?', [$initialStock, $initialStock, $now, CurrentBranch::id(), $batch['id']]);
                             $this->affected($ok);
                             $batchId = (int) $batch['id'];
                         } else {
                             $batchId = $this->insert('clinic_medicine_batches', [
-                                'tenant_id'=>CurrentTenant::id(), 'medicine_id'=>$existingId, 'batch_number'=>$initialBatch['batch_number'],
+                                'branch_id'=>CurrentBranch::id(), 'medicine_id'=>$existingId, 'batch_number'=>$initialBatch['batch_number'],
                                 'expiration_date'=>$initialBatch['expiration_date'], 'initial_quantity'=>$initialStock, 'remaining_quantity'=>$initialStock,
                                 'status'=>'active', 'created_at'=>$now, 'updated_at'=>$now,
                             ]);
                         }
-                        $this->insert('stock_movements', [
-                            'tenant_id'=>CurrentTenant::id(), 'medicine_id'=>$existingId, 'batch_id'=>$batchId, 'operation_id'=>$opId,
+                        $this->insert('clinic_stock_ledger', [
+                            'branch_id'=>CurrentBranch::id(), 'medicine_id'=>$existingId, 'batch_id'=>$batchId, 'operation_id'=>$opId,
                             'actor_id'=>$actorId, 'delta'=>$initialStock, 'reason'=>'receipt', 'original_movement_id'=>null, 'created_at'=>$now,
                         ]);
                         $physical = $this->physical($existingId);
@@ -579,7 +578,7 @@ final class InventoryService
                         if ((int) $locked['version'] >= self::MAX_STOCK) {
                             throw new RuntimeException('Medicine version exhausted.', 409);
                         }
-                        $this->affected($this->db->table('clinic_medicines')->where('tenant_id', CurrentTenant::id())->where('id', $existingId)->update([
+                        $this->affected($this->db->table('clinic_medicines')->where('branch_id', CurrentBranch::id())->where('id', $existingId)->update([
                             'total_stock'=>$physical, 'version'=>(int) $locked['version'] + 1, 'updated_at'=>$now,
                         ]));
                         $updated = $this->medicine($existingId);
@@ -587,20 +586,20 @@ final class InventoryService
                         return $updated;
                     }
                 }
-                $newId = $this->insert('clinic_medicines', $fields + ['tenant_id'=>CurrentTenant::id(), 'total_stock'=>$initialStock, 'version'=>1, 'created_at'=>$now, 'updated_at'=>$now]);
+                $newId = $this->insert('clinic_medicines', $fields + ['branch_id'=>CurrentBranch::id(), 'total_stock'=>$initialStock, 'version'=>1, 'created_at'=>$now, 'updated_at'=>$now]);
                 if ($initialBatch !== null) {
-                    $opId = $this->insert('inventory_operations', [
-                        'tenant_id'=>CurrentTenant::id(), 'medicine_id'=>$newId, 'actor_id'=>$actorId,
+                    $opId = $this->insert('clinic_stock_ledger', [
+                        'branch_id'=>CurrentBranch::id(), 'medicine_id'=>$newId, 'actor_id'=>$actorId,
                         'idempotency_key'=>$key, 'payload_hash'=>$hash, 'type'=>'receipt',
                         'reason'=>'receipt', 'supplier'=>$initialBatch['supplier'], 'reference'=>$initialBatch['reference'], 'created_at'=>$now,
                     ]);
                     $batchId = $this->insert('clinic_medicine_batches', [
-                        'tenant_id'=>CurrentTenant::id(), 'medicine_id'=>$newId, 'batch_number'=>$initialBatch['batch_number'],
+                        'branch_id'=>CurrentBranch::id(), 'medicine_id'=>$newId, 'batch_number'=>$initialBatch['batch_number'],
                         'expiration_date'=>$initialBatch['expiration_date'], 'initial_quantity'=>$initialStock, 'remaining_quantity'=>$initialStock,
                         'status'=>'active', 'created_at'=>$now, 'updated_at'=>$now,
                     ]);
-                    $this->insert('stock_movements', [
-                        'tenant_id'=>CurrentTenant::id(), 'medicine_id'=>$newId, 'batch_id'=>$batchId, 'operation_id'=>$opId,
+                    $this->insert('clinic_stock_ledger', [
+                        'branch_id'=>CurrentBranch::id(), 'medicine_id'=>$newId, 'batch_id'=>$batchId, 'operation_id'=>$opId,
                         'actor_id'=>$actorId, 'delta'=>$initialStock, 'reason'=>'receipt', 'original_movement_id'=>null, 'created_at'=>$now,
                     ]);
                     $created = $this->medicine($newId);
@@ -609,8 +608,8 @@ final class InventoryService
                 }
                 if ($key !== null) {
                     // The tenant-wide unique key arbitrates concurrent creates; any losing medicine insert rolls back.
-                    $this->insert('inventory_operations', [
-                        'tenant_id'=>CurrentTenant::id(), 'medicine_id'=>$newId, 'actor_id'=>$actorId,
+                    $this->insert('clinic_stock_ledger', [
+                        'branch_id'=>CurrentBranch::id(), 'medicine_id'=>$newId, 'actor_id'=>$actorId,
                         'idempotency_key'=>$key, 'payload_hash'=>$hash, 'type'=>'catalog',
                         'reason'=>'catalog', 'created_at'=>$now,
                     ]);
@@ -622,7 +621,7 @@ final class InventoryService
             if ((int) $medicine['version'] !== $version) {
                 throw new RuntimeException('Medicine was changed; reload before saving.', 409);
             }
-            $hasHistory = $this->db->table('clinic_medicine_batches')->where('tenant_id', CurrentTenant::id())->where('medicine_id', $id)->countAllResults() > 0;
+            $hasHistory = $this->db->table('clinic_medicine_batches')->where('branch_id', CurrentBranch::id())->where('medicine_id', $id)->countAllResults() > 0;
             if ($hasHistory) {
                 foreach (['generic_name','dosage_form','strength','unit_of_measure'] as $field) {
                     $stored = in_array($field, ['generic_name','strength'], true)
@@ -636,14 +635,14 @@ final class InventoryService
             $nextActive = (int) ($fields['is_active'] ?? $prevActive);
             if ($prevActive === 1 && $nextActive === 0) {
                 (new \App\Services\Archive\ArchiveService($this->db, new \App\Services\Audit\AuditService(db: $this->db)))
-                    ->recordExternalArchive(CurrentTenant::id(), 'clinic_medicine', $id, $medicine, $actorId, 'Archived via medicine catalog');
+                    ->recordExternalArchive(CurrentBranch::id(), 'clinic_medicine', $id, $medicine, $actorId, 'Archived via medicine catalog');
             }
-            $ok = $this->db->table('clinic_medicines')->where('tenant_id', CurrentTenant::id())->where('id', $id)->where('version', $version)->update($fields + ['version'=>$version + 1, 'updated_at'=>$now]);
+            $ok = $this->db->table('clinic_medicines')->where('branch_id', CurrentBranch::id())->where('id', $id)->where('version', $version)->update($fields + ['version'=>$version + 1, 'updated_at'=>$now]);
             $this->affected($ok);
             $updatedMedicine = $this->medicine($id);
             if ($prevActive === 0 && $nextActive === 1) {
                 (new \App\Services\Archive\ArchiveService($this->db, new \App\Services\Audit\AuditService(db: $this->db)))
-                    ->recordExternalRestore(CurrentTenant::id(), 'clinic_medicine', $id, $updatedMedicine, $actorId, 'Restored via medicine catalog');
+                    ->recordExternalRestore(CurrentBranch::id(), 'clinic_medicine', $id, $updatedMedicine, $actorId, 'Restored via medicine catalog');
             }
             return $updatedMedicine;
         });
@@ -664,7 +663,7 @@ final class InventoryService
             if ($payload['expiration_date'] < $this->today()) {
                 throw new InvalidArgumentException('Cannot receive an expired lot.', 422);
             }
-            $batch = $this->db->table('clinic_medicine_batches')->where('tenant_id', CurrentTenant::id())->where('medicine_id', $medicine['id'])->where('batch_number', $payload['batch_number'])->get()->getRowArray();
+            $batch = $this->db->table('clinic_medicine_batches')->where('branch_id', CurrentBranch::id())->where('medicine_id', $medicine['id'])->where('batch_number', $payload['batch_number'])->get()->getRowArray();
             $qty = $payload['quantity'];
             if ($batch) {
                 if ($batch['expiration_date'] !== $payload['expiration_date'] || $batch['status'] !== 'active') {
@@ -673,11 +672,11 @@ final class InventoryService
                 if ((int) $batch['initial_quantity'] + $qty > self::MAX_STOCK) {
                     throw new RuntimeException('Lot receipt quantity exceeds storage range.', 409);
                 }
-                $ok = $this->db->query('UPDATE ' . $this->t('clinic_medicine_batches') . ' SET initial_quantity=initial_quantity+?, remaining_quantity=remaining_quantity+?, updated_at=? WHERE tenant_id=? AND id=?', [$qty,$qty,date('Y-m-d H:i:s'),CurrentTenant::id(),$batch['id']]);
+                $ok = $this->db->query('UPDATE ' . $this->t('clinic_medicine_batches') . ' SET initial_quantity=initial_quantity+?, remaining_quantity=remaining_quantity+?, updated_at=? WHERE branch_id=? AND id=?', [$qty,$qty,date('Y-m-d H:i:s'),CurrentBranch::id(),$batch['id']]);
                 $this->affected($ok);
                 $batchId = (int) $batch['id'];
             } else {
-                $batchId = $this->insert('clinic_medicine_batches', ['tenant_id'=>CurrentTenant::id(), 'medicine_id'=>$medicine['id'], 'batch_number'=>$payload['batch_number'], 'expiration_date'=>$payload['expiration_date'], 'initial_quantity'=>$qty, 'remaining_quantity'=>$qty, 'status'=>'active', 'created_at'=>date('Y-m-d H:i:s'), 'updated_at'=>date('Y-m-d H:i:s')]);
+                $batchId = $this->insert('clinic_medicine_batches', ['branch_id'=>CurrentBranch::id(), 'medicine_id'=>$medicine['id'], 'batch_number'=>$payload['batch_number'], 'expiration_date'=>$payload['expiration_date'], 'initial_quantity'=>$qty, 'remaining_quantity'=>$qty, 'status'=>'active', 'created_at'=>date('Y-m-d H:i:s'), 'updated_at'=>date('Y-m-d H:i:s')]);
             }
             $this->movement($op, $batchId, $qty, 'receipt');
         });
@@ -691,11 +690,11 @@ final class InventoryService
             if ($encounter['status'] !== 'in_progress' || $encounter['deleted_at'] !== null) {
                 throw new RuntimeException('Encounter must be open.', 409);
             }
-            $patient = $this->db->query('SELECT id FROM ' . $this->t('people') . ' WHERE id=? AND tenant_id=? AND deleted_at IS NULL LOCK IN SHARE MODE', [$encounter['person_id'],CurrentTenant::id()])->getRowArray();
+            $patient = $this->db->query('SELECT id FROM ' . $this->t('university_users') . ' WHERE id=? AND branch_id=? AND deleted_at IS NULL LOCK IN SHARE MODE', [$encounter['person_id'],CurrentBranch::id()])->getRowArray();
             if (!$patient) {
                 throw new RuntimeException('Encounter patient unavailable.', 409);
             }
-            $batches = $this->db->table('clinic_medicine_batches')->where('tenant_id', CurrentTenant::id())->where('medicine_id', $medicine['id'])->where('status', 'active')->where('expiration_date >=', $this->today())->where('remaining_quantity >', 0)->orderBy('expiration_date')->orderBy('id')->get()->getResultArray();
+            $batches = $this->db->table('clinic_medicine_batches')->where('branch_id', CurrentBranch::id())->where('medicine_id', $medicine['id'])->where('status', 'active')->where('expiration_date >=', $this->today())->where('remaining_quantity >', 0)->orderBy('expiration_date')->orderBy('id')->get()->getResultArray();
             $usableTotal = (int) array_sum(array_column($batches, 'remaining_quantity'));
             if ($usableTotal < $payload['quantity']) {
                 $totals = $this->stockTotals((int) $medicine['id'])[(int) $medicine['id']] ?? [];
@@ -717,7 +716,7 @@ final class InventoryService
                 $take = min($left, (int) $batch['remaining_quantity']);
                 $this->changeBatch((int) $batch['id'], -$take);
                 $this->insert('clinic_dispensations', [
-                    'tenant_id'=>CurrentTenant::id(), 'encounter_id'=>$op['encounter_id'], 'medicine_id'=>$medicine['id'], 'batch_id'=>$batch['id'], 'quantity'=>$take,
+                    'branch_id'=>CurrentBranch::id(), 'encounter_id'=>$op['encounter_id'], 'medicine_id'=>$medicine['id'], 'batch_id'=>$batch['id'], 'quantity'=>$take,
                     'instructions'=>$payload['instructions'], 'dispensed_by_user_id'=>$op['actor_id'], 'operation_id'=>$op['id'],
                     'snapshot_name'=>$medicine['name'], 'snapshot_generic_name'=>$medicine['generic_name'], 'snapshot_strength'=>$medicine['strength'],
                     'snapshot_dosage_form'=>$medicine['dosage_form'], 'snapshot_unit'=>$medicine['unit_of_measure'],
@@ -761,7 +760,7 @@ final class InventoryService
             if ($payload['status'] === 'active' && $batch['expiration_date'] < $this->today()) {
                 throw new RuntimeException('Expired batches cannot be released.', 409);
             }
-            $this->affected($this->db->table('clinic_medicine_batches')->where('tenant_id', CurrentTenant::id())->where('id', $batch['id'])->update(['status'=>$payload['status'], 'updated_at'=>date('Y-m-d H:i:s')]));
+            $this->affected($this->db->table('clinic_medicine_batches')->where('branch_id', CurrentBranch::id())->where('id', $batch['id'])->update(['status'=>$payload['status'], 'updated_at'=>date('Y-m-d H:i:s')]));
             $this->movement($op, (int) $batch['id'], 0, $payload['reason']);
         });
     }
@@ -773,7 +772,7 @@ final class InventoryService
         if (!in_array($mode, ['record_only','restore_unissued'], true)) {
             throw new InvalidArgumentException('Choose record_only or affirm never-issued clinic custody with restore_unissued.', 422);
         }
-        $original = $this->db->table('inventory_operations')->where('tenant_id', CurrentTenant::id())->where('id', $operationId)->get()->getRowArray();
+        $original = $this->db->table('clinic_stock_ledger')->where('branch_id', CurrentBranch::id())->where('id', $operationId)->get()->getRowArray();
         if (!$original || $original['type'] !== 'dispense') {
             throw new InvalidArgumentException('Only a complete ledger dispensation can be reversed.', 422);
         }
@@ -782,7 +781,7 @@ final class InventoryService
             if ($payload['mode'] === 'restore_unissued') {
                 $this->active($medicine);
             }
-            $movements = $this->db->table('stock_movements')->where('tenant_id', CurrentTenant::id())->where('operation_id', $original['id'])->orderBy('batch_id')->get()->getResultArray();
+            $movements = $this->db->table('clinic_stock_ledger')->where('branch_id', CurrentBranch::id())->where('operation_id', $original['id'])->orderBy('batch_id')->get()->getResultArray();
             if (!$movements) {
                 throw new RuntimeException('Original allocation ledger missing.', 409);
             }
@@ -812,7 +811,7 @@ final class InventoryService
         $hash = hash('sha256', json_encode($canonical, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
         return $this->transaction(function () use ($type, $medicineId, $encounterId, $payload, $actorId, $key, $manager, $hash, $write) {
             // Global lock order: encounter (when applicable), medicine, then batches in FEFO/id order.
-            $encounter = $encounterId === null ? null : $this->db->query('SELECT * FROM ' . $this->t('clinic_encounters') . ' WHERE tenant_id=? AND id=? FOR UPDATE', [CurrentTenant::id(),$encounterId])->getRowArray();
+            $encounter = $encounterId === null ? null : $this->db->query('SELECT * FROM ' . $this->t('patient_charts') . ' WHERE branch_id=? AND id=? FOR UPDATE', [CurrentBranch::id(),$encounterId])->getRowArray();
             if ($encounterId !== null && !$encounter) {
                 throw new RuntimeException('Encounter not found.', 404);
             }
@@ -824,17 +823,17 @@ final class InventoryService
                 return $existing;
             }
             $this->verifyStock($medicine);
-            if ($type === 'reversal' && $this->db->table('inventory_operations')->where('tenant_id', CurrentTenant::id())->where('reversal_of', $payload['operation_id'])->countAllResults()) {
+            if ($type === 'reversal' && $this->db->table('clinic_stock_ledger')->where('branch_id', CurrentBranch::id())->where('reversal_of', $payload['operation_id'])->countAllResults()) {
                 throw new RuntimeException('Dispensation already corrected.', 409);
             }
-            $op = ['tenant_id'=>CurrentTenant::id(), 'medicine_id'=>$medicineId, 'encounter_id'=>$encounterId, 'actor_id'=>$actorId, 'idempotency_key'=>$key, 'payload_hash'=>$hash, 'type'=>$type,
+            $op = ['branch_id'=>CurrentBranch::id(), 'medicine_id'=>$medicineId, 'encounter_id'=>$encounterId, 'actor_id'=>$actorId, 'idempotency_key'=>$key, 'payload_hash'=>$hash, 'type'=>$type,
                 'reason'=>$payload['reason'] ?? $type,
                 'supplier'=>$payload['supplier'] ?? null, 'reference'=>$payload['reference'] ?? null,
                 'reversal_of'=>$type === 'reversal' ? $payload['operation_id'] : null, 'reversal_mode'=>$type === 'reversal' ? $payload['mode'] : null, 'created_at'=>date('Y-m-d H:i:s')];
             if ($type === 'adjustment') {
                 $op['reason'] = $payload['reason'] . ': ' . $payload['note'];
             }
-            $op['id'] = $this->insert('inventory_operations', $op);
+            $op['id'] = $this->insert('clinic_stock_ledger', $op);
             $write($medicine, $op, $encounter);
             $physical = $this->physical($medicineId);
             if ($physical < 0 || $physical > self::MAX_STOCK) {
@@ -844,7 +843,7 @@ final class InventoryService
             if ((int) $medicine['version'] >= self::MAX_STOCK) {
                 throw new RuntimeException('Medicine version exhausted.', 409);
             }
-            $this->affected($this->db->table('clinic_medicines')->where('tenant_id', CurrentTenant::id())->where('id', $medicineId)->update(['total_stock'=>$physical, 'version'=>(int) $medicine['version'] + 1, 'updated_at'=>date('Y-m-d H:i:s')]));
+            $this->affected($this->db->table('clinic_medicines')->where('branch_id', CurrentBranch::id())->where('id', $medicineId)->update(['total_stock'=>$physical, 'version'=>(int) $medicine['version'] + 1, 'updated_at'=>date('Y-m-d H:i:s')]));
             $this->verifyStock($this->medicine($medicineId));
             return $this->result($op, false);
         });
@@ -858,7 +857,7 @@ final class InventoryService
 
     private function replayOperation(string $key, string $hash, int $actorId): ?array
     {
-        $op = $this->db->table('inventory_operations')->where('tenant_id', CurrentTenant::id())->where('idempotency_key', $key)->get()->getRowArray();
+        $op = $this->db->table('clinic_stock_ledger')->where('branch_id', CurrentBranch::id())->where('idempotency_key', $key)->get()->getRowArray();
         if (!$op) {
             return null;
         }
@@ -871,8 +870,8 @@ final class InventoryService
     private function result(array $op, bool $replayed): array
     {
         return ['operation'=>$op,
-            'allocations'=>$this->db->table('clinic_dispensations')->where('tenant_id', CurrentTenant::id())->where('operation_id', $op['id'])->orderBy('id')->get()->getResultArray(),
-            'movements'=>$this->db->table('stock_movements')->where('tenant_id', CurrentTenant::id())->where('operation_id', $op['id'])->orderBy('id')->get()->getResultArray(),
+            'allocations'=>$this->db->table('clinic_dispensations')->where('branch_id', CurrentBranch::id())->where('operation_id', $op['id'])->orderBy('id')->get()->getResultArray(),
+            'movements'=>$this->db->table('clinic_stock_ledger')->where('branch_id', CurrentBranch::id())->where('operation_id', $op['id'])->orderBy('id')->get()->getResultArray(),
             'replayed'=>$replayed];
     }
 
@@ -901,7 +900,7 @@ final class InventoryService
 
     private function medicine(int $id, bool $lock = false): array
     {
-        $row = $this->db->query('SELECT * FROM ' . $this->t('clinic_medicines') . ' WHERE tenant_id=? AND id=?' . ($lock ? ' FOR UPDATE' : ''), [CurrentTenant::id(),$id])->getRowArray();
+        $row = $this->db->query('SELECT * FROM ' . $this->t('clinic_medicines') . ' WHERE branch_id=? AND id=?' . ($lock ? ' FOR UPDATE' : ''), [CurrentBranch::id(),$id])->getRowArray();
         if (!$row) {
             throw new RuntimeException('Medicine not found.', 404);
         }
@@ -910,7 +909,7 @@ final class InventoryService
 
     private function batch(int $id): array
     {
-        $row = $this->db->table('clinic_medicine_batches')->where('tenant_id', CurrentTenant::id())->where('id', $id)->get()->getRowArray();
+        $row = $this->db->table('clinic_medicine_batches')->where('branch_id', CurrentBranch::id())->where('id', $id)->get()->getRowArray();
         if (!$row) {
             throw new RuntimeException('Batch not found.', 404);
         }
@@ -931,7 +930,7 @@ final class InventoryService
                 SUM(CASE WHEN {$usable} AND expiration_date <= {$near} THEN remaining_quantity ELSE 0 END) AS near_expiry_stock,
                 MIN(CASE WHEN {$usable} AND remaining_quantity > 0 THEN expiration_date ELSE NULL END) AS next_expiration_date,
                 MIN(CASE WHEN expiration_date < {$today} AND remaining_quantity > 0 THEN expiration_date ELSE NULL END) AS earliest_expired_date", false)
-            ->where('tenant_id', CurrentTenant::id());
+            ->where('branch_id', CurrentBranch::id());
         if ($medicineId !== null) {
             $builder->where('medicine_id', $medicineId);
         }
@@ -966,7 +965,7 @@ final class InventoryService
 
     private function physical(int $medicineId): int
     {
-        return (int) $this->db->table('clinic_medicine_batches')->selectSum('remaining_quantity', 'physical')->where('tenant_id', CurrentTenant::id())->where('medicine_id', $medicineId)->get()->getRow()->physical;
+        return (int) $this->db->table('clinic_medicine_batches')->selectSum('remaining_quantity', 'physical')->where('branch_id', CurrentBranch::id())->where('medicine_id', $medicineId)->get()->getRow()->physical;
     }
 
     private function verifyStock(array $medicine): void
@@ -977,12 +976,12 @@ final class InventoryService
         // Check each batch: offsetting drift can leave both medicine-wide totals apparently balanced.
         // Missing cutover balances must be investigated, never fabricated by a subsequent receipt.
         $mismatch = $this->db->query('SELECT b.id FROM ' . $this->t('clinic_medicine_batches') . ' b
-            LEFT JOIN ' . $this->t('stock_movements') . ' s ON s.tenant_id=b.tenant_id AND s.medicine_id=b.medicine_id AND s.batch_id=b.id
-            WHERE b.tenant_id=? AND b.medicine_id=?
+            LEFT JOIN ' . $this->t('clinic_stock_ledger') . ' s ON s.branch_id=b.branch_id AND s.medicine_id=b.medicine_id AND s.batch_id=b.id
+            WHERE b.branch_id=? AND b.medicine_id=?
             GROUP BY b.id, b.remaining_quantity
             HAVING COALESCE(SUM(s.delta),0) <> b.remaining_quantity
                 OR (COUNT(s.id)=0 AND b.remaining_quantity>0)
-            LIMIT 1', [CurrentTenant::id(), $medicine['id']])->getRowArray();
+            LIMIT 1', [CurrentBranch::id(), $medicine['id']])->getRowArray();
         if ($mismatch !== null) {
             throw new RuntimeException('Inventory invariant failed: batch ' . $mismatch['id'] . ' ledger differs from remaining stock or lacks an opening balance. Investigation required.', 409);
         }
@@ -997,19 +996,19 @@ final class InventoryService
 
     private function changeBatch(int $batchId, int $delta): void
     {
-        $ok = $this->db->query('UPDATE ' . $this->t('clinic_medicine_batches') . ' SET remaining_quantity=CAST(remaining_quantity AS SIGNED)+?, updated_at=? WHERE tenant_id=? AND id=? AND CAST(remaining_quantity AS SIGNED)+? BETWEEN 0 AND initial_quantity', [$delta,date('Y-m-d H:i:s'),CurrentTenant::id(),$batchId,$delta]);
+        $ok = $this->db->query('UPDATE ' . $this->t('clinic_medicine_batches') . ' SET remaining_quantity=CAST(remaining_quantity AS SIGNED)+?, updated_at=? WHERE branch_id=? AND id=? AND CAST(remaining_quantity AS SIGNED)+? BETWEEN 0 AND initial_quantity', [$delta,date('Y-m-d H:i:s'),CurrentBranch::id(),$batchId,$delta]);
         $this->affected($ok);
     }
 
     private function movement(array $op, int $batchId, int $delta, string $reason, ?int $original = null): void
     {
-        $this->insert('stock_movements', ['tenant_id'=>CurrentTenant::id(), 'medicine_id'=>$op['medicine_id'], 'batch_id'=>$batchId, 'operation_id'=>$op['id'], 'actor_id'=>$op['actor_id'], 'delta'=>$delta, 'reason'=>$reason, 'original_movement_id'=>$original, 'created_at'=>date('Y-m-d H:i:s')]);
+        $this->insert('clinic_stock_ledger', ['branch_id'=>CurrentBranch::id(), 'medicine_id'=>$op['medicine_id'], 'batch_id'=>$batchId, 'operation_id'=>$op['id'], 'actor_id'=>$op['actor_id'], 'delta'=>$delta, 'reason'=>$reason, 'original_movement_id'=>$original, 'created_at'=>date('Y-m-d H:i:s')]);
     }
 
     private function insert(string $table, array $data): int
     {
         if (!$this->db->table($table)->insert($data)) {
-            if ($table === 'inventory_operations' && (int) $this->db->error()['code'] === 1062) {
+            if ($table === 'clinic_stock_ledger' && (int) $this->db->error()['code'] === 1062) {
                 // Different medicine mutexes can race on a tenant-wide key; the unique index wins.
                 throw new RuntimeException('Idempotency key already used or dispensation already corrected.', 409);
             }
@@ -1072,11 +1071,11 @@ final class InventoryService
     {
         $row = $this->db->query(
             'SELECT * FROM ' . $this->t('clinic_medicines')
-            . ' WHERE tenant_id=? AND is_active=1 AND LOWER(name)=LOWER(?) AND LOWER(COALESCE(generic_name, \'\'))=LOWER(?)'
+            . ' WHERE branch_id=? AND is_active=1 AND LOWER(name)=LOWER(?) AND LOWER(COALESCE(generic_name, \'\'))=LOWER(?)'
             . ' AND LOWER(dosage_form)=LOWER(?) AND LOWER(COALESCE(strength, \'\'))=LOWER(?) AND LOWER(unit_of_measure)=LOWER(?)'
             . ' ORDER BY id ASC LIMIT 1',
             [
-                CurrentTenant::id(),
+                CurrentBranch::id(),
                 (string) $fields['name'],
                 (string) ($fields['generic_name'] ?? ''),
                 (string) $fields['dosage_form'],

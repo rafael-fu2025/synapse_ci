@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Archive;
 
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use Closure;
 use CodeIgniter\Database\BaseBuilder;
 use DomainException;
@@ -52,8 +52,8 @@ final class ArchiveAccessPolicy
             throw new RuntimeException('Archive governance access is not permitted for your role.', 403);
         }
 
-        $tenantId = (int) ($actor['tenant_id'] ?? CurrentTenant::id());
-        if ($tenantId < 1 || $tenantId !== CurrentTenant::id()) {
+        $tenantId = (int) ($actor['branch_id'] ?? CurrentBranch::id());
+        if ($tenantId < 1 || $tenantId !== CurrentBranch::id()) {
             throw new DomainException('Archive tenant access forbidden.', 403);
         }
 

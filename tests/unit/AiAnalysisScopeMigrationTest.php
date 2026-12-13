@@ -81,7 +81,7 @@ final class AiAnalysisScopeMigrationTest extends TestCase
         ]), JSON_THROW_ON_ERROR));
         $now = gmdate('Y-m-d H:i:s');
         $this->db->table('ai_snapshots')->insert([
-            'tenant_id' => 1, 'unit' => 'guidance', 'period' => $payload['period']['label'],
+            'branch_id' => 1, 'unit' => 'guidance', 'period' => $payload['period']['label'],
             'schema_version' => '1', 'disclosure_version' => '1', 'fingerprint' => $fingerprint,
             'payload' => $this->cipher->encrypt(1, 'guidance', 'snapshot:' . $fingerprint, $payload),
             'created_at' => $now, 'expires_at' => gmdate('Y-m-d H:i:s', strtotime($now) + 30 * 86400),
@@ -90,7 +90,7 @@ final class AiAnalysisScopeMigrationTest extends TestCase
             $month = $payload[$period]['label'];
             $metric = $payload['metrics'][0];
             $this->db->table('ai_releases')->insert([
-                'tenant_id' => 1, 'unit' => 'guidance', 'metric_code' => $metric['metric_code'], 'month' => $month,
+                'branch_id' => 1, 'unit' => 'guidance', 'metric_code' => $metric['metric_code'], 'month' => $month,
                 'fingerprint' => $this->cipher->fingerprint(1, 'guidance', 'monthly_release',
                     json_encode([$metric['metric_code'], $month, $metric[$side . '_value']], JSON_THROW_ON_ERROR)),
                 'created_at' => $now,
@@ -157,7 +157,7 @@ final class AiAnalysisScopeMigrationTest extends TestCase
         }
         if ($key) {
             $this->db->query('CREATE UNIQUE INDEX migration_scope_ai_snapshot_analysis_release
-                ON migration_scope_ai_snapshots (tenant_id, unit, analysis_code, period)');
+                ON migration_scope_ai_snapshots (branch_id, unit, analysis_code, period)');
         }
         self::assertFalse($this->store->supportsAnalysisScope());
         self::assertSame(!$column, $this->store->ready());
@@ -183,12 +183,12 @@ final class AiAnalysisScopeMigrationTest extends TestCase
         self::assertTrue($this->db->table('ai_snapshots')->ignore(true)->insert($row));
         self::assertSame(0, $this->db->affectedRows());
         self::assertSame(2, $this->db->table('ai_snapshots')->countAllResults());
-        self::assertSame(['id', 'tenant_id', 'role', 'unit', 'permission', 'created_by', 'created_at'],
+        self::assertSame(['id', 'branch_id', 'role', 'unit', 'permission', 'created_by', 'created_at'],
             $this->db->getFieldNames('ai_department_access'));
         self::assertSame(0, $this->db->table('ai_department_access')->countAllResults());
         $unique = array_values(array_filter($this->db->getIndexData('ai_department_access'),
             static fn ($index): bool => strtoupper($index->type) === 'UNIQUE'
-                && $index->fields === ['tenant_id', 'unit', 'role', 'permission']));
+                && $index->fields === ['branch_id', 'unit', 'role', 'permission']));
         self::assertCount(1, $unique);
     }
 

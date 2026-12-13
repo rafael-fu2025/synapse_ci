@@ -40,26 +40,26 @@ final class DeploymentAuthorizationTest extends CIUnitTestCase
         $this->assertSame('SQLite3', $this->db->DBDriver);
         $this->assertSame(':memory:', $this->db->database);
         foreach ([
-            'tenants' => 'id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT',
-            'people' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, first_name TEXT, last_name TEXT, mis_id TEXT, email TEXT, deleted_at TEXT',
-            'employee_profiles' => 'person_id INTEGER, tenant_id INTEGER, is_teaching INTEGER',
-            'users' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, username TEXT, email TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT',
+            'branches' => 'id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT',
+            'university_users' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, first_name TEXT, last_name TEXT, mis_id TEXT, email TEXT, deleted_at TEXT, program TEXT, year_level INTEGER, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, position TEXT, employment_status TEXT, is_teaching INTEGER, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, medical_history_notes TEXT, surgical_history TEXT, immunization_notes TEXT, family_history TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT',
+            'employee_profiles' => 'person_id INTEGER, branch_id INTEGER, is_teaching INTEGER',
+            'user_accounts' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, username TEXT, email TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT',
             'permissions' => 'id INTEGER PRIMARY KEY, code TEXT, name TEXT, module TEXT',
             'role_permissions' => 'role TEXT, permission_id INTEGER',
-            'counselling_cases' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, counsellor_user_id INTEGER, status TEXT, deleted_at TEXT',
+            'counselling_cases' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, counsellor_user_id INTEGER, status TEXT, deleted_at TEXT',
         ] as $table => $columns) {
             $this->db->query('CREATE TABLE deployment_' . $table . ' (' . $columns . ')');
         }
-        $this->db->table('tenants')->insert(['id' => 1, 'is_active' => 1]);
+        $this->db->table('branches')->insert(['id' => 1, 'is_active' => 1]);
         foreach ([1 => 'counsellor', 2 => 'clinic_staff'] as $id => $role) {
-            $this->db->table('people')->insert(['id' => $id, 'tenant_id' => 1,
+            $this->db->table('university_users')->insert(['id' => $id, 'branch_id' => 1,
                 'first_name' => 'Deployment', 'last_name' => $role]);
-            $this->db->table('users')->insert(['id' => $id, 'tenant_id' => 1, 'person_id' => $id,
+            $this->db->table('user_accounts')->insert(['id' => $id, 'branch_id' => 1, 'person_id' => $id,
                 'username' => $role, 'role' => $role, 'status' => 'active']);
         }
         $this->db->table('counselling_cases')->insertBatch([
-            ['id' => 501, 'tenant_id' => 1, 'person_id' => 1, 'counsellor_user_id' => 1, 'status' => 'open'],
-            ['id' => 502, 'tenant_id' => 1, 'person_id' => 1, 'counsellor_user_id' => 999, 'status' => 'open'],
+            ['id' => 501, 'branch_id' => 1, 'person_id' => 1, 'counsellor_user_id' => 1, 'status' => 'open'],
+            ['id' => 502, 'branch_id' => 1, 'person_id' => 1, 'counsellor_user_id' => 999, 'status' => 'open'],
         ]);
         (new PermissionsAndRolesSeeder(config('Database')))->run();
         helper(['form', 'url']);
@@ -91,7 +91,7 @@ final class DeploymentAuthorizationTest extends CIUnitTestCase
 
     private function identity(int $id): array
     {
-        return ['tenant_id' => 1, 'user' => ['id' => $id, 'tenant_id' => 1, 'logged_in' => true,
+        return ['branch_id' => 1, 'user' => ['id' => $id, 'branch_id' => 1, 'logged_in' => true,
             'role' => 'superadmin', 'permissions' => ['*']],
             '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1,
                 'session_id' => session_id()]];

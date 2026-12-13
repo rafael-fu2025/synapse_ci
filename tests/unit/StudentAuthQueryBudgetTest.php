@@ -8,7 +8,7 @@ use App\Database\Seeds\PermissionsAndRolesSeeder;
 use App\Models\PersonModel;
 use App\Models\UserModel;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Database\SchemaCapabilities;
 use CodeIgniter\Events\Events;
 use CodeIgniter\Test\DatabaseTestTrait;
@@ -17,8 +17,8 @@ use Tests\Support\FreshDatabaseTestCase;
 /**
  * Query-budget and fail-closed contract for student identity refresh (`AuthenticatedUser::forIdentity`).
  *
- * Previously, every student auth refresh queried `employee_profiles`, re-queried `users` and
- * `people` inside `StudentInternService::reconcileForUser()`, issued an `UPDATE` on
+ * Previously, every student auth refresh queried `employee_profiles`, re-queried `user_accounts` and
+ * `university_users` inside `StudentInternService::reconcileForUser()`, issued an `UPDATE` on
  * `student_intern_placements` even when the student had zero placements, and probed `tableExists()`
  * without cross-request caching (~12 queries including a write on every HTTP request).
  *
@@ -38,7 +38,7 @@ final class StudentAuthQueryBudgetTest extends FreshDatabaseTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         SchemaCapabilities::invalidate();
         (new PermissionsAndRolesSeeder(config('Database'), $this->db))->run();
     }
@@ -47,7 +47,7 @@ final class StudentAuthQueryBudgetTest extends FreshDatabaseTestCase
     {
         AuthenticatedUser::clear();
         SchemaCapabilities::invalidate();
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         parent::tearDown();
     }
 
@@ -56,7 +56,7 @@ final class StudentAuthQueryBudgetTest extends FreshDatabaseTestCase
     {
         $unique = uniqid('stu_auth_');
         $personId = (int) (new PersonModel($this->db))->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'student',
             'mis_id'     => $unique,
             'first_name' => 'Budget',
@@ -65,7 +65,7 @@ final class StudentAuthQueryBudgetTest extends FreshDatabaseTestCase
         self::assertGreaterThan(0, $personId);
 
         $userId = (int) (new UserModel($this->db))->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $personId,
             'username'  => $unique,
             'role'      => $role,

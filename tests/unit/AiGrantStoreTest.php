@@ -13,7 +13,7 @@ use App\Services\Ai\AiGrantStore;
 use App\Services\Ai\SettingsStore;
 use App\Services\Audit\AuditHash;
 use App\Services\Audit\AuditService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\HTTP\Response;
 use PHPUnit\Framework\TestCase;
@@ -46,8 +46,8 @@ final class AiGrantStoreTest extends TestCase
         (new CreateAiInsights(Database::forge($this->db)))->up();
         (new AddAiAnalysisScope(Database::forge($this->db)))->up();
         $this->auditSchema();
-        $this->previousTenant = (new ReflectionProperty(CurrentTenant::class, 'id'))->getValue();
-        CurrentTenant::set(17);
+        $this->previousTenant = (new ReflectionProperty(CurrentBranch::class, 'id'))->getValue();
+        CurrentBranch::set(17);
         $this->store = new AiGrantStore($this->db);
         // Exercise the exact static runtime entry point against the same disposable connection.
         $this->instances = new ReflectionProperty(\CodeIgniter\Database\Config::class, 'instances');
@@ -59,30 +59,30 @@ final class AiGrantStoreTest extends TestCase
     {
         if (isset($this->connections)) { $this->instances->setValue(null, $this->connections); }
         if (isset($this->db)) { $this->db->close(); }
-        if (isset($this->store)) { CurrentTenant::set($this->previousTenant); }
+        if (isset($this->store)) { CurrentBranch::set($this->previousTenant); }
         parent::tearDown();
     }
 
     private function auditSchema(): void
     {
         // Disposable equivalents of the current ledger schema; never run the MySQL-only hardening migration.
-        $tenants = $this->db->protectIdentifiers($this->db->prefixTable('tenants'));
-        $events = $this->db->protectIdentifiers($this->db->prefixTable('audit_events'));
+        $tenants = $this->db->protectIdentifiers($this->db->prefixTable('branches'));
+        $events = $this->db->protectIdentifiers($this->db->prefixTable('audit_logs'));
         $this->db->query("CREATE TABLE {$tenants} (id INTEGER PRIMARY KEY)");
-        $this->db->table('tenants')->insertBatch([['id' => 17], ['id' => 18]]);
+        $this->db->table('branches')->insertBatch([['id' => 17], ['id' => 18]]);
         $this->db->query("CREATE TABLE {$events} (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL DEFAULT 1,
+            id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER NOT NULL DEFAULT 1,
             event_type VARCHAR(64) NOT NULL, entity_type VARCHAR(64) NOT NULL, entity_id VARCHAR(64) NOT NULL,
             actor_user_id INTEGER NULL, actor_role VARCHAR(50) NULL, actor_ip VARCHAR(45) NOT NULL DEFAULT '127.0.0.1',
             action VARCHAR(32) NOT NULL, payload_json TEXT NULL, prev_hash CHAR(64) NOT NULL, curr_hash CHAR(64) NOT NULL,
             hash_version INTEGER NOT NULL DEFAULT 1, occurred_at DATETIME NOT NULL,
-            FOREIGN KEY (tenant_id) REFERENCES {$tenants}(id) ON DELETE RESTRICT ON UPDATE RESTRICT
+            FOREIGN KEY (branch_id) REFERENCES {$tenants}(id) ON DELETE RESTRICT ON UPDATE RESTRICT
         )");
     }
 
     private function actor(string $role = 'superadmin', int $tenant = 17, array $permissions = ['rbac.manage']): array
     {
-        return ['logged_in' => true, 'id' => 23, 'tenant_id' => $tenant, 'role' => $role, 'permissions' => $permissions];
+        return ['logged_in' => true, 'id' => 23, 'branch_id' => $tenant, 'role' => $role, 'permissions' => $permissions];
     }
 
     private function failure(string $reason, callable $action): void
@@ -115,9 +115,9 @@ final class AiGrantStoreTest extends TestCase
             self::assertSame([], AiGrantStore::mergeActor($denied, 'clinic')['permissions']);
         }
         self::assertSame([], AiGrantStore::mergeActor($staff, 'guidance')['permissions']);
-        CurrentTenant::set(18);
+        CurrentBranch::set(18);
         $this->store->revoke($this->actor('superadmin', 18), 'clinic', 'clinic_staff', 'ai.insights.read');
-        CurrentTenant::set(17);
+        CurrentBranch::set(17);
         self::assertCount(1, $this->store->summary(17)['grants']);
         self::assertSame([], $this->store->summary(18)['grants']);
         self::assertSame(['valid' => true, 'verified_count' => 1, 'broken_id' => null], (new AuditService(null, $this->db))->verifyChain(18));
@@ -182,7 +182,7 @@ final class AiGrantStoreTest extends TestCase
 
     public function testUnexpectedStoredPermissionsCannotGrantSourceAuthority(): void
     {
-        $this->db->table('ai_department_access')->insert(['tenant_id' => 17, 'unit' => 'guidance', 'role' => 'counsellor',
+        $this->db->table('ai_department_access')->insert(['branch_id' => 17, 'unit' => 'guidance', 'role' => 'counsellor',
             'permission' => 'guidance.cases.read_any', 'created_by' => 23, 'created_at' => gmdate('Y-m-d H:i:s')]);
         self::assertSame([], AiGrantStore::mergeActor($this->actor('counsellor', 17, []), 'guidance')['permissions']);
         self::assertSame([], $this->store->summary(17)['grants']);
@@ -190,7 +190,7 @@ final class AiGrantStoreTest extends TestCase
 
     private function auditRows(): array
     {
-        return $this->db->table('audit_events')->orderBy('id')->get()->getResultArray();
+        return $this->db->table('audit_logs')->orderBy('id')->get()->getResultArray();
     }
 
     public function testGrantAndRevokeHaveDurableControlledTenantScopedAuditHistory(): void
@@ -204,7 +204,7 @@ final class AiGrantStoreTest extends TestCase
         self::assertCount(4, $rows);
         self::assertSame(['grant', 'grant', 'revoke', 'revoke'], array_column($rows, 'action'));
         foreach ($rows as $index => $row) {
-            self::assertSame(17, (int) $row['tenant_id']);
+            self::assertSame(17, (int) $row['branch_id']);
             self::assertSame(23, (int) $row['actor_user_id']);
             self::assertSame('superadmin', $row['actor_role']);
             self::assertSame(2, (int) $row['hash_version']);
@@ -223,7 +223,7 @@ final class AiGrantStoreTest extends TestCase
 
     public function testAuditAppendFailureRollsBackBothGrantAndRevokeAndAllowsRecovery(): void
     {
-        $events = $this->db->protectIdentifiers($this->db->prefixTable('audit_events'));
+        $events = $this->db->protectIdentifiers($this->db->prefixTable('audit_logs'));
         foreach (['grant', 'revoke'] as $operation) {
             $before = $this->auditRows();
             $this->db->query("CREATE TRIGGER reject_ai_audit BEFORE INSERT ON {$events} BEGIN SELECT RAISE(ABORT, 'synthetic-private-audit-error'); END");
@@ -252,7 +252,7 @@ final class AiGrantStoreTest extends TestCase
 
     public function testPostInsertAuditVerificationFailureRollsBackTheGrantAndEvent(): void
     {
-        $events = $this->db->protectIdentifiers($this->db->prefixTable('audit_events'));
+        $events = $this->db->protectIdentifiers($this->db->prefixTable('audit_logs'));
         $this->db->query("CREATE TRIGGER alter_ai_audit AFTER INSERT ON {$events} BEGIN UPDATE {$events} SET curr_hash = 'invalid' WHERE id = NEW.id; END");
         $this->failure('store_unavailable', fn () => $this->store->grant($this->actor(), 'clinic', 'clinic_staff', 'ai.insights.read'));
         self::assertSame([], $this->store->summary(17)['grants']);
@@ -263,7 +263,7 @@ final class AiGrantStoreTest extends TestCase
     public function testMissingAuditStorageDisablesChangesWithoutRemovingExistingReadAuthority(): void
     {
         $this->store->grant($this->actor(), 'clinic', 'clinic_staff', 'ai.insights.read');
-        Database::forge($this->db)->dropTable('audit_events');
+        Database::forge($this->db)->dropTable('audit_logs');
         $summary = $this->store->summary(17);
         self::assertFalse($summary['ready']);
         self::assertCount(1, $summary['grants']);
@@ -276,9 +276,9 @@ final class AiGrantStoreTest extends TestCase
 
     public function testLegacyAuditSchemaCannotAcceptAccessChanges(): void
     {
-        $events = $this->db->protectIdentifiers($this->db->prefixTable('audit_events'));
+        $events = $this->db->protectIdentifiers($this->db->prefixTable('audit_logs'));
         $this->db->query("ALTER TABLE {$events} DROP COLUMN hash_version");
-        unset($this->db->dataCache['field_names']['audit_events']);
+        unset($this->db->dataCache['field_names']['audit_logs']);
         self::assertFalse($this->store->summary(17)['ready']);
         $this->failure('store_unavailable', fn () => $this->store->grant($this->actor(), 'clinic', 'clinic_staff', 'ai.insights.read'));
         self::assertSame([], $this->auditRows());
@@ -289,7 +289,7 @@ final class AiGrantStoreTest extends TestCase
     {
         $this->failure('access_denied', fn () => $this->store->grant($this->actor('superadmin', 18), 'clinic', 'clinic_staff', 'ai.insights.read'));
         self::assertSame([], $this->auditRows());
-        $this->db->table('tenants')->where('id', 17)->delete();
+        $this->db->table('branches')->where('id', 17)->delete();
         $this->failure('store_unavailable', fn () => $this->store->grant($this->actor(), 'clinic', 'clinic_staff', 'ai.insights.read'));
         self::assertSame([], $this->auditRows());
         self::assertSame([], $this->store->summary(17)['grants']);
@@ -299,21 +299,21 @@ final class AiGrantStoreTest extends TestCase
     {
         self::assertTrue($this->db->transBegin());
         try {
-            self::assertTrue($this->db->table('tenants')->insert(['id' => 19]));
+            self::assertTrue($this->db->table('branches')->insert(['id' => 19]));
             $this->failure('independent_transaction_required', fn () => $this->store->grant($this->actor(), 'clinic', 'clinic_staff', 'ai.insights.read'));
             self::assertSame(1, $this->db->transDepth);
             self::assertTrue($this->db->transStatus());
-            self::assertSame(1, $this->db->table('tenants')->where('id', 19)->countAllResults());
+            self::assertSame(1, $this->db->table('branches')->where('id', 19)->countAllResults());
             self::assertSame([], $this->auditRows());
         } finally { $this->db->transRollback(); }
-        self::assertSame(0, $this->db->table('tenants')->where('id', 19)->countAllResults());
+        self::assertSame(0, $this->db->table('branches')->where('id', 19)->countAllResults());
     }
 
     public function testIncompleteSchemaCannotSupplyGrants(): void
     {
         $this->store->grant($this->actor(), 'clinic', 'clinic_staff', 'ai.insights.read');
         foreach ($this->db->getIndexData('ai_department_access') as $index) {
-            if ($index->fields === ['tenant_id', 'unit', 'role', 'permission']) {
+            if ($index->fields === ['branch_id', 'unit', 'role', 'permission']) {
                 self::assertTrue(Database::forge($this->db)->dropKey('ai_department_access', $index->name, false));
             }
         }
@@ -393,7 +393,7 @@ final class AiGrantStoreTest extends TestCase
     public function testAccessHttpReturnsControlledAuditFailureAndKeepsAccessUnchanged(): void
     {
         $input = ['operation' => 'grant', 'unit' => 'clinic', 'role' => 'clinic_staff', 'permission' => 'ai.insights.read'];
-        $events = $this->db->protectIdentifiers($this->db->prefixTable('audit_events'));
+        $events = $this->db->protectIdentifiers($this->db->prefixTable('audit_logs'));
         $this->db->query("CREATE TRIGGER reject_http_audit BEFORE INSERT ON {$events} BEGIN SELECT RAISE(ABORT, 'synthetic-private-audit-detail'); END");
         $response = $this->controller($input)->access();
         self::assertSame(503, $response->getStatusCode());
@@ -409,7 +409,7 @@ final class AiGrantStoreTest extends TestCase
     public function testAccessHttpRejectsUntrustedPayloadsAndNonAdministrators(): void
     {
         $input = ['operation' => 'grant', 'unit' => 'clinic', 'role' => 'clinic_staff', 'permission' => 'ai.insights.read'];
-        foreach ([$input + ['tenant_id' => '18'], $input + ['api_key' => 'untrusted'],
+        foreach ([$input + ['branch_id' => '18'], $input + ['api_key' => 'untrusted'],
             array_replace($input, ['operation' => 'replace']), array_replace($input, ['unit' => ['clinic']]),
             array_replace($input, ['permission' => 'clinic.encounters.read'])] as $bad) {
             self::assertGreaterThanOrEqual(400, $this->controller($bad)->access()->getStatusCode());

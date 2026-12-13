@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-final class BmgUnitModel extends TenantModel
+final class BmgUnitModel extends BranchModel
 {
     protected $table = 'bmg_units';
     protected $primaryKey = 'id';
@@ -13,7 +13,7 @@ final class BmgUnitModel extends TenantModel
     protected $useSoftDeletes = true;
 
     protected $allowedFields = [
-        'tenant_id',
+        'branch_id',
         'unit_code',
         'name',
         'status',

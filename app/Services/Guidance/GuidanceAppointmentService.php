@@ -10,7 +10,7 @@ use App\Models\StudentProfileModel;
 use App\Models\UserModel;
 use App\Services\Audit\AuditService;
 use App\Services\Crypto\EncryptionService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
 use DomainException;
@@ -119,7 +119,7 @@ final class GuidanceAppointmentService
     {
         $actor = $data['actor'] ?? null;
         $authority = $this->resolveActor($actor, 'guidance.appointments.manage');
-        $tid = $tenantId ?? (int) $authority['tenant_id'];
+        $tid = $tenantId ?? (int) $authority['branch_id'];
 
         // 1. Validate student person_id
         $personId = (int) ($data['person_id'] ?? 0);
@@ -257,7 +257,7 @@ final class GuidanceAppointmentService
 
         // 9. Insert appointment record
         $insertData = [
-            'tenant_id' => $tid,
+            'branch_id' => $tid,
             'episode_id' => $episodeId,
             'person_id' => $personId,
             'counselor_user_id' => $counselorUserId,
@@ -312,7 +312,7 @@ final class GuidanceAppointmentService
         ?array $actor = null
     ): array {
         $authority = $this->resolveActor($actor, 'guidance.appointments.manage');
-        $tid = $tenantId ?? (int) $authority['tenant_id'];
+        $tid = $tenantId ?? (int) $authority['branch_id'];
 
         if (!in_array($status, self::VALID_STATUSES, true)) {
             throw new InvalidArgumentException("Invalid appointment status '{$status}'. Allowed: " . implode(', ', self::VALID_STATUSES), 422);
@@ -364,7 +364,7 @@ final class GuidanceAppointmentService
     public function getAppointment(int $appointmentId, ?int $tenantId = null, ?array $actor = null): array
     {
         $authority = $this->resolveActor($actor, null);
-        $tid = $tenantId ?? (int) $authority['tenant_id'];
+        $tid = $tenantId ?? (int) $authority['branch_id'];
 
         $apt = $this->appointmentModel->scoped($tid)->find($appointmentId);
         if ($apt === null) {
@@ -418,7 +418,7 @@ final class GuidanceAppointmentService
             } catch (Throwable) {
                 $formInstance = $this->db->table('guidance_form_instances')
                     ->where('id', (int) $apt['form_instance_id'])
-                    ->where('tenant_id', $tid)
+                    ->where('branch_id', $tid)
                     ->get()
                     ->getRowArray();
             }
@@ -449,7 +449,7 @@ final class GuidanceAppointmentService
 
         return [
             'id' => (int) $apt['id'],
-            'tenant_id' => (int) $apt['tenant_id'],
+            'branch_id' => (int) $apt['branch_id'],
             'episode_id' => $apt['episode_id'] !== null ? (int) $apt['episode_id'] : null,
             'person_id' => (int) $apt['person_id'],
             'counselor_user_id' => (int) $apt['counselor_user_id'],
@@ -482,9 +482,12 @@ final class GuidanceAppointmentService
         $dateStr = date('Ymd', strtotime($date));
         $prefix = "APT-{$dateStr}-";
 
-        $table = $this->db->protectIdentifiers($this->db->prefixTable('guidance_appointments'));
+        $tableName = \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_appointments')
+            ? 'guidance_appointments'
+            : 'appointments';
+        $table = $this->db->protectIdentifiers($this->db->prefixTable($tableName));
         $last = $this->db->query(
-            "SELECT appointment_number FROM {$table} WHERE tenant_id = ? AND appointment_number LIKE ? ORDER BY id DESC LIMIT 1",
+            "SELECT appointment_number FROM {$table} WHERE branch_id = ? AND appointment_number LIKE ? ORDER BY id DESC LIMIT 1",
             [$tenantId, $prefix . '%']
         )->getRowArray();
 
@@ -518,10 +521,10 @@ final class GuidanceAppointmentService
             throw $e;
         } catch (RuntimeException $e) {
             if ($actor !== null && isset($actor['id'])) {
-                $tenantId = (int) ($actor['tenant_id'] ?? CurrentTenant::id());
+                $tenantId = (int) ($actor['branch_id'] ?? CurrentBranch::id());
                 return $this->accessPolicy->authorize([
                     'id'        => (int) $actor['id'],
-                    'tenant_id' => $tenantId,
+                    'branch_id' => $tenantId,
                 ], $permission, null, false);
             }
             throw new DomainException('An authenticated guidance account is required.', 403, $e);

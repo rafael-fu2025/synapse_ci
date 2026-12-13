@@ -4,18 +4,20 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-final class MisYearLevelModel extends TenantModel
+final class MisReferenceModel extends BranchModel
 {
-    protected $table = 'mis_year_levels';
+    protected $table = 'mis_references';
     protected $primaryKey = 'id';
     protected $useAutoIncrement = true;
     protected $returnType = 'array';
     protected $useSoftDeletes = false;
 
     protected $allowedFields = [
-        'tenant_id',
+        'branch_id',
+        'kind',
         'code',
         'name',
+        'department_code',
         'synced_at',
     ];
 

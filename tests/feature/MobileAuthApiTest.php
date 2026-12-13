@@ -8,7 +8,7 @@ use App\Models\PersonModel;
 use App\Models\UserModel;
 use App\Services\Api\ApiContext;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\LoginAttemptStore;
 use App\Services\LoginRateLimiter;
 use CodeIgniter\Test\CIUnitTestCase;
@@ -40,7 +40,7 @@ final class MobileAuthApiTest extends CIUnitTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         // Fixture credential generated per run; no reusable password value ships in source.
         $this->password = 'Fixture-' . bin2hex(random_bytes(16));
     }
@@ -49,14 +49,14 @@ final class MobileAuthApiTest extends CIUnitTestCase
     {
         AuthenticatedUser::clear();
         ApiContext::clear();
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         $db = Database::connect();
         if ($this->users !== []) {
             $db->table('api_tokens')->whereIn('user_id', $this->users)->delete();
-            $db->table('users')->whereIn('id', $this->users)->delete();
+            $db->table('user_accounts')->whereIn('id', $this->users)->delete();
         }
         if ($this->people !== []) {
-            $db->table('people')->whereIn('id', $this->people)->delete();
+            $db->table('university_users')->whereIn('id', $this->people)->delete();
         }
         parent::tearDown();
     }
@@ -66,14 +66,14 @@ final class MobileAuthApiTest extends CIUnitTestCase
     {
         $unique = uniqid('mobile_api_', true);
         $personId = (int) (new PersonModel())->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'kind' => $role === 'student' ? 'student' : 'employee',
             'mis_id' => $unique,
             'first_name' => 'Mobile',
             'last_name' => 'Fixture',
         ]);
         $userId = (int) (new UserModel())->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $personId,
             'username' => $unique,
             'role' => $role,

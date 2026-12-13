@@ -43,10 +43,10 @@ final class MisPeopleSyncService
         $db = $this->db ??= Database::connect();
         $counts = [];
         foreach (['student', 'employee'] as $kind) {
-            $counts[$kind] = $db->table('people')->where('tenant_id', $actor['tenant_id'])
+            $counts[$kind] = $db->table('university_users')->where('branch_id', $actor['branch_id'])
                 ->where('kind', $kind)->where('deleted_at', null)->countAllResults();
         }
-        $last = $db->table('audit_events')->select('occurred_at')->where('tenant_id', $actor['tenant_id'])
+        $last = $db->table('audit_logs')->select('occurred_at')->where('branch_id', $actor['branch_id'])
             ->where('event_type', 'mis.people.synced')->orderBy('id', 'DESC')->get(1)->getRowArray();
         return ['counts' => $counts, 'lastSync' => $last, 'unavailableReason' => self::unavailableReason()];
     }
@@ -72,9 +72,9 @@ final class MisPeopleSyncService
         $db->resetTransStatus();
         if (!$db->transBegin()) { throw new RuntimeException('People sync is unavailable.', 503); }
         try {
-            $audit->lockTenant($actor['tenant_id']);
+            $audit->lockTenant($actor['branch_id']);
             $fresh = $this->actor();
-            if ($fresh['id'] !== $actor['id'] || $fresh['tenant_id'] !== $actor['tenant_id'] || $fresh['role'] !== $actor['role']) {
+            if ($fresh['id'] !== $actor['id'] || $fresh['branch_id'] !== $actor['branch_id'] || $fresh['role'] !== $actor['role']) {
                 throw new RuntimeException('Access changed.', 403);
             }
             $syncedAt = date('Y-m-d H:i:s');
@@ -94,8 +94,8 @@ final class MisPeopleSyncService
                 if ($misIds !== []) {
                     $activePersonIds = [];
                     foreach (array_chunk($misIds, 500) as $misChunk) {
-                        $foundPeople = $db->table('people')
-                            ->where('tenant_id', $fresh['tenant_id'])
+                        $foundPeople = $db->table('university_users')
+                            ->where('branch_id', $fresh['branch_id'])
                             ->where('kind', $kind)
                             ->whereIn('mis_id', $misChunk)
                             ->get()->getResultArray();
@@ -109,7 +109,7 @@ final class MisPeopleSyncService
                     $activePersonIds = array_values(array_unique($activePersonIds));
                     foreach (array_chunk($activePersonIds, 500) as $idChunk) {
                         $foundProfiles = $db->table($table)
-                            ->where('tenant_id', $fresh['tenant_id'])
+                            ->where('branch_id', $fresh['branch_id'])
                             ->whereIn('person_id', $idChunk)
                             ->get()->getResultArray();
                         foreach ($foundProfiles as $foundProfile) {
@@ -152,26 +152,26 @@ final class MisPeopleSyncService
                     }
                     $values += ['mis_synced_at' => $syncedAt, 'mis_payload_hash' => $mapped['raw_hash'], 'updated_at' => $syncedAt];
                     if ($person === null) {
-                        $this->saved($db->table('people')->insert($values + ['tenant_id' => $fresh['tenant_id'],
+                        $this->saved($db->table('university_users')->insert($values + ['branch_id' => $fresh['branch_id'],
                             'kind' => $kind, 'mis_id' => $mapped['mis_id'], 'created_at' => $syncedAt]));
                         $personId = $db->insertID();
                     } else {
                         $personId = $person['id'];
-                        $this->saved($db->table('people')->where('tenant_id', $fresh['tenant_id'])->where('id', $personId)->update($values));
+                        $this->saved($db->table('university_users')->where('branch_id', $fresh['branch_id'])->where('id', $personId)->update($values));
                     }
                     $profile['updated_at'] = $syncedAt;
                     if ($existing === null) {
                         // Unknown employment must not silently activate an imported person.
                         if ($kind === 'employee') { $profile += ['employment_status' => 'inactive', 'is_teaching' => 0]; }
-                        $this->saved($db->table($table)->insert($profile + ['tenant_id' => $fresh['tenant_id'],
+                        $this->saved($db->table($table)->insert($profile + ['branch_id' => $fresh['branch_id'],
                             'person_id' => $personId, 'created_at' => $syncedAt]));
                     } else {
-                        $this->saved($db->table($table)->where('tenant_id', $fresh['tenant_id'])->where('id', $existing['id'])->update($profile));
+                        $this->saved($db->table($table)->where('branch_id', $fresh['branch_id'])->where('id', $existing['id'])->update($profile));
                     }
                     $counts[$kind][$change]++;
                 }
             }
-            $audit->log('mis.people.synced', 'mis_people_directory', (string) $fresh['tenant_id'], 'sync', [
+            $audit->log('mis.people.synced', 'mis_people_directory', (string) $fresh['branch_id'], 'sync', [
                 'scope' => 'directory_only', 'source' => 'mis', 'counts' => $counts, 'synced_at' => $syncedAt,
                 'deletion_policy' => 'retain_missing_skip_deleted',
             ], $fresh['id'], $fresh['role']);

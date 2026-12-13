@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-final class GuidanceFormInstanceModel extends TenantModel
+final class GuidanceFormInstanceModel extends BranchModel
 {
     protected $table = 'guidance_form_instances';
     protected $primaryKey = 'id';
@@ -13,7 +13,8 @@ final class GuidanceFormInstanceModel extends TenantModel
     protected $useSoftDeletes = false;
 
     protected $allowedFields = [
-        'tenant_id',
+        'branch_id',
+        'record_kind',
         'form_definition_id',
         'definition_revision_id',
         'person_id',
@@ -35,10 +36,45 @@ final class GuidanceFormInstanceModel extends TenantModel
         'submitted_for_cosign_at',
         'submission_notes',
         'supervisor_notes',
+        'draft_version',
+        'draft_cipher',
+        'draft_nonce',
+        'draft_tag',
+        'draft_key_version',
+        'draft_schema_version',
+        'draft_updated_by_user_id',
+        'draft_updated_at',
     ];
 
     protected $useTimestamps = true;
     protected $createdField = 'created_at';
     protected $updatedField = 'updated_at';
+
+    protected $beforeInsert = ['injectBranchId', 'injectInstanceKind'];
+
+    /**
+     * @param array<string, mixed> $data
+     * @return array<string, mixed>
+     */
+    protected function injectInstanceKind(array $data): array
+    {
+        if (isset($data['data']) && is_array($data['data']) && ! isset($data['data']['record_kind'])) {
+            if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'record_kind', $this->table)) {
+                $data['data']['record_kind'] = 'instance';
+            }
+        }
+
+        return $data;
+    }
+
+    public function scoped(?int $branchId = null): static
+    {
+        parent::scoped($branchId);
+        if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'record_kind', $this->table)) {
+            $this->where($this->table . '.record_kind', 'instance');
+        }
+
+        return $this;
+    }
 }
 

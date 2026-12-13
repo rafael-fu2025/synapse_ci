@@ -27,7 +27,7 @@ helper(['url', 'form']);
 $profile = $_GET['profile'] ?? 'manager';
 if (!in_array($profile, ['manager', 'staff', 'reader'], true)) throw new \InvalidArgumentException('Unknown profile');
 session()->set(['user' => ['id' => 1, 'name' => 'Inventory Fixture', 'username' => 'inventory-fixture',
-    'role' => $profile === 'manager' ? 'superadmin' : 'clinic_staff', 'logged_in' => true], 'tenant_id' => 1]);
+    'role' => $profile === 'manager' ? 'superadmin' : 'clinic_staff', 'logged_in' => true], 'branch_id' => 1]);
 $literal = '\"><img src=x onerror="window.inventoryXss=1"><script>window.inventoryXss=1</script>&';
 $malicious = ($_GET['variant'] ?? '') === 'malicious';
 $corrected = ($_GET['variant'] ?? '') === 'corrected';

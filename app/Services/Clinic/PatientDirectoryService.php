@@ -6,7 +6,7 @@ namespace App\Services\Clinic;
 
 use App\Libraries\LikePattern;
 use App\Libraries\TablePage;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
 use RuntimeException;
@@ -23,8 +23,8 @@ final class PatientDirectoryService
     /** Authorizes the directory and returns the fresh Start Visit capability. */
     public function assertAccess(int $actorId): bool
     {
-        $actor = $this->db->table('users')->select('role, status')
-            ->where('id', $actorId)->where('tenant_id', CurrentTenant::id())
+        $actor = $this->db->table('user_accounts')->select('role, status')
+            ->where('id', $actorId)->where('branch_id', CurrentBranch::id())
             ->where('deleted_at', null)->get()->getRowArray();
         if ($actor === null || $actor['status'] !== 'active') {
             throw new RuntimeException('Active clinic account required.', 403);
@@ -52,7 +52,7 @@ final class PatientDirectoryService
      */
     public function paginatePatients(TablePage $page, ?array $actor = null): array
     {
-        $builder = $this->db->table('people p')->where('p.tenant_id', CurrentTenant::id())
+        $builder = $this->db->table('university_users p')->where('p.branch_id', CurrentBranch::id())
             ->where('p.deleted_at', null);
         if ($actor !== null) {
             \App\Services\Access\InternRecordGuard::excludeSelf($builder, $actor, 'p.id');
@@ -79,17 +79,17 @@ final class PatientDirectoryService
         $filtered = (clone $builder)->countAllResults();
         $pagination = $page->metadata($total, $filtered);
         $patients = $builder->select('p.id, p.kind, p.mis_id, p.first_name, p.last_name, p.middle_name, p.email, p.gender, sp.program, sp.year_level, ep.department AS emp_dept, hp.blood_type')
-            ->join('student_profiles sp', 'sp.person_id=p.id AND sp.tenant_id=p.tenant_id', 'left')
-            ->join('employee_profiles ep', 'ep.person_id=p.id AND ep.tenant_id=p.tenant_id', 'left')
-            ->join('health_profiles hp', 'hp.person_id=p.id AND hp.tenant_id=p.tenant_id', 'left')
+            ->join('university_users sp', 'sp.id=p.id AND sp.branch_id=p.branch_id', 'left')
+            ->join('university_users ep', 'ep.id=p.id AND ep.branch_id=p.branch_id', 'left')
+            ->join('university_users hp', 'hp.id=p.id AND hp.branch_id=p.branch_id', 'left')
             ->orderBy('p.last_name')->orderBy('p.first_name')->orderBy('p.id')
             ->get($page->perPage, ($pagination['page'] - 1) * $page->perPage)->getResultArray();
         $visitStats = [];
         $patientIds = array_map('intval', array_column($patients, 'id'));
         if ($patientIds !== []) {
-            foreach ($this->db->table('clinic_encounters')
+            foreach ($this->db->table('patient_charts')
                 ->select('person_id, COUNT(*) AS visit_count, MAX(COALESCE(visited_at, started_at)) AS last_visit_at', false)
-                ->where('tenant_id', CurrentTenant::id())
+                ->where('branch_id', CurrentBranch::id())
                 ->where('deleted_at', null)
                 ->whereIn('person_id', $patientIds)
                 ->groupBy('person_id')

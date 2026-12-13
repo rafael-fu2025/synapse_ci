@@ -527,7 +527,7 @@ $shiftNow = method_exists(\App\Services\Scheduling\SchedulingClock::class, 'now'
                     $statusLabel = ucwords(str_replace('_', ' ', $reStatus));
                     $initials = strtoupper(substr((string) ($re['first_name'] ?? ''), 0, 1) . substr((string) ($re['last_name'] ?? ''), 0, 1));
                     $timeStr = $formatManilaTime($re['visited_at'] ?? $re['started_at'] ?? null);
-                    $reTenantId = (int) (session()->get('user')['tenant_id'] ?? 0);
+                    $reTenantId = (int) (session()->get('user')['branch_id'] ?? 0);
                     $rePhotoUrl = synapse_person_photo_url($reTenantId, (int) ($re['person_id'] ?? 0));
                   ?>
                   <tr>

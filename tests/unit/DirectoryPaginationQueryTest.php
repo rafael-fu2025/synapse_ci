@@ -7,7 +7,7 @@ namespace Tests\Unit;
 use App\Libraries\TablePage;
 use App\Services\Clinic\InventoryService;
 use App\Services\Clinic\PatientDirectoryService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Database\BaseBuilder;
 use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\Database\BaseResult;
@@ -17,16 +17,16 @@ final class DirectoryPaginationQueryTest extends CIUnitTestCase
 {
     protected function tearDown(): void
     {
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         parent::tearDown();
     }
 
     public function testInventoryUsesFilteredSqlStatsBeforeClampedLimitAndPreservesSummaryPolicy(): void
     {
-        CurrentTenant::set(42);
+        CurrentBranch::set(42);
         $db = $this->createMock(BaseConnection::class);
         $builder = $this->createMock(BaseBuilder::class);
-        $builder->expects($this->once())->method('where')->with('tenant_id', 42)->willReturnSelf();
+        $builder->expects($this->once())->method('where')->with('branch_id', 42)->willReturnSelf();
         $builder->expects($this->once())->method('countAllResults')->willReturn(200);
         $db->expects($this->once())->method('table')->with('clinic_medicines')->willReturn($builder);
         $db->method('prefixTable')->willReturnArgument(0);
@@ -42,8 +42,8 @@ final class DirectoryPaginationQueryTest extends CIUnitTestCase
         $calls = 0;
         $db->expects($this->exactly(2))->method('query')->willReturnCallback(function ($sql, $binds) use (&$calls, $stats, $rows) {
             $this->assertSame([42, 42, "%O'Neil 50!%!_!!%", "%O'Neil 50!%!_!!%"], $binds);
-            $this->assertStringContainsString('GROUP BY tenant_id, medicine_id', $sql);
-            $this->assertStringContainsString('b.tenant_id=m.tenant_id AND b.medicine_id=m.id', $sql);
+            $this->assertStringContainsString('GROUP BY branch_id, medicine_id', $sql);
+            $this->assertStringContainsString('b.branch_id=m.branch_id AND b.medicine_id=m.id', $sql);
             $this->assertStringContainsString('usable_stock <= minimum_stock_level', $sql);
             $this->assertStringContainsString("expiration_date >= '" . date('Y-m-d') . "'", $sql);
             $this->assertStringContainsString("expiration_date <= '" . date('Y-m-d', strtotime('+90 days')) . "'", $sql);
@@ -69,12 +69,12 @@ final class DirectoryPaginationQueryTest extends CIUnitTestCase
 
     public function testPatientsCountsDoNotJoinProfilesAndPageUsesTenantJoinsMinimalColumnsAndStableOrder(): void
     {
-        CurrentTenant::set(73);
+        CurrentBranch::set(73);
         $db = $this->createMock(BaseConnection::class);
         $builder = $this->createMock(BaseBuilder::class);
         $visitBuilder = $this->createMock(BaseBuilder::class);
         $db->expects($this->exactly(2))->method('table')->willReturnCallback(function ($table) use ($builder, $visitBuilder) {
-            $this->assertContains($table, ['people p', 'clinic_encounters']);
+            $this->assertContains($table, ['people p', 'patient_charts']);
             return $table === 'people p' ? $builder : $visitBuilder;
         });
         foreach (['select', 'where', 'whereIn', 'groupBy'] as $method) $visitBuilder->method($method)->willReturnSelf();
@@ -82,7 +82,7 @@ final class DirectoryPaginationQueryTest extends CIUnitTestCase
         $visitRows->method('getResultArray')->willReturn([['person_id' => 8, 'visit_count' => 7, 'last_visit_at' => '2026-10-20 09:00:00']]);
         $visitBuilder->method('get')->willReturn($visitRows);
         $builder->expects($this->exactly(3))->method('where')->willReturnCallback(function ($key, $value) use ($builder) {
-            $this->assertContains([$key, $value], [['p.tenant_id',73], ['p.deleted_at',null], ['p.kind','student']]);
+            $this->assertContains([$key, $value], [['p.branch_id',73], ['p.deleted_at',null], ['p.kind','student']]);
             return $builder;
         });
         foreach (['groupStart', 'orGroupStart', 'groupEnd', 'orLike'] as $method) {
@@ -104,7 +104,7 @@ final class DirectoryPaginationQueryTest extends CIUnitTestCase
         });
         $builder->expects($this->exactly(3))->method('join')->willReturnCallback(function ($table, $on, $type) use ($builder) {
             $alias = explode(' ', $table)[1];
-            $this->assertSame($alias . '.person_id=p.id AND ' . $alias . '.tenant_id=p.tenant_id', $on);
+            $this->assertSame($alias . '.person_id=p.id AND ' . $alias . '.branch_id=p.branch_id', $on);
             $this->assertSame('left', $type);
             return $builder;
         });

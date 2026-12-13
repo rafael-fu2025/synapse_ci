@@ -46,22 +46,22 @@ final class AiAnalyticsTest extends CIUnitTestCase
                 'DBDriver' => 'SQLite3', 'database' => ':memory:', 'DBPrefix' => 'ai_private_',
                 'DBDebug' => true, 'foreignKeys' => true, 'busyTimeout' => 1000,
             ], false);
-            $this->fixture->query('CREATE TABLE ai_private_people (id INTEGER PRIMARY KEY, tenant_id INTEGER, deleted_at TEXT, first_name TEXT)');
+            $this->fixture->query('CREATE TABLE ai_private_people (id INTEGER PRIMARY KEY, branch_id INTEGER, deleted_at TEXT, first_name TEXT)');
             // Deliberately permit broken links here so coverage failures can be tested.
-            $this->fixture->query('CREATE TABLE ai_private_clinic_encounters (id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER,
+            $this->fixture->query('CREATE TABLE ai_private_clinic_encounters (id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER,
                 status TEXT, started_at TEXT, completed_at TEXT, deleted_at TEXT, chief_complaint TEXT, assessment_notes TEXT)');
             for ($id = 1; $id <= 12; $id++) {
-                $this->fixture->table('people')->insert(['id' => $id, 'tenant_id' => 1, 'first_name' => 'PRIVATE PERSON SENTINEL']);
+                $this->fixture->table('university_users')->insert(['id' => $id, 'branch_id' => 1, 'first_name' => 'PRIVATE PERSON SENTINEL']);
             }
-            $this->fixture->table('people')->insert(['id' => 101, 'tenant_id' => 2]);
+            $this->fixture->table('university_users')->insert(['id' => 101, 'branch_id' => 2]);
         }
         return $this->fixture;
     }
 
     private function encounter(string $startedAt, ?int $person = 1, array $changes = []): void
     {
-        $this->db()->table('clinic_encounters')->insert(array_replace([
-            'tenant_id' => 1, 'person_id' => $person, 'status' => 'completed', 'started_at' => $startedAt,
+        $this->db()->table('patient_charts')->insert(array_replace([
+            'branch_id' => 1, 'person_id' => $person, 'status' => 'completed', 'started_at' => $startedAt,
             'completed_at' => '2030-01-01 00:00:00', 'chief_complaint' => 'PRIVATE COMPLAINT SENTINEL',
             'assessment_notes' => 'PRIVATE NARRATIVE SENTINEL',
         ], $changes));
@@ -138,7 +138,7 @@ final class AiAnalyticsTest extends CIUnitTestCase
             'Operational proposals require staff review; no clinical recommendations or automated actions.',
         ], $payload['limitations']);
         $json = json_encode($payload, JSON_THROW_ON_ERROR);
-        foreach (['contributors', 'unlinked', 'tenant_id', 'person_id', 'patient_id', 'gender', 'categories', 'approved_programs'] as $blocked) {
+        foreach (['contributors', 'unlinked', 'branch_id', 'person_id', 'patient_id', 'gender', 'categories', 'approved_programs'] as $blocked) {
             self::assertStringNotContainsString('"' . $blocked . '"', $json);
         }
         // Persistence uses ordinary JSON, which need not preserve .0 on whole percentages.
@@ -336,7 +336,7 @@ final class AiAnalyticsTest extends CIUnitTestCase
         $this->encounter('2026-09-15 00:00:00', 1, ['completed_at' => null]);
         foreach ([
             ['started_at' => '2026-07-31 15:59:59'], ['started_at' => '2026-09-30 16:00:00'],
-            ['started_at' => '2026-10-15 00:00:00'], ['tenant_id' => 2, 'person_id' => 101],
+            ['started_at' => '2026-10-15 00:00:00'], ['branch_id' => 2, 'person_id' => 101],
             ['status' => 'in_progress'], ['status' => 'cancelled'], ['status' => 'referred'],
         ] as $changes) {
             $this->encounter('2026-09-15 00:00:00', 1, $changes);
@@ -354,7 +354,7 @@ final class AiAnalyticsTest extends CIUnitTestCase
         foreach (['chief_complaint', 'assessment_notes', 'first_name', 'gender', 'completed_at', 'deleted_at', 'SELECT *'] as $blocked) {
             self::assertStringNotContainsString($blocked, $query);
         }
-        foreach (['PRIVATE', 'person_id', 'contributors', 'unlinked', 'tenant_id'] as $blocked) {
+        foreach (['PRIVATE', 'person_id', 'contributors', 'unlinked', 'branch_id'] as $blocked) {
             self::assertStringNotContainsString($blocked, json_encode($payload, JSON_THROW_ON_ERROR));
         }
         // The AI collector does not change the historical daily export definition.
@@ -443,7 +443,7 @@ final class AiAnalyticsTest extends CIUnitTestCase
         $this->seedMonth('2026-09');
         $this->encounter('2026-09-15 00:00:00', $person);
         $this->assertFailure(fn () => $this->build());
-        $this->db()->table('clinic_encounters')->where('person_id', $person)->update(['started_at' => '2026-08-15 00:00:00']);
+        $this->db()->table('patient_charts')->where('person_id', $person)->update(['started_at' => '2026-08-15 00:00:00']);
         $this->assertFailure(fn () => $this->build());
     }
 
@@ -451,7 +451,7 @@ final class AiAnalyticsTest extends CIUnitTestCase
     {
         $this->seedMonth('2026-08');
         $this->seedMonth('2026-09');
-        $this->db()->table('people')->where('id', 1)->update(['deleted_at' => '2026-10-01']);
+        $this->db()->table('university_users')->where('id', 1)->update(['deleted_at' => '2026-10-01']);
         self::assertSame(10, $this->build()['metrics'][0]['current_value']);
     }
 
@@ -462,10 +462,10 @@ final class AiAnalyticsTest extends CIUnitTestCase
             $this->encounter('2026-09-15 00:00:00');
         }
         $this->assertFailure(fn () => $this->build());
-        $this->db()->table('clinic_encounters')->where('started_at', '2026-09-15 00:00:00')->delete();
+        $this->db()->table('patient_charts')->where('started_at', '2026-09-15 00:00:00')->delete();
         $this->assertFailure(fn () => $this->build());
         $this->seedMonth('2026-09');
-        $this->db()->table('clinic_encounters')->where('started_at <', '2026-08-31 16:00:00')->delete();
+        $this->db()->table('patient_charts')->where('started_at <', '2026-08-31 16:00:00')->delete();
         $this->assertFailure(fn () => $this->build());
     }
 

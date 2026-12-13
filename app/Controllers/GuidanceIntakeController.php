@@ -58,15 +58,16 @@ final class GuidanceIntakeController extends BaseController
 
         try {
             $user     = $this->employeePortalActor();
-            $tenantId = (int) $user['tenant_id'];
+            $tenantId = (int) $user['branch_id'];
             $catalog  = $this->intakeService->getConcernCatalog();
 
             // Referrer's own recent referrals (non-clinical metadata only)
-            $myReferrals = $this->db->table('guidance_intake_referrals gir')
-                ->select('gir.id, gir.referral_number, gir.source_type, gir.priority_hint, gir.status, gir.submitted_at, gir.created_at, p.first_name, p.last_name, p.mis_id')
-                ->join('people p', 'p.id = gir.subject_person_id AND p.tenant_id = gir.tenant_id AND p.deleted_at IS NULL', 'left')
-                ->where('gir.tenant_id', $tenantId)
-                ->where('gir.referrer_user_id', (int) $user['id'])
+            $myReferrals = $this->db->table('referrals gir')
+                ->select('gir.id, gir.referral_code AS referral_number, gir.source_type, gir.priority AS priority_hint, gir.status, gir.submitted_at, gir.created_at, p.first_name, p.last_name, p.mis_id')
+                ->join('university_users p', 'p.id = gir.patient_person_id AND p.branch_id = gir.branch_id AND p.deleted_at IS NULL', 'left')
+                ->where('gir.branch_id', $tenantId)
+                ->where('gir.referral_scope', 'guidance_intake')
+                ->where('gir.issuer_user_id', (int) $user['id'])
                 ->orderBy('gir.id', 'DESC')
                 ->limit(15)
                 ->get()
@@ -99,7 +100,7 @@ final class GuidanceIntakeController extends BaseController
 
         try {
             $user     = $this->employeePortalActor();
-            $tenantId = (int) $user['tenant_id'];
+            $tenantId = (int) $user['branch_id'];
             $person   = $this->intakeService->resolveStudent($this->postedMisId(), $tenantId);
 
             return $this->response->setStatusCode(200)->setJSON([
@@ -127,7 +128,7 @@ final class GuidanceIntakeController extends BaseController
 
         try {
             $user     = $this->freshActor('guidance.intake.process');
-            $tenantId = (int) $user['tenant_id'];
+            $tenantId = (int) $user['branch_id'];
             $person   = $this->intakeService->resolveSubject($this->postedMisId(), $tenantId);
             if (($user['role'] ?? '') === 'guidance_intern'
                 && !empty($user['person_id'])
@@ -159,7 +160,7 @@ final class GuidanceIntakeController extends BaseController
         return $this->mutateWithActor(
             fn (): array => $this->employeePortalActor(),
             function (array $actor): array {
-                $tenantId       = (int) $actor['tenant_id'];
+                $tenantId       = (int) $actor['branch_id'];
                 $action         = strtolower(trim((string) ($this->request->getPost('action') ?? 'submit')));
                 $keepDraft      = $action === 'draft' || $this->request->getPost('keep_draft') === '1';
                 $existingId     = (int) ($this->request->getPost('referral_id') ?? 0);
@@ -213,7 +214,7 @@ final class GuidanceIntakeController extends BaseController
         return $this->mutateWithActor(
             fn (): array => $this->freshActor('guidance.intake.process'),
             function (array $actor): array {
-                $tenantId  = (int) $actor['tenant_id'];
+                $tenantId  = (int) $actor['branch_id'];
                 $action    = strtolower(trim((string) ($this->request->getPost('action') ?? 'submit')));
                 $keepDraft = $action === 'draft' || $this->request->getPost('keep_draft') === '1';
 
@@ -381,7 +382,7 @@ final class GuidanceIntakeController extends BaseController
 
         try {
             $actor    = $this->freshActor('guidance.intake.process');
-            $tenantId = (int) $actor['tenant_id'];
+            $tenantId = (int) $actor['branch_id'];
             $query = $this->request->getGet();
             $intakePage = TablePage::forList($query, 'intake_page');
             $incomingPage = TablePage::forList($query, 'incoming_page');
@@ -389,28 +390,29 @@ final class GuidanceIntakeController extends BaseController
             $statusFilter   = trim((string) ($this->request->getGet('status') ?? ''));
             $priorityFilter = trim((string) ($this->request->getGet('priority_hint') ?? ''));
 
-            $builder = $this->db->table('guidance_intake_referrals gir')
-                ->select('gir.id, gir.referral_number, gir.source_type, gir.clinic_referral_id, gir.subject_person_id, gir.referrer_name_snapshot, gir.referrer_department_snapshot, gir.priority_hint, gir.status, gir.assigned_counsellor_user_id, gir.linked_case_id, gir.submitted_at, gir.received_at, gir.triaged_at, gir.created_at, p.first_name, p.last_name, p.mis_id, p.kind, u.username as assigned_counsellor_username')
-                ->join('people p', 'p.id = gir.subject_person_id AND p.tenant_id = gir.tenant_id AND p.deleted_at IS NULL', 'left')
-                ->join('users u', 'u.id = gir.assigned_counsellor_user_id AND u.tenant_id = gir.tenant_id', 'left')
-                ->where('gir.tenant_id', $tenantId);
+            $builder = $this->db->table('referrals gir')
+                ->select('gir.id, gir.referral_code AS referral_number, gir.source_type, gir.clinic_referral_id, gir.patient_person_id AS subject_person_id, gir.referrer_name_snapshot, gir.referrer_department_snapshot, gir.priority AS priority_hint, gir.status, gir.assigned_user_id AS assigned_counsellor_user_id, gir.target_case_id AS linked_case_id, gir.submitted_at, gir.received_at, gir.triaged_at, gir.created_at, p.first_name, p.last_name, p.mis_id, p.kind, u.username as assigned_counsellor_username')
+                ->join('university_users p', 'p.id = gir.patient_person_id AND p.branch_id = gir.branch_id AND p.deleted_at IS NULL', 'left')
+                ->join('user_accounts u', 'u.id = gir.assigned_user_id AND u.branch_id = gir.branch_id', 'left')
+                ->where('gir.branch_id', $tenantId)
+                ->where('gir.referral_scope', 'guidance_intake');
 
             // Interns must never see their own referral in the staff triage queue. Applied before
             // the totals are counted so pagination cannot reveal that a hidden row exists.
-            InternRecordGuard::excludeSelf($builder, $actor, 'gir.subject_person_id');
+            InternRecordGuard::excludeSelf($builder, $actor, 'gir.patient_person_id');
 
             $intakeTotal = (clone $builder)->countAllResults();
             if ($statusFilter !== '' && in_array($statusFilter, GuidanceIntakeService::STATUSES, true)) {
                 $builder->where('gir.status', $statusFilter);
             }
             if ($priorityFilter !== '' && in_array($priorityFilter, GuidanceIntakeService::PRIORITY_HINTS, true)) {
-                $builder->where('gir.priority_hint', $priorityFilter);
+                $builder->where('gir.priority', $priorityFilter);
             }
             $intakeFiltered = (clone $builder)->countAllResults();
             $intakePagination = $intakePage->metadata($intakeTotal, $intakeFiltered);
 
             $referrals = $builder
-                ->orderBy("CASE gir.priority_hint WHEN 'crisis' THEN 1 WHEN 'urgent' THEN 2 ELSE 3 END", '', false)
+                ->orderBy("CASE gir.priority WHEN 'crisis' THEN 1 WHEN 'urgent' THEN 2 ELSE 3 END", '', false)
                 ->orderBy('gir.created_at', 'DESC')
                 ->orderBy('gir.id', 'DESC')
                 ->limit($intakePagination['per_page'], ($intakePagination['page'] - 1) * $intakePagination['per_page'])
@@ -419,11 +421,12 @@ final class GuidanceIntakeController extends BaseController
 
             // Incoming Clinic referrals targeting guidance (read-only view + bridge status)
             $incomingBuilder = $this->db->table('referrals r')
-                ->select('r.id, r.referral_code, r.priority, r.reason_code, r.status, r.created_at, p.first_name, p.last_name, p.mis_id, u.username as issuer_name, gir.id as bridged_intake_id, gir.referral_number as bridged_referral_number')
-                ->join('people p', 'p.id = r.patient_person_id AND p.tenant_id = r.tenant_id AND p.deleted_at IS NULL', 'left')
-                ->join('users u', 'u.id = r.issuer_user_id AND u.tenant_id = r.tenant_id', 'left')
-                ->join('guidance_intake_referrals gir', 'gir.clinic_referral_id = r.id AND gir.tenant_id = r.tenant_id', 'left')
-                ->where('r.tenant_id', $tenantId)
+                ->select('r.id, r.referral_code, r.priority, r.reason_code, r.status, r.created_at, p.first_name, p.last_name, p.mis_id, u.username as issuer_name, gir.id as bridged_intake_id, gir.referral_code as bridged_referral_number')
+                ->join('university_users p', 'p.id = r.patient_person_id AND p.branch_id = r.branch_id AND p.deleted_at IS NULL', 'left')
+                ->join('user_accounts u', 'u.id = r.issuer_user_id AND u.branch_id = r.branch_id', 'left')
+                ->join('referrals gir', "gir.clinic_referral_id = r.id AND gir.branch_id = r.branch_id AND gir.referral_scope = 'guidance_intake'", 'left')
+                ->where('r.branch_id', $tenantId)
+                ->where('r.referral_scope', 'cross_unit')
                 ->where('r.target_module', 'guidance')
                 ->whereIn('r.status', ['submitted', 'acknowledged']);
             // Interns must never see their own clinic referral in the incoming guidance queue either.
@@ -471,29 +474,24 @@ final class GuidanceIntakeController extends BaseController
 
         try {
             $actor    = $this->freshActor('guidance.intake.process');
-            $tenantId = (int) $actor['tenant_id'];
+            $tenantId = (int) $actor['branch_id'];
             $referral = $this->intakeService->getReferral($id, $tenantId, true, $actor);
 
-            $subjectPerson = $this->db->table('people')
+            $subjectPerson = $this->db->table('university_users')
                 ->where('id', (int) $referral['subject_person_id'])
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
                 ->where('deleted_at', null)
                 ->get()
                 ->getRowArray();
 
-            $studentProfile = null;
-            if ($subjectPerson !== null && ($subjectPerson['kind'] ?? '') === 'student') {
-                $studentProfile = $this->db->table('student_profiles')
-                    ->where('person_id', (int) $subjectPerson['id'])
-                    ->where('tenant_id', $tenantId)
-                    ->get()
-                    ->getRowArray();
-            }
+            $studentProfile = ($subjectPerson !== null && ($subjectPerson['kind'] ?? '') === 'student')
+                ? $subjectPerson
+                : null;
 
-            $counselors = $this->db->table('users u')
+            $counselors = $this->db->table('user_accounts u')
                 ->select('u.id, u.username, u.role, p.first_name, p.last_name')
-                ->join('people p', 'p.id = u.person_id AND p.tenant_id = u.tenant_id AND p.deleted_at IS NULL', 'left')
-                ->where('u.tenant_id', $tenantId)
+                ->join('university_users p', 'p.id = u.person_id AND p.branch_id = u.branch_id AND p.deleted_at IS NULL', 'left')
+                ->where('u.branch_id', $tenantId)
                 ->where('u.status', 'active')
                 ->where('u.deleted_at', null)
                 ->whereIn('u.role', ['counsellor', 'guidance_supervisor', 'guidance_admin'])
@@ -502,8 +500,8 @@ final class GuidanceIntakeController extends BaseController
                 ->getResultArray();
 
             $candidateCases = $this->db->table('counselling_cases')
-                ->select('id, tenant_id, person_id, counsellor_user_id, case_number, title, status, category, opened_at')
-                ->where('tenant_id', $tenantId)
+                ->select('id, branch_id, person_id, counsellor_user_id, case_number, title, status, category, opened_at')
+                ->where('branch_id', $tenantId)
                 ->where('person_id', (int) $referral['subject_person_id'])
                 ->where('deleted_at', null)
                 ->orderBy('id', 'DESC')
@@ -830,7 +828,7 @@ final class GuidanceIntakeController extends BaseController
             : ($caseId > 0 ? '/guidance/cases/' . $caseId : '/guidance/intake');
 
         return $this->mutateGuidance(function (array $actor) use ($intakeReferralId, $fallback): array {
-            $tenantId = (int) $actor['tenant_id'];
+            $tenantId = (int) $actor['branch_id'];
 
             // Enforce practitioner eligibility
             $this->safetyService->assertProfessionalEligibility((int) $actor['id'], $tenantId);
@@ -874,7 +872,7 @@ final class GuidanceIntakeController extends BaseController
             : ($caseId > 0 ? '/guidance/cases/' . $caseId : '/guidance/intake');
 
         return $this->mutateGuidance(function (array $actor) use ($id, $intakeReferralId, $fallback): array {
-            $tenantId = (int) $actor['tenant_id'];
+            $tenantId = (int) $actor['branch_id'];
             $this->safetyService->assertProfessionalEligibility((int) $actor['id'], $tenantId);
 
             $acknowledgedBy = trim((string) ($this->request->getPost('acknowledged_by') ?? ($actor['name'] ?? '')));

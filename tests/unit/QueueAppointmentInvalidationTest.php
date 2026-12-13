@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit;
 
 use App\Services\Clinic\EncounterService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Guidance\GuidanceCaseService;
 use App\Services\Scheduling\PersonalQueueInvalidation;
 use App\Services\Scheduling\QueueService;
@@ -42,19 +42,19 @@ final class QueueAppointmentInvalidationTest extends CIUnitTestCase
         $this->identityDb = Database::connect();
         foreach ([
             'tenants (id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT)',
-            'users (id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, username TEXT, role TEXT, status TEXT, auth_version INTEGER, deleted_at TEXT)',
-            'people (id INTEGER PRIMARY KEY, tenant_id INTEGER, first_name TEXT, last_name TEXT, deleted_at TEXT)',
-            'employee_profiles (person_id INTEGER, tenant_id INTEGER, is_teaching INTEGER)',
+            'users (id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, username TEXT, role TEXT, status TEXT, auth_version INTEGER, deleted_at TEXT)',
+            'people (id INTEGER PRIMARY KEY, branch_id INTEGER, first_name TEXT, last_name TEXT, deleted_at TEXT)',
+            'employee_profiles (person_id INTEGER, branch_id INTEGER, is_teaching INTEGER)',
             'permissions (id INTEGER PRIMARY KEY, code TEXT)',
             'role_permissions (role TEXT, permission_id INTEGER)',
         ] as $definition) {
             [$table, $columns] = explode(' ', $definition, 2);
             $this->identityDb->query('CREATE TABLE ' . $this->identityDb->prefixTable($table) . ' ' . $columns);
         }
-        $this->identityDb->table('tenants')->insert(['id' => 7, 'is_active' => 1]);
-        $this->identityDb->table('people')->insert(['id' => 55, 'tenant_id' => 7, 'first_name' => 'Fixture', 'last_name' => 'Staff']);
+        $this->identityDb->table('branches')->insert(['id' => 7, 'is_active' => 1]);
+        $this->identityDb->table('university_users')->insert(['id' => 55, 'branch_id' => 7, 'first_name' => 'Fixture', 'last_name' => 'Staff']);
         foreach ([3 => 'clinic_staff', 4 => 'counsellor'] as $id => $role) {
-            $this->identityDb->table('users')->insert(['id' => $id, 'tenant_id' => 7, 'person_id' => 55,
+            $this->identityDb->table('user_accounts')->insert(['id' => $id, 'branch_id' => 7, 'person_id' => 55,
                 'username' => 'fixture_' . $id, 'role' => $role, 'status' => 'active', 'auth_version' => 1]);
         }
         foreach (['clinic.appointments.write', 'clinic.queue.manage', 'guidance.schedule.manage', 'guidance.queue.manage'] as $index => $permission) {
@@ -65,22 +65,22 @@ final class QueueAppointmentInvalidationTest extends CIUnitTestCase
 
     protected function tearDown(): void
     {
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         $this->identityDb?->close();
         parent::tearDown();
     }
 
     private function fixture(string $unit = 'clinic', bool $linked = false): object
     {
-        CurrentTenant::set(7);
+        CurrentBranch::set(7);
         $state = (object) [
             'depth' => 0, 'healthy' => true, 'commit' => true, 'failAppointmentWrite' => false,
             'order' => [], 'sent' => [], 'publishedAtDepth' => [],
-            'actor' => ['id' => $unit === 'clinic' ? 3 : 4, 'tenant_id' => 7, 'role' => $unit === 'clinic' ? 'clinic_staff' : 'counsellor'],
-            'appointment' => ['id' => 20, 'tenant_id' => 7, 'unit' => $unit, 'person_id' => 88,
+            'actor' => ['id' => $unit === 'clinic' ? 3 : 4, 'branch_id' => 7, 'role' => $unit === 'clinic' ? 'clinic_staff' : 'counsellor'],
+            'appointment' => ['id' => 20, 'branch_id' => 7, 'unit' => $unit, 'person_id' => 88,
                 'local_date' => '2020-01-02', 'starts_at' => '2020-01-02 09:00:00',
                 'status' => $linked ? 'checked_in' : 'confirmed', 'version' => 5],
-            'entries' => $linked ? [['id' => 12, 'tenant_id' => 7, 'unit' => $unit, 'person_id' => 88,
+            'entries' => $linked ? [['id' => 12, 'branch_id' => 7, 'unit' => $unit, 'person_id' => 88,
                 'appointment_id' => 20, 'queue_date' => '2020-01-02', 'status' => 'waiting']] : [],
         ];
         $state->originalAppointment = $state->appointment;
@@ -99,7 +99,7 @@ final class QueueAppointmentInvalidationTest extends CIUnitTestCase
         $db->method('transCommit')->willReturnCallback(static function () use ($state) {
             $state->order[] = 'commit';
             if ($state->commit) --$state->depth;
-            CurrentTenant::set(99); // Delivery must retain the row's tenant/person, not ambient context.
+            CurrentBranch::set(99); // Delivery must retain the row's tenant/person, not ambient context.
             return $state->commit;
         });
         $db->method('transRollback')->willReturnCallback(static function () use ($state) {
@@ -126,7 +126,7 @@ final class QueueAppointmentInvalidationTest extends CIUnitTestCase
                 self::assertSame([7, 20], $params);
                 return $entries;
             }
-            if (str_contains($sql, 'FROM tenants')) return $tenant;
+            if (str_contains($sql, 'FROM branches')) return $tenant;
             throw new RuntimeException('Unexpected queue fixture query');
         });
         $appointmentBuilder = $this->createMock(BaseBuilder::class);
@@ -188,7 +188,7 @@ final class QueueAppointmentInvalidationTest extends CIUnitTestCase
         self::assertSame(['appointment-write', 'commit', 'publish'], $state->order);
         self::assertSame([$this->appointmentHint($unit)], $state->sent);
         self::assertSame([0], $state->publishedAtDepth);
-        self::assertSame(99, CurrentTenant::id());
+        self::assertSame(99, CurrentBranch::id());
     }
 
     #[DataProvider('units')]
@@ -263,7 +263,7 @@ final class QueueAppointmentInvalidationTest extends CIUnitTestCase
         self::assertSame([], (new ReflectionProperty($state->queue, 'invalidations'))->getValue($state->queue));
         // An unrelated later owner commit must not flush rolled-back hints.
         $state->commit = true;
-        CurrentTenant::set(7);
+        CurrentBranch::set(7);
         $transaction->invoke($owner, static fn () => []);
         self::assertSame($outcome === 'commit' ? [$this->appointmentHint($unit)] : [], $state->sent);
     }

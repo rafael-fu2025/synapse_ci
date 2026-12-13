@@ -33,21 +33,29 @@ final class InsightStore
         'clinic.complaints' => 'disclosure_clinic_complaints',
         'guidance.themes' => 'disclosure_guidance_themes',
     ];
+    private const CONSOLIDATED_MAP = [
+        'ai_jobs'              => ['ai_jobs', 'job'],
+        'ai_snapshots'         => ['ai_jobs', 'snapshot'],
+        'ai_dispatch_attempts' => ['ai_jobs', 'dispatch_attempt'],
+        'ai_insights'          => ['ai_insights', 'insight'],
+        'ai_reviews'           => ['ai_insights', 'review'],
+        'ai_releases'          => ['ai_insights', 'release'],
+    ];
     private const COLUMNS = [
-        'ai_releases' => 'id tenant_id unit metric_code month fingerprint created_at',
-        'ai_snapshots' => 'id tenant_id unit period schema_version disclosure_version fingerprint payload created_at expires_at',
-        'ai_jobs' => 'id tenant_id unit snapshot_id actor_id profile_revision model dedupe_key budget_key active_key status reason attempts lease_token lease_expires_at created_at updated_at expires_at',
-        'ai_dispatch_attempts' => 'id tenant_id unit job_id day slot reserved_at',
-        'ai_insights' => 'id tenant_id unit job_id snapshot_id payload status version created_at updated_at expires_at',
-        'ai_reviews' => 'id tenant_id unit insight_id actor_id version decision reason created_at',
+        'ai_releases' => 'id branch_id unit metric_code month fingerprint created_at',
+        'ai_snapshots' => 'id branch_id unit period schema_version disclosure_version fingerprint payload created_at expires_at',
+        'ai_jobs' => 'id branch_id unit snapshot_id actor_id profile_revision model dedupe_key budget_key active_key status reason attempts lease_token lease_expires_at created_at updated_at expires_at',
+        'ai_dispatch_attempts' => 'id branch_id unit job_id day slot reserved_at',
+        'ai_insights' => 'id branch_id unit job_id snapshot_id payload status version created_at updated_at expires_at',
+        'ai_reviews' => 'id branch_id unit insight_id actor_id version decision reason created_at',
     ];
     private const UNIQUE_KEYS = [
-        'ai_releases' => [['id'], ['tenant_id', 'unit', 'metric_code', 'month']],
-        'ai_snapshots' => [['id'], ['tenant_id', 'unit', 'period']],
+        'ai_releases' => [['id'], ['branch_id', 'unit', 'metric_code', 'month']],
+        'ai_snapshots' => [['id'], ['branch_id', 'unit', 'period']],
         'ai_jobs' => [['id'], ['dedupe_key'], ['budget_key'], ['active_key']],
-        'ai_dispatch_attempts' => [['id'], ['tenant_id', 'day', 'slot'], ['tenant_id', 'unit', 'job_id']],
-        'ai_insights' => [['id'], ['tenant_id', 'unit', 'job_id']],
-        'ai_reviews' => [['id'], ['tenant_id', 'unit', 'insight_id', 'version']],
+        'ai_dispatch_attempts' => [['id'], ['branch_id', 'day', 'slot'], ['branch_id', 'unit', 'job_id']],
+        'ai_insights' => [['id'], ['branch_id', 'unit', 'job_id']],
+        'ai_reviews' => [['id'], ['branch_id', 'unit', 'insight_id', 'version']],
     ];
 
     public function __construct(?BaseConnection $db = null, ?PayloadCipher $cipher = null, ?Closure $clock = null, ?int $retentionDays = null, ?callable $notify = null)
@@ -78,16 +86,17 @@ final class InsightStore
                 return false;
             }
             foreach (self::COLUMNS as $table => $columns) {
-                $fieldNames = SchemaCapabilities::fieldNames($this->db, $table);
-                if (!SchemaCapabilities::tableExists($this->db, $table)
+                [$physical] = $this->resolvePhysical($table);
+                $fieldNames = SchemaCapabilities::fieldNames($this->db, $physical);
+                if (!SchemaCapabilities::tableExists($this->db, $physical)
                     || array_diff(explode(' ', $columns), $fieldNames) !== []) {
                     return false;
                 }
-                $indexes = SchemaCapabilities::indexData($this->db, $table);
+                $indexes = SchemaCapabilities::indexData($this->db, $physical);
                 $keys = self::UNIQUE_KEYS[$table];
                 if ($table === 'ai_snapshots') {
                     $hasColumn = in_array('analysis_code', $fieldNames, true);
-                    if ($hasColumn ? !$this->supportsAnalysisScope() : !$this->hasUnique($indexes, ['tenant_id', 'unit', 'period'])) {
+                    if ($hasColumn ? !$this->supportsAnalysisScope() : !$this->hasUnique($indexes, ['branch_id', 'unit', 'period'])) {
                         return false;
                     }
                     $keys = [['id']];
@@ -98,7 +107,8 @@ final class InsightStore
                     }
                 }
             }
-            $recoveryStarted = SchemaCapabilities::fieldExists($this->db, 'materialization_generation', 'ai_snapshots')
+            [$snapPhysical] = $this->resolvePhysical('ai_snapshots');
+            $recoveryStarted = SchemaCapabilities::fieldExists($this->db, 'materialization_generation', $snapPhysical)
                 || array_intersect(['snapshot_generation', 'pipeline_digest', 'retry_of_id', 'root_job_id'], SchemaCapabilities::fieldNames($this->db, 'ai_jobs')) !== []
                 || SchemaCapabilities::tableExists($this->db, 'ai_storage_audit');
             return !$recoveryStarted || $this->supportsRecovery();
@@ -112,14 +122,15 @@ final class InsightStore
     {
         try {
             $this->db ??= db_connect();
+            [$snapPhysical] = $this->resolvePhysical('ai_snapshots');
             if (!in_array($this->db->DBDriver, ['MySQLi', 'SQLite3'], true)
-                || !SchemaCapabilities::tableExists($this->db, 'ai_snapshots')
-                || !SchemaCapabilities::fieldExists($this->db, 'analysis_code', 'ai_snapshots')) {
+                || !SchemaCapabilities::tableExists($this->db, $snapPhysical)
+                || !SchemaCapabilities::fieldExists($this->db, 'analysis_code', $snapPhysical)) {
                 return false;
             }
-            $indexes = SchemaCapabilities::indexData($this->db, 'ai_snapshots');
-            return $this->hasUnique($indexes, ['tenant_id', 'unit', 'analysis_code', 'period'])
-                && !$this->hasUnique($indexes, ['tenant_id', 'unit', 'period']);
+            $indexes = SchemaCapabilities::indexData($this->db, $snapPhysical);
+            return $this->hasUnique($indexes, ['branch_id', 'unit', 'analysis_code', 'period'])
+                && !$this->hasUnique($indexes, ['branch_id', 'unit', 'period']);
         } catch (Throwable) {
             return false;
         }
@@ -130,10 +141,13 @@ final class InsightStore
     {
         try {
             $this->db ??= db_connect();
-            return SchemaCapabilities::fieldExists($this->db, 'materialization_generation', 'ai_snapshots')
+            [$snapPhysical] = $this->resolvePhysical('ai_snapshots');
+            $hasAudit = SchemaCapabilities::hasColumns($this->db, 'ai_storage_audit', explode(' ', 'id branch_id unit actor_id action entity_type entity_id generation created_at'))
+                || SchemaCapabilities::tableExists($this->db, 'audit_logs');
+            return SchemaCapabilities::fieldExists($this->db, 'materialization_generation', $snapPhysical)
                 && SchemaCapabilities::hasColumns($this->db, 'ai_jobs', ['snapshot_generation', 'pipeline_digest', 'retry_of_id', 'root_job_id'])
                 && $this->hasUnique(SchemaCapabilities::indexData($this->db, 'ai_jobs'), ['retry_of_id'])
-                && SchemaCapabilities::hasColumns($this->db, 'ai_storage_audit', explode(' ', 'id tenant_id unit actor_id action entity_type entity_id generation created_at'));
+                && $hasAudit;
         } catch (Throwable) {
             return false;
         }
@@ -216,11 +230,31 @@ final class InsightStore
 
     private function audit(int $tenantId, string $unit, int $actorId, string $action, string $type, int $id, int $generation): void
     {
-        // No update/delete path exists for this scoped, payload-free application ledger.
-        $this->write($this->db->table('ai_storage_audit')->insert([
-            'tenant_id' => $tenantId, 'unit' => $unit, 'actor_id' => $actorId, 'action' => $action,
-            'entity_type' => $type, 'entity_id' => $id, 'generation' => $generation, 'created_at' => $this->now(),
-        ]));
+        // Prefer legacy ai_storage_audit only when present (isolated SQLite fixtures);
+        // on consolidated MySQL schemas, route through the hash-chained audit_logs ledger.
+        if (SchemaCapabilities::tableExists($this->db, 'ai_storage_audit')) {
+            $this->write($this->db->table('ai_storage_audit')->insert([
+                'branch_id' => $tenantId, 'unit' => $unit, 'actor_id' => $actorId, 'action' => $action,
+                'entity_type' => $type, 'entity_id' => $id, 'generation' => $generation, 'created_at' => $this->now(),
+            ]));
+            return;
+        }
+        $prevTenant = \App\Services\CurrentBranch::id();
+        try {
+            \App\Services\CurrentBranch::set($tenantId);
+            (new \App\Services\Audit\AuditService(null, $this->db))->log(
+                'ai.storage.' . $action,
+                'ai_' . $type,
+                (string) $id,
+                $action,
+                ['unit' => $unit, 'generation' => $generation],
+                $actorId,
+                null,
+                '127.0.0.1'
+            );
+        } finally {
+            \App\Services\CurrentBranch::set($prevTenant);
+        }
     }
 
     public function saveSnapshot(int $tenantId, string $unit, array $payload): array
@@ -251,12 +285,12 @@ final class InsightStore
             $now = $this->now();
             $this->freezeMonths($tenantId, $unit, $payload);
             $scoped = $this->supportsAnalysisScope();
-            $this->write($this->db->table('ai_snapshots')->ignore(true)->insert(($scoped ? ['analysis_code' => $analysis] : []) + [
-                'tenant_id' => $tenantId, 'unit' => $unit, 'period' => $period,
+            $this->write($this->insertLogical('ai_snapshots', ($scoped ? ['analysis_code' => $analysis] : []) + [
+                'branch_id' => $tenantId, 'unit' => $unit, 'period' => $period,
                 'schema_version' => $schema, 'disclosure_version' => $disclosure, 'fingerprint' => $fingerprint,
                 'payload' => $this->cipher->encrypt($tenantId, $unit, 'snapshot:' . $fingerprint, $payload),
                 'created_at' => $now, 'expires_at' => $this->after($this->retentionDays * 86400),
-            ]));
+            ], true));
             if ($this->db->affectedRows() === 1) { $this->changed($tenantId, $unit); }
             $query = $this->table('ai_snapshots', $tenantId, $unit)->where('period', $period);
             if ($scoped) {
@@ -300,16 +334,16 @@ final class InsightStore
             // Enqueue-day admission control is separate from outbound-day spend.
             // reserveDispatch() must run immediately before the single provider POST.
             for ($slot = 1; $slot <= $dailyLimit; ++$slot) {
-                $this->write($this->db->table('ai_jobs')->ignore(true)->insert(($this->supportsRecovery() ? [
+                $this->write($this->insertLogical('ai_jobs', ($this->supportsRecovery() ? [
                     'snapshot_generation' => (int) $snapshot['materialization_generation'],
                     'pipeline_digest' => PipelineProvenance::digest(),
                 ] : []) + [
-                    'tenant_id' => $tenantId, 'unit' => $unit, 'snapshot_id' => $snapshotId, 'actor_id' => $actorId,
+                    'branch_id' => $tenantId, 'unit' => $unit, 'snapshot_id' => $snapshotId, 'actor_id' => $actorId,
                     'profile_revision' => $profileRevision, 'model' => $model, 'dedupe_key' => $key,
                     'budget_key' => $this->key([$tenantId, substr($this->now(), 0, 10), $slot]),
                     'status' => 'queued', 'attempts' => 0,
                     'created_at' => $this->now(), 'updated_at' => $this->now(), 'expires_at' => $snapshot['expires_at'],
-                ]));
+                ], true));
                 $inserted = $this->db->affectedRows() === 1;
                 // MySQL metadata queries can reset insert_id; capture before readiness inspection.
                 $insertedId = $inserted ? (int) $this->db->insertID() : 0;
@@ -352,15 +386,15 @@ final class InsightStore
             if ($existing !== null) { return $this->jobMetadata($this->latestAttempt($existing)) + ['reused' => true]; }
             $key = $this->key(['retry', $tenantId, $unit, $jobId]);
             for ($slot = 1; $slot <= $dailyLimit; ++$slot) {
-                $this->write($this->db->table('ai_jobs')->ignore(true)->insert([
-                    'tenant_id' => $tenantId, 'unit' => $unit, 'snapshot_id' => $snapshotId, 'actor_id' => $actorId,
+                $this->write($this->insertLogical('ai_jobs', [
+                    'branch_id' => $tenantId, 'unit' => $unit, 'snapshot_id' => $snapshotId, 'actor_id' => $actorId,
                     'profile_revision' => $profileRevision, 'model' => $model, 'dedupe_key' => $key,
                     'snapshot_generation' => (int) $snapshot['materialization_generation'], 'pipeline_digest' => PipelineProvenance::digest(),
                     'retry_of_id' => $jobId, 'root_job_id' => (int) $source['root_job_id'],
                     'budget_key' => $this->key([$tenantId, substr($this->now(), 0, 10), $slot]),
                     'status' => 'queued', 'attempts' => 0, 'created_at' => $this->now(), 'updated_at' => $this->now(),
                     'expires_at' => $snapshot['expires_at'],
-                ]));
+                ], true));
                 if ($this->db->affectedRows() === 1) {
                     $id = (int) $this->db->insertID();
                     $this->audit($tenantId, $unit, $actorId, 'job_retried', 'job', $id, (int) $snapshot['materialization_generation']);
@@ -376,7 +410,7 @@ final class InsightStore
     {
         if (!$this->supportsRecovery()) { return $row; }
         for ($depth = 0; $depth < 100; ++$depth) {
-            $next = $this->table('ai_jobs', (int) $row['tenant_id'], $row['unit'])->where('retry_of_id', $row['id'])->get()->getRowArray();
+            $next = $this->table('ai_jobs', (int) $row['branch_id'], $row['unit'])->where('retry_of_id', $row['id'])->get()->getRowArray();
             if ($next === null) { return $row; }
             $row = $next;
         }
@@ -388,7 +422,7 @@ final class InsightStore
     {
         if (!$this->supportsRecovery() || !in_array($row['status'], ['failed', 'cancelled', 'expired'], true)
             || !is_string($row['pipeline_digest'] ?? null) || preg_match('/\A[a-f0-9]{64}\z/D', (string) ($row['pipeline_digest'] ?? '')) !== 1 || empty($row['root_job_id'])) { return false; }
-        $tenant = (int) $row['tenant_id']; $unit = $row['unit'];
+        $tenant = (int) $row['branch_id']; $unit = $row['unit'];
         $snapshot = $this->table('ai_snapshots', $tenant, $unit)->where('id', $row['snapshot_id'])->get()->getRowArray();
         if ($snapshot === null || $snapshot['period'] !== $this->currentPeriod() || $snapshot['payload'] === null
             || $snapshot['expires_at'] <= $this->now()) { return false; }
@@ -637,10 +671,10 @@ final class InsightStore
             for ($slot = 1; $slot <= $dailyLimit; ++$slot) {
                 $reservedAt = $this->now();
                 $day = substr($reservedAt, 0, 10);
-                $this->write($this->db->table('ai_dispatch_attempts')->ignore(true)->insert([
-                    'tenant_id' => $tenantId, 'unit' => $unit, 'job_id' => $jobId,
+                $this->write($this->insertLogical('ai_dispatch_attempts', [
+                    'branch_id' => $tenantId, 'unit' => $unit, 'job_id' => $jobId,
                     'day' => $day, 'slot' => $slot, 'reserved_at' => $reservedAt,
-                ]));
+                ], true));
                 if ($this->db->affectedRows() === 1) {
                     // Slot contention may have consumed the transport's lease budget.
                     $this->assertDispatchLease($tenantId, $unit, $jobId, $leaseToken, $requiredLeaseSeconds, true);
@@ -664,12 +698,12 @@ final class InsightStore
             $snapshot = $this->snapshot($tenantId, $unit, (int) $row['snapshot_id'], true);
             if (!$this->generationMatches($row, $snapshot)) { throw new AiFailure('invalid_job', 409); }
             $this->transition($tenantId, $unit, $row, 'succeeded', null);
-            $this->write($this->db->table('ai_insights')->insert([
-                'tenant_id' => $tenantId, 'unit' => $unit, 'job_id' => $jobId, 'snapshot_id' => $row['snapshot_id'],
+            $this->write($this->insertLogical('ai_insights', [
+                'branch_id' => $tenantId, 'unit' => $unit, 'job_id' => $jobId, 'snapshot_id' => $row['snapshot_id'],
                 'payload' => $this->cipher->encrypt($tenantId, $unit, 'insight:' . $jobId, $validatedDraft),
                 'status' => 'draft', 'version' => 1, 'created_at' => $this->now(), 'updated_at' => $this->now(),
                 'expires_at' => $this->after(90 * 86400),
-            ]));
+            ], false));
         });
         unset($this->leases[$this->key([$tenantId, $unit, $jobId])]);
     }
@@ -714,11 +748,11 @@ final class InsightStore
             if ($this->db->affectedRows() !== 1) {
                 throw new AiFailure('review_conflict', 409);
             }
-            $this->write($this->db->table('ai_reviews')->insert([
-                'tenant_id' => $tenantId, 'unit' => $unit, 'insight_id' => $insightId, 'actor_id' => $actorId,
+            $this->write($this->insertLogical('ai_reviews', [
+                'branch_id' => $tenantId, 'unit' => $unit, 'insight_id' => $insightId, 'actor_id' => $actorId,
                 'version' => $expectedVersion + 1, 'decision' => $decision, 'reason' => 'staff_' . $decision,
                 'created_at' => $this->now(),
-            ]));
+            ], false));
             $this->changed($tenantId, $unit);
         });
     }
@@ -828,10 +862,10 @@ final class InsightStore
         // Do not change this domain or array encoding: legacy freezes survive upgrades.
         $fingerprint = $this->cipher->fingerprint($tenantId, $unit, 'monthly_release',
             $this->canonical([$code, $month, $value]));
-        $this->write($this->db->table('ai_releases')->ignore(true)->insert([
-            'tenant_id' => $tenantId, 'unit' => $unit, 'metric_code' => $code,
+        $this->write($this->insertLogical('ai_releases', [
+            'branch_id' => $tenantId, 'unit' => $unit, 'metric_code' => $code,
             'month' => $month, 'fingerprint' => $fingerprint, 'created_at' => $this->now(),
-        ]));
+        ], true));
         $inserted = $this->db->affectedRows() === 1;
         $query = $this->table('ai_releases', $tenantId, $unit)->where('metric_code', $code)
             ->where('month', $month)->getCompiledSelect();
@@ -942,6 +976,8 @@ final class InsightStore
     private function metadataTable(string $table, int $tenantId, string $unit, ?string $analysis = null): BaseBuilder
     {
         $this->scope($tenantId, $unit);
+        [$physical, $recordKind] = $this->resolvePhysical($table);
+        [$snapPhysical, $snapKind] = $this->resolvePhysical('ai_snapshots');
         if (!$this->supportsAnalysisScope()) {
             $query = $this->table($table, $tenantId, $unit);
             if ($analysis !== null && $analysis !== 'clinic.activity') {
@@ -949,11 +985,18 @@ final class InsightStore
             }
             return $query;
         }
-        $query = $this->db->table($table)->select($table . '.*')->select('analysis_snapshot.analysis_code')
-            ->join('ai_snapshots analysis_snapshot', 'analysis_snapshot.id = ' . $table . '.snapshot_id'
-                . ' AND analysis_snapshot.tenant_id = ' . $table . '.tenant_id'
-                . ' AND analysis_snapshot.unit = ' . $table . '.unit')
-            ->where($table . '.tenant_id', $tenantId)->where($table . '.unit', $unit);
+        $snapJoin = 'analysis_snapshot.id = ' . $physical . '.snapshot_id'
+            . ' AND analysis_snapshot.branch_id = ' . $physical . '.branch_id'
+            . ' AND analysis_snapshot.unit = ' . $physical . '.unit';
+        if ($snapKind !== null) {
+            $snapJoin .= " AND analysis_snapshot.record_kind = '" . $snapKind . "'";
+        }
+        $query = $this->db->table($physical)->select($physical . '.*')->select('analysis_snapshot.analysis_code')
+            ->join($snapPhysical . ' analysis_snapshot', $snapJoin)
+            ->where($physical . '.branch_id', $tenantId)->where($physical . '.unit', $unit);
+        if ($recordKind !== null) {
+            $query->where($physical . '.record_kind', $recordKind);
+        }
         if ($analysis !== null) {
             $query->where('analysis_snapshot.analysis_code', $analysis);
         }
@@ -963,7 +1006,43 @@ final class InsightStore
     private function table(string $table, int $tenantId, string $unit): BaseBuilder
     {
         $this->scope($tenantId, $unit);
-        return $this->db->table($table)->where('tenant_id', $tenantId)->where('unit', $unit);
+        [$physical, $recordKind] = $this->resolvePhysical($table);
+        $builder = $this->db->table($physical)->where('branch_id', $tenantId)->where('unit', $unit);
+        if ($recordKind !== null) {
+            $builder->where('record_kind', $recordKind);
+        }
+        return $builder;
+    }
+
+    /**
+     * Resolve a logical AI table name to `[physicalTable, recordKind|null]`.
+     * Uses consolidated `ai_jobs`/`ai_insights` when `record_kind` is present; stays compatible with legacy SQLite fixtures.
+     *
+     * @return array{0: string, 1: string|null}
+     */
+    private function resolvePhysical(string $logical): array
+    {
+        if (isset(self::CONSOLIDATED_MAP[$logical])) {
+            [$physical, $kind] = self::CONSOLIDATED_MAP[$logical];
+            if (SchemaCapabilities::fieldExists($this->db, 'record_kind', $physical)) {
+                return [$physical, $kind];
+            }
+        }
+        return [$logical, null];
+    }
+
+    /** @param array<string, mixed> $row */
+    private function insertLogical(string $logical, array $row, bool $ignore): mixed
+    {
+        [$physical, $recordKind] = $this->resolvePhysical($logical);
+        if ($recordKind !== null) {
+            $row['record_kind'] = $recordKind;
+        }
+        $builder = $this->db->table($physical);
+        if ($ignore) {
+            $builder->ignore(true);
+        }
+        return $builder->insert($row);
     }
 
     private function scope(int $tenantId, string $unit): void
@@ -1060,7 +1139,7 @@ final class InsightStore
                     catch (Throwable $error) {
                         /* Committed mutations must survive transport failures. */
                         \App\Services\Logging\SafeExceptionLogger::log($error, 'ai.insight.notify', [
-                            'tenant_id' => $tenantId,
+                            'branch_id' => $tenantId,
                             'unit'      => $unit,
                         ], 'warning');
                     }

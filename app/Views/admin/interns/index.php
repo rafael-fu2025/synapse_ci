@@ -51,7 +51,7 @@ $search = (string) ($search ?? '');
 
       <div class="adm-note" role="note">
         <i class="bi bi-shield-check" aria-hidden="true"></i>
-        <div><strong>Enrolled students only:</strong> interns keep their student identity (`people.kind = 'student'`), are strictly blocked from viewing or modifying their own clinical/guidance records on staff workstations, and Guidance interns automatically receive supervised `counselor_associate` co-sign enforcement.</div>
+        <div><strong>Enrolled students only:</strong> interns keep their student identity (`university_users.kind = 'student'`), are strictly blocked from viewing or modifying their own clinical/guidance records on staff workstations, and Guidance interns automatically receive supervised `counselor_associate` co-sign enforcement.</div>
       </div>
     </div>
 

@@ -144,7 +144,7 @@ final class AiHttpTest extends CIUnitTestCase
 
     public static function arbitraryFields(): iterable
     {
-        foreach (['url', 'baseUrl', 'prompt', 'messages', 'model', 'date', 'start_date', 'end_date', 'tenant_id', 'person_id'] as $field) {
+        foreach (['url', 'baseUrl', 'prompt', 'messages', 'model', 'date', 'start_date', 'end_date', 'branch_id', 'person_id'] as $field) {
             foreach (['prepare', 'generate'] as $action) {
                 yield $action . '/' . $field => [$action, [$field => 'untrusted'], [], 'application/x-www-form-urlencoded'];
             }

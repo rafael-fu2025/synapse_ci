@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-final class GuidanceSafetyAssessmentModel extends TenantModel
+final class GuidanceSafetyAssessmentModel extends BranchModel
 {
     protected $table = 'guidance_safety_assessments';
     protected $primaryKey = 'id';
@@ -13,7 +13,7 @@ final class GuidanceSafetyAssessmentModel extends TenantModel
     protected $useSoftDeletes = false;
 
     protected $allowedFields = [
-        'tenant_id',
+        'branch_id',
         'intake_referral_id',
         'case_id',
         'person_id',
@@ -31,6 +31,14 @@ final class GuidanceSafetyAssessmentModel extends TenantModel
         'safety_plan_tag',
         'safety_plan_key_version',
         'assessed_at',
+        'escalated_by_user_id',
+        'escalation_channel',
+        'escalation_recipient',
+        'escalation_summary_notes',
+        'escalation_acknowledged_at',
+        'escalation_acknowledged_by',
+        'escalated_at',
+        'escalations_json',
     ];
 
     protected $useTimestamps = false;

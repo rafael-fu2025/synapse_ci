@@ -250,6 +250,6 @@ echo (new GuidanceCallSlipsFixtureView())->render([
     'status' => $status, 'callSlips' => $callSlips, 'pagination' => $pagination,
     'validStatuses' => $validStatuses, 'validPurposes' => $validPurposes,
     'prefillPerson' => $prefillPerson, 'prefillEpisodeId' => $episodeId > 0 ? $episodeId : null,
-    'actor' => ['id' => 93999, 'tenant_id' => 93000, 'role' => 'guidance_supervisor', 'name' => 'Synthetic Guidance actor'],
+    'actor' => ['id' => 93999, 'branch_id' => 93000, 'role' => 'guidance_supervisor', 'name' => 'Synthetic Guidance actor'],
     'breadcrumbs' => [['label' => 'Guidance', 'url' => site_url('guidance')], ['label' => 'Call Slips']],
 ]);

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-final class CarouselSlideModel extends TenantModel
+final class CarouselSlideModel extends BranchModel
 {
     protected $table = 'carousel_slides';
     protected $primaryKey = 'id';
@@ -13,7 +13,7 @@ final class CarouselSlideModel extends TenantModel
     protected $useSoftDeletes = false;
 
     protected $allowedFields = [
-        'tenant_id',
+        'branch_id',
         'title',
         'subtitle',
         'light_image',

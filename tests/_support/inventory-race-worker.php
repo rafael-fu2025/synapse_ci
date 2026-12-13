@@ -6,7 +6,7 @@ require dirname(__DIR__, 2) . '/vendor/codeigniter4/framework/system/Test/bootst
 
 $job = json_decode((string) fgets(STDIN), true, 512, JSON_THROW_ON_ERROR);
 \Tests\Support\InventoryTestDatabase::verify($job['database']);
-\App\Services\CurrentTenant::set($job['tenant_id']);
+\App\Services\CurrentBranch::set($job['branch_id']);
 $db = \Config\Database::connect('tests');
 $db->query('SET SESSION innodb_lock_wait_timeout=10');
 echo "READY\n";

@@ -10,7 +10,7 @@ use App\Libraries\TablePage;
 use App\Models\AppointmentModel;
 use App\Models\ClinicEncounterModel;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\HTTP\IncomingRequest;
 use CodeIgniter\Test\CIUnitTestCase;
@@ -36,27 +36,27 @@ final class StaffListPaginationTest extends CIUnitTestCase
         $this->fixture->connID->createFunction('CONCAT_WS', static fn ($separator, ...$parts) => implode($separator, array_filter($parts, static fn ($v) => $v !== null)), -1);
         (new ReflectionProperty(Database::class, 'instances'))->setValue(null, ['tests' => $this->fixture, 'default' => $this->fixture]);
         foreach ([
-            'tenants' => 'id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT',
-            'people' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, first_name TEXT, last_name TEXT, mis_id TEXT, kind TEXT, deleted_at TEXT',
-            'users' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, username TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT',
-            'employee_profiles' => 'person_id INTEGER, tenant_id INTEGER, is_teaching INTEGER',
+            'branches' => 'id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT',
+            'university_users' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, first_name TEXT, last_name TEXT, mis_id TEXT, kind TEXT, deleted_at TEXT, program TEXT, year_level INTEGER, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, position TEXT, employment_status TEXT, is_teaching INTEGER, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, medical_history_notes TEXT, surgical_history TEXT, immunization_notes TEXT, family_history TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT',
+            'user_accounts' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, username TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT',
+            'employee_profiles' => 'person_id INTEGER, branch_id INTEGER, is_teaching INTEGER',
             'permissions' => 'id INTEGER PRIMARY KEY, code TEXT',
             'role_permissions' => 'role TEXT, permission_id INTEGER',
-            'department_staff' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, unit TEXT',
-            'clinic_encounters' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, person_id INTEGER, attending_user_id INTEGER, encoded_by_user_id INTEGER, status TEXT, started_at TEXT, visited_at TEXT, chief_complaint TEXT, complaint_category TEXT, disposition TEXT, deleted_at TEXT',
-            'appointments' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, person_id INTEGER, provider_user_id INTEGER, staff_assignment_id INTEGER, unit TEXT, status TEXT, local_date TEXT, starts_at TEXT, created_at TEXT, deleted_at TEXT',
+            'department_staff' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, unit TEXT',
+            'patient_charts' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, unit_id INTEGER, chart_type TEXT DEFAULT "clinic_encounter", entry_type TEXT DEFAULT "encounter", person_id INTEGER, case_id INTEGER, appointment_id INTEGER, queue_entry_id INTEGER, attending_user_id INTEGER, encoded_by_user_id INTEGER, counsellor_user_id INTEGER, session_number INTEGER, session_type TEXT DEFAULT "regular", status TEXT, chief_complaint TEXT, complaint_category TEXT, complaint_qualifier TEXT, assessment_notes TEXT, disposition TEXT, disposition_notes TEXT, follow_up_date TEXT, started_at TEXT, visited_at TEXT, ended_at TEXT, completed_at TEXT, due_date TEXT, action_plan TEXT, completed_by INTEGER, parent_session_id INTEGER, completion_notes_cipher BLOB, completion_notes_nonce BLOB, completion_notes_tag BLOB, completion_notes_key_version INTEGER, bp_systolic INTEGER, bp_diastolic INTEGER, pulse_bpm INTEGER, temp_c REAL, spo2_pct INTEGER, weight_kg REAL, height_cm REAL, bmi REAL, vitals_recorded_by_user_id INTEGER, vitals_recorded_at TEXT, diagnosis TEXT, treatment_plan TEXT, services_rendered TEXT, addenda_json TEXT, review_requested_at TEXT, review_requested_by_user_id INTEGER, created_at TEXT, updated_at TEXT, deleted_at TEXT',
+            'appointments' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, person_id INTEGER, provider_user_id INTEGER, staff_assignment_id INTEGER, unit TEXT, status TEXT, local_date TEXT, starts_at TEXT, created_at TEXT, deleted_at TEXT',
         ] as $table => $columns) {
             $this->fixture->query('CREATE TABLE ' . $table . ' (' . $columns . ')');
         }
-        $this->fixture->table('tenants')->insert(['id' => 1, 'is_active' => 1]);
+        $this->fixture->table('branches')->insert(['id' => 1, 'is_active' => 1]);
         foreach ([1 => 1, 2 => 2, 3 => 1] as $id => $tenant) {
-            $this->fixture->table('people')->insert(['id' => $id, 'tenant_id' => $tenant,
+            $this->fixture->table('university_users')->insert(['id' => $id, 'branch_id' => $tenant,
                 'first_name' => 'Fixture', 'last_name' => 'Patient', 'kind' => 'employee', 'mis_id' => 'P' . $id,
                 'deleted_at' => $id === 3 ? '2026-01-01' : null]);
         }
-        $this->fixture->table('users')->insert(['id' => 1, 'tenant_id' => 1, 'person_id' => 1,
+        $this->fixture->table('user_accounts')->insert(['id' => 1, 'branch_id' => 1, 'person_id' => 1,
             'username' => 'staff', 'role' => 'clinic_staff', 'status' => 'active']);
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
     }
 
     protected function tearDown(): void
@@ -71,14 +71,14 @@ final class StaffListPaginationTest extends CIUnitTestCase
 
     private function encounter(array $overrides = []): int
     {
-        $this->fixture->table('clinic_encounters')->insert($overrides + ['tenant_id' => 1, 'person_id' => 1,
+        $this->fixture->table('patient_charts')->insert($overrides + ['branch_id' => 1, 'person_id' => 1,
             'attending_user_id' => 1, 'status' => 'completed', 'started_at' => '2026-10-20 09:00:00']);
         return (int) $this->fixture->insertID();
     }
 
     private function appointment(array $overrides = []): int
     {
-        $this->fixture->table('appointments')->insert($overrides + ['tenant_id' => 1, 'person_id' => 1,
+        $this->fixture->table('appointments')->insert($overrides + ['branch_id' => 1, 'person_id' => 1,
             'unit' => 'clinic', 'status' => 'confirmed', 'local_date' => '2026-10-20',
             'starts_at' => '2026-10-20 09:00:00', 'created_at' => '2026-10-01 09:00:00']);
         return (int) $this->fixture->insertID();
@@ -90,7 +90,7 @@ final class StaffListPaginationTest extends CIUnitTestCase
         for ($i = 0; $i < 61; ++$i) $ids[] = $this->encounter();
         $this->encounter(['status' => 'in_progress']);
         $this->encounter(['started_at' => '2026-10-19 09:00:00']);
-        $this->encounter(['tenant_id' => 2, 'person_id' => 2]);
+        $this->encounter(['branch_id' => 2, 'person_id' => 2]);
         $this->encounter(['person_id' => 2]); // Invalid cross-tenant patient link must not join.
         $this->encounter(['person_id' => 3]); // Deleted patient.
         $this->encounter(['deleted_at' => '2026-10-21']);
@@ -123,7 +123,7 @@ final class StaffListPaginationTest extends CIUnitTestCase
             }
             $this->appointment(['unit' => $unit, 'local_date' => '2026-10-19']);
             foreach (['requested', 'confirmed'] as $status) {
-                $this->appointment(['unit' => $unit, 'status' => $status, 'tenant_id' => 2, 'person_id' => 2]);
+                $this->appointment(['unit' => $unit, 'status' => $status, 'branch_id' => 2, 'person_id' => 2]);
                 $this->appointment(['unit' => $unit, 'status' => $status, 'person_id' => 2]);
                 $this->appointment(['unit' => $unit, 'status' => $status, 'deleted_at' => '2026-10-21']);
             }
@@ -156,8 +156,8 @@ final class StaffListPaginationTest extends CIUnitTestCase
 
     private function signIn(string $role = 'clinic_staff'): void
     {
-        $this->fixture->table('users')->where('id', 1)->update(['role' => $role]);
-        session()->set(['tenant_id' => 1, 'user' => ['id' => 1, 'tenant_id' => 1, 'logged_in' => true],
+        $this->fixture->table('user_accounts')->where('id', 1)->update(['role' => $role]);
+        session()->set(['branch_id' => 1, 'user' => ['id' => 1, 'branch_id' => 1, 'logged_in' => true],
             '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()]]);
     }
 

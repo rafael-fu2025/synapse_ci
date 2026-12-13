@@ -8,7 +8,7 @@ use App\Models\GuidanceIntakeReferralModel;
 use App\Models\GuidanceSafetyAssessmentModel;
 use App\Models\GuidanceSafetyEscalationModel;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Test\DatabaseTestTrait;
 use Tests\Support\FreshDatabaseTestCase;
 
@@ -24,7 +24,7 @@ final class GuidanceIntakeAndSafetyMigrationTest extends FreshDatabaseTestCase
     {
         parent::setUp();
         AuthenticatedUser::clear();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
     }
 
     public function testTablesExistInDatabase(): void
@@ -40,7 +40,7 @@ final class GuidanceIntakeAndSafetyMigrationTest extends FreshDatabaseTestCase
         $model = new GuidanceIntakeReferralModel();
 
         $data = [
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'referral_number' => 'REF-2026-0001',
             'source_type' => 'employee_teacher',
             'subject_person_id' => 10,
@@ -75,10 +75,10 @@ final class GuidanceIntakeAndSafetyMigrationTest extends FreshDatabaseTestCase
         self::assertNotEmpty($row['updated_at']);
 
         // Verify tenant scoping
-        CurrentTenant::set(2);
+        CurrentBranch::set(2);
         self::assertNull($model->findByReferralNumber('REF-2026-0001'));
 
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         self::assertNotNull($model->findByReferralNumber('REF-2026-0001'));
     }
 
@@ -87,7 +87,7 @@ final class GuidanceIntakeAndSafetyMigrationTest extends FreshDatabaseTestCase
         $model = new GuidanceSafetyAssessmentModel();
 
         $data = [
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'intake_referral_id' => null,
             'case_id' => null,
             'person_id' => 10,
@@ -117,7 +117,7 @@ final class GuidanceIntakeAndSafetyMigrationTest extends FreshDatabaseTestCase
         self::assertSame('1', (string) $rows[0]['self_harm_risk']);
 
         // Tenant scoping
-        CurrentTenant::set(2);
+        CurrentBranch::set(2);
         self::assertCount(0, $model->getByPersonId(10));
     }
 
@@ -126,7 +126,7 @@ final class GuidanceIntakeAndSafetyMigrationTest extends FreshDatabaseTestCase
         $model = new GuidanceSafetyEscalationModel();
 
         $data = [
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'safety_assessment_id' => 50,
             'escalated_by_user_id' => 3,
             'escalation_channel' => 'internal_crisis_team',
@@ -139,13 +139,13 @@ final class GuidanceIntakeAndSafetyMigrationTest extends FreshDatabaseTestCase
         self::assertIsInt($id);
         self::assertGreaterThan(0, $id);
 
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         $escalations = $model->getByAssessmentId(50);
         self::assertCount(1, $escalations);
         self::assertSame('internal_crisis_team', $escalations[0]['escalation_channel']);
 
         // Tenant scoping
-        CurrentTenant::set(2);
+        CurrentBranch::set(2);
         self::assertCount(0, $model->getByAssessmentId(50));
     }
 

@@ -34,7 +34,7 @@ final class HybridOperationalAggregateReaderMariaDbTest extends FreshDatabaseTes
             $this->db->query('SELECT DATABASE() AS name')->getRowArray()['name']);
 
         $now = '2026-10-01 00:00:00';
-        self::assertTrue($this->db->table('tenants')->insert([
+        self::assertTrue($this->db->table('branches')->insert([
             'slug' => 'hybrid_reader_' . bin2hex(random_bytes(6)),
             'name' => 'Synthetic Hybrid Reader Tenant',
             'is_active' => 1,
@@ -42,8 +42,8 @@ final class HybridOperationalAggregateReaderMariaDbTest extends FreshDatabaseTes
             'updated_at' => $now,
         ]));
         $this->tenantId = (int) $this->db->insertID();
-        self::assertTrue($this->db->table('people')->insert([
-            'tenant_id' => $this->tenantId,
+        self::assertTrue($this->db->table('university_users')->insert([
+            'branch_id' => $this->tenantId,
             'kind' => 'student',
             'mis_id' => 'SYNTHETIC-AGGREGATE-STUDENT',
             'first_name' => 'Synthetic',
@@ -52,8 +52,8 @@ final class HybridOperationalAggregateReaderMariaDbTest extends FreshDatabaseTes
             'updated_at' => $now,
         ]));
         $this->personId = (int) $this->db->insertID();
-        self::assertTrue($this->db->table('users')->insert([
-            'tenant_id' => $this->tenantId,
+        self::assertTrue($this->db->table('user_accounts')->insert([
+            'branch_id' => $this->tenantId,
             'person_id' => $this->personId,
             'username' => 'synthetic-aggregate-user',
             'role' => 'clinic_physician',
@@ -62,8 +62,8 @@ final class HybridOperationalAggregateReaderMariaDbTest extends FreshDatabaseTes
             'updated_at' => $now,
         ]));
         $this->userId = (int) $this->db->insertID();
-        self::assertTrue($this->db->table('people')->insert([
-            'tenant_id' => 1,
+        self::assertTrue($this->db->table('university_users')->insert([
+            'branch_id' => 1,
             'kind' => 'student',
             'mis_id' => 'SYNTHETIC-OTHER-TENANT-STUDENT',
             'first_name' => 'Other',
@@ -72,8 +72,8 @@ final class HybridOperationalAggregateReaderMariaDbTest extends FreshDatabaseTes
             'updated_at' => $now,
         ]));
         $this->otherPersonId = (int) $this->db->insertID();
-        self::assertTrue($this->db->table('users')->insert([
-            'tenant_id' => 1,
+        self::assertTrue($this->db->table('user_accounts')->insert([
+            'branch_id' => 1,
             'person_id' => $this->otherPersonId,
             'username' => 'synthetic-other-tenant-user',
             'role' => 'clinic_physician',
@@ -83,7 +83,7 @@ final class HybridOperationalAggregateReaderMariaDbTest extends FreshDatabaseTes
         ]));
         $this->otherUserId = (int) $this->db->insertID();
         self::assertTrue($this->db->table('counselling_cases')->insert([
-            'tenant_id' => $this->tenantId,
+            'branch_id' => $this->tenantId,
             'person_id' => $this->personId,
             'counsellor_user_id' => $this->userId,
             'case_number' => 'SYNTHETIC-AGGREGATE-CASE',
@@ -96,7 +96,7 @@ final class HybridOperationalAggregateReaderMariaDbTest extends FreshDatabaseTes
         ]));
         $this->caseId = (int) $this->db->insertID();
         self::assertTrue($this->db->table('bmg_units')->insert([
-            'tenant_id' => $this->tenantId,
+            'branch_id' => $this->tenantId,
             'unit_code' => 'synthetic-aggregate-unit',
             'name' => 'Synthetic aggregate unit',
             'status' => 'active',
@@ -117,8 +117,8 @@ final class HybridOperationalAggregateReaderMariaDbTest extends FreshDatabaseTes
             [1, $this->otherPersonId, $this->otherUserId, 'completed', '2026-09-30 16:00:00'],
             [$this->tenantId, $this->personId, $this->userId, 'in_progress', '2026-09-30 16:00:00'],
         ] as [$tenant, $personId, $userId, $status, $started]) {
-            self::assertTrue($this->db->table('clinic_encounters')->insert([
-                'tenant_id' => $tenant,
+            self::assertTrue($this->db->table('patient_charts')->insert([
+                'branch_id' => $tenant,
                 'person_id' => $personId,
                 'attending_user_id' => $userId,
                 'status' => $status,
@@ -128,8 +128,8 @@ final class HybridOperationalAggregateReaderMariaDbTest extends FreshDatabaseTes
             ]));
         }
         foreach (['2026-09-30 16:00:00', '2026-10-01 16:00:00', '2026-10-02 16:00:00'] as $index => $started) {
-            self::assertTrue($this->db->table('counselling_sessions')->insert([
-                'tenant_id' => $this->tenantId,
+            self::assertTrue($this->db->table('patient_charts')->insert([
+                'branch_id' => $this->tenantId,
                 'case_id' => $this->caseId,
                 'session_number' => $index + 1,
                 'session_type' => 'regular',
@@ -146,7 +146,7 @@ final class HybridOperationalAggregateReaderMariaDbTest extends FreshDatabaseTes
             ['BATCH-SYNTHETIC-3', 'processing', '2026-10-02 16:00:00', null],
         ] as [$code, $status, $started, $completed]) {
             self::assertTrue($this->db->table('bmg_batches')->insert([
-                'tenant_id' => $this->tenantId,
+                'branch_id' => $this->tenantId,
                 'unit_id' => $this->unitId,
                 'batch_code' => $code,
                 'status' => $status,

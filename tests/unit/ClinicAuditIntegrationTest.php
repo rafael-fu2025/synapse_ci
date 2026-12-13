@@ -8,7 +8,7 @@ use App\Models\AppointmentModel;
 use App\Models\PersonModel;
 use App\Models\UserModel;
 use App\Services\Clinic\EncounterService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Scheduling\QueueService;
 use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\Events\Events;
@@ -37,15 +37,15 @@ final class ClinicAuditIntegrationTest extends FreshDatabaseTestCase
         $this->assertSame($schema, $this->db->query('SELECT DATABASE() AS name')->getRowArray()['name']);
         $this->db->query('SET SESSION innodb_lock_wait_timeout=2');
         $now = date('Y-m-d H:i:s');
-        $this->db->table('tenants')->insert(['slug' => uniqid('clinic_audit_'), 'name' => 'Disposable Clinic audit',
+        $this->db->table('branches')->insert(['slug' => uniqid('clinic_audit_'), 'name' => 'Disposable Clinic audit',
             'is_active' => 1, 'created_at' => $now, 'updated_at' => $now]);
         $this->tenantId = (int) $this->db->insertID();
-        CurrentTenant::set($this->tenantId);
+        CurrentBranch::set($this->tenantId);
         $this->actorId = (int) (new UserModel($this->db))->insert([
-            'tenant_id' => $this->tenantId, 'username' => uniqid('clinic_audit_'), 'role' => 'superadmin', 'status' => 'active',
+            'branch_id' => $this->tenantId, 'username' => uniqid('clinic_audit_'), 'role' => 'superadmin', 'status' => 'active',
         ]);
         $this->patientId = (int) (new PersonModel($this->db))->insert([
-            'tenant_id' => $this->tenantId, 'kind' => 'student', 'mis_id' => uniqid('clinic_audit_'),
+            'branch_id' => $this->tenantId, 'kind' => 'student', 'mis_id' => uniqid('clinic_audit_'),
             'first_name' => 'Disposable', 'last_name' => 'Patient',
         ]);
         $this->encounters = new EncounterService(db: $this->db);
@@ -65,14 +65,14 @@ final class ClinicAuditIntegrationTest extends FreshDatabaseTestCase
             while ($this->observer->transDepth > 0) { $this->observer->transRollback(); }
             $this->observer->close();
         }
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         parent::tearDown();
     }
 
     private function appointment(array $overrides = []): int
     {
         return (int) (new AppointmentModel($this->db))->insert(array_replace([
-            'tenant_id' => $this->tenantId, 'unit' => 'clinic', 'person_id' => $this->patientId,
+            'branch_id' => $this->tenantId, 'unit' => 'clinic', 'person_id' => $this->patientId,
             'starts_at' => '2020-01-02 09:00:00', 'ends_at' => '2020-01-02 09:30:00',
             'local_date' => '2020-01-02', 'status' => 'checked_in', 'type' => 'routine', 'version' => 1,
         ], $overrides));
@@ -83,7 +83,7 @@ final class ClinicAuditIntegrationTest extends FreshDatabaseTestCase
         static $number = 0;
         $number++;
         $this->assertTrue($this->db->table('queue_entries')->insert(array_replace([
-            'tenant_id' => $this->tenantId, 'unit' => 'clinic', 'person_id' => $this->patientId,
+            'branch_id' => $this->tenantId, 'unit' => 'clinic', 'person_id' => $this->patientId,
             'appointment_id' => $appointmentId, 'queue_date' => '2020-01-02',
             'ticket_no' => $number, 'ticket_code' => 'C-' . $number, 'status' => 'called', 'priority' => 'routine',
             'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s'),
@@ -93,7 +93,7 @@ final class ClinicAuditIntegrationTest extends FreshDatabaseTestCase
 
     private function row(string $table, int $id, ?BaseConnection $db = null): array
     {
-        return ($db ?? $this->db)->table($table)->where('tenant_id', $this->tenantId)->where('id', $id)->get()->getRowArray();
+        return ($db ?? $this->db)->table($table)->where('branch_id', $this->tenantId)->where('id', $id)->get()->getRowArray();
     }
 
     private function reject(callable $operation, int $code = 409): void
@@ -108,7 +108,7 @@ final class ClinicAuditIntegrationTest extends FreshDatabaseTestCase
 
     private function assertNoEncounters(): void
     {
-        $this->assertSame(0, $this->db->table('clinic_encounters')->where('tenant_id', $this->tenantId)->countAllResults());
+        $this->assertSame(0, $this->db->table('patient_charts')->where('branch_id', $this->tenantId)->countAllResults());
     }
 
     /** Synchronous DBQuery barriers make the two real connections interleave deterministically. */
@@ -131,7 +131,7 @@ final class ClinicAuditIntegrationTest extends FreshDatabaseTestCase
             // if Clinic had taken the ticket first, this bounded probe would time out.
             $this->observer->transBegin();
             try {
-                $locked = $this->observer->query('SELECT id FROM queue_entries WHERE tenant_id=? AND id=? FOR UPDATE', [$this->tenantId, $ticket])->getRowArray();
+                $locked = $this->observer->query('SELECT id FROM queue_entries WHERE branch_id=? AND id=? FOR UPDATE', [$this->tenantId, $ticket])->getRowArray();
                 $this->assertSame($ticket, (int) $locked['id']);
             } finally { $this->observer->transRollback(); }
         };
@@ -140,7 +140,7 @@ final class ClinicAuditIntegrationTest extends FreshDatabaseTestCase
         $retry = $this->encounters->startEncounter($this->patientId, $this->actorId, $ticket);
         $this->assertSame($first['encounter']['id'], $retry['encounter']['id']);
         $this->assertSame('in_consultation', $this->row('queue_entries', $ticket)['status']);
-        $this->assertSame(1, $this->db->table('clinic_encounters')->where('tenant_id', $this->tenantId)->countAllResults());
+        $this->assertSame(1, $this->db->table('patient_charts')->where('branch_id', $this->tenantId)->countAllResults());
         $this->encounters->completeEncounter((int) $first['encounter']['id'], 'discharged');
         $closedRetry = $this->encounters->startEncounter($this->patientId, $this->actorId, $ticket);
         $this->assertSame($first['encounter']['id'], $closedRetry['encounter']['id']);
@@ -193,7 +193,7 @@ final class ClinicAuditIntegrationTest extends FreshDatabaseTestCase
             $sql = $query->getQuery();
             if ($changed || !str_contains($sql, 'FROM `appointments`') || !str_contains($sql, 'FOR UPDATE')) { return; }
             $changed = true;
-            $this->assertTrue($this->observer->table('queue_entries')->where('tenant_id', $this->tenantId)->where('id', $ticket)->update(['appointment_id' => $replacement]));
+            $this->assertTrue($this->observer->table('queue_entries')->where('branch_id', $this->tenantId)->where('id', $ticket)->update(['appointment_id' => $replacement]));
         };
         $this->duringQueries($listener, fn () => $this->reject(fn () => $this->encounters->startEncounter($this->patientId, $this->actorId, $ticket)));
         $this->assertTrue($changed);
@@ -204,7 +204,7 @@ final class ClinicAuditIntegrationTest extends FreshDatabaseTestCase
     public function testInvalidLinkedAppointmentsAreRejected(): void
     {
         $otherPatient = (int) (new PersonModel($this->db))->insert([
-            'tenant_id' => $this->tenantId, 'kind' => 'student', 'mis_id' => uniqid('other_'), 'first_name' => 'Other', 'last_name' => 'Patient',
+            'branch_id' => $this->tenantId, 'kind' => 'student', 'mis_id' => uniqid('other_'), 'first_name' => 'Other', 'last_name' => 'Patient',
         ]);
         foreach ([['unit' => 'guidance'], ['person_id' => $otherPatient], ['status' => 'no_show'], ['deleted_at' => '2020-01-03 00:00:00']] as $values) {
             $appointment = $this->appointment(array_diff_key($values, ['deleted_at' => true]));

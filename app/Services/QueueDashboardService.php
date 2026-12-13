@@ -29,8 +29,8 @@ final class QueueDashboardService
         if ($actor === null) {
             throw new RuntimeException('Please sign in to continue.', 401);
         }
-        $tenantId = $this->tenant !== null ? ($this->tenant)() : CurrentTenant::id();
-        if ($tenantId <= 0 || ($actor['tenant_id'] ?? null) !== $tenantId
+        $tenantId = $this->tenant !== null ? ($this->tenant)() : CurrentBranch::id();
+        if ($tenantId <= 0 || ($actor['branch_id'] ?? null) !== $tenantId
             || ($actor['logged_in'] ?? false) !== true
             || !PortalContext::isRolePermitted($actor['role'] ?? '', $unit)) {
             throw new RuntimeException('Dashboard access forbidden.', 403);
@@ -49,7 +49,7 @@ final class QueueDashboardService
         $db = $this->db ?? Database::connect();
         $today = SchedulingClock::today();
         $count = static fn (string $status): int => $db->table('queue_entries')
-            ->where('tenant_id', $tenantId)->where('unit', $unit)->where('queue_date', $today)
+            ->where('branch_id', $tenantId)->where('unit', $unit)->where('queue_date', $today)
             ->where('status', $status)->countAllResults();
         $waiting = $count('waiting');
         $called = $count('called');

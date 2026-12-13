@@ -13,7 +13,7 @@ final class MedicinesSeeder extends Seeder
         $now = date('Y-m-d H:i:s');
         $meds = [
             [
-                'tenant_id'           => 1,
+                'branch_id'           => 1,
                 'name'                => 'Biogesic',
                 'generic_name'        => 'Paracetamol',
                 'category'            => 'Analgesic / Antipyretic',
@@ -27,7 +27,7 @@ final class MedicinesSeeder extends Seeder
 
             ],
             [
-                'tenant_id'           => 1,
+                'branch_id'           => 1,
                 'name'                => 'Advil',
                 'generic_name'        => 'Ibuprofen',
                 'category'            => 'NSAID',
@@ -41,7 +41,7 @@ final class MedicinesSeeder extends Seeder
 
             ],
             [
-                'tenant_id'           => 1,
+                'branch_id'           => 1,
                 'name'                => 'Kremil-S',
                 'generic_name'        => 'Aluminum Hydroxide + Magnesium Hydroxide + Simethicone',
                 'category'            => 'Antacid',
@@ -55,7 +55,7 @@ final class MedicinesSeeder extends Seeder
 
             ],
             [
-                'tenant_id'           => 1,
+                'branch_id'           => 1,
                 'name'                => 'Alnix',
                 'generic_name'        => 'Cetirizine HCl',
                 'category'            => 'Antihistamine',
@@ -74,7 +74,7 @@ final class MedicinesSeeder extends Seeder
             // Catalog only. Real stock must enter via InventoryService::receive with an actor/key.
 
             $existing = $this->db->table('clinic_medicines')
-                ->where('tenant_id', 1)
+                ->where('branch_id', 1)
                 ->where('name', $medData['name'])
                 ->get()
                 ->getRowArray();

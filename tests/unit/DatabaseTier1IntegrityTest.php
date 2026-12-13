@@ -32,10 +32,10 @@ final class DatabaseTier1IntegrityTest extends FreshDatabaseTestCase
             ['clinic_lab_results', 'recorded_by_user_id', 'RESTRICT'],
             ['clinic_encounter_addenda', 'lab_result_id', 'SET NULL'],
             ['clinic_encounter_addenda', 'author_user_id', 'RESTRICT'],
-            ['clinic_enrollment_clearances', 'cleared_by_user_id', 'SET NULL'],
-            ['clinic_isolation_cases', 'encounter_id', 'SET NULL'],
-            ['clinic_isolation_cases', 'cleared_by_user_id', 'SET NULL'],
-            ['clinic_isolation_cases', 'reported_by_user_id', 'RESTRICT'],
+            ['clinic_cases', 'cleared_by_user_id', 'SET NULL'],
+            ['clinic_cases', 'encounter_id', 'SET NULL'],
+            ['clinic_cases', 'cleared_by_user_id', 'SET NULL'],
+            ['clinic_cases', 'reported_by_user_id', 'RESTRICT'],
         ];
 
         foreach ($expected as [$table, $column, $deleteRule]) {
@@ -84,10 +84,10 @@ final class DatabaseTier1IntegrityTest extends FreshDatabaseTestCase
         foreach (['ai_releases', 'ai_snapshots', 'ai_jobs', 'ai_dispatch_attempts', 'ai_insights', 'ai_reviews', 'ai_department_access', 'ai_storage_audit'] as $aiTable) {
             $meta = $this->db->query(
                 'SELECT COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?',
-                [$aiTable, 'tenant_id']
+                [$aiTable, 'branch_id']
             )->getRowArray();
             $normalized = preg_replace('/\b(bigint|int)\(\d+\)/', '$1', strtolower((string) ($meta['COLUMN_TYPE'] ?? '')));
-            self::assertSame('int unsigned', $normalized, "{$aiTable}.tenant_id must match tenants.id INT UNSIGNED");
+            self::assertSame('int unsigned', $normalized, "{$aiTable}.branch_id must match tenants.id INT UNSIGNED");
         }
 
         foreach ([
@@ -140,7 +140,7 @@ final class DatabaseTier1IntegrityTest extends FreshDatabaseTestCase
         self::assertFalse($this->hasIndex('users', 'inv_user_tenant'));
         self::assertFalse($this->hasIndex('team_task_comments', 'team_task_comments_page'));
         self::assertFalse($this->hasIndex('team_chat_messages', 'team_chat_page'));
-        self::assertFalse($this->hasIndex('counselling_sessions', 'idx_session_case'));
+        self::assertFalse($this->hasIndex('patient_charts', 'idx_session_case'));
         self::assertFalse($this->hasIndex('counselling_notes', 'idx_notes_session_ver'));
         self::assertFalse($this->hasIndex('guidance_episodes', 'person_id'));
         self::assertFalse($this->hasIndex('guidance_appointments', 'status'));
@@ -150,7 +150,7 @@ final class DatabaseTier1IntegrityTest extends FreshDatabaseTestCase
     public function testArchiveActiveUniquenessAndAuditPrevHashUniquenessRejectDuplicates(): void
     {
         $now = gmdate('Y-m-d H:i:s');
-        $this->db->table('tenants')->insert([
+        $this->db->table('branches')->insert([
             'slug' => 'tier1_test_' . bin2hex(random_bytes(6)),
             'name' => 'Disposable Tier 1 Test Tenant',
             'is_active' => 1, 'created_at' => $now, 'updated_at' => $now,
@@ -159,7 +159,7 @@ final class DatabaseTier1IntegrityTest extends FreshDatabaseTestCase
 
         // Active archive uniqueness rejects duplicate active archive, allows second row once restored
         $this->db->table('archive_records')->insert([
-            'tenant_id' => $tenantId, 'module' => 'clinic', 'entity_type' => 'clinic_medicine',
+            'branch_id' => $tenantId, 'module' => 'clinic', 'entity_type' => 'clinic_medicine',
             'entity_id' => 9991, 'record_ref' => 'TEST-9991', 'state' => 'archived',
             'reason' => 'Test archive 1', 'archived_by_user_id' => null,
             'archived_at' => $now, 'created_at' => $now, 'updated_at' => $now,
@@ -168,7 +168,7 @@ final class DatabaseTier1IntegrityTest extends FreshDatabaseTestCase
         $dupFailed = false;
         try {
             $this->db->table('archive_records')->insert([
-                'tenant_id' => $tenantId, 'module' => 'clinic', 'entity_type' => 'clinic_medicine',
+                'branch_id' => $tenantId, 'module' => 'clinic', 'entity_type' => 'clinic_medicine',
                 'entity_id' => 9991, 'record_ref' => 'TEST-9991', 'state' => 'archived',
                 'reason' => 'Duplicate active archive', 'archived_by_user_id' => null,
                 'archived_at' => $now, 'created_at' => $now, 'updated_at' => $now,
@@ -179,37 +179,37 @@ final class DatabaseTier1IntegrityTest extends FreshDatabaseTestCase
         self::assertTrue($dupFailed, 'uq_archive_active_entity must reject duplicate active archived row.');
 
         $this->db->table('archive_records')
-            ->where('tenant_id', $tenantId)
+            ->where('branch_id', $tenantId)
             ->where('entity_type', 'clinic_medicine')
             ->where('entity_id', 9991)
             ->update(['state' => 'restored', 'restored_at' => $now, 'updated_at' => $now]);
 
         self::assertTrue($this->db->table('archive_records')->insert([
-            'tenant_id' => $tenantId, 'module' => 'clinic', 'entity_type' => 'clinic_medicine',
+            'branch_id' => $tenantId, 'module' => 'clinic', 'entity_type' => 'clinic_medicine',
             'entity_id' => 9991, 'record_ref' => 'TEST-9991', 'state' => 'archived',
             'reason' => 'Re-archived after restore', 'archived_by_user_id' => null,
             'archived_at' => $now, 'created_at' => $now, 'updated_at' => $now,
         ]));
 
-        // Audit chain fork uniqueness rejects duplicate (tenant_id, prev_hash)
+        // Audit chain fork uniqueness rejects duplicate (branch_id, prev_hash)
         $prev = str_repeat('a', 64);
-        $this->db->table('audit_events')->insert([
-            'tenant_id' => $tenantId, 'event_type' => 'test.fork1', 'entity_type' => 'test', 'entity_id' => '1',
+        $this->db->table('audit_logs')->insert([
+            'branch_id' => $tenantId, 'event_type' => 'test.fork1', 'entity_type' => 'test', 'entity_id' => '1',
             'actor_ip' => '127.0.0.1', 'action' => 'create', 'prev_hash' => $prev,
             'curr_hash' => str_repeat('b', 64), 'hash_version' => 2, 'occurred_at' => $now,
         ]);
 
         $forkFailed = false;
         try {
-            $this->db->table('audit_events')->insert([
-                'tenant_id' => $tenantId, 'event_type' => 'test.fork2', 'entity_type' => 'test', 'entity_id' => '2',
+            $this->db->table('audit_logs')->insert([
+                'branch_id' => $tenantId, 'event_type' => 'test.fork2', 'entity_type' => 'test', 'entity_id' => '2',
                 'actor_ip' => '127.0.0.1', 'action' => 'create', 'prev_hash' => $prev,
                 'curr_hash' => str_repeat('c', 64), 'hash_version' => 2, 'occurred_at' => $now,
             ]);
         } catch (DatabaseException) {
             $forkFailed = true;
         }
-        self::assertTrue($forkFailed, 'uq_audit_tenant_prev_hash must reject duplicate (tenant_id, prev_hash).');
+        self::assertTrue($forkFailed, 'uq_audit_tenant_prev_hash must reject duplicate (branch_id, prev_hash).');
     }
 
     private function hasIndex(string $table, string $indexName): bool

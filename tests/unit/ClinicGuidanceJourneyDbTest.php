@@ -9,7 +9,7 @@ use App\Services\Api\ApiContext;
 use App\Services\Api\TokenService;
 use App\Services\AuthenticatedUser;
 use App\Services\Clinic\EncounterService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Guidance\GuidanceCallSlipService;
 use App\Services\Guidance\GuidanceFormDefinitionService;
 use App\Services\Guidance\GuidanceIntakeService;
@@ -52,7 +52,7 @@ final class ClinicGuidanceJourneyDbTest extends FreshDatabaseTestCase
         parent::setUp();
         $this->db = Database::connect();
         $this->suffix = bin2hex(random_bytes(4));
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         ApiContext::clear();
         $_SESSION = [];
 
@@ -68,7 +68,7 @@ final class ClinicGuidanceJourneyDbTest extends FreshDatabaseTestCase
     {
         ApiContext::clear();
         $_SESSION = [];
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         parent::tearDown();
     }
 
@@ -253,7 +253,7 @@ final class ClinicGuidanceJourneyDbTest extends FreshDatabaseTestCase
         }
 
         self::assertTrue($threw);
-        $row = $this->db->table('clinic_encounters')->where('id', $encId)->get()->getRowArray();
+        $row = $this->db->table('patient_charts')->where('id', $encId)->get()->getRowArray();
         self::assertSame('in_progress', $row['status'], 'Encounter must roll back if linked referral fails.');
     }
 
@@ -261,7 +261,7 @@ final class ClinicGuidanceJourneyDbTest extends FreshDatabaseTestCase
     {
         // Isolate from any waiting tickets left by earlier suites sharing a disposable schema.
         $this->db->table('queue_entries')
-            ->where('tenant_id', 1)
+            ->where('branch_id', 1)
             ->where('unit', 'clinic')
             ->where('status', 'waiting')
             ->update(['status' => 'done']);
@@ -294,8 +294,8 @@ final class ClinicGuidanceJourneyDbTest extends FreshDatabaseTestCase
         $misId = strtoupper($prefix) . '-' . $this->suffix;
         $kind = $role === 'student' ? 'student' : 'employee';
 
-        $this->db->table('people')->insert([
-            'tenant_id'  => 1,
+        $this->db->table('university_users')->insert([
+            'branch_id'  => 1,
             'mis_id'     => $misId,
             'first_name' => ucfirst($prefix),
             'last_name'  => 'Tester',
@@ -308,7 +308,7 @@ final class ClinicGuidanceJourneyDbTest extends FreshDatabaseTestCase
 
         if ($kind === 'student') {
             $this->db->table('student_profiles')->insert([
-                'tenant_id'  => 1,
+                'branch_id'  => 1,
                 'person_id'  => $personId,
                 'program'    => 'BS Computer Science',
                 'year_level' => 2,
@@ -318,8 +318,8 @@ final class ClinicGuidanceJourneyDbTest extends FreshDatabaseTestCase
         }
 
         $username = $prefix . '_' . $this->suffix;
-        $this->db->table('users')->insert([
-            'tenant_id'     => 1,
+        $this->db->table('user_accounts')->insert([
+            'branch_id'     => 1,
             'person_id'     => $personId,
             'username'      => $username,
             'password_hash' => password_hash('SecretPass123!', PASSWORD_BCRYPT),
@@ -332,7 +332,7 @@ final class ClinicGuidanceJourneyDbTest extends FreshDatabaseTestCase
 
         if ($practitionerTier !== null) {
             $this->db->table('guidance_practitioner_profiles')->insert([
-                'tenant_id'             => 1,
+                'branch_id'             => 1,
                 'person_id'             => $personId,
                 'user_id'               => $userId,
                 'credential_tier'       => $practitionerTier,

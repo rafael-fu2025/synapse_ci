@@ -45,7 +45,7 @@ final class GuidanceController extends BaseController
         if ($user === null) {
             return \App\Services\AuthenticatedUser::denied($this->request, false, 'Please sign in to continue.', '/auth/login');
         }
-        $tenantId = (int) $user['tenant_id'];
+        $tenantId = (int) $user['branch_id'];
         $actorId = (int) ($user['id'] ?? 0);
         $isSuper = ($user['role'] ?? '') === 'superadmin';
         $perms = is_array($user['permissions'] ?? null) ? $user['permissions'] : [];
@@ -96,20 +96,20 @@ final class GuidanceController extends BaseController
 
             // 2. Queue today
             $queueWaiting = $canReadQueue ? $excludeSelf($db->table('queue_entries'), 'person_id')
-                ->where('tenant_id', $tenantId)->where('unit', 'guidance')->where('queue_date', $today)
+                ->where('branch_id', $tenantId)->where('unit', 'guidance')->where('queue_date', $today)
                 ->where('status', 'waiting')->countAllResults() : 0;
             $queueCalled = $canReadQueue ? $excludeSelf($db->table('queue_entries'), 'person_id')
-                ->where('tenant_id', $tenantId)->where('unit', 'guidance')->where('queue_date', $today)
+                ->where('branch_id', $tenantId)->where('unit', 'guidance')->where('queue_date', $today)
                 ->where('status', 'called')->countAllResults() : 0;
 
             // 3. Pending incoming referrals to guidance
             $pendingReferrals = $canReadReferrals ? $excludeSelf($db->table('referrals'), 'patient_person_id')
-                ->where('tenant_id', $tenantId)->where('target_module', 'guidance')
+                ->where('branch_id', $tenantId)->where('target_module', 'guidance')
                 ->whereIn('status', ['submitted', 'acknowledged'])->countAllResults() : 0;
 
             // 4. Sessions (completed + in-progress)
-            $completedSessions = $sessions !== null ? (clone $sessions)->where('counselling_sessions.status', 'completed')->countAllResults() : 0;
-            $inProgressSessions = $sessions !== null ? (clone $sessions)->where('counselling_sessions.status', 'in_progress')->countAllResults() : 0;
+            $completedSessions = $sessions !== null ? (clone $sessions)->where('patient_charts.status', 'completed')->countAllResults() : 0;
+            $inProgressSessions = $sessions !== null ? (clone $sessions)->where('patient_charts.status', 'in_progress')->countAllResults() : 0;
 
             // 5. Category breakdown
             $categoryCounts = array_fill_keys(['academic', 'personal', 'career', 'crisis', 'behavioral', 'family'], 0);
@@ -125,9 +125,9 @@ final class GuidanceController extends BaseController
             // 6. Recent cases
             $recentCases = $cases !== null
                 ? (clone $cases)
-                    ->join('users', 'users.id = counselling_cases.counsellor_user_id AND users.tenant_id = counselling_cases.tenant_id')
+                    ->join('user_accounts', 'user_accounts.id = counselling_cases.counsellor_user_id AND user_accounts.branch_id = counselling_cases.branch_id')
                     ->select('counselling_cases.id, counselling_cases.person_id, counselling_cases.case_number, counselling_cases.category, counselling_cases.status, counselling_cases.opened_at')
-                    ->select('people.first_name, people.last_name, people.mis_id, users.username as counsellor_name')
+                    ->select('university_users.first_name, university_users.last_name, university_users.mis_id, user_accounts.username as counsellor_name')
                     ->orderBy('counselling_cases.opened_at', 'DESC')->limit(6)->get()->getResultArray()
                 : [];
 
@@ -138,17 +138,18 @@ final class GuidanceController extends BaseController
 
             // 7. Operational queue / intake / cosign / appointment enrichments (defensive against partial test schemas)
             $pendingIntakes = 0;
-            if ($canReadIntakes && \App\Services\Database\SchemaCapabilities::tableExists($db, 'guidance_intake_referrals')) {
+            if ($canReadIntakes && \App\Services\Database\SchemaCapabilities::tableExists($db, 'referrals')) {
                 try {
-                    $intakeBuilder = $db->table('guidance_intake_referrals')
-                        ->where('tenant_id', $tenantId)
+                    $intakeBuilder = $db->table('referrals')
+                        ->where('branch_id', $tenantId)
+                        ->where('referral_scope', 'guidance_intake')
                         ->whereIn('status', ['submitted', 'received', 'triaged']);
-                    InternRecordGuard::excludeSelf($intakeBuilder, $user, 'subject_person_id');
+                    InternRecordGuard::excludeSelf($intakeBuilder, $user, 'patient_person_id');
                     $pendingIntakes = (int) $intakeBuilder->countAllResults();
                 } catch (\Throwable $error) {
                     // A query fault must not be indistinguishable from "no pending intakes" (CWE-390).
                     \App\Services\Logging\SafeExceptionLogger::log($error, 'guidance.dashboard.pending_intakes', [
-                        'tenant_id' => $tenantId,
+                        'branch_id' => $tenantId,
                     ], 'warning');
                     $pendingIntakes = 0;
                 }
@@ -158,7 +159,7 @@ final class GuidanceController extends BaseController
             if ($canReadCases && \App\Services\Database\SchemaCapabilities::tableExists($db, 'guidance_form_instances')) {
                 try {
                     $cosignQuery = $db->table('guidance_form_instances')
-                        ->where('tenant_id', $tenantId)
+                        ->where('branch_id', $tenantId)
                         ->where('status', 'pending_cosign');
                     InternRecordGuard::excludeSelf($cosignQuery, $user, 'person_id');
                     if (!$hasOversight) {
@@ -167,7 +168,7 @@ final class GuidanceController extends BaseController
                     $pendingCosigns = (int) $cosignQuery->countAllResults();
                 } catch (\Throwable $error) {
                     \App\Services\Logging\SafeExceptionLogger::log($error, 'guidance.dashboard.pending_cosigns', [
-                        'tenant_id' => $tenantId,
+                        'branch_id' => $tenantId,
                     ], 'warning');
                     $pendingCosigns = 0;
                 }
@@ -179,14 +180,14 @@ final class GuidanceController extends BaseController
             if ($canReadSchedule && \App\Services\Database\SchemaCapabilities::tableExists($db, 'appointments')) {
                 try {
                     $apptCountQuery = $db->table('appointments a')
-                        ->where('a.tenant_id', $tenantId)->where('a.deleted_at', null)
+                        ->where('a.branch_id', $tenantId)->where('a.deleted_at', null)
                         ->where('a.unit', 'guidance')->where('a.local_date', $today);
                     $pendingApptQuery = $db->table('appointments a')
-                        ->where('a.tenant_id', $tenantId)->where('a.deleted_at', null)
+                        ->where('a.branch_id', $tenantId)->where('a.deleted_at', null)
                         ->where('a.unit', 'guidance')->where('a.status', 'requested');
                     $schedQuery = $db->table('appointments a')
-                        ->join('people p', 'p.id = a.person_id AND p.tenant_id = a.tenant_id AND p.deleted_at IS NULL')
-                        ->where('a.tenant_id', $tenantId)->where('a.deleted_at', null)
+                        ->join('university_users p', 'p.id = a.person_id AND p.branch_id = a.branch_id AND p.deleted_at IS NULL')
+                        ->where('a.branch_id', $tenantId)->where('a.deleted_at', null)
                         ->where('a.unit', 'guidance')->where('a.local_date', $today)
                         ->whereNotIn('a.status', ['cancelled', 'no_show']);
                     InternRecordGuard::excludeSelf($apptCountQuery, $user, 'a.person_id');
@@ -204,7 +205,7 @@ final class GuidanceController extends BaseController
                         ->orderBy('a.starts_at', 'ASC')->limit(5)->get()->getResultArray();
                 } catch (\Throwable $error) {
                     \App\Services\Logging\SafeExceptionLogger::log($error, 'guidance.dashboard.appointments_today', [
-                        'tenant_id' => $tenantId,
+                        'branch_id' => $tenantId,
                     ], 'warning');
                     $appointmentsToday = 0;
                     $pendingAppointmentsCount = 0;
@@ -216,23 +217,23 @@ final class GuidanceController extends BaseController
             if ($canReadQueue && \App\Services\Database\SchemaCapabilities::fieldExists($db, 'ticket_code', 'queue_entries') && \App\Services\Database\SchemaCapabilities::fieldExists($db, 'person_id', 'queue_entries')) {
                 try {
                     $qPreview = $db->table('queue_entries qe')
-                        ->join('people p', 'p.id = qe.person_id AND p.tenant_id = qe.tenant_id AND p.deleted_at IS NULL')
-                        ->where('qe.tenant_id', $tenantId)->where('qe.unit', 'guidance')->where('qe.queue_date', $today)
+                        ->join('university_users p', 'p.id = qe.person_id AND p.branch_id = qe.branch_id AND p.deleted_at IS NULL')
+                        ->where('qe.branch_id', $tenantId)->where('qe.unit', 'guidance')->where('qe.queue_date', $today)
                         ->whereIn('qe.status', ['in_consultation', 'called', 'waiting']);
                     InternRecordGuard::excludeSelf($qPreview, $user, 'qe.person_id');
 
                     $selectCols = 'qe.id, qe.ticket_code, qe.status, qe.priority, qe.called_at, qe.started_at, p.first_name, p.last_name, p.mis_id';
-                    if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'student_profiles')) {
-                        $qPreview->join('student_profiles sp', 'sp.person_id = p.id AND sp.tenant_id = p.tenant_id', 'left');
+                    if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'university_users')) {
+                        $qPreview->join('university_users sp', 'sp.id = p.id AND sp.branch_id = p.branch_id', 'left');
                         $selectCols .= ', sp.program, sp.year_level';
                     }
-                    if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'employee_profiles')) {
-                        $qPreview->join('employee_profiles ep', 'ep.person_id = p.id AND ep.tenant_id = p.tenant_id', 'left');
+                    if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'university_users')) {
+                        $qPreview->join('university_users ep', 'ep.id = p.id AND ep.branch_id = p.branch_id', 'left');
                         $selectCols .= ', ep.department AS employee_dept';
                     }
                     if (!$hasOversight) {
                         $qPreview->where(
-                            'EXISTS (SELECT 1 FROM ' . $db->prefixTable('counselling_cases') . ' cc WHERE cc.person_id = qe.person_id AND cc.tenant_id = qe.tenant_id AND cc.counsellor_user_id = ' . $actorId . ' AND cc.deleted_at IS NULL)',
+                            'EXISTS (SELECT 1 FROM ' . $db->prefixTable('counselling_cases') . ' cc WHERE cc.person_id = qe.person_id AND cc.branch_id = qe.branch_id AND cc.counsellor_user_id = ' . $actorId . ' AND cc.deleted_at IS NULL)',
                             null,
                             false
                         );
@@ -245,7 +246,7 @@ final class GuidanceController extends BaseController
                         ->limit(4)->get()->getResultArray();
                 } catch (\Throwable $error) {
                     \App\Services\Logging\SafeExceptionLogger::log($error, 'guidance.dashboard.queue_preview', [
-                        'tenant_id' => $tenantId,
+                        'branch_id' => $tenantId,
                     ], 'warning');
                     $activeQueuePreview = [];
                 }
@@ -313,7 +314,7 @@ final class GuidanceController extends BaseController
         }
 
         try {
-            $tenantId = (int) $user['tenant_id'];
+            $tenantId = (int) $user['branch_id'];
             $actorId = (int) ($user['id'] ?? 0);
             $hasOversight = ($user['role'] ?? '') === 'superadmin'
                 || in_array('guidance.cases.read_any', $user['permissions'] ?? [], true);
@@ -341,13 +342,13 @@ final class GuidanceController extends BaseController
     private function scopedCasesBuilder(\CodeIgniter\Database\BaseConnection $db, int $tenantId, int $actorId, bool $hasOversight)
     {
         $cases = $db->table('counselling_cases')
-            ->join('people', 'people.id = counselling_cases.person_id AND people.tenant_id = counselling_cases.tenant_id')
-            ->where('counselling_cases.tenant_id', $tenantId)
+            ->join('university_users', 'university_users.id = counselling_cases.person_id AND university_users.branch_id = counselling_cases.branch_id')
+            ->where('counselling_cases.branch_id', $tenantId)
             ->where('counselling_cases.deleted_at', null)
-            ->where('people.deleted_at', null);
+            ->where('university_users.deleted_at', null);
 
         if (!$hasOversight) {
-            $userRow = $db->table('users')->select('role, person_id')->where('id', $actorId)->where('tenant_id', $tenantId)->get()->getRowArray();
+            $userRow = $db->table('user_accounts')->select('role, person_id')->where('id', $actorId)->where('branch_id', $tenantId)->get()->getRowArray();
             if (($userRow['role'] ?? '') === 'guidance_intern') {
                 if (!empty($userRow['person_id'])) {
                     $cases->where('counselling_cases.person_id !=', (int) $userRow['person_id']);
@@ -370,8 +371,8 @@ final class GuidanceController extends BaseController
     private function scopedSessionsBuilder($casesBuilder, int $tenantId)
     {
         return (clone $casesBuilder)
-            ->join('counselling_sessions', 'counselling_sessions.case_id = counselling_cases.id AND counselling_sessions.tenant_id = counselling_cases.tenant_id')
-            ->where('counselling_sessions.deleted_at', null);
+            ->join('patient_charts', 'patient_charts.case_id = counselling_cases.id AND patient_charts.branch_id = counselling_cases.branch_id')
+            ->where('patient_charts.deleted_at', null);
     }
 
     /** @return array<string, mixed> */
@@ -404,9 +405,9 @@ final class GuidanceController extends BaseController
         $series = array_fill(0, count($ranges), 0);
         if ($ranges !== []) {
             foreach ((clone $sessionsBuilder)
-                ->where('counselling_sessions.started_at >=', $ranges[array_key_first($ranges)][0])
-                ->where('counselling_sessions.started_at <', $ranges[array_key_last($ranges)][1])
-                ->select('counselling_sessions.started_at')->get()->getResultArray() as $sessionRow) {
+                ->where('patient_charts.started_at >=', $ranges[array_key_first($ranges)][0])
+                ->where('patient_charts.started_at <', $ranges[array_key_last($ranges)][1])
+                ->select('patient_charts.started_at')->get()->getResultArray() as $sessionRow) {
                 $bucket = SchedulingClock::businessDayIndex((string) $sessionRow['started_at'], $ranges);
                 if ($bucket !== null) {
                     $series[$bucket]++;
@@ -453,13 +454,13 @@ final class GuidanceController extends BaseController
         $actor = \App\Services\EngagementAccess::actor('guidance.cases.read', 'guidance');
         $db = \Config\Database::connect();
         $actorId = (int) ($actor['id'] ?? 0);
-        $tenantId = (int) ($actor['tenant_id'] ?? \App\Services\CurrentTenant::id());
+        $tenantId = (int) ($actor['branch_id'] ?? \App\Services\CurrentBranch::id());
         $practitionerDirectory = [];
         try {
             $practitionerDirectory = (new GuidancePractitionerService(db: $db))->getPractitionerDirectory($tenantId);
         } catch (\Throwable $error) {
             \App\Services\Logging\SafeExceptionLogger::log($error, 'guidance.cases.practitioner_directory', [
-                'tenant_id' => $tenantId,
+                'branch_id' => $tenantId,
             ], 'warning');
             $practitionerDirectory = [];
         }
@@ -470,10 +471,21 @@ final class GuidanceController extends BaseController
                 $consultCaseIds = array_column(
                     $db->table('guidance_case_transfers')
                         ->select('case_id')
-                        ->where('tenant_id', $tenantId)
+                        ->where('branch_id', $tenantId)
                         ->where('to_counsellor_user_id', $actorId)
                         ->where('transfer_type', 'consultation')
                         ->where('status', 'accepted')
+                        ->get()->getResultArray(),
+                    'case_id'
+                );
+            } elseif (\App\Services\Database\SchemaCapabilities::fieldExists($db, 'transfer_type', 'guidance_case_assignments')) {
+                $consultCaseIds = array_column(
+                    $db->table('guidance_case_assignments')
+                        ->select('case_id')
+                        ->where('branch_id', $tenantId)
+                        ->where('counsellor_user_id', $actorId)
+                        ->where('transfer_type', 'consultation')
+                        ->where('status', 'active')
                         ->get()->getResultArray(),
                     'case_id'
                 );
@@ -520,7 +532,7 @@ final class GuidanceController extends BaseController
         if ($canCoSign && \App\Services\Database\SchemaCapabilities::tableExists($db, 'guidance_form_instances')) {
             $hasOversight = $actorRole === 'superadmin' || in_array('guidance.cases.read_any', $actorPerms, true);
             $cosignQuery = $db->table('guidance_form_instances')
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
                 ->where('status', 'pending_cosign');
             InternRecordGuard::excludeSelf($cosignQuery, $actor, 'person_id');
             if (!$hasOversight) {
@@ -609,7 +621,7 @@ final class GuidanceController extends BaseController
             $caseTab = is_string($requestedTab) && in_array($requestedTab, ['session', 'timeline', 'followups', 'clinical-forms'], true)
                 ? $requestedTab : null;
             $package = $this->caseService()->getCaseDetails($id);
-            $tenantId = (int) $package['case']['tenant_id'];
+            $tenantId = (int) $package['case']['branch_id'];
 
             // Find if there is an in_progress active session
             $activeSession = $this->sessionModel->scoped()
@@ -663,7 +675,7 @@ final class GuidanceController extends BaseController
         $package = $this->caseService()->getCaseDetails($id);
         $patient = $package['patient'];
         $photos = \Config\Services::profilePhoto();
-        $path = $photos->path((int) $package['case']['tenant_id'], (int) $patient['id']);
+        $path = $photos->path((int) $package['case']['branch_id'], (int) $patient['id']);
         $bytes = is_file($path) ? @file_get_contents($path) : false;
         $type = 'image/webp';
         if ($bytes === false) {
@@ -874,7 +886,7 @@ final class GuidanceController extends BaseController
         return $this->mutate(function (array $actor) use ($sessionId): array {
             $session = $this->caseService()->getSession($sessionId);
             $attachSheet = $this->request->getPost('attach_contact_sheet') === '1';
-            $tenantId = (int) $actor['tenant_id'];
+            $tenantId = (int) $actor['branch_id'];
 
             if ($attachSheet) {
                 $perms = $actor['permissions'] ?? [];
@@ -1038,20 +1050,20 @@ final class GuidanceController extends BaseController
         try {
             $actor = $this->freshActor('guidance.cases.create');
             $ticket = $this->caseService()->getTicketForSessionSelection($queueEntryId, $actor);
-            $tenantId = (int) ($ticket['tenant_id'] ?? \App\Services\CurrentTenant::id());
+            $tenantId = (int) ($ticket['branch_id'] ?? \App\Services\CurrentBranch::id());
             $db = \Config\Database::connect();
             $person = !empty($ticket['person_id'])
-                ? $db->table('people')
+                ? $db->table('university_users')
                     ->select('id, first_name, middle_name, last_name, mis_id, kind')
-                    ->where('tenant_id', $tenantId)
+                    ->where('branch_id', $tenantId)
                     ->where('id', (int) $ticket['person_id'])
                     ->where('deleted_at', null)
                     ->get()
                     ->getRowArray()
                 : null;
-            $existingSession = $db->table('counselling_sessions')
+            $existingSession = $db->table('patient_charts')
                 ->select('id, session_number, session_type, status')
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
                 ->where('queue_entry_id', $queueEntryId)
                 ->orderBy('id', 'DESC')
                 ->limit(1)
@@ -1251,7 +1263,7 @@ final class GuidanceController extends BaseController
         $this->response->setHeader('Cache-Control', 'private, no-store');
         try {
             $actor = $this->freshActor('guidance.cases.read');
-            $tenantId = (int) $actor['tenant_id'];
+            $tenantId = (int) $actor['branch_id'];
             $from = trim((string) ($this->request->getGet('from') ?? date('Y-m-01')));
             $to = trim((string) ($this->request->getGet('to') ?? date('Y-m-d')));
 

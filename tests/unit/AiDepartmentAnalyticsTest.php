@@ -46,24 +46,23 @@ final class AiDepartmentAnalyticsTest extends CIUnitTestCase
                 'DBDebug' => true, 'foreignKeys' => true, 'busyTimeout' => 1000,
             ], false);
             foreach ([
-                'people' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, deleted_at TEXT, first_name TEXT',
-                'clinic_encounters' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, status TEXT,
+                'university_users' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, deleted_at TEXT, first_name TEXT, program TEXT, year_level INTEGER, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, position TEXT, employment_status TEXT, is_teaching INTEGER, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, medical_history_notes TEXT, surgical_history TEXT, immunization_notes TEXT, family_history TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT',
+                'patient_charts' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, unit_id INTEGER, chart_type TEXT DEFAULT "clinic_encounter", entry_type TEXT DEFAULT "encounter", person_id INTEGER, case_id INTEGER, appointment_id INTEGER, queue_entry_id INTEGER, attending_user_id INTEGER, encoded_by_user_id INTEGER, counsellor_user_id INTEGER, session_number INTEGER, session_type TEXT DEFAULT "regular", status TEXT, chief_complaint TEXT, complaint_category TEXT, complaint_qualifier TEXT, assessment_notes TEXT, disposition TEXT, disposition_notes TEXT, follow_up_date TEXT, started_at TEXT, visited_at TEXT, ended_at TEXT, completed_at TEXT, due_date TEXT, action_plan TEXT, completed_by INTEGER, parent_session_id INTEGER, completion_notes_cipher BLOB, completion_notes_nonce BLOB, completion_notes_tag BLOB, completion_notes_key_version INTEGER, bp_systolic INTEGER, bp_diastolic INTEGER, pulse_bpm INTEGER, temp_c REAL, spo2_pct INTEGER, weight_kg REAL, height_cm REAL, bmi REAL, vitals_recorded_by_user_id INTEGER, vitals_recorded_at TEXT, diagnosis TEXT, treatment_plan TEXT, services_rendered TEXT, addenda_json TEXT, review_requested_at TEXT, review_requested_by_user_id INTEGER, created_at TEXT, updated_at TEXT, deleted_at TEXT',
                     started_at TEXT, deleted_at TEXT, chief_complaint TEXT, assessment_notes TEXT',
-                'counselling_cases' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, category TEXT COLLATE NOCASE,
+                'counselling_cases' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, category TEXT COLLATE NOCASE,
                     deleted_at TEXT, presenting_problem TEXT',
-                'counselling_sessions' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, case_id INTEGER, status TEXT,
                     started_at TEXT, deleted_at TEXT, notes TEXT',
-                'bmg_batches' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, status TEXT, started_at TEXT,
+                'bmg_batches' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, status TEXT, started_at TEXT,
                     completed_at TEXT, notes TEXT',
-                'bmg_rotation_runs' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, motor_state TEXT, occurred_at TEXT, notes TEXT',
+                'bmg_rotation_runs' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, motor_state TEXT, occurred_at TEXT, notes TEXT',
             ] as $table => $columns) {
                 $this->fixture->query('CREATE TABLE broad_private_' . $table . ' (' . $columns . ')');
             }
             for ($i = 1; $i <= 100; $i++) {
-                $this->fixture->table('people')->insert(['id' => $i, 'tenant_id' => 1,
+                $this->fixture->table('university_users')->insert(['id' => $i, 'branch_id' => 1,
                     'deleted_at' => '2026-10-01', 'first_name' => 'PRIVATE PERSON SENTINEL']);
             }
-            $this->fixture->table('people')->insert(['id' => 201, 'tenant_id' => 2]);
+            $this->fixture->table('university_users')->insert(['id' => 201, 'branch_id' => 2]);
         }
         return $this->fixture;
     }
@@ -120,8 +119,8 @@ final class AiDepartmentAnalyticsTest extends CIUnitTestCase
 
     private function clinic(string $date, string $complaint, ?int $person, array $changes = []): void
     {
-        $this->db()->table('clinic_encounters')->insert(array_replace([
-            'tenant_id' => 1, 'person_id' => $person, 'status' => 'completed', 'started_at' => $this->stored($date),
+        $this->db()->table('patient_charts')->insert(array_replace([
+            'branch_id' => 1, 'person_id' => $person, 'status' => 'completed', 'started_at' => $this->stored($date),
             'chief_complaint' => $complaint, 'assessment_notes' => 'PRIVATE NARRATIVE SENTINEL',
             'deleted_at' => '2026-10-01',
         ], $changes));
@@ -129,11 +128,11 @@ final class AiDepartmentAnalyticsTest extends CIUnitTestCase
 
     private function guidance(string $date, ?string $category, int $person, array $changes = []): void
     {
-        $this->db()->table('counselling_cases')->insert(['tenant_id' => 1, 'person_id' => $person,
+        $this->db()->table('counselling_cases')->insert(['branch_id' => 1, 'person_id' => $person,
             'category' => $category, 'deleted_at' => '2026-10-01', 'presenting_problem' => 'PRIVATE PROBLEM SENTINEL']);
         $case = $this->db()->insertID();
-        $this->db()->table('counselling_sessions')->insert(array_replace([
-            'tenant_id' => 1, 'case_id' => $case, 'status' => 'completed', 'started_at' => $this->stored($date),
+        $this->db()->table('patient_charts')->insert(array_replace([
+            'branch_id' => 1, 'case_id' => $case, 'status' => 'completed', 'started_at' => $this->stored($date),
             'deleted_at' => '2026-10-01', 'notes' => 'PRIVATE NARRATIVE SENTINEL',
         ], $changes));
     }
@@ -185,7 +184,7 @@ final class AiDepartmentAnalyticsTest extends CIUnitTestCase
             ['signal_id' => 'share_decreased', 'evidence_id' => 'm3', 'metric_code' => 'complaint_fever'],
         ], $p['signals']);
         $json = json_encode($p, JSON_THROW_ON_ERROR);
-        foreach (['contributors', 'unlinked', 'buckets', '__other', 'tenant_id', 'person_id'] as $blocked) {
+        foreach (['contributors', 'unlinked', 'buckets', '__other', 'branch_id', 'person_id'] as $blocked) {
             self::assertStringNotContainsString($blocked, $json);
         }
         BroadDisclosurePolicy::validatePayload(json_decode($json, true, 64, JSON_THROW_ON_ERROR));
@@ -358,16 +357,16 @@ final class AiDepartmentAnalyticsTest extends CIUnitTestCase
         }
         $this->clinic('2026-07-31 23:59:59', 'fever', null);
         $this->clinic('2026-10-01 00:00:00', 'fever', null);
-        $this->clinic('2026-09-10', 'PRIVATE COMPLAINT SENTINEL', 201, ['tenant_id' => 2]);
+        $this->clinic('2026-09-10', 'PRIVATE COMPLAINT SENTINEL', 201, ['branch_id' => 2]);
         $this->clinic('2026-09-10', 'PRIVATE COMPLAINT SENTINEL', null, ['status' => 'draft']);
-        $before = $this->db()->table('clinic_encounters')->countAllResults();
+        $before = $this->db()->table('patient_charts')->countAllResults();
         $p = $this->build('clinic.complaints');
         self::assertSame(20, $p['metrics'][0]['current_value']);
         self::assertSame(20, $p['metrics'][0]['previous_value']);
         self::assertCount(3, $p['metrics']);
         self::assertSame(50.0, $p['metrics'][1]['current_share_percent']);
         self::assertStringNotContainsString('PRIVATE', json_encode($p));
-        self::assertSame($before, $this->db()->table('clinic_encounters')->countAllResults());
+        self::assertSame($before, $this->db()->table('patient_charts')->countAllResults());
         $this->clinic('2026-09-10', 'fever', 201); // A person from another tenant is unlinked.
         $this->failure(fn () => $this->build('clinic.complaints'));
     }
@@ -463,11 +462,11 @@ final class AiDepartmentAnalyticsTest extends CIUnitTestCase
         self::assertStringNotContainsString('personal', json_encode($themes));
         self::assertStringNotContainsString('crisis', json_encode($themes));
         self::assertStringNotContainsString('PRIVATE', json_encode($themes));
-        $this->db()->table('counselling_cases')->insert(['id' => 1001, 'tenant_id' => 2, 'person_id' => 201, 'category' => 'academic']);
-        $this->db()->table('counselling_sessions')->insert(['tenant_id' => 2, 'case_id' => 1001, 'status' => 'completed',
+        $this->db()->table('counselling_cases')->insert(['id' => 1001, 'branch_id' => 2, 'person_id' => 201, 'category' => 'academic']);
+        $this->db()->table('patient_charts')->insert(['branch_id' => 2, 'case_id' => 1001, 'status' => 'completed',
             'started_at' => $this->stored('2026-09-15')]);
         self::assertSame(31, $this->build('guidance.activity')['metrics'][0]['current_value']);
-        $this->db()->table('counselling_sessions')->insert(['tenant_id' => 1, 'case_id' => 1001, 'status' => 'completed',
+        $this->db()->table('patient_charts')->insert(['branch_id' => 1, 'case_id' => 1001, 'status' => 'completed',
             'started_at' => $this->stored('2026-09-15')]);
         $this->failure(fn () => $this->build('guidance.activity'));
         $this->failure(fn () => $this->build('guidance.themes'));
@@ -584,11 +583,11 @@ final class AiDepartmentAnalyticsTest extends CIUnitTestCase
             ['voided', '2026-07-01', '2026-08-31 23:59:59'],
             ['released', '2026-07-01', '2026-10-01 00:00:00'],
         ] as [$status, $started, $completed]) {
-            $this->db()->table('bmg_batches')->insert(['tenant_id' => 1, 'status' => $status,
+            $this->db()->table('bmg_batches')->insert(['branch_id' => 1, 'status' => $status,
                 'started_at' => $this->stored($started), 'completed_at' => $completed === null ? null : $this->stored($completed),
                 'notes' => 'PRIVATE NARRATIVE SENTINEL']);
         }
-        $this->db()->table('bmg_batches')->insert(['tenant_id' => 2, 'status' => 'PRIVATE INVALID', 'started_at' => $this->stored('2026-09-15')]);
+        $this->db()->table('bmg_batches')->insert(['branch_id' => 2, 'status' => 'PRIVATE INVALID', 'started_at' => $this->stored('2026-09-15')]);
         $p = $this->build('bmg.batches');
         self::assertSame([1, 2, 0], array_column($p['metrics'], 'current_value'));
         self::assertSame([3, 0, 1], array_column($p['metrics'], 'previous_value'));
@@ -597,7 +596,7 @@ final class AiDepartmentAnalyticsTest extends CIUnitTestCase
             self::assertNull($m['current_share_percent']);
         }
         self::assertStringNotContainsString('PRIVATE', json_encode($p));
-        $this->db()->table('bmg_batches')->insert(['tenant_id' => 1, 'status' => 'PRIVATE INVALID', 'started_at' => $this->stored('2026-09-15')]);
+        $this->db()->table('bmg_batches')->insert(['branch_id' => 1, 'status' => 'PRIVATE INVALID', 'started_at' => $this->stored('2026-09-15')]);
         $this->failure(fn () => $this->build('bmg.batches'));
     }
 
@@ -606,10 +605,10 @@ final class AiDepartmentAnalyticsTest extends CIUnitTestCase
         foreach ([['turned_normal', '2026-09-01 00:00:00'], ['stopped', '2026-09-30 23:59:59'],
             ['failed', '2026-09-15 00:00:00'], ['interrupted', '2026-08-31 23:59:59'],
             ['failed', '2026-10-01 00:00:00'], ['failed', '2026-07-31 23:59:59']] as [$state, $date]) {
-            $this->db()->table('bmg_rotation_runs')->insert(['tenant_id' => 1, 'motor_state' => $state, 'occurred_at' => $date,
+            $this->db()->table('bmg_rotation_runs')->insert(['branch_id' => 1, 'motor_state' => $state, 'occurred_at' => $date,
                 'notes' => 'PRIVATE NARRATIVE SENTINEL']);
         }
-        $this->db()->table('bmg_rotation_runs')->insert(['tenant_id' => 2, 'motor_state' => 'PRIVATE INVALID', 'occurred_at' => '2026-09-15']);
+        $this->db()->table('bmg_rotation_runs')->insert(['branch_id' => 2, 'motor_state' => 'PRIVATE INVALID', 'occurred_at' => '2026-09-15']);
         $p = $this->build('bmg.rotations', 'UTC');
         self::assertSame([3, 1, 0], array_column($p['metrics'], 'current_value'));
         self::assertSame([1, 0, 1], array_column($p['metrics'], 'previous_value'));
@@ -617,14 +616,14 @@ final class AiDepartmentAnalyticsTest extends CIUnitTestCase
         self::assertSame('share_increased', $p['signals'][1]['signal_id']);
         self::assertSame($p, $this->build('bmg.rotations', 'America/New_York'));
         self::assertStringNotContainsString('PRIVATE', json_encode($p));
-        $this->db()->table('bmg_rotation_runs')->insert(['tenant_id' => 1, 'motor_state' => 'PRIVATE INVALID', 'occurred_at' => '2026-09-15']);
+        $this->db()->table('bmg_rotation_runs')->insert(['branch_id' => 1, 'motor_state' => 'PRIVATE INVALID', 'occurred_at' => '2026-09-15']);
         $this->failure(fn () => $this->build('bmg.rotations'));
     }
 
     public function testHealthAndBatchBoundsConvertStorageTimezonesWhileRotationsIgnoreThem(): void
     {
         foreach (['UTC', 'America/New_York', 'Asia/Manila'] as $storage) {
-            foreach (['clinic_encounters', 'counselling_sessions', 'counselling_cases', 'bmg_batches'] as $table) {
+            foreach (['patient_charts', 'patient_charts', 'counselling_cases', 'bmg_batches'] as $table) {
                 $this->db()->table($table)->emptyTable();
             }
             foreach (['2026-08-01 00:00:00', '2026-09-01 00:00:00', '2026-09-30 23:59:59'] as $date) {
@@ -634,13 +633,13 @@ final class AiDepartmentAnalyticsTest extends CIUnitTestCase
                     }
                     $this->guidance($date, 'academic', $person, ['started_at' => $this->stored($date, $storage)]);
                 }
-                $this->db()->table('bmg_batches')->insert(['tenant_id' => 1, 'status' => 'released',
+                $this->db()->table('bmg_batches')->insert(['branch_id' => 1, 'status' => 'released',
                     'started_at' => $this->stored($date, $storage), 'completed_at' => $this->stored($date, $storage)]);
             }
             foreach (['2026-07-31 23:59:59', '2026-10-01 00:00:00'] as $outside) {
                 $this->clinic($outside, 'headache', null, ['started_at' => $this->stored($outside, $storage)]);
                 $this->guidance($outside, 'academic', 201, ['started_at' => $this->stored($outside, $storage)]);
-                $this->db()->table('bmg_batches')->insert(['tenant_id' => 1, 'status' => 'released',
+                $this->db()->table('bmg_batches')->insert(['branch_id' => 1, 'status' => 'released',
                     'started_at' => $this->stored($outside, $storage), 'completed_at' => $this->stored($outside, $storage)]);
             }
             // UTC is still September, but Manila has just entered October.
@@ -662,7 +661,7 @@ final class AiDepartmentAnalyticsTest extends CIUnitTestCase
                 $db->query('PRAGMA query_only = OFF');
             }
         }
-        $this->db()->table('bmg_rotation_runs')->insert(['tenant_id' => 1, 'motor_state' => 'stopped',
+        $this->db()->table('bmg_rotation_runs')->insert(['branch_id' => 1, 'motor_state' => 'stopped',
             'occurred_at' => '2026-09-01 00:00:00']);
         self::assertSame($this->build('bmg.rotations'), $this->build('bmg.rotations', 'INVALID STORAGE ZONE'));
     }
@@ -686,7 +685,7 @@ final class AiDepartmentAnalyticsTest extends CIUnitTestCase
     public function testOnlyLastTwoFullManilaMonthsIncludingYearRolloverAreSelected(): void
     {
         foreach (['2026-11-01 00:00:00', '2026-12-31 23:59:59', '2027-01-01 00:00:00'] as $date) {
-            $this->db()->table('bmg_rotation_runs')->insert(['tenant_id' => 1, 'motor_state' => 'stopped', 'occurred_at' => $date]);
+            $this->db()->table('bmg_rotation_runs')->insert(['branch_id' => 1, 'motor_state' => 'stopped', 'occurred_at' => $date]);
         }
         $p = $this->build('bmg.rotations', 'UTC', '2026-12-31T16:00:00Z');
         self::assertSame('2026-12', $p['period']['label']);

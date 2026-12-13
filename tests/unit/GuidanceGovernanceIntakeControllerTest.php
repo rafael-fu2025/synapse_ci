@@ -11,7 +11,7 @@ use App\Models\PersonModel;
 use App\Models\StudentProfileModel;
 use App\Models\UserModel;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Guidance\GuidanceAccessPolicy;
 use App\Services\Guidance\GuidanceIntakeService;
 use App\Services\Guidance\GuidancePractitionerService;
@@ -52,7 +52,7 @@ final class GuidanceGovernanceIntakeControllerTest extends FreshDatabaseTestCase
     {
         parent::setUp();
         AuthenticatedUser::clear();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
 
         (new PermissionsAndRolesSeeder(config('Database'), $this->db))->run();
 
@@ -64,8 +64,8 @@ final class GuidanceGovernanceIntakeControllerTest extends FreshDatabaseTestCase
         $this->safetyService       = new GuidanceSafetyService(db: $this->db);
 
         // Seed tenant 1 if missing
-        if ($this->db->table('tenants')->where('id', 1)->countAllResults() === 0) {
-            $this->db->table('tenants')->insert([
+        if ($this->db->table('branches')->where('id', 1)->countAllResults() === 0) {
+            $this->db->table('branches')->insert([
                 'id'         => 1,
                 'name'       => 'Foundation University',
                 'slug'       => 'fu-main',
@@ -79,7 +79,7 @@ final class GuidanceGovernanceIntakeControllerTest extends FreshDatabaseTestCase
         $this->studentMisId = '2026-' . $suffix;
 
         $this->studentPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'mis_id'     => $this->studentMisId,
             'kind'       => 'student',
             'first_name' => 'Maria',
@@ -88,7 +88,7 @@ final class GuidanceGovernanceIntakeControllerTest extends FreshDatabaseTestCase
         ], true);
 
         $this->studentModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'person_id'  => $this->studentPersonId,
             'program'    => 'BS Psychology',
             'year_level' => 3,
@@ -96,7 +96,7 @@ final class GuidanceGovernanceIntakeControllerTest extends FreshDatabaseTestCase
         ]);
 
         $this->secondStudentPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'mis_id'     => '2026-B-' . $suffix,
             'kind'       => 'student',
             'first_name' => 'Lina',
@@ -104,7 +104,7 @@ final class GuidanceGovernanceIntakeControllerTest extends FreshDatabaseTestCase
             'email'      => 'lina.garcia.' . $suffix . '@example.edu',
         ], true);
         $this->studentModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'person_id'  => $this->secondStudentPersonId,
             'program'    => 'BS Education',
             'year_level' => 2,
@@ -112,7 +112,7 @@ final class GuidanceGovernanceIntakeControllerTest extends FreshDatabaseTestCase
         ]);
 
         $this->studentUserId    = (int) $this->userModel->insert([
-            'tenant_id'     => 1,
+            'branch_id'     => 1,
             'person_id'     => $this->studentPersonId,
             'username'      => 'student_' . $suffix,
             'email'         => 'student.' . $suffix . '@example.edu',
@@ -130,7 +130,7 @@ final class GuidanceGovernanceIntakeControllerTest extends FreshDatabaseTestCase
     private function createUser(string $username, string $role, string $first, string $last, string $misId): int
     {
         $personId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'mis_id'     => $misId,
             'kind'       => 'employee',
             'first_name' => $first,
@@ -139,7 +139,7 @@ final class GuidanceGovernanceIntakeControllerTest extends FreshDatabaseTestCase
         ], true);
 
         $userId = (int) $this->userModel->insert([
-            'tenant_id'     => 1,
+            'branch_id'     => 1,
             'person_id'     => $personId,
             'username'      => $username,
             'email'         => $username . '@example.edu',
@@ -149,7 +149,7 @@ final class GuidanceGovernanceIntakeControllerTest extends FreshDatabaseTestCase
             'auth_version'  => 1,
         ], true);
         $this->db->table('employee_profiles')->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $personId,
             'department' => str_starts_with($role, 'guidance') || $role === 'counsellor' ? 'Guidance' : 'Faculty',
             'position' => $role,
@@ -185,7 +185,7 @@ final class GuidanceGovernanceIntakeControllerTest extends FreshDatabaseTestCase
     private function actorResolverFor(int $userId): callable
     {
         $policy = new GuidanceAccessPolicy(
-            identitySource: fn (): array => ['id' => $userId, 'tenant_id' => 1],
+            identitySource: fn (): array => ['id' => $userId, 'branch_id' => 1],
             db: $this->db
         );
 
@@ -199,7 +199,7 @@ final class GuidanceGovernanceIntakeControllerTest extends FreshDatabaseTestCase
         return static fn (): array => [
             'id'          => (int) $user['id'],
             'person_id'   => (int) $user['person_id'],
-            'tenant_id'   => 1,
+            'branch_id'   => 1,
             'username'    => (string) $user['username'],
             'role'        => (string) $user['role'],
             'permissions' => $perms,
@@ -280,7 +280,7 @@ final class GuidanceGovernanceIntakeControllerTest extends FreshDatabaseTestCase
             'RGC-00999',
             null,
             ['intake', 'counseling', 'safety_triage'],
-            ['id' => $this->supervisorUserId, 'tenant_id' => 1]
+            ['id' => $this->supervisorUserId, 'branch_id' => 1]
         );
 
         // 1. Wildcard lookup strictly rejected

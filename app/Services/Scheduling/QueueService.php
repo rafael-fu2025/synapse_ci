@@ -6,7 +6,7 @@ namespace App\Services\Scheduling;
 
 use App\Models\AppointmentModel;
 use App\Models\QueueEntryModel;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\WorkflowNotifications;
 use CodeIgniter\Database\BaseConnection;
 
@@ -57,9 +57,9 @@ final class QueueService
         $validPriority = in_array($priority, ['routine', 'urgent', 'emergency'], true) ? $priority : 'routine';
 
         return $this->transaction(function () use ($unit, $personId, $date, $validPriority): array {
-            $people = $this->db->prefixTable('people');
-            if ($this->db->query("SELECT id FROM {$people} WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL FOR UPDATE",
-                [$personId, CurrentTenant::id()])->getRowArray() === null) {
+            $people = $this->db->prefixTable('university_users');
+            if ($this->db->query("SELECT id FROM {$people} WHERE id = ? AND branch_id = ? AND deleted_at IS NULL FOR UPDATE",
+                [$personId, CurrentBranch::id()])->getRowArray() === null) {
                 throw new \InvalidArgumentException('A valid patient in this tenant is required.', 422);
             }
             if ($this->queueModel->scoped()->where('unit', $unit)->where('person_id', $personId)->where('queue_date', $date)
@@ -68,7 +68,7 @@ final class QueueService
             }
             $ticket = $this->queueModel->issueNextTicket($unit, $date);
             $id = (int) $this->queueModel->insert([
-                'tenant_id'   => CurrentTenant::id(),
+                'branch_id'   => CurrentBranch::id(),
                 'unit'        => $unit,
                 'queue_date'  => $date,
                 'ticket_no'   => $ticket['ticket_no'],
@@ -119,21 +119,21 @@ final class QueueService
             throw new \RuntimeException('Unable to begin appointment check-in.');
         }
         try {
-            $people = $db->prefixTable('people');
-            if ($db->query("SELECT id FROM {$people} WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL FOR UPDATE",
-                [$assignment['person_id'], CurrentTenant::id()])->getRowArray() === null) {
+            $people = $db->prefixTable('university_users');
+            if ($db->query("SELECT id FROM {$people} WHERE id = ? AND branch_id = ? AND deleted_at IS NULL FOR UPDATE",
+                [$assignment['person_id'], CurrentBranch::id()])->getRowArray() === null) {
                 throw new \RuntimeException('Provider is no longer available.', 409);
             }
-            $staff = $db->prefixTable('department_staff');
-            $locked = $db->query("SELECT * FROM {$staff} WHERE id = ? AND tenant_id = ? FOR UPDATE",
-                [$assignment['id'], CurrentTenant::id()])->getRowArray();
+            $staff = $db->prefixTable('unit_staff');
+            $locked = $db->query("SELECT * FROM {$staff} WHERE id = ? AND branch_id = ? FOR UPDATE",
+                [$assignment['id'], CurrentBranch::id()])->getRowArray();
             if ($locked === null || (int) $locked['person_id'] !== (int) $assignment['person_id']) {
                 throw new \RuntimeException('Staff assignment changed. Reload before check-in.', 409);
             }
             $service->staffAssignment($candidate['unit'], (int) $assignment['id']);
             $table = $db->prefixTable('appointments');
-            $sql = "SELECT * FROM {$table} WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL";
-            $params = [$appointmentId, CurrentTenant::id()];
+            $sql = "SELECT * FROM {$table} WHERE id = ? AND branch_id = ? AND deleted_at IS NULL";
+            $params = [$appointmentId, CurrentBranch::id()];
             if ($unit !== null) {
                 $sql .= ' AND unit = ?';
                 $params[] = $unit;
@@ -163,7 +163,7 @@ final class QueueService
 
                 $ticket = $this->queueModel->issueNextTicket($unit, $date);
                 $queueId = $this->queueModel->insert([
-                    'tenant_id' => CurrentTenant::id(), 'unit' => $unit, 'queue_date' => $date,
+                    'branch_id' => CurrentBranch::id(), 'unit' => $unit, 'queue_date' => $date,
                     'ticket_no' => $ticket['ticket_no'], 'ticket_code' => $ticket['ticket_code'],
                     'person_id' => (int) $appt['person_id'], 'appointment_id' => $appointmentId,
                     'status' => 'waiting', 'priority' => $appt['type'] === 'crisis' ? 'urgent' : 'routine',
@@ -184,7 +184,7 @@ final class QueueService
             throw $e;
         }
         if ($changed) {
-            $this->publishInvalidation((int) $entry['tenant_id'], $entry['unit'], $entry['queue_date'], (int) $entry['person_id']);
+            $this->publishInvalidation((int) $entry['branch_id'], $entry['unit'], $entry['queue_date'], (int) $entry['person_id']);
         }
         return $entry;
     }
@@ -203,9 +203,9 @@ final class QueueService
         return $this->transaction(function () use ($unit, $calledByUserId, $date): ?array {
             $table = $this->db->prefixTable('queue_entries');
             $next = $this->db->query("SELECT * FROM {$table}
-                WHERE tenant_id = ? AND unit = ? AND queue_date = ? AND status = 'waiting'
+                WHERE branch_id = ? AND unit = ? AND queue_date = ? AND status = 'waiting'
                 ORDER BY FIELD(priority, 'emergency', 'urgent', 'routine'), ticket_no, id
-                LIMIT 1 FOR UPDATE", [CurrentTenant::id(), $unit, $date])->getRowArray();
+                LIMIT 1 FOR UPDATE", [CurrentBranch::id(), $unit, $date])->getRowArray();
             if ($next === null) {
                 return null;
             }
@@ -263,8 +263,8 @@ final class QueueService
             if (!empty($candidate['appointment_id'])) {
                 $table = $this->db->prefixTable('appointments');
                 $appointment = $this->db->query("SELECT * FROM {$table}
-                    WHERE id = ? AND tenant_id = ? AND unit = ? AND deleted_at IS NULL FOR UPDATE",
-                    [$candidate['appointment_id'], CurrentTenant::id(), $candidate['unit']])->getRowArray();
+                    WHERE id = ? AND branch_id = ? AND unit = ? AND deleted_at IS NULL FOR UPDATE",
+                    [$candidate['appointment_id'], CurrentBranch::id(), $candidate['unit']])->getRowArray();
                 if ($appointment === null) {
                     throw new \RuntimeException('Linked appointment is unavailable.', 409);
                 }
@@ -283,7 +283,7 @@ final class QueueService
                 if ($appointment['status'] !== 'checked_in') {
                     throw new \RuntimeException('Linked appointment is not checked in.', 409);
                 }
-                if (!$this->db->table('appointments')->where('tenant_id', CurrentTenant::id())
+                if (!$this->db->table('appointments')->where('branch_id', CurrentBranch::id())
                     ->where('id', $appointment['id'])->where('unit', $entry['unit'])
                     ->where('status', 'checked_in')->where('version', $appointment['version'])
                     ->update(['status' => 'completed', 'version' => (int) $appointment['version'] + 1,
@@ -310,7 +310,7 @@ final class QueueService
                 // completion itself is already committed, but a silently dropped follow-up
                 // invitation is a real clinical workflow loss and must stay visible (CWE-390).
                 \App\Services\Logging\SafeExceptionLogger::log($error, 'queue.complete.evaluation_dispatch', [
-                    'tenant_id' => $completed['tenant_id'] ?? 0,
+                    'branch_id' => $completed['branch_id'] ?? 0,
                     'ticket_id' => $completed['id'] ?? 0,
                     'unit'      => $completed['unit'] ?? '',
                 ]);
@@ -338,8 +338,8 @@ final class QueueService
             if (!empty($candidate['appointment_id'])) {
                 $table = $this->db->prefixTable('appointments');
                 $appointment = $this->db->query("SELECT * FROM {$table}
-                    WHERE id = ? AND tenant_id = ? AND unit = ? AND deleted_at IS NULL FOR UPDATE",
-                    [$candidate['appointment_id'], CurrentTenant::id(), $candidate['unit']])->getRowArray();
+                    WHERE id = ? AND branch_id = ? AND unit = ? AND deleted_at IS NULL FOR UPDATE",
+                    [$candidate['appointment_id'], CurrentBranch::id(), $candidate['unit']])->getRowArray();
             }
 
             $entry = $this->lockEntry($queueEntryId, $unit);
@@ -351,7 +351,7 @@ final class QueueService
             }
             if ($appointment !== null && $appointment['status'] === 'checked_in') {
                 $this->db->table('appointments')
-                    ->where('tenant_id', CurrentTenant::id())
+                    ->where('branch_id', CurrentBranch::id())
                     ->where('id', $appointment['id'])
                     ->where('unit', $entry['unit'])
                     ->where('status', 'checked_in')
@@ -435,19 +435,19 @@ final class QueueService
                 $service->assertSchedulingPermission($unit, $actor, true);
             }
             $table = $this->db->prefixTable('appointments');
-            $appt = $this->db->query("SELECT * FROM {$table} WHERE id = ? AND tenant_id = ? AND unit = ? AND deleted_at IS NULL FOR UPDATE",
-                [$id, CurrentTenant::id(), $unit])->getRowArray();
+            $appt = $this->db->query("SELECT * FROM {$table} WHERE id = ? AND branch_id = ? AND unit = ? AND deleted_at IS NULL FOR UPDATE",
+                [$id, CurrentBranch::id(), $unit])->getRowArray();
             if ($appt === null) {
                 throw new \InvalidArgumentException('Appointment not found.', 404);
             }
             $this->assertNoShowAppointment($appt, $version);
-            $clinicalTable = $unit === 'clinic' ? 'clinic_encounters' : 'counselling_sessions';
-            if ($this->db->table($clinicalTable)->where('tenant_id', CurrentTenant::id())->where('appointment_id', $id)->countAllResults() > 0) {
+            $clinicalTable = $unit === 'clinic' ? 'patient_charts' : 'patient_charts';
+            if ($this->db->table($clinicalTable)->where('branch_id', CurrentBranch::id())->where('appointment_id', $id)->countAllResults() > 0) {
                 throw new \RuntimeException('This appointment has a clinical record and cannot be marked no-show.', 409);
             }
             $queue = $this->db->prefixTable('queue_entries');
-            $entries = $this->db->query("SELECT * FROM {$queue} WHERE tenant_id = ? AND appointment_id = ? ORDER BY id FOR UPDATE",
-                [CurrentTenant::id(), $id])->getResultArray();
+            $entries = $this->db->query("SELECT * FROM {$queue} WHERE branch_id = ? AND appointment_id = ? ORDER BY id FOR UPDATE",
+                [CurrentBranch::id(), $id])->getResultArray();
             if ($expectedTicketId !== null && !in_array($expectedTicketId, array_map('intval', array_column($entries, 'id')), true)) {
                 throw new \RuntimeException('Ticket linkage changed. Reload the board.', 409);
             }
@@ -475,7 +475,7 @@ final class QueueService
                     $this->workflowRecorded = true;
                 }
             }
-            if (!$this->db->table('appointments')->where('id', $id)->where('tenant_id', CurrentTenant::id())
+            if (!$this->db->table('appointments')->where('id', $id)->where('branch_id', CurrentBranch::id())
                 ->where('unit', $unit)->where('version', $version)->where('status', $appt['status'])
                 ->update(['status' => 'no_show', 'version' => $version + 1, 'updated_at' => SchedulingClock::timestamp()])
                 || $this->db->affectedRows() !== 1) {
@@ -484,7 +484,7 @@ final class QueueService
             if ($entries === []) {
                 // Linked tickets already produce the queue hint used to refresh appointments.
                 $this->recordInvalidation([
-                    'tenant_id' => $appt['tenant_id'], 'unit' => $appt['unit'],
+                    'branch_id' => $appt['branch_id'], 'unit' => $appt['unit'],
                     'queue_date' => $appt['local_date'], 'person_id' => $appt['person_id'],
                 ], PersonalQueueInvalidation::APPOINTMENTS_EVENT);
             }
@@ -553,9 +553,9 @@ final class QueueService
 
     private function assertNoClinicalRecord(array $entry): void
     {
-        $table = $entry['unit'] === 'clinic' ? 'clinic_encounters' : 'counselling_sessions';
+        $table = $entry['unit'] === 'clinic' ? 'patient_charts' : 'patient_charts';
         // Even a soft-deleted clinical record is evidence that care began; never close it here.
-        if ($this->db->table($table)->where('tenant_id', CurrentTenant::id())
+        if ($this->db->table($table)->where('branch_id', CurrentBranch::id())
             ->where('queue_entry_id', $entry['id'])->countAllResults() > 0) {
             throw new \RuntimeException('This ticket has a clinical record and cannot be marked no-show.', 409);
         }
@@ -579,8 +579,8 @@ final class QueueService
             $this->assertUnit($unit);
         }
         $table = $this->db->prefixTable('queue_entries');
-        $sql = "SELECT * FROM {$table} WHERE id = ? AND tenant_id = ?";
-        $params = [$id, CurrentTenant::id()];
+        $sql = "SELECT * FROM {$table} WHERE id = ? AND branch_id = ?";
+        $params = [$id, CurrentBranch::id()];
         if ($unit !== null) {
             $sql .= ' AND unit = ?';
             $params[] = $unit;
@@ -603,7 +603,7 @@ final class QueueService
     {
         $changes['updated_at'] = SchedulingClock::timestamp();
         if (!$this->db->table('queue_entries')->where('id', $entry['id'])
-            ->where('tenant_id', CurrentTenant::id())->where('unit', $entry['unit'])
+            ->where('branch_id', CurrentBranch::id())->where('unit', $entry['unit'])
             ->where('status', $entry['status'])->update($changes) || $this->db->affectedRows() !== 1) {
             throw new \RuntimeException('Unable to update queue ticket. Reload the board.', 409);
         }
@@ -650,7 +650,7 @@ final class QueueService
 
     private function recordInvalidation(array $entry, ?string $event = null): void
     {
-        $hint = [(int) $entry['tenant_id'], $entry['unit'], $entry['queue_date'], (int) ($entry['person_id'] ?? 0)];
+        $hint = [(int) $entry['branch_id'], $entry['unit'], $entry['queue_date'], (int) ($entry['person_id'] ?? 0)];
         if ($event !== null) {
             $hint[] = $event;
         }
@@ -669,7 +669,7 @@ final class QueueService
             } catch (\Throwable $error) {
                 // Preserve the injectable hint sink's legacy four-value queue contract.
                 \App\Services\Logging\SafeExceptionLogger::log($error, 'queue.invalidation.hint_sink', [
-                    'tenant_id' => $tenant,
+                    'branch_id' => $tenant,
                     'unit'      => $unit,
                     'date'      => $date,
                     'person_id' => $person,
@@ -684,7 +684,7 @@ final class QueueService
         } catch (\Throwable $error) {
             // Personal delivery is independent of optional staff fanout, including setup failures.
             \App\Services\Logging\SafeExceptionLogger::log($error, 'queue.invalidation.personal', [
-                'tenant_id' => $tenant,
+                'branch_id' => $tenant,
                 'person_id' => $person,
                 'event'     => $event,
             ], 'warning');
@@ -698,7 +698,7 @@ final class QueueService
         } catch (\Throwable $error) {
             // This runs after commit: even construction/configuration failures are best-effort.
             \App\Services\Logging\SafeExceptionLogger::log($error, 'queue.invalidation.staff_fanout', [
-                'tenant_id' => $tenant,
+                'branch_id' => $tenant,
                 'unit'      => $unit,
                 'date'      => $date,
             ], 'warning');

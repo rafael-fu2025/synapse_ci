@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Tests\Support;
 
 use App\Services\Clinic\InventoryService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
 
@@ -33,13 +33,13 @@ abstract class InventoryDatabaseTestCase extends CIUnitTestCase
         $this->savedDefaultGroup = config('Database')->defaultGroup;
         config('Database')->defaultGroup = 'tests';
         $now = date('Y-m-d H:i:s');
-        $this->db->table('tenants')->insert(['slug'=>uniqid('inventory_'), 'name'=>'Inventory test', 'is_active'=>1, 'created_at'=>$now, 'updated_at'=>$now]);
+        $this->db->table('branches')->insert(['slug'=>uniqid('inventory_'), 'name'=>'Inventory test', 'is_active'=>1, 'created_at'=>$now, 'updated_at'=>$now]);
         $this->tenantId = (int) $this->db->insertID();
-        CurrentTenant::set($this->tenantId);
+        CurrentBranch::set($this->tenantId);
         $this->actorId = $this->user('superadmin');
-        $this->db->table('people')->insert(['tenant_id'=>$this->tenantId, 'kind'=>'student', 'mis_id'=>uniqid('inventory_'), 'first_name'=>'Ledger', 'last_name'=>'Patient', 'created_at'=>$now, 'updated_at'=>$now]);
+        $this->db->table('university_users')->insert(['branch_id'=>$this->tenantId, 'kind'=>'student', 'mis_id'=>uniqid('inventory_'), 'first_name'=>'Ledger', 'last_name'=>'Patient', 'created_at'=>$now, 'updated_at'=>$now]);
         $this->patientId = (int) $this->db->insertID();
-        $this->db->table('clinic_encounters')->insert(['tenant_id'=>$this->tenantId, 'person_id'=>$this->patientId, 'attending_user_id'=>$this->actorId, 'status'=>'in_progress', 'started_at'=>$now, 'created_at'=>$now, 'updated_at'=>$now]);
+        $this->db->table('patient_charts')->insert(['branch_id'=>$this->tenantId, 'person_id'=>$this->patientId, 'attending_user_id'=>$this->actorId, 'status'=>'in_progress', 'started_at'=>$now, 'created_at'=>$now, 'updated_at'=>$now]);
         $this->encounterId = (int) $this->db->insertID();
         $this->inventory = new InventoryService($this->db);
         $medicine = $this->inventory->saveMedicine(null, ['name'=>'Ledger medicine', 'generic_name'=>'Generic', 'strength'=>'500mg', 'category'=>'Analgesic', 'dosage_form'=>'Tablet', 'unit_of_measure'=>'tablet', 'minimum_stock_level'=>5], $this->actorId);
@@ -48,7 +48,7 @@ abstract class InventoryDatabaseTestCase extends CIUnitTestCase
 
     protected function tearDown(): void
     {
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         config('Database')->defaultGroup = $this->savedDefaultGroup;
         // Deliberately retain history in this isolated test DB; never disable append-only triggers to clean fixtures.
         parent::tearDown();
@@ -61,10 +61,10 @@ abstract class InventoryDatabaseTestCase extends CIUnitTestCase
         // person-less staff, so every other role gets a backing person row.
         $personId = null;
         if ($role !== 'superadmin') {
-            $this->db->table('people')->insert(['tenant_id'=>$tenantId ?? $this->tenantId, 'kind'=>'employee', 'mis_id'=>uniqid('inventory_user_'), 'first_name'=>'Inventory', 'last_name'=>'Staff', 'created_at'=>$now, 'updated_at'=>$now]);
+            $this->db->table('university_users')->insert(['branch_id'=>$tenantId ?? $this->tenantId, 'kind'=>'employee', 'mis_id'=>uniqid('inventory_user_'), 'first_name'=>'Inventory', 'last_name'=>'Staff', 'created_at'=>$now, 'updated_at'=>$now]);
             $personId = (int) $this->db->insertID();
         }
-        $this->db->table('users')->insert(['tenant_id'=>$tenantId ?? $this->tenantId, 'person_id'=>$personId, 'username'=>uniqid('inventory_'), 'role'=>$role, 'status'=>'active', 'created_at'=>$now, 'updated_at'=>$now]);
+        $this->db->table('user_accounts')->insert(['branch_id'=>$tenantId ?? $this->tenantId, 'person_id'=>$personId, 'username'=>uniqid('inventory_'), 'role'=>$role, 'status'=>'active', 'created_at'=>$now, 'updated_at'=>$now]);
         return (int) $this->db->insertID();
     }
 
@@ -99,7 +99,7 @@ abstract class InventoryDatabaseTestCase extends CIUnitTestCase
     {
         $medicine = $this->db->table('clinic_medicines')->where('id', $this->medicineId)->get()->getRowArray();
         $physical = $this->db->table('clinic_medicine_batches')->selectSum('remaining_quantity', 'qty')->where('medicine_id', $this->medicineId)->get()->getRow()->qty;
-        $ledger = $this->db->table('stock_movements')->selectSum('delta', 'qty')->where('medicine_id', $this->medicineId)->get()->getRow()->qty;
+        $ledger = $this->db->table('clinic_stock_ledger')->selectSum('delta', 'qty')->where('medicine_id', $this->medicineId)->get()->getRow()->qty;
         $this->assertSame($expected, (int) $medicine['total_stock']);
         $this->assertSame($expected, (int) $physical);
         $this->assertSame($expected, (int) $ledger);

@@ -7,7 +7,7 @@ namespace App\Services\Clinic;
 use App\Models\ClinicIsolationModel;
 use App\Services\Access\InternRecordGuard;
 use App\Services\Crypto\EncryptionService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Database\SchemaCapabilities;
 use App\Services\Logging\SafeExceptionLogger;
 use App\Services\Scheduling\SchedulingClock;
@@ -64,7 +64,7 @@ final class IsolationTrackingService
      */
     public function listing(array $filters = [], ?int $excludePersonId = null, ?array $actor = null): array
     {
-        $tenantId = CurrentTenant::id();
+        $tenantId = CurrentBranch::id();
         $manila = SchedulingClock::timezone();
         $today = SchedulingClock::today();
 
@@ -81,14 +81,14 @@ final class IsolationTrackingService
         $condition = trim((string) ($filters['condition'] ?? 'all'));
         $status = trim((string) ($filters['status'] ?? 'all'));
 
-        $builder = $this->db->table('clinic_isolation_cases c')
+        $builder = $this->db->table('clinic_cases c')
             ->select('c.*, p.mis_id, p.first_name, p.last_name, p.kind, sp.program, sp.year_level, ep.department AS emp_dept, rep.username AS reported_by_name, clr.username AS cleared_by_name')
-            ->join('people p', 'p.id = c.person_id AND p.tenant_id = c.tenant_id AND p.deleted_at IS NULL')
-            ->join('student_profiles sp', 'sp.person_id = p.id AND sp.tenant_id = p.tenant_id', 'left')
-            ->join('employee_profiles ep', 'ep.person_id = p.id AND ep.tenant_id = p.tenant_id', 'left')
-            ->join('users rep', 'rep.id = c.reported_by_user_id AND rep.tenant_id = c.tenant_id', 'left')
-            ->join('users clr', 'clr.id = c.cleared_by_user_id AND clr.tenant_id = c.tenant_id', 'left')
-            ->where('c.tenant_id', $tenantId);
+            ->join('university_users p', 'p.id = c.person_id AND p.branch_id = c.branch_id AND p.deleted_at IS NULL')
+            ->join('university_users sp', 'sp.id = p.id AND sp.branch_id = p.branch_id', 'left')
+            ->join('university_users ep', 'ep.id = p.id AND ep.branch_id = p.branch_id', 'left')
+            ->join('user_accounts rep', 'rep.id = c.reported_by_user_id AND rep.branch_id = c.branch_id', 'left')
+            ->join('user_accounts clr', 'clr.id = c.cleared_by_user_id AND clr.branch_id = c.branch_id', 'left')
+            ->where('c.branch_id', $tenantId);
         if ($actor !== null) {
             // Interns must never see their own isolation case in the staff registry.
             InternRecordGuard::excludeSelf($builder, $actor, 'c.person_id');
@@ -131,15 +131,15 @@ final class IsolationTrackingService
 
         // Aggregate outbreak counters intentionally reflect campus-wide epidemiological totals
         // (no PII/person rows), while $monthCases above excludes the intern's own record.
-        $allActiveCount = (int) $this->db->table('clinic_isolation_cases')
-            ->where('tenant_id', $tenantId)->where('deleted_at', null)
+        $allActiveCount = (int) $this->db->table('clinic_cases')
+            ->where('branch_id', $tenantId)->where('deleted_at', null)
             ->where('clearance_status', 'active_isolation')
             ->countAllResults();
 
         $conditionCounts = array_fill_keys(array_keys(self::CONDITIONS), ['active' => 0, 'total' => 0]);
-        $aggBuilder = $this->db->table('clinic_isolation_cases')
+        $aggBuilder = $this->db->table('clinic_cases')
             ->select($encryptedSchema ? 'condition_code, condition_code_hmac, clearance_status, COUNT(*) AS cnt' : 'condition_code, clearance_status, COUNT(*) AS cnt')
-            ->where('tenant_id', $tenantId)->where('deleted_at', null)
+            ->where('branch_id', $tenantId)->where('deleted_at', null)
             ->groupBy($encryptedSchema ? ['condition_code', 'condition_code_hmac', 'clearance_status'] : ['condition_code', 'clearance_status']);
         foreach ($aggBuilder->get()->getResultArray() as $row) {
             $code = self::resolveConditionCode($row, $tenantId);
@@ -173,12 +173,12 @@ final class IsolationTrackingService
         if ($actorId < 1) {
             throw new InvalidArgumentException('Authenticated clinician is required.', 422);
         }
-        $tenantId = CurrentTenant::id();
+        $tenantId = CurrentBranch::id();
         $personId = filter_var($input['person_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         if ($personId === false) {
             throw new InvalidArgumentException('Please select a patient.', 422);
         }
-        $person = $this->db->table('people')->where('tenant_id', $tenantId)->where('id', $personId)->where('deleted_at', null)->get()->getRowArray();
+        $person = $this->db->table('university_users')->where('branch_id', $tenantId)->where('id', $personId)->where('deleted_at', null)->get()->getRowArray();
         if ($person === null) {
             throw new InvalidArgumentException('Patient not found.', 404);
         }
@@ -209,8 +209,8 @@ final class IsolationTrackingService
         if (!empty($input['encounter_id'])) {
             $encId = filter_var($input['encounter_id'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
             if ($encId !== false) {
-                $enc = $this->db->table('clinic_encounters')
-                    ->where('tenant_id', $tenantId)->where('id', $encId)->where('person_id', $personId)->where('deleted_at', null)
+                $enc = $this->db->table('patient_charts')
+                    ->where('branch_id', $tenantId)->where('id', $encId)->where('person_id', $personId)->where('deleted_at', null)
                     ->get()->getRowArray();
                 if ($enc !== null) {
                     $encounterId = $encId;
@@ -232,7 +232,7 @@ final class IsolationTrackingService
         $trimmedNotes = $notes !== '' ? $notes : null;
 
         $row = [
-            'tenant_id'            => $tenantId,
+            'branch_id'            => $tenantId,
             'person_id'            => $personId,
             'encounter_id'         => $encounterId,
             'condition_code'       => $condition,
@@ -249,21 +249,21 @@ final class IsolationTrackingService
             $row['condition_code'] = self::REDACTED_CONDITION_PLACEHOLDER;
             $row['condition_code_cipher'] = $crypto->encryptEnvelope(
                 $condition,
-                EncryptionService::contextAad($tenantId, 'clinic_isolation_cases', 'condition_code', (int) $personId)
+                EncryptionService::contextAad($tenantId, 'clinic_cases', 'condition_code', (int) $personId)
             );
             $row['condition_code_hmac'] = self::conditionHmac($tenantId, $condition);
             $row['condition_other'] = null;
             $row['condition_other_cipher'] = $trimmedOther !== null
                 ? $crypto->encryptEnvelope(
                     $trimmedOther,
-                    EncryptionService::contextAad($tenantId, 'clinic_isolation_cases', 'condition_other', (int) $personId)
+                    EncryptionService::contextAad($tenantId, 'clinic_cases', 'condition_other', (int) $personId)
                 )
                 : null;
             $row['notes'] = null;
             $row['notes_cipher'] = $trimmedNotes !== null
                 ? $crypto->encryptEnvelope(
                     $trimmedNotes,
-                    EncryptionService::contextAad($tenantId, 'clinic_isolation_cases', 'notes', (int) $personId)
+                    EncryptionService::contextAad($tenantId, 'clinic_cases', 'notes', (int) $personId)
                 )
                 : null;
         }
@@ -285,7 +285,7 @@ final class IsolationTrackingService
         if (!in_array($status, ['cleared', 'hospitalized'], true)) {
             throw new InvalidArgumentException('Invalid clearance status.', 422);
         }
-        $tenantId = CurrentTenant::id();
+        $tenantId = CurrentBranch::id();
         $existing = $this->model->scoped()->find($caseId);
         if ($existing === null) {
             throw new InvalidArgumentException('Isolation case not found.', 404);
@@ -304,7 +304,7 @@ final class IsolationTrackingService
                 $update['notes'] = null;
                 $update['notes_cipher'] = $crypto->encryptEnvelope(
                     $combinedNotes,
-                    EncryptionService::contextAad($tenantId, 'clinic_isolation_cases', 'notes', (int) ($existing['person_id'] ?? 0))
+                    EncryptionService::contextAad($tenantId, 'clinic_cases', 'notes', (int) ($existing['person_id'] ?? 0))
                 );
             } else {
                 $update['notes'] = $combinedNotes;
@@ -324,14 +324,14 @@ final class IsolationTrackingService
      */
     public function anonymizedThresholdAlerts(int $windowDays = 14, int $threshold = 2): array
     {
-        $tenantId = CurrentTenant::id();
+        $tenantId = CurrentBranch::id();
         $today = SchedulingClock::now();
         $since = $today->modify('-' . ($windowDays - 1) . ' days')->format('Y-m-d');
         $encryptedSchema = $this->hasEncryptedColumns();
 
-        $rows = $this->db->table('clinic_isolation_cases c')
+        $rows = $this->db->table('clinic_cases c')
             ->select($encryptedSchema ? 'c.condition_code, c.condition_code_hmac, COUNT(*) AS case_count' : 'c.condition_code, COUNT(*) AS case_count')
-            ->where('c.tenant_id', $tenantId)
+            ->where('c.branch_id', $tenantId)
             ->where('c.deleted_at', null)
             ->where('c.isolation_start_date >=', $since)
             ->groupBy($encryptedSchema ? ['c.condition_code', 'c.condition_code_hmac'] : 'c.condition_code')
@@ -349,12 +349,12 @@ final class IsolationTrackingService
             if ($count < $threshold) {
                 continue;
             }
-            $cohortBuilder = $this->db->table('clinic_isolation_cases c')
+            $cohortBuilder = $this->db->table('clinic_cases c')
                 ->select("COALESCE(sp.department, sp.program, ep.department, 'General Campus') AS unit_group, COUNT(*) AS unit_count", false)
-                ->join('people p', 'p.id = c.person_id AND p.tenant_id = c.tenant_id AND p.deleted_at IS NULL')
-                ->join('student_profiles sp', 'sp.person_id = p.id AND sp.tenant_id = p.tenant_id', 'left')
-                ->join('employee_profiles ep', 'ep.person_id = p.id AND ep.tenant_id = p.tenant_id', 'left')
-                ->where('c.tenant_id', $tenantId)
+                ->join('university_users p', 'p.id = c.person_id AND p.branch_id = c.branch_id AND p.deleted_at IS NULL')
+                ->join('university_users sp', 'sp.id = p.id AND sp.branch_id = p.branch_id', 'left')
+                ->join('university_users ep', 'ep.id = p.id AND ep.branch_id = p.branch_id', 'left')
+                ->where('c.branch_id', $tenantId)
                 ->where('c.deleted_at', null)
                 ->where('c.isolation_start_date >=', $since);
             if ($encryptedSchema) {
@@ -483,19 +483,19 @@ final class IsolationTrackingService
             if (! empty($row['condition_code_cipher'])) {
                 $row['condition_code'] = $crypto->decryptEnvelope(
                     (string) $row['condition_code_cipher'],
-                    EncryptionService::contextAad($tenantId, 'clinic_isolation_cases', 'condition_code', $personId)
+                    EncryptionService::contextAad($tenantId, 'clinic_cases', 'condition_code', $personId)
                 );
             }
             if (! empty($row['condition_other_cipher'])) {
                 $row['condition_other'] = $crypto->decryptEnvelope(
                     (string) $row['condition_other_cipher'],
-                    EncryptionService::contextAad($tenantId, 'clinic_isolation_cases', 'condition_other', $personId)
+                    EncryptionService::contextAad($tenantId, 'clinic_cases', 'condition_other', $personId)
                 );
             }
             if (! empty($row['notes_cipher'])) {
                 $row['notes'] = $crypto->decryptEnvelope(
                     (string) $row['notes_cipher'],
-                    EncryptionService::contextAad($tenantId, 'clinic_isolation_cases', 'notes', $personId)
+                    EncryptionService::contextAad($tenantId, 'clinic_cases', 'notes', $personId)
                 );
             }
         } catch (\Throwable $e) {
@@ -518,7 +518,7 @@ final class IsolationTrackingService
 
     private function hasEncryptedColumns(): bool
     {
-        return SchemaCapabilities::hasColumns($this->db, 'clinic_isolation_cases', [
+        return SchemaCapabilities::hasColumns($this->db, 'clinic_cases', [
             'condition_code_cipher',
             'condition_code_hmac',
             'condition_other_cipher',

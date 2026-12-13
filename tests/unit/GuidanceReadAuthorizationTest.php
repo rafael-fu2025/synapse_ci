@@ -8,7 +8,7 @@ use App\Database\Seeds\PermissionsAndRolesSeeder;
 use App\Filters\WebAccessFilter;
 use App\Services\AuthenticatedUser;
 use App\Services\Crypto\EncryptionService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Guidance\GuidanceAccessPolicy;
 use App\Services\Guidance\GuidanceCaseService;
 use App\Services\Guidance\GuidanceCumulativeService;
@@ -53,45 +53,45 @@ final class GuidanceReadAuthorizationTest extends CIUnitTestCase
         self::assertSame($this->fixture, Database::connect());
         AuthenticatedUser::clear();
         foreach ([
-            'audit_events' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, event_type TEXT, entity_type TEXT, entity_id TEXT, actor_user_id INTEGER, actor_role TEXT, actor_ip TEXT, action TEXT, payload_json TEXT, prev_hash TEXT, curr_hash TEXT, hash_version INTEGER, occurred_at TEXT',
-            'tenants' => 'id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT',
-            'people' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, kind TEXT, mis_id TEXT, first_name TEXT, middle_name TEXT, last_name TEXT, date_of_birth TEXT, gender TEXT, email TEXT, phone TEXT, address TEXT, deleted_at TEXT',
-            'users' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, username TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT',
-            'employee_profiles' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, is_teaching INTEGER, department TEXT, position TEXT',
-            'student_profiles' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, program TEXT, year_level INTEGER, section TEXT, department TEXT',
+            'audit_logs' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, event_type TEXT, entity_type TEXT, entity_id TEXT, actor_user_id INTEGER, actor_role TEXT, actor_ip TEXT, action TEXT, payload_json TEXT, prev_hash TEXT, curr_hash TEXT, hash_version INTEGER, occurred_at TEXT',
+            'branches' => 'id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT',
+            'university_users' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, kind TEXT, mis_id TEXT, first_name TEXT, middle_name TEXT, last_name TEXT, date_of_birth TEXT, gender TEXT, email TEXT, phone TEXT, address TEXT, deleted_at TEXT, program TEXT, year_level INTEGER, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, position TEXT, employment_status TEXT, is_teaching INTEGER, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, medical_history_notes TEXT, surgical_history TEXT, immunization_notes TEXT, family_history TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT',
+            'user_accounts' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, username TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT',
+            'employee_profiles' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, is_teaching INTEGER, department TEXT, position TEXT',
+            'student_profiles' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, program TEXT, year_level INTEGER, section TEXT, department TEXT',
             'permissions' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, name TEXT, module TEXT',
             'role_permissions' => 'role TEXT, permission_id INTEGER',
-            'guidance_case_transfers' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, case_id INTEGER, from_counsellor_user_id INTEGER, to_counsellor_user_id INTEGER, transfer_type TEXT, status TEXT, reason TEXT DEFAULT "Synthetic consultation", requested_at TEXT DEFAULT "2026-01-01 00:00:00", responded_at TEXT, response_notes TEXT, created_at TEXT DEFAULT "2026-01-01 00:00:00"',
-            'queue_entries' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, unit TEXT, status TEXT',
-            'appointments' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, unit TEXT, provider_user_id INTEGER, starts_at TEXT, ends_at TEXT, status TEXT, type TEXT, deleted_at TEXT',
-            'clinic_encounters' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, status TEXT, deleted_at TEXT',
-            'counselling_cases' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, counsellor_user_id INTEGER, status TEXT, summary_notes TEXT, deleted_at TEXT, case_number TEXT DEFAULT "SYNTHETIC-CASE", title TEXT DEFAULT "Synthetic case", category TEXT DEFAULT "personal", opened_at TEXT DEFAULT "2026-01-01", closed_at TEXT, closed_by INTEGER, closure_disposition_cipher BLOB, closure_disposition_nonce BLOB, closure_disposition_tag BLOB, closure_disposition_key_version INTEGER',
-            'counselling_sessions' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, case_id INTEGER, counsellor_user_id INTEGER, session_number INTEGER, status TEXT, deleted_at TEXT, session_type TEXT DEFAULT "regular", started_at TEXT DEFAULT "2026-01-01", ended_at TEXT',
-            'guidance_followups' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, case_id INTEGER, due_date TEXT DEFAULT "2026-01-01", status TEXT DEFAULT "pending", action_plan TEXT DEFAULT "Synthetic plan", completed_at TEXT, completed_by INTEGER, completion_notes_cipher BLOB, completion_notes_nonce BLOB, completion_notes_tag BLOB, completion_notes_key_version INTEGER',
-            'counselling_notes' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, session_id INTEGER, version INTEGER, is_draft INTEGER, notes_cipher BLOB, notes_nonce BLOB, notes_tag BLOB, notes_key_version INTEGER, created_at TEXT, created_by_user_id INTEGER',
+            'guidance_case_transfers' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, case_id INTEGER, from_counsellor_user_id INTEGER, to_counsellor_user_id INTEGER, transfer_type TEXT, status TEXT, reason TEXT DEFAULT "Synthetic consultation", requested_at TEXT DEFAULT "2026-01-01 00:00:00", responded_at TEXT, response_notes TEXT, created_at TEXT DEFAULT "2026-01-01 00:00:00"',
+            'queue_entries' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, unit TEXT, status TEXT',
+            'appointments' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, unit TEXT, provider_user_id INTEGER, starts_at TEXT, ends_at TEXT, status TEXT, type TEXT, deleted_at TEXT',
+            'patient_charts' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, unit_id INTEGER, chart_type TEXT DEFAULT "clinic_encounter", entry_type TEXT DEFAULT "encounter", person_id INTEGER, case_id INTEGER, appointment_id INTEGER, queue_entry_id INTEGER, attending_user_id INTEGER, encoded_by_user_id INTEGER, counsellor_user_id INTEGER, session_number INTEGER, session_type TEXT DEFAULT "regular", status TEXT, chief_complaint TEXT, complaint_category TEXT, complaint_qualifier TEXT, assessment_notes TEXT, disposition TEXT, disposition_notes TEXT, follow_up_date TEXT, started_at TEXT, visited_at TEXT, ended_at TEXT, completed_at TEXT, due_date TEXT, action_plan TEXT, completed_by INTEGER, parent_session_id INTEGER, completion_notes_cipher BLOB, completion_notes_nonce BLOB, completion_notes_tag BLOB, completion_notes_key_version INTEGER, bp_systolic INTEGER, bp_diastolic INTEGER, pulse_bpm INTEGER, temp_c REAL, spo2_pct INTEGER, weight_kg REAL, height_cm REAL, bmi REAL, vitals_recorded_by_user_id INTEGER, vitals_recorded_at TEXT, diagnosis TEXT, treatment_plan TEXT, services_rendered TEXT, addenda_json TEXT, review_requested_at TEXT, review_requested_by_user_id INTEGER, created_at TEXT, updated_at TEXT, deleted_at TEXT',
+            'counselling_cases' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, counsellor_user_id INTEGER, status TEXT, summary_notes TEXT, deleted_at TEXT, case_number TEXT DEFAULT "SYNTHETIC-CASE", title TEXT DEFAULT "Synthetic case", category TEXT DEFAULT "personal", opened_at TEXT DEFAULT "2026-01-01", closed_at TEXT, closed_by INTEGER, closure_disposition_cipher BLOB, closure_disposition_nonce BLOB, closure_disposition_tag BLOB, closure_disposition_key_version INTEGER',
+            'guidance_followups' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, case_id INTEGER, due_date TEXT DEFAULT "2026-01-01", status TEXT DEFAULT "pending", action_plan TEXT DEFAULT "Synthetic plan", completed_at TEXT, completed_by INTEGER, completion_notes_cipher BLOB, completion_notes_nonce BLOB, completion_notes_tag BLOB, completion_notes_key_version INTEGER',
+            'counselling_notes' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, session_id INTEGER, version INTEGER, is_draft INTEGER, notes_cipher BLOB, notes_nonce BLOB, notes_tag BLOB, notes_key_version INTEGER, created_at TEXT, created_by_user_id INTEGER',
         ] as $table => $columns) {
             $this->fixture->query('CREATE TABLE ' . $table . ' (' . $columns . ')');
         }
         (new PermissionsAndRolesSeeder(config('Database'), $this->fixture))->run();
         foreach ([1, 2] as $tenant) {
-            $this->fixture->table('tenants')->insert(['id' => $tenant, 'is_active' => 1]);
+            $this->fixture->table('branches')->insert(['id' => $tenant, 'is_active' => 1]);
         }
         foreach ([[1, 1], [2, 1], [3, 2]] as [$id, $tenant]) {
-            $this->fixture->table('people')->insert(['id' => $id, 'tenant_id' => $tenant,
+            $this->fixture->table('university_users')->insert(['id' => $id, 'branch_id' => $tenant,
                 'kind' => 'student', 'mis_id' => 'READ-' . $id, 'first_name' => 'Synthetic', 'last_name' => 'Person']);
-            $this->fixture->table('users')->insert(['id' => $id, 'tenant_id' => $tenant, 'person_id' => $id,
+            $this->fixture->table('user_accounts')->insert(['id' => $id, 'branch_id' => $tenant, 'person_id' => $id,
                 'username' => 'read-' . $id, 'role' => 'counsellor', 'status' => 'active']);
         }
         foreach ([[11, 1, 1, 1], [12, 1, 2, 2], [13, 2, 3, 3], [14, 1, 2, 2]] as [$id, $tenant, $person, $owner]) {
-            $this->fixture->table('counselling_cases')->insert(['id' => $id, 'tenant_id' => $tenant,
+            $this->fixture->table('counselling_cases')->insert(['id' => $id, 'branch_id' => $tenant,
                 'person_id' => $person, 'counsellor_user_id' => $owner, 'status' => 'open', 'summary_notes' => 'Private summary']);
-            $this->fixture->table('counselling_sessions')->insert(['id' => $id, 'tenant_id' => $tenant,
+            $this->fixture->table('patient_charts')->insert(['id' => $id, 'branch_id' => $tenant,
+                'chart_type' => 'counselling_session', 'entry_type' => 'session', 'person_id' => $person,
                 'case_id' => $id, 'counsellor_user_id' => $owner, 'session_number' => 1, 'status' => 'in_progress']);
-            $this->fixture->table('guidance_followups')->insert(['id' => $id, 'tenant_id' => $tenant, 'case_id' => $id]);
+            $this->fixture->table('guidance_followups')->insert(['id' => $id, 'branch_id' => $tenant, 'case_id' => $id]);
         }
         foreach ([[11, 1, 1], [12, 1, 2], [13, 2, 3]] as [$id, $tenant, $person]) {
-            $this->fixture->table('clinic_encounters')->insert([
-                'id' => $id, 'tenant_id' => $tenant, 'person_id' => $person, 'status' => 'in_progress',
+            $this->fixture->table('patient_charts')->insert([
+                'id' => $id + 100, 'branch_id' => $tenant, 'chart_type' => 'clinic_encounter', 'person_id' => $person, 'status' => 'in_progress',
             ]);
         }
         // Pin the version as well as the explicit key: never resolve a key from .env.
@@ -111,7 +111,7 @@ final class GuidanceReadAuthorizationTest extends CIUnitTestCase
             foreach ([0, 1] as $draft) {
                 $encrypted = $crypto->encrypt($draft ? 'Synthetic draft' : 'Synthetic final');
                 $this->fixture->table('counselling_notes')->insert([
-                    'tenant_id' => $tenant, 'session_id' => $id, 'version' => $draft ? 0 : 1, 'is_draft' => $draft,
+                    'branch_id' => $tenant, 'session_id' => $id, 'version' => $draft ? 0 : 1, 'is_draft' => $draft,
                     'notes_key_version' => 1,
                     'created_at' => '2026-01-01 00:00:00', 'created_by_user_id' => 1,
                 ]);
@@ -151,8 +151,8 @@ final class GuidanceReadAuthorizationTest extends CIUnitTestCase
 
     private function signIn(string $role = 'counsellor'): void
     {
-        $this->fixture->table('users')->where('id', 1)->update(['role' => $role]);
-        session()->set(['tenant_id' => 1, 'user' => ['id' => 1, 'tenant_id' => 1, 'logged_in' => true],
+        $this->fixture->table('user_accounts')->where('id', 1)->update(['role' => $role]);
+        session()->set(['branch_id' => 1, 'user' => ['id' => 1, 'branch_id' => 1, 'logged_in' => true],
             '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()]]);
     }
 
@@ -182,7 +182,7 @@ final class GuidanceReadAuthorizationTest extends CIUnitTestCase
         foreach ($queries as $query) {
             self::assertStringNotContainsString('counselling_notes', strtolower($query));
             if ($method === 'getCaseDetails') {
-                foreach (['counselling_sessions', 'guidance_followups', 'student_profiles'] as $table) {
+                foreach (['patient_charts', 'guidance_followups', 'student_profiles'] as $table) {
                     self::assertStringNotContainsString($table, strtolower($query));
                 }
             }
@@ -218,7 +218,7 @@ final class GuidanceReadAuthorizationTest extends CIUnitTestCase
     private function consultation(array $overrides = []): int
     {
         $this->fixture->table('guidance_case_transfers')->insert(array_replace([
-            'tenant_id' => 1, 'case_id' => 12, 'from_counsellor_user_id' => 2,
+            'branch_id' => 1, 'case_id' => 12, 'from_counsellor_user_id' => 2,
             'to_counsellor_user_id' => 1, 'transfer_type' => 'consultation', 'status' => 'accepted',
         ], $overrides));
         return (int) $this->fixture->insertID();
@@ -258,7 +258,7 @@ final class GuidanceReadAuthorizationTest extends CIUnitTestCase
             self::assertSame($role, session('user')['role']);
             self::assertNotContains('guidance.cases.read', session('user')['permissions']);
         }
-        self::assertSame(0, $this->fixture->table('audit_events')->countAllResults());
+        self::assertSame(0, $this->fixture->table('audit_logs')->countAllResults());
     }
 
     public function testWebFilterOwnerAndUnsharedWorkspaceLinksAgreeWithCumulative(): void
@@ -341,7 +341,7 @@ final class GuidanceReadAuthorizationTest extends CIUnitTestCase
         yield 'accepted full transfer without ownership' => [['transfer_type' => 'full_transfer']];
         yield 'different case' => [['case_id' => 14]];
         yield 'different recipient' => [['to_counsellor_user_id' => 2]];
-        yield 'different tenant' => [['tenant_id' => 2]];
+        yield 'different tenant' => [['branch_id' => 2]];
     }
 
     #[\PHPUnit\Framework\Attributes\DataProvider('invalidConsultationShares')]
@@ -350,7 +350,7 @@ final class GuidanceReadAuthorizationTest extends CIUnitTestCase
         $this->consultation($share);
         foreach (self::personReadPaths(2) as $path) self::assertNull($this->filter($path));
         foreach (self::workspaceReadPaths(12) as $path) self::assertSame(403, $this->filter($path)?->getStatusCode());
-        self::assertSame(0, $this->fixture->table('audit_events')->countAllResults());
+        self::assertSame(0, $this->fixture->table('audit_logs')->countAllResults());
     }
 
     public function testWebFilterConsultationAndReadRevocationAreRefreshedWithoutResignIn(): void
@@ -365,16 +365,16 @@ final class GuidanceReadAuthorizationTest extends CIUnitTestCase
         foreach (array_merge(['guidance/clients'], self::personReadPaths(2), self::workspaceReadPaths(12)) as $path) {
             self::assertSame(403, $this->filter($path)?->getStatusCode());
         }
-        self::assertSame(0, $this->fixture->table('audit_events')->countAllResults());
+        self::assertSame(0, $this->fixture->table('audit_logs')->countAllResults());
     }
 
     public static function inactiveWebIdentities(): iterable
     {
-        yield 'inactive user' => ['users', 'status', 'inactive'];
-        yield 'deleted user' => ['users', 'deleted_at', '2026-01-01'];
-        yield 'inactive tenant' => ['tenants', 'is_active', 0];
-        yield 'deleted tenant' => ['tenants', 'deleted_at', '2026-01-01'];
-        yield 'deleted linked actor' => ['people', 'deleted_at', '2026-01-01'];
+        yield 'inactive user' => ['user_accounts', 'status', 'inactive'];
+        yield 'deleted user' => ['user_accounts', 'deleted_at', '2026-01-01'];
+        yield 'inactive tenant' => ['branches', 'is_active', 0];
+        yield 'deleted tenant' => ['branches', 'deleted_at', '2026-01-01'];
+        yield 'deleted linked actor' => ['university_users', 'deleted_at', '2026-01-01'];
     }
 
     #[\PHPUnit\Framework\Attributes\DataProvider('inactiveWebIdentities')]
@@ -388,7 +388,7 @@ final class GuidanceReadAuthorizationTest extends CIUnitTestCase
             self::assertSame(401, $this->filter($path)?->getStatusCode());
             self::assertNull(session('user'));
         }
-        self::assertSame(0, $this->fixture->table('audit_events')->countAllResults());
+        self::assertSame(0, $this->fixture->table('audit_logs')->countAllResults());
     }
 
     public function testWebFilterPersonCaseAndSessionSafeguardsStayTenantBoundAndNonDeleted(): void
@@ -405,18 +405,18 @@ final class GuidanceReadAuthorizationTest extends CIUnitTestCase
         $this->fixture->table('counselling_cases')->where('id', 12)->update(['person_id' => 3]);
         foreach (self::workspaceReadPaths(12) as $path) self::assertSame(404, $this->filter($path)?->getStatusCode());
         $this->fixture->table('counselling_cases')->where('id', 12)->update(['person_id' => 2]);
-        $this->fixture->table('people')->where('id', 2)->update(['deleted_at' => '2026-01-01']);
+        $this->fixture->table('university_users')->where('id', 2)->update(['deleted_at' => '2026-01-01']);
         foreach (array_merge(self::personReadPaths(2), self::workspaceReadPaths(12)) as $path) {
             self::assertSame(404, $this->filter($path)?->getStatusCode());
         }
-        $this->fixture->table('people')->where('id', 2)->update(['deleted_at' => null]);
+        $this->fixture->table('university_users')->where('id', 2)->update(['deleted_at' => null]);
         $this->fixture->table('counselling_cases')->where('id', 12)->update(['deleted_at' => '2026-01-01']);
         foreach (self::workspaceReadPaths(12) as $path) self::assertSame(404, $this->filter($path)?->getStatusCode());
         $this->fixture->table('counselling_cases')->where('id', 12)->update(['deleted_at' => null]);
-        $this->fixture->table('counselling_sessions')->where('id', 12)->update(['deleted_at' => '2026-01-01']);
+        $this->fixture->table('patient_charts')->where('id', 12)->update(['deleted_at' => '2026-01-01']);
         self::assertSame(404, $this->filter('guidance/sessions/12/read')?->getStatusCode());
         self::assertSame(404, $this->filter('guidance/sessions/12/history')?->getStatusCode());
-        self::assertSame(0, $this->fixture->table('audit_events')->countAllResults());
+        self::assertSame(0, $this->fixture->table('audit_logs')->countAllResults());
     }
 
     public function testWebFilterClinicRolesCannotReadGuidanceClientsRecordsOrSharedCases(): void
@@ -434,7 +434,7 @@ final class GuidanceReadAuthorizationTest extends CIUnitTestCase
                 self::assertSame($role, session('user')['role']);
             }
         }
-        self::assertSame(0, $this->fixture->table('audit_events')->countAllResults());
+        self::assertSame(0, $this->fixture->table('audit_logs')->countAllResults());
     }
 
     public function testWebFilterClinicSharingAndEncounterMutationGuardsAreUnchanged(): void
@@ -448,7 +448,7 @@ final class GuidanceReadAuthorizationTest extends CIUnitTestCase
             self::assertSame(404, $this->filter('clinic/encounters/13')?->getStatusCode());
         }
         $this->signIn('clinic_staff');
-        $this->fixture->table('clinic_encounters')->where('id', 12)->update(['status' => 'completed']);
+        $this->fixture->table('patient_charts')->where('id', 12)->update(['status' => 'completed']);
         self::assertSame(409, $this->filter('clinic/encounters/12/assessment', 'POST')?->getStatusCode());
         self::assertNull($this->filter('clinic/encounters/12/addendum', 'POST'));
         $this->revoke('clinic_staff', 'clinic.encounters.read');
@@ -466,7 +466,7 @@ final class GuidanceReadAuthorizationTest extends CIUnitTestCase
         $this->revoke('counsellor', 'guidance.cases.write');
         self::assertSame(403, $this->filter('guidance/sessions/11/notes', 'POST')?->getStatusCode());
         self::assertNull($this->filter('guidance/cases/11/session', 'POST'));
-        self::assertSame(0, $this->fixture->table('audit_events')->countAllResults());
+        self::assertSame(0, $this->fixture->table('audit_logs')->countAllResults());
     }
 
     public function testWebFilterClientAndCaseMappingUsesInstallationRelativePaths(): void
@@ -492,7 +492,7 @@ final class GuidanceReadAuthorizationTest extends CIUnitTestCase
         $result->assertSee('Synthetic draft');
         $result->assertSee('Oversight mode');
         $result->assertSee('This access has been audited');
-        $events = $this->fixture->table('audit_events')->get()->getResultArray();
+        $events = $this->fixture->table('audit_logs')->get()->getResultArray();
         self::assertSame(['guidance.case.oversight_read', 'guidance.session.note_read'], array_column($events, 'event_type'));
         foreach ($events as $event) self::assertNull($event['payload_json']);
         $this->breakAudit('append_failure');
@@ -543,7 +543,7 @@ final class GuidanceReadAuthorizationTest extends CIUnitTestCase
         $result->assertSee('This access has been audited');
         $result->assertSee('Oversight mode');
         self::assertStringContainsString('no-store', $result->response()->getHeaderLine('Cache-Control'));
-        $events = $this->fixture->table('audit_events')->orderBy('id')->get()->getResultArray();
+        $events = $this->fixture->table('audit_logs')->orderBy('id')->get()->getResultArray();
         $expected = str_contains($route, '/history')
             ? ['guidance.session.note_history_read']
             : ['guidance.case.oversight_read', 'guidance.session.note_read'];
@@ -588,16 +588,16 @@ final class GuidanceReadAuthorizationTest extends CIUnitTestCase
         $result->assertSee('No counseling notes');
         $result->assertDontSee('AES-256-GCM Decrypted');
         $result->assertDontSee('This access has been audited');
-        self::assertSame(0, $this->fixture->table('audit_events')->countAllResults());
+        self::assertSame(0, $this->fixture->table('audit_logs')->countAllResults());
     }
 
     public function testCurrentNoteReadPersistsMetadataOnlyOnSameConnection(): void
     {
         self::assertSame('Synthetic draft', $this->service->getDecryptedSessionNote(11)['text']);
-        $event = $this->fixture->table('audit_events')->get()->getRowArray();
+        $event = $this->fixture->table('audit_logs')->get()->getRowArray();
         self::assertNotNull($event, 'Plaintext must not be returned without a persisted audit event.');
         self::assertSame('guidance.session.note_read', $event['event_type']);
-        self::assertSame('counselling_sessions', $event['entity_type']);
+        self::assertSame('patient_charts', $event['entity_type']);
         self::assertSame('11', $event['entity_id']);
         self::assertSame(1, (int) $event['actor_user_id']);
         self::assertSame('counsellor', $event['actor_role']);
@@ -605,17 +605,17 @@ final class GuidanceReadAuthorizationTest extends CIUnitTestCase
         self::assertTrue((new \App\Services\Audit\AuditService(null, $this->fixture))->verifyChain()['valid']);
         $this->fixture->table('counselling_notes')->where('session_id', 11)->delete();
         self::assertNull($this->service->getDecryptedSessionNote(11));
-        self::assertSame(1, $this->fixture->table('audit_events')->countAllResults());
+        self::assertSame(1, $this->fixture->table('audit_logs')->countAllResults());
     }
 
     public function testCrossOwnerCaseReadsAreAuditedWithoutNotesAndOwnerReadsAreNotOversight(): void
     {
         $this->service->getCaseDetails(11);
-        self::assertSame(0, $this->fixture->table('audit_events')->countAllResults());
+        self::assertSame(0, $this->fixture->table('audit_logs')->countAllResults());
         foreach (['guidance_admin', 'guidance_supervisor', 'superadmin'] as $role) {
             $this->signIn($role);
             $this->service->getCaseDetails(14);
-            $event = $this->fixture->table('audit_events')->orderBy('id', 'DESC')->get()->getRowArray();
+            $event = $this->fixture->table('audit_logs')->orderBy('id', 'DESC')->get()->getRowArray();
             self::assertNotNull($event, 'Oversight without a note must still be audited.');
             self::assertSame('guidance.case.oversight_read', $event['event_type']);
             self::assertSame('counselling_cases', $event['entity_type']);
@@ -623,7 +623,7 @@ final class GuidanceReadAuthorizationTest extends CIUnitTestCase
             self::assertSame($role, $event['actor_role']);
             self::assertNull($event['payload_json']);
         }
-        self::assertSame(3, $this->fixture->table('audit_events')->countAllResults());
+        self::assertSame(3, $this->fixture->table('audit_logs')->countAllResults());
     }
 
     public static function auditFailures(): iterable
@@ -654,12 +654,12 @@ final class GuidanceReadAuthorizationTest extends CIUnitTestCase
     private function breakAudit(string $failure): void
     {
         if ($failure === 'missing_table') {
-            $this->fixture->query('DROP TABLE audit_events');
+            $this->fixture->query('DROP TABLE audit_logs');
         } elseif ($failure === 'bad_head') {
             (new \App\Services\Audit\AuditService(null, $this->fixture))->log('fixture', 'fixture', '1', 'fixture');
-            $this->fixture->table('audit_events')->update(['curr_hash' => str_repeat('f', 64)]);
+            $this->fixture->table('audit_logs')->update(['curr_hash' => str_repeat('f', 64)]);
         } else {
-            $this->fixture->query("CREATE TRIGGER refuse_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT, 'Synthetic append failure'); END");
+            $this->fixture->query("CREATE TRIGGER refuse_audit BEFORE INSERT ON audit_logs BEGIN SELECT RAISE(ABORT, 'Synthetic append failure'); END");
         }
     }
 
@@ -669,7 +669,7 @@ final class GuidanceReadAuthorizationTest extends CIUnitTestCase
         $authorize = new ReflectionMethod(GuidanceCaseService::class, 'authorizedCase');
         [$case] = $authorize->invoke($this->service, 12, 'guidance.cases.write');
         self::assertSame(12, (int) $case['id']);
-        self::assertSame(0, $this->fixture->table('audit_events')->countAllResults());
+        self::assertSame(0, $this->fixture->table('audit_logs')->countAllResults());
         foreach (['addFollowup', 'completeFollowup'] as $method) {
             $reflection = new ReflectionMethod(\App\Controllers\GuidanceController::class, $method);
             $source = implode('', array_slice(file($reflection->getFileName()), $reflection->getStartLine() - 1,
@@ -686,7 +686,7 @@ final class GuidanceReadAuthorizationTest extends CIUnitTestCase
             $this->service->getDecryptedSessionNote(11);
             self::fail('Invalid GCM tag must not decrypt.');
         } catch (\CodeIgniter\Security\Exceptions\SecurityException $exception) {
-            self::assertSame(0, $this->fixture->table('audit_events')->countAllResults());
+            self::assertSame(0, $this->fixture->table('audit_logs')->countAllResults());
         }
     }
 
@@ -699,7 +699,7 @@ final class GuidanceReadAuthorizationTest extends CIUnitTestCase
         $result->assertSee('Oversight mode');
         $result->assertDontSee('AES-256-GCM Decrypted');
         self::assertSame(['guidance.case.oversight_read'], array_column(
-            $this->fixture->table('audit_events')->get()->getResultArray(), 'event_type'));
+            $this->fixture->table('audit_logs')->get()->getResultArray(), 'event_type'));
     }
 
     public function testDeniedReadsNeverAppendAuditEvents(): void
@@ -712,7 +712,7 @@ final class GuidanceReadAuthorizationTest extends CIUnitTestCase
         $this->revoke('guidance_supervisor', 'guidance.cases.read_any');
         $this->assertDenied('getDecryptedSessionNote', 12, 403);
         $this->assertDenied('getCaseDetails', 12, 403);
-        self::assertSame(0, $this->fixture->table('audit_events')->countAllResults());
+        self::assertSame(0, $this->fixture->table('audit_logs')->countAllResults());
     }
 
     public function testOwnerCanReadPackageDraftFinalAndEmptyNote(): void
@@ -780,7 +780,7 @@ final class GuidanceReadAuthorizationTest extends CIUnitTestCase
         $this->assertDenied('getCaseDetails', 11, 404);
         $this->assertDenied('getDecryptedSessionNote', 11, 404);
         $this->fixture->table('counselling_cases')->where('id', 11)->update(['person_id' => 1]);
-        $this->fixture->table('people')->where('id', 2)->update(['deleted_at' => '2026-01-01']);
+        $this->fixture->table('university_users')->where('id', 2)->update(['deleted_at' => '2026-01-01']);
         $this->signIn('guidance_admin');
         $this->assertDenied('getCaseDetails', 12, 404);
         $this->assertDenied('getDecryptedSessionNote', 12, 404);
@@ -794,7 +794,7 @@ final class GuidanceReadAuthorizationTest extends CIUnitTestCase
         foreach (['getDecryptedSessionNote', 'getDecryptedSessionNoteHistory'] as $method) {
             $this->assertDenied($method, 999, 404);
         }
-        $this->fixture->table('counselling_sessions')->where('id', 11)->update(['deleted_at' => '2026-01-01']);
+        $this->fixture->table('patient_charts')->where('id', 11)->update(['deleted_at' => '2026-01-01']);
         foreach (['getDecryptedSessionNote', 'getDecryptedSessionNoteHistory'] as $method) {
             $this->assertDenied($method, 11, 404);
         }
@@ -803,7 +803,7 @@ final class GuidanceReadAuthorizationTest extends CIUnitTestCase
     public function testNoSessionCannotReadWithStaleTenantContext(): void
     {
         AuthenticatedUser::clear();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         // No SQL is needed to reject these reads, unlike the authenticated denial cases.
         foreach (['getCaseDetails', 'getDecryptedSessionNote'] as $method) {
             try {
@@ -821,7 +821,7 @@ final class GuidanceReadAuthorizationTest extends CIUnitTestCase
         $this->assertDenied('getCaseDetails', 11, 403);
         $this->assertDenied('getDecryptedSessionNote', 11, 403);
         $this->signIn();
-        $this->fixture->table('users')->where('id', 1)->update(['status' => 'inactive']);
+        $this->fixture->table('user_accounts')->where('id', 1)->update(['status' => 'inactive']);
         $this->assertDenied('getDecryptedSessionNote', 11, 401);
     }
 

@@ -9,7 +9,7 @@ namespace App\Models;
  * Not the rotation authentication/ingestion API: BmgRotationService owns current
  * credentials, binding and timestamped reports. Do not use this model for new writes.
  */
-final class BmgDeviceModel extends TenantModel
+final class BmgDeviceModel extends BranchModel
 {
     protected $table = 'bmg_devices';
     protected $primaryKey = 'id';
@@ -18,7 +18,7 @@ final class BmgDeviceModel extends TenantModel
     protected $useSoftDeletes = false;
 
     protected $allowedFields = [
-        'tenant_id',
+        'branch_id',
         'unit_id',
         'chip_mac',
         'device_token_hash',

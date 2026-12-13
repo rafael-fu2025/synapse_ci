@@ -22,18 +22,18 @@ final class TeamPushRecipientTest extends CIUnitTestCase
             'DBDebug' => true, 'foreignKeys' => true, 'busyTimeout' => 1000,
         ];
         $this->db = Database::connect();
-        $this->db->query('CREATE TABLE pushfixture_users (id INTEGER PRIMARY KEY,tenant_id INTEGER,person_id INTEGER,status TEXT,deleted_at TEXT)');
+        $this->db->query('CREATE TABLE pushfixture_user_accounts (id INTEGER PRIMARY KEY,branch_id INTEGER,person_id INTEGER,status TEXT,deleted_at TEXT)');
         // Deliberately old schema: no Team/chat columns. Personal push must still work.
-        $this->db->query('CREATE TABLE pushfixture_notifications (id INTEGER PRIMARY KEY,tenant_id INTEGER,
+        $this->db->query('CREATE TABLE pushfixture_notifications (id INTEGER PRIMARY KEY,branch_id INTEGER,
             recipient_user_id INTEGER,recipient_person_id INTEGER,type TEXT,appointment_id INTEGER,
             announcement_id INTEGER,survey_id INTEGER)');
-        $this->db->table('users')->insertBatch([
-            ['id' => 7, 'tenant_id' => 3, 'person_id' => 70, 'status' => 'active'],
-            ['id' => 8, 'tenant_id' => 3, 'person_id' => 80, 'status' => 'suspended'],
+        $this->db->table('user_accounts')->insertBatch([
+            ['id' => 7, 'branch_id' => 3, 'person_id' => 70, 'status' => 'active'],
+            ['id' => 8, 'branch_id' => 3, 'person_id' => 80, 'status' => 'suspended'],
         ]);
         $this->db->table('notifications')->insertBatch([
-            ['id' => 1, 'tenant_id' => 3, 'recipient_person_id' => 70, 'type' => 'appointment_confirmed', 'appointment_id' => 41],
-            ['id' => 2, 'tenant_id' => 3, 'recipient_person_id' => 80, 'type' => 'appointment_confirmed', 'appointment_id' => 42],
+            ['id' => 1, 'branch_id' => 3, 'recipient_person_id' => 70, 'type' => 'appointment_confirmed', 'appointment_id' => 41],
+            ['id' => 2, 'branch_id' => 3, 'recipient_person_id' => 80, 'type' => 'appointment_confirmed', 'appointment_id' => 42],
         ]);
     }
 

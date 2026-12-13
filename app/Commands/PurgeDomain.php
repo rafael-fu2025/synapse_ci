@@ -18,10 +18,10 @@ final class PurgeDomain extends BaseCommand
      * FK-safe, leaf-first purge order per domain unit. A table is listed only
      * after every table that RESTRICT-deletes it (notifications block
      * appointments/referrals, dispensations block batches and the ledger,
-     * stock_movements block inventory_operations, rotation runs block
+     * clinic_stock_ledger block clinic_stock_ledger, rotation runs block
      * devices/units). Master data — people, student/employee/health profiles,
      * clinic_medicines, survey_question_bank*, mis_* reference rows, users,
-     * tenants, audit_events — is intentionally absent and can never be
+     * tenants, audit_logs — is intentionally absent and can never be
      * purged here.
      *
      * An entry may carry a raw predicate for the self-referencing link of
@@ -35,14 +35,14 @@ final class PurgeDomain extends BaseCommand
             'clinic_dispensations',
             'clinic_vitals',
             'clinic_treatments',
-            ['stock_movements', 'original_movement_id IS NOT NULL'],
-            ['inventory_operations', 'reversal_of IS NOT NULL'],
-            'clinic_encounters',
+            ['clinic_stock_ledger', 'original_movement_id IS NOT NULL'],
+            ['clinic_stock_ledger', 'reversal_of IS NOT NULL'],
+            'patient_charts',
             'clinic_medicine_batches',
         ],
         'guidance' => [
             'counselling_notes',
-            'counselling_sessions',
+            'patient_charts',
             'guidance_followups',
             'counselling_cases',
             'referrals',
@@ -50,11 +50,9 @@ final class PurgeDomain extends BaseCommand
         'surveys' => ['survey_responses', 'surveys'],
         'scheduling' => ['queue_entries', 'appointments', 'daily_ticket_counters'],
         'bmg' => [
-            'bmg_rotation_runs',
-            'bmg_rotation_commands',
+            'bmg_device_records',
             'bmg_rotation_schedules',
             'bmg_devices',
-            'bmg_process_logs',
             'bmg_batches',
             'bmg_units',
         ],
@@ -187,15 +185,15 @@ final class PurgeDomain extends BaseCommand
             // Pass 1: rows carrying the self-referencing link (reversals).
             $builder = $db->table($table)
                 ->where($selfPredicate, null, false)
-                ->where('tenant_id >', 0);
+                ->where('branch_id >', 0);
             if ($tenant !== null) {
-                $builder->where('tenant_id', $tenant);
+                $builder->where('branch_id', $tenant);
             }
             $deleted += $this->executeDelete($db, $table, $builder);
         }
-        $builder = $db->table($table)->where('tenant_id >', 0);
+        $builder = $db->table($table)->where('branch_id >', 0);
         if ($tenant !== null) {
-            $builder->where('tenant_id', $tenant);
+            $builder->where('branch_id', $tenant);
         }
         return $deleted + $this->executeDelete($db, $table, $builder);
     }
@@ -238,7 +236,7 @@ final class PurgeDomain extends BaseCommand
     {
         $builder = $db->table($table);
         if ($tenant !== null) {
-            $builder->where('tenant_id', $tenant);
+            $builder->where('branch_id', $tenant);
         }
         return $builder->countAllResults();
     }

@@ -228,7 +228,7 @@ final class BmgBuildServiceTest extends CIUnitTestCase
             $this->buildDb->table('role_permissions')->insert(['role' => 'superadmin', 'permission_id' => $permission]);
         }
         $this->reject(fn () => $this->builds->build(1, array_replace($this->input(), ['device_token' => str_repeat('b', 64)])), 409);
-        $this->buildDb->table('users')->where('id', 1)->update(['status' => 'suspended']);
+        $this->buildDb->table('user_accounts')->where('id', 1)->update(['status' => 'suspended']);
         $this->reject(fn () => $this->builds->status(1), 403);
         $this->assertSame([], $this->calls);
     }
@@ -242,7 +242,7 @@ final class BmgBuildServiceTest extends CIUnitTestCase
             $this->reject(fn () => $this->builds->build(1, $this->input()), 409);
             $this->buildDb->table($table)->where('id', 1)->update([$field => $good]);
         }
-        $this->buildDb->table('bmg_rotation_commands')->insert(['tenant_id' => 1, 'unit_id' => 1, 'status' => 'pending', 'expires_at' => '2099-01-01 00:00:00']);
+        $this->buildDb->table('bmg_rotation_commands')->insert(['branch_id' => 1, 'unit_id' => 1, 'status' => 'pending', 'expires_at' => '2099-01-01 00:00:00']);
         $this->reject(fn () => $this->builds->build(1, $this->input()), 409);
         $this->buildDb->table('bmg_rotation_commands')->where('unit_id', 1)->delete();
         $this->duringCompile = function (): void { $this->buildDb->table('bmg_rotation_schedules')->update(['version' => 8]); };
@@ -467,13 +467,13 @@ final class BmgBuildServiceTest extends CIUnitTestCase
             $this->buildDb->table('bmg_rotation_schedules')->insert(array_replace($schedule, ['id' => 2]));
             $check([$messages['record']]);
             $this->buildDb->table('bmg_rotation_schedules')->where('id', 2)->delete();
-            $this->buildDb->table('bmg_rotation_commands')->insert(['id' => 1, 'tenant_id' => 1, 'unit_id' => 1, 'status' => 'pending', 'expires_at' => '2099-01-01 00:00:00']);
+            $this->buildDb->table('bmg_rotation_commands')->insert(['id' => 1, 'branch_id' => 1, 'unit_id' => 1, 'status' => 'pending', 'expires_at' => '2099-01-01 00:00:00']);
             $check([$messages['pending']]);
             $this->buildDb->table('bmg_rotation_commands')->where('id', 1)->update(['expires_at' => '2000-01-01 00:00:00']);
             $check([]);
-            $this->buildDb->table('bmg_rotation_commands')->where('id', 1)->update(['tenant_id' => 2, 'expires_at' => '2099-01-01 00:00:00']);
+            $this->buildDb->table('bmg_rotation_commands')->where('id', 1)->update(['branch_id' => 2, 'expires_at' => '2099-01-01 00:00:00']);
             $check([]);
-            $this->buildDb->table('bmg_rotation_commands')->where('id', 1)->update(['tenant_id' => 1, 'unit_id' => 3]);
+            $this->buildDb->table('bmg_rotation_commands')->where('id', 1)->update(['branch_id' => 1, 'unit_id' => 3]);
             $check([]);
             $gate('BMG_USB_FLASH_ENABLED', 'false');
             $gate('BMG_HARDWARE_ENABLED', 'true');
@@ -513,10 +513,10 @@ final class BmgBuildServiceTest extends CIUnitTestCase
         }
         try {
             $this->assertTrue($this->firmware->authorize(1, $request)['success']);
-            $this->assertSame(1, $this->buildDb->table('audit_events')->countAllResults());
+            $this->assertSame(1, $this->buildDb->table('audit_logs')->countAllResults());
             $this->buildDb->table('bmg_devices')->where('id', 1)->update(['device_token_hash' => hash('sha256', str_repeat('b', 64))]);
             $this->reject(fn () => $this->firmware->authorize(1, $request), 409);
-            $this->assertSame(1, $this->buildDb->table('audit_events')->countAllResults());
+            $this->assertSame(1, $this->buildDb->table('audit_logs')->countAllResults());
         } finally {
             foreach ($saved as $key => [$env, $server, $process]) {
                 if ($env === null) { unset($_ENV[$key]); } else { $_ENV[$key] = $env; }
@@ -710,7 +710,7 @@ final class BmgBuildServiceTest extends CIUnitTestCase
     private function signIn(int $id = 1): void
     {
         session()->set('_auth', ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()]);
-        session()->set(['tenant_id' => 1, 'user' => ['id' => $id, 'tenant_id' => 1, 'logged_in' => true, 'role' => 'superadmin',
+        session()->set(['branch_id' => 1, 'user' => ['id' => $id, 'branch_id' => 1, 'logged_in' => true, 'role' => 'superadmin',
             'permissions' => ['facilities.read', 'facilities.manage', 'facilities.configure']]]);
     }
 
@@ -744,24 +744,24 @@ final class BmgBuildServiceTest extends CIUnitTestCase
     private function fixture(): void
     {
         foreach ([
-            'CREATE TABLE tenants (id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT)',
-            'CREATE TABLE users (auth_version INTEGER NOT NULL DEFAULT 1, id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, role TEXT, username TEXT, email TEXT, status TEXT, deleted_at TEXT)',
+            'CREATE TABLE branches (id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT)',
+            'CREATE TABLE user_accounts (auth_version INTEGER NOT NULL DEFAULT 1, id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, role TEXT, username TEXT, email TEXT, status TEXT, deleted_at TEXT)',
             'CREATE TABLE permissions (id INTEGER PRIMARY KEY, code TEXT)',
             'CREATE TABLE role_permissions (role TEXT, permission_id INTEGER)',
-            'CREATE TABLE bmg_units (id INTEGER PRIMARY KEY, tenant_id INTEGER, name TEXT, status TEXT, deleted_at TEXT)',
-            'CREATE TABLE bmg_devices (id INTEGER PRIMARY KEY, tenant_id INTEGER, unit_id INTEGER, chip_mac TEXT, device_token_hash TEXT, status TEXT, revoked_at TEXT, rotation_bound_at TEXT, reported_firmware_version TEXT, rtc_valid INTEGER, applied_schedule_version INTEGER)',
-            'CREATE TABLE bmg_rotation_schedules (id INTEGER PRIMARY KEY, tenant_id INTEGER, unit_id INTEGER, enabled INTEGER, version INTEGER, times_json TEXT, duration_seconds INTEGER, pwm INTEGER)',
-            'CREATE TABLE bmg_rotation_runs (id INTEGER PRIMARY KEY, tenant_id INTEGER, unit_id INTEGER)',
-            'CREATE TABLE audit_events (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, event_type TEXT NOT NULL, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, actor_user_id INTEGER, actor_role TEXT, actor_ip TEXT, action TEXT NOT NULL, payload_json TEXT, prev_hash TEXT NOT NULL, curr_hash TEXT NOT NULL, hash_version INTEGER NOT NULL DEFAULT 1, occurred_at TEXT NOT NULL)',
-            'CREATE TABLE bmg_rotation_commands (id INTEGER PRIMARY KEY, tenant_id INTEGER, unit_id INTEGER, status TEXT, expires_at TEXT)',
-            'INSERT INTO tenants (id, is_active) VALUES (1, 1), (2, 1)',
-            "INSERT INTO users (id, tenant_id, role, username, status) VALUES (1, 1, 'superadmin', 'builder-one', 'active'), (2, 1, 'superadmin', 'builder-two', 'active')",
+            'CREATE TABLE bmg_units (id INTEGER PRIMARY KEY, branch_id INTEGER, name TEXT, status TEXT, deleted_at TEXT)',
+            'CREATE TABLE bmg_devices (id INTEGER PRIMARY KEY, branch_id INTEGER, unit_id INTEGER, chip_mac TEXT, device_token_hash TEXT, status TEXT, revoked_at TEXT, rotation_bound_at TEXT, reported_firmware_version TEXT, rtc_valid INTEGER, applied_schedule_version INTEGER)',
+            'CREATE TABLE bmg_rotation_schedules (id INTEGER PRIMARY KEY, branch_id INTEGER, unit_id INTEGER, enabled INTEGER, version INTEGER, times_json TEXT, duration_seconds INTEGER, pwm INTEGER)',
+            'CREATE TABLE bmg_rotation_runs (id INTEGER PRIMARY KEY, branch_id INTEGER, unit_id INTEGER)',
+            'CREATE TABLE audit_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER NOT NULL, event_type TEXT NOT NULL, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, actor_user_id INTEGER, actor_role TEXT, actor_ip TEXT, action TEXT NOT NULL, payload_json TEXT, prev_hash TEXT NOT NULL, curr_hash TEXT NOT NULL, hash_version INTEGER NOT NULL DEFAULT 1, occurred_at TEXT NOT NULL)',
+            'CREATE TABLE bmg_rotation_commands (id INTEGER PRIMARY KEY, branch_id INTEGER, unit_id INTEGER, status TEXT, expires_at TEXT)',
+            'INSERT INTO branches (id, is_active) VALUES (1, 1), (2, 1)',
+            "INSERT INTO user_accounts (id, branch_id, role, username, status) VALUES (1, 1, 'superadmin', 'builder-one', 'active'), (2, 1, 'superadmin', 'builder-two', 'active')",
             "INSERT INTO permissions VALUES (1, 'facilities.read'), (2, 'facilities.manage'), (3, 'facilities.configure')",
             "INSERT INTO role_permissions VALUES ('superadmin', 1), ('superadmin', 2), ('superadmin', 3)",
             "INSERT INTO bmg_units VALUES (1, 1, 'Compost', 'maintenance', NULL), (2, 2, 'Other tenant', 'maintenance', NULL), (3, 1, 'Other unit', 'maintenance', NULL)",
             "INSERT INTO bmg_rotation_schedules VALUES (1, 1, 1, 0, 7, '[]', 60, NULL)",
         ] as $sql) { $this->buildDb->query($sql); }
-        $this->buildDb->table('bmg_devices')->insert(['id' => 1, 'tenant_id' => 1, 'unit_id' => 1, 'chip_mac' => 'aa:bb:cc:dd:ee:01',
+        $this->buildDb->table('bmg_devices')->insert(['id' => 1, 'branch_id' => 1, 'unit_id' => 1, 'chip_mac' => 'aa:bb:cc:dd:ee:01',
             'device_token_hash' => hash('sha256', str_repeat('a', 64)), 'status' => 'active', 'rotation_bound_at' => '2026-01-01 00:00:00']);
     }
 }

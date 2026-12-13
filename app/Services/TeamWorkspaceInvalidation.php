@@ -36,7 +36,7 @@ final class TeamWorkspaceInvalidation
     ) {
         $this->enabled = $enabled ?? config(Realtime::class)->enabled;
         $this->candidates = Closure::fromCallable($candidates ?? static fn (int $tenant, array $roles): array => Database::connect()
-            ->table('users')->select('id')->where('tenant_id', $tenant)->where('status', 'active')
+            ->table('user_accounts')->select('id')->where('branch_id', $tenant)->where('status', 'active')
             ->where('deleted_at', null)->whereIn('role', $roles)->get()->getResultArray());
         $this->identity = Closure::fromCallable($identity ?? [new AuthenticatedUser(), 'forIdentity']);
         if ($send === null) {
@@ -70,13 +70,13 @@ final class TeamWorkspaceInvalidation
                 try {
                     $actor = ($this->identity)($id, $tenant);
                     if ($actor === null || ($actor['logged_in'] ?? false) !== true
-                        || (int) ($actor['id'] ?? 0) !== $id || (int) ($actor['tenant_id'] ?? 0) !== $tenant
+                        || (int) ($actor['id'] ?? 0) !== $id || (int) ($actor['branch_id'] ?? 0) !== $tenant
                         || !in_array($actor['role'] ?? null, TeamAccess::rolesFor($unit), true)) {
                         continue;
                     }
                 } catch (Throwable $error) {
                     \App\Services\Logging\SafeExceptionLogger::log($error, 'team.workspace.invalidation.identity', [
-                        'tenant_id' => $tenant,
+                        'branch_id' => $tenant,
                         'unit'      => $unit,
                         'user_id'   => $id,
                     ], 'warning');
@@ -93,7 +93,7 @@ final class TeamWorkspaceInvalidation
         } catch (Throwable $error) {
             // Periodic HTTP reconciliation covers missed hints.
             \App\Services\Logging\SafeExceptionLogger::log($error, 'team.workspace.invalidation.fanout', [
-                'tenant_id' => $tenant,
+                'branch_id' => $tenant,
                 'unit'      => $unit,
             ], 'warning');
         }

@@ -34,7 +34,7 @@ final class AdminProfileCardLogoController extends BaseController
             return $actor;
         }
 
-        $tenantId = max(1, (int) ($actor['tenant_id'] ?? 1));
+        $tenantId = max(1, (int) ($actor['branch_id'] ?? 1));
         $meta = $this->logos->currentMetadata($tenantId);
 
         $this->response->setHeader('Cache-Control', 'private, no-store');
@@ -121,7 +121,7 @@ final class AdminProfileCardLogoController extends BaseController
                 ->setBody('Authentication required.');
         }
 
-        $tenantId = max(1, (int) ($user['tenant_id'] ?? 1));
+        $tenantId = max(1, (int) ($user['branch_id'] ?? 1));
 
         try {
             $asset = $this->logos->readBytes($tenantId);

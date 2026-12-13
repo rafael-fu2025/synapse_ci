@@ -18,7 +18,7 @@ final class TeamsNotificationFixture
         config(\Config\Realtime::class)->enabled = false;
         $table = $db->protectIdentifiers($db->prefixTable('notifications'));
         $db->query("CREATE TABLE {$table} (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, recipient_user_id INTEGER,
+            id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER NOT NULL, recipient_user_id INTEGER,
             recipient_person_id INTEGER, appointment_id INTEGER, appointment_version INTEGER,
             referral_id INTEGER, announcement_id INTEGER, survey_id INTEGER,
             type TEXT NOT NULL, team_unit TEXT, team_event_id INTEGER, team_task_id INTEGER,

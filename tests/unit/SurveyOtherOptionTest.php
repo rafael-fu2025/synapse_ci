@@ -8,7 +8,7 @@ use App\Models\PersonModel;
 use App\Models\UserModel;
 use App\Services\Api\ApiContext;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Guidance\SurveyService;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
@@ -32,21 +32,21 @@ final class SurveyOtherOptionTest extends CIUnitTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
 
         $unique  = bin2hex(random_bytes(4));
         $persons = new PersonModel();
         $users   = new UserModel();
 
         $adminPersonId = (int) $persons->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'SOTH_ADM_' . $unique,
             'first_name' => 'Guidance',
             'last_name'  => 'Admin',
         ]);
         $this->adminUserId = (int) $users->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $adminPersonId,
             'username'  => 'soth_adm_' . $unique,
             'role'      => 'guidance_admin',
@@ -54,7 +54,7 @@ final class SurveyOtherOptionTest extends CIUnitTestCase
         ]);
 
         $studentPersonId = (int) $persons->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'student',
             'mis_id'     => 'SOTH_STU_' . $unique,
             'first_name' => 'Student',
@@ -62,7 +62,7 @@ final class SurveyOtherOptionTest extends CIUnitTestCase
         ]);
         $now = gmdate('Y-m-d H:i:s');
         $this->db->table('student_profiles')->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'person_id'  => $studentPersonId,
             'program'    => 'BSIT',
             'year_level' => 1,
@@ -70,7 +70,7 @@ final class SurveyOtherOptionTest extends CIUnitTestCase
             'updated_at' => $now,
         ]);
         $this->studentUserId = (int) $users->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $studentPersonId,
             'username'  => 'soth_stu_' . $unique,
             'role'      => 'student',
@@ -83,19 +83,19 @@ final class SurveyOtherOptionTest extends CIUnitTestCase
         ApiContext::clear();
         AuthenticatedUser::clear();
         session()->destroy();
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         parent::tearDown();
     }
 
     private function actingAs(int $userId): void
     {
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         $actor = (new AuthenticatedUser())->forIdentity($userId, 1);
         self::assertNotNull($actor);
         ApiContext::set($actor, str_repeat('a', 64));
         $now = time();
         session()->set([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'user'      => $actor,
             '_auth'     => [
                 'started_at'   => $now,

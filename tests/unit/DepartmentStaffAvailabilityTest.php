@@ -9,7 +9,7 @@ use App\Models\EmployeeProfileModel;
 use App\Models\PersonModel;
 use App\Models\ProviderAvailabilityModel;
 use App\Models\UserModel;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Scheduling\AppointmentService;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
@@ -33,14 +33,14 @@ final class DepartmentStaffAvailabilityTest extends CIUnitTestCase
         InventoryTestDatabase::verify();
         parent::setUp();
         $now = date('Y-m-d H:i:s');
-        $this->db->table('tenants')->insert(['slug' => uniqid('department_'), 'name' => 'Department fixtures',
+        $this->db->table('branches')->insert(['slug' => uniqid('department_'), 'name' => 'Department fixtures',
             'is_active' => 1, 'created_at' => $now, 'updated_at' => $now]);
         $this->tenant = (int) $this->db->insertID();
         $this->appointmentFixtureTenants[] = $this->tenant;
-        CurrentTenant::set($this->tenant);
+        CurrentBranch::set($this->tenant);
         $this->service = new AppointmentService();
         $person = $this->employee('Administration');
-        $id = (int) (new UserModel())->insert(['tenant_id' => $this->tenant, 'person_id' => $person,
+        $id = (int) (new UserModel())->insert(['branch_id' => $this->tenant, 'person_id' => $person,
             'username' => uniqid('manager_'), 'role' => 'superadmin', 'status' => 'active']);
         $this->appointmentFixtureUsers[] = $id;
         $this->admin = (new UserModel())->find($id);
@@ -50,22 +50,22 @@ final class DepartmentStaffAvailabilityTest extends CIUnitTestCase
     {
         $ids = array_column($this->db->table('department_staff')->whereIn('person_id', $this->appointmentFixturePeople)->get()->getResultArray(), 'id');
         if ($ids !== []) {
-            $this->db->table('availability_exceptions')->whereIn('staff_assignment_id', $ids)->delete();
+            $this->db->table('provider_availability')->whereIn('staff_assignment_id', $ids)->delete();
             $this->db->table('provider_availability')->whereIn('staff_assignment_id', $ids)->delete();
             $this->db->table('department_staff')->whereIn('id', $ids)->delete();
         }
         $this->cleanupAppointmentFixtures();
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         parent::tearDown();
     }
 
     private function employee(string $department = 'Health Services', string $status = 'active', ?int $tenant = null, string $position = 'Stored position'): int
     {
         $tenant ??= $this->tenant;
-        $person = (int) (new PersonModel())->insert(['tenant_id' => $tenant, 'kind' => 'employee',
+        $person = (int) (new PersonModel())->insert(['branch_id' => $tenant, 'kind' => 'employee',
             'mis_id' => uniqid('department_'), 'first_name' => 'Local', 'last_name' => uniqid('Staff_')]);
         $this->appointmentFixturePeople[] = $person;
-        (new EmployeeProfileModel())->insert(['tenant_id' => $tenant, 'person_id' => $person,
+        (new EmployeeProfileModel())->insert(['branch_id' => $tenant, 'person_id' => $person,
             'department' => $department, 'position' => $position, 'employment_status' => $status]);
         return $person;
     }
@@ -105,7 +105,7 @@ final class DepartmentStaffAvailabilityTest extends CIUnitTestCase
         foreach (['Clinic', 'Clinic Annex', 'Health Services Office', 'Guidance Office', 'Health  Services'] as $department) {
             $this->employee($department);
         }
-        $beforeUsers = $this->db->table('users')->orderBy('id')->get()->getResultArray();
+        $beforeUsers = $this->db->table('user_accounts')->orderBy('id')->get()->getResultArray();
         $beforeGrants = $this->db->table('role_permissions')->orderBy('role')->orderBy('permission_id')->get()->getResultArray();
         $row = $this->service->departmentStaff('clinic', $this->admin)[0];
         $this->assertSame(['person_id', 'name', 'department', 'position', 'staff_assignment_id', 'eligible', 'can_enroll', 'status'], array_keys($row));
@@ -127,7 +127,7 @@ final class DepartmentStaffAvailabilityTest extends CIUnitTestCase
         $this->service->applyDepartmentTemplate('clinic', $this->template([$row['staff_assignment_id']]), $this->admin);
         $this->assertSame('Schedule configured', $this->service->departmentStaff('clinic', $this->admin)[0]['status']);
         $this->assertSame([$guidance], array_column($this->service->departmentStaff('guidance', $this->admin), 'person_id'));
-        $this->assertSame($beforeUsers, $this->db->table('users')->orderBy('id')->get()->getResultArray());
+        $this->assertSame($beforeUsers, $this->db->table('user_accounts')->orderBy('id')->get()->getResultArray());
         $this->assertSame($beforeGrants, $this->db->table('role_permissions')->orderBy('role')->orderBy('permission_id')->get()->getResultArray());
         foreach ($this->rows() as $window) {
             $this->assertNull($window['provider_user_id']);
@@ -173,7 +173,7 @@ final class DepartmentStaffAvailabilityTest extends CIUnitTestCase
         $noProfile = $this->employee();
         $this->db->table('employee_profiles')->where('person_id', $noProfile)->delete();
         $foreignProfile = $this->employee();
-        $this->db->table('employee_profiles')->where('person_id', $foreignProfile)->update(['tenant_id' => 1]);
+        $this->db->table('employee_profiles')->where('person_id', $foreignProfile)->update(['branch_id' => 1]);
         $this->assertSame([$valid], array_column($this->service->departmentStaff('clinic', $this->admin), 'person_id'));
         foreach ([$deleted, $student, $noProfile, $foreignProfile] as $id) {
             $this->reject(fn () => $this->service->enrollDepartmentStaff('clinic', [$valid, $id], $this->admin));
@@ -205,7 +205,7 @@ final class DepartmentStaffAvailabilityTest extends CIUnitTestCase
         $second = $this->enroll($this->employee());
         $unselected = $this->enroll($this->employee());
         foreach ([[1, '08:00:00', '09:00:00', 0], [1, '10:00:00', '11:00:00', 1], [3, '12:00:00', '13:00:00', 0]] as [$day, $start, $end, $active]) {
-            (new ProviderAvailabilityModel())->insert(['tenant_id' => $this->tenant, 'staff_assignment_id' => $first, 'provider_user_id' => null,
+            (new ProviderAvailabilityModel())->insert(['branch_id' => $this->tenant, 'staff_assignment_id' => $first, 'provider_user_id' => null,
                 'unit' => 'clinic', 'day_of_week' => $day, 'start_time' => $start, 'end_time' => $end, 'slot_duration_minutes' => 15, 'is_active' => $active]);
         }
         $before = $this->rows();

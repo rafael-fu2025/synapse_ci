@@ -74,18 +74,18 @@ final class InsightApplication
             }
         }
         try {
-            $this->assertAnalyticsAllowed((int) $actor['tenant_id']);
+            $this->assertAnalyticsAllowed((int) $actor['branch_id']);
             if (!$this->store->ready()) { throw new AiFailure('store_unavailable'); }
             $revision = $this->profile->revision();
-            $jobs = $this->store->listJobsPage((int) $actor['tenant_id'], $this->unit, $jobsPage, profileRevision: $revision);
+            $jobs = $this->store->listJobsPage((int) $actor['branch_id'], $this->unit, $jobsPage, profileRevision: $revision);
             $data['jobs'] = $jobs['rows'];
             $data['jobPagination'] = $jobs['pagination'];
             $data['jobCounts'] = $jobs['counts'];
             $data['panelQuery']['jobs_page'] = $jobs['pagination']['page'];
             if ($data['canGenerate'] && $this->store->supportsRecovery()) {
-                $data['recoverableSnapshots'] = $this->store->listRecoverableSnapshots((int) $actor['tenant_id'], $this->unit);
+                $data['recoverableSnapshots'] = $this->store->listRecoverableSnapshots((int) $actor['branch_id'], $this->unit);
             }
-            $insights = $this->store->listInsightsPage((int) $actor['tenant_id'], $this->unit, $insightsPage, status: $query['insights_status']);
+            $insights = $this->store->listInsightsPage((int) $actor['branch_id'], $this->unit, $insightsPage, status: $query['insights_status']);
             $data['insights'] = $insights['rows'];
             $data['insightPagination'] = $insights['pagination'];
             $data['insightCounts'] = $insights['counts'];
@@ -97,9 +97,9 @@ final class InsightApplication
             unset($row);
             $data['ready'] = true;
             try {
-                $this->profile->assertDispatchAllowed((int) $actor['tenant_id'], $this->unit);
+                $this->profile->assertDispatchAllowed((int) $actor['branch_id'], $this->unit);
                 (new InsightGenerator($this->profile))->assertProfile($this->profile);
-                $this->control->assertAllowed($this->profile, (int) $actor['tenant_id'], $this->unit);
+                $this->control->assertAllowed($this->profile, (int) $actor['branch_id'], $this->unit);
             } catch (AiFailure $error) { $data['reason'] = $error->reason; }
         } catch (AiFailure $error) { $data['ready'] = false; $data['reason'] = $error->reason; }
         return $data;
@@ -115,24 +115,24 @@ final class InsightApplication
     {
         $this->authorize($actor, 'ai.insights.generate');
         $analysis = $this->analysis($analysis);
-        $this->assertAnalyticsAllowed((int) $actor['tenant_id']);
+        $this->assertAnalyticsAllowed((int) $actor['branch_id']);
         if (!$this->store->ready() || ($analysis !== 'clinic.activity' && !$this->store->supportsAnalysisScope())) {
             throw new AiFailure('store_unavailable');
         }
-        $payload = $analysis === 'clinic.activity' ? $this->collector->build((int) $actor['tenant_id'])
-            : $this->departmentCollector->build((int) $actor['tenant_id'], $analysis);
-        return $this->store->saveSnapshot((int) $actor['tenant_id'], $this->unit, $payload);
+        $payload = $analysis === 'clinic.activity' ? $this->collector->build((int) $actor['branch_id'])
+            : $this->departmentCollector->build((int) $actor['branch_id'], $analysis);
+        return $this->store->saveSnapshot((int) $actor['branch_id'], $this->unit, $payload);
     }
 
     public function generate(array $actor, ?string $analysis = null): array
     {
         $this->authorize($actor, 'ai.insights.generate');
         $analysis = $this->analysis($analysis);
-        $this->profile->assertDispatchAllowed((int) $actor['tenant_id'], $this->unit);
+        $this->profile->assertDispatchAllowed((int) $actor['branch_id'], $this->unit);
         (new InsightGenerator($this->profile))->assertProfile($this->profile);
-        $this->control->assertAllowed($this->profile, (int) $actor['tenant_id'], $this->unit);
+        $this->control->assertAllowed($this->profile, (int) $actor['branch_id'], $this->unit);
         $snapshot = $this->prepareSnapshot($actor, $analysis);
-        return $this->store->enqueue((int) $actor['tenant_id'], $this->unit, $snapshot['id'], (int) $actor['id'],
+        return $this->store->enqueue((int) $actor['branch_id'], $this->unit, $snapshot['id'], (int) $actor['id'],
             $this->profile->revision(), $this->profile->config->model, $this->profile->config->dailyRequestLimit);
     }
 
@@ -140,8 +140,8 @@ final class InsightApplication
     {
         $permission = $decision === 'approve' ? 'ai.insights.approve' : 'ai.insights.review';
         $this->authorize($actor, $permission);
-        $this->assertAnalyticsAllowed((int) $actor['tenant_id']);
-        $row = $this->store->getInsight((int) $actor['tenant_id'], $this->unit, $id);
+        $this->assertAnalyticsAllowed((int) $actor['branch_id']);
+        $row = $this->store->getInsight((int) $actor['branch_id'], $this->unit, $id);
         if ($decision !== 'reject') {
             if (($row['draft']['provenance']['profile_revision'] ?? null) !== $this->profile->revision()) {
                 throw new AiFailure('endpoint_changed', 409);
@@ -153,7 +153,7 @@ final class InsightApplication
         if ($decision === 'approve' && ($row['draft']['programs'] ?? []) === []) {
             throw new AiFailure('invalid_review_transition', 409);
         }
-        $this->store->review((int) $actor['tenant_id'], $this->unit, $id, (int) $actor['id'], $version, $decision);
+        $this->store->review((int) $actor['branch_id'], $this->unit, $id, (int) $actor['id'], $version, $decision);
     }
 
     /** Explicit recovery renews only identical current-window evidence, never changed releases. */
@@ -161,28 +161,28 @@ final class InsightApplication
     {
         $this->authorize($actor, 'ai.insights.generate');
         $analysis = $this->analysis($analysis);
-        $this->assertAnalyticsAllowed((int) $actor['tenant_id']);
-        $payload = $analysis === 'clinic.activity' ? $this->collector->build((int) $actor['tenant_id'])
-            : $this->departmentCollector->build((int) $actor['tenant_id'], $analysis);
-        return $this->store->recoverSnapshot((int) $actor['tenant_id'], $this->unit, $payload, (int) $actor['id'])['payload'];
+        $this->assertAnalyticsAllowed((int) $actor['branch_id']);
+        $payload = $analysis === 'clinic.activity' ? $this->collector->build((int) $actor['branch_id'])
+            : $this->departmentCollector->build((int) $actor['branch_id'], $analysis);
+        return $this->store->recoverSnapshot((int) $actor['branch_id'], $this->unit, $payload, (int) $actor['id'])['payload'];
     }
 
     public function retry(array $actor, int $id): array
     {
         $this->authorize($actor, 'ai.insights.generate');
-        $this->assertAnalyticsAllowed((int) $actor['tenant_id']);
-        $this->profile->assertDispatchAllowed((int) $actor['tenant_id'], $this->unit);
+        $this->assertAnalyticsAllowed((int) $actor['branch_id']);
+        $this->profile->assertDispatchAllowed((int) $actor['branch_id'], $this->unit);
         (new InsightGenerator($this->profile))->assertProfile($this->profile);
-        $this->control->assertAllowed($this->profile, (int) $actor['tenant_id'], $this->unit);
-        return $this->store->retry((int) $actor['tenant_id'], $this->unit, $id, (int) $actor['id'],
+        $this->control->assertAllowed($this->profile, (int) $actor['branch_id'], $this->unit);
+        return $this->store->retry((int) $actor['branch_id'], $this->unit, $id, (int) $actor['id'],
             $this->profile->revision(), $this->profile->config->model, $this->profile->config->dailyRequestLimit);
     }
 
     public function cancel(array $actor, int $id): void
     {
         $this->authorize($actor, 'ai.insights.generate');
-        $this->assertAnalyticsAllowed((int) $actor['tenant_id']);
-        $this->store->cancel((int) $actor['tenant_id'], $this->unit, $id);
+        $this->assertAnalyticsAllowed((int) $actor['branch_id']);
+        $this->store->cancel((int) $actor['branch_id'], $this->unit, $id);
     }
 
     private function analysis(?string $analysis): string
@@ -194,7 +194,7 @@ final class InsightApplication
 
     private function authorize(array $actor, string $permission): void
     {
-        AiAccess::assertActor($actor, (int) ($actor['tenant_id'] ?? 0), $permission, $this->unit);
+        AiAccess::assertActor($actor, (int) ($actor['branch_id'] ?? 0), $permission, $this->unit);
         $source = AnalysisCatalog::forUnit($this->unit)[0]['permission'];
         if ($permission === 'ai.insights.generate' && !in_array($source, $actor['permissions'] ?? [], true)) {
             throw new AiFailure('access_denied', 403);

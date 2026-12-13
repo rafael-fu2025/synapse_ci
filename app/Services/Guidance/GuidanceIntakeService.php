@@ -13,7 +13,7 @@ use App\Models\UserModel;
 use App\Services\Access\InternRecordGuard;
 use App\Services\Audit\AuditService;
 use App\Services\Crypto\EncryptionService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Database\SchemaCapabilities;
 use App\Services\Email\TransactionalEmailService;
 use App\Services\Logging\SafeExceptionLogger;
@@ -77,7 +77,7 @@ final class GuidanceIntakeService
     private EncryptionService $encryptionService;
     private GuidanceAccessPolicy $accessPolicy;
     private BaseConnection $db;
-    /** @var list<array{tenant_id: int, referral_id: int, referral_number: string, actor_user_id: int}> */
+    /** @var list<array{branch_id: int, referral_id: int, referral_number: string, actor_user_id: int}> */
     private array $pendingSubmittedEmails = [];
     private bool $workflowEventsRecorded = false;
 
@@ -123,7 +123,7 @@ final class GuidanceIntakeService
     /**
      * 1. Subject Resolver
      *
-     * Looks up subject strictly by exact MIS ID (people.mis_id = ?).
+     * Looks up subject strictly by exact MIS ID (university_users.mis_id = ?).
      * Never provides broad patient directory browsing or wildcard queries to referrers.
      * Returns id, mis_id, first_name, last_name, kind, course/program/year_level (if student).
      *
@@ -269,11 +269,11 @@ final class GuidanceIntakeService
             $actor
         ): array {
             $authority = $this->authorizeEmployeeReferrer($actor);
-            $tenantId = (int) $authority['tenant_id'];
+            $tenantId = (int) $authority['branch_id'];
 
-            $students = $this->db->table('people')
+            $students = $this->db->table('university_users')
                 ->select('id')
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
                 ->where('kind', 'student')
                 ->where('deleted_at', null)
                 ->whereIn('id', $studentIds)
@@ -348,7 +348,7 @@ final class GuidanceIntakeService
         }
 
         $authority = $this->resolveReferrerActor($actor);
-        $tenantId = (int) $authority['tenant_id'];
+        $tenantId = (int) $authority['branch_id'];
 
         // Validate subject exists in tenant
         $subject = $this->personModel->scoped($tenantId)->find($subjectPersonId);
@@ -397,7 +397,7 @@ final class GuidanceIntakeService
             $now
         ): array {
             $data = [
-                'tenant_id' => $tenantId,
+                'branch_id' => $tenantId,
                 'referral_number' => $referralNumber,
                 'source_type' => $sourceType,
                 'clinic_referral_id' => $clinicReferralId,
@@ -495,7 +495,7 @@ final class GuidanceIntakeService
         }
 
         $authority = $this->resolveReferrerActor($actorHint);
-        $tenantId = (int) $authority['tenant_id'];
+        $tenantId = (int) $authority['branch_id'];
 
         $referral = $this->referralModel->scoped($tenantId)->find($referralId);
         if ($referral === null) {
@@ -526,7 +526,7 @@ final class GuidanceIntakeService
             $record = $this->referralModel->scoped($tenantId)->find($referralId);
             $this->audit('guidance.intake.submitted', $referralId, $authority);
             $this->pendingSubmittedEmails[] = [
-                'tenant_id'       => $tenantId,
+                'branch_id'       => $tenantId,
                 'referral_id'     => $referralId,
                 'referral_number' => (string) ($record['referral_number'] ?? ''),
                 'actor_user_id'   => (int) ($authority['id'] ?? 0),
@@ -547,7 +547,7 @@ final class GuidanceIntakeService
     public function receiveReferral(int $referralId, ?array $actor = null): array
     {
         $authority = $this->resolveGuidanceActor($actor, 'guidance.intake.process');
-        $tenantId = (int) $authority['tenant_id'];
+        $tenantId = (int) $authority['branch_id'];
 
         $referral = $this->referralModel->scoped($tenantId)->find($referralId);
         if ($referral === null) {
@@ -594,7 +594,7 @@ final class GuidanceIntakeService
         ?array $actor = null
     ): array {
         $authority = $this->resolveGuidanceActor($actor, 'guidance.safety.triage');
-        $tenantId = (int) $authority['tenant_id'];
+        $tenantId = (int) $authority['branch_id'];
 
         $referral = $this->referralModel->scoped($tenantId)->find($referralId);
         if ($referral === null) {
@@ -644,7 +644,7 @@ final class GuidanceIntakeService
         ?array $actor = null
     ): array {
         $authority = $this->resolveGuidanceActor($actor, 'guidance.intake.process');
-        $tenantId = (int) $authority['tenant_id'];
+        $tenantId = (int) $authority['branch_id'];
 
         $referral = $this->referralModel->scoped($tenantId)->find($referralId);
         if ($referral === null) {
@@ -697,7 +697,7 @@ final class GuidanceIntakeService
     public function declineReferral(int $referralId, string $reason, ?array $actor = null): array
     {
         $authority = $this->resolveGuidanceActor($actor, 'guidance.intake.process');
-        $tenantId = (int) $authority['tenant_id'];
+        $tenantId = (int) $authority['branch_id'];
 
         $referral = $this->referralModel->scoped($tenantId)->find($referralId);
         if ($referral === null) {
@@ -753,7 +753,7 @@ final class GuidanceIntakeService
     public function linkToCase(int $referralId, ?int $existingCaseId = null, ?array $actor = null): array
     {
         $authority = $this->resolveGuidanceActor($actor, 'guidance.cases.write');
-        $tenantId = (int) $authority['tenant_id'];
+        $tenantId = (int) $authority['branch_id'];
 
         $referral = $this->referralModel->scoped($tenantId)->find($referralId);
         if ($referral === null) {
@@ -788,7 +788,7 @@ final class GuidanceIntakeService
                 } catch (RuntimeException $re) {
                     if (str_contains($re->getMessage(), 'sign in')) {
                         $caseId = (int) $this->caseModel->insert([
-                            'tenant_id' => $tenantId,
+                            'branch_id' => $tenantId,
                             'person_id' => (int) $referral['subject_person_id'],
                             'counsellor_user_id' => $counsellorUserId,
                             'case_number' => $this->caseModel->nextCaseNumber(),
@@ -831,7 +831,7 @@ final class GuidanceIntakeService
     public function closeReferral(int $referralId, ?string $notes = null, ?array $actor = null): array
     {
         $authority = $this->resolveGuidanceActor($actor, 'guidance.intake.process');
-        $tenantId = (int) $authority['tenant_id'];
+        $tenantId = (int) $authority['branch_id'];
 
         $referral = $this->referralModel->scoped($tenantId)->find($referralId);
         if ($referral === null) {
@@ -881,22 +881,22 @@ final class GuidanceIntakeService
     public function withdrawReferral(int $referralId, ?array $actor = null): array
     {
         $authority = $this->resolveReferrerActor($actor);
-        $tenantId = (int) $authority['tenant_id'];
+        $tenantId = (int) $authority['branch_id'];
         $actorId = (int) ($authority['id'] ?? 0);
 
         return $this->transaction(function () use ($referralId, $tenantId, $actorId, $authority, $actor): array {
             $allowedStatuses = ['draft', 'submitted', 'received'];
-            $table = $this->db->protectIdentifiers($this->db->prefixTable('guidance_intake_referrals'));
+            $table = $this->db->protectIdentifiers($this->db->prefixTable('referrals'));
             $lockSql = $this->db->DBDriver === 'MySQLi' ? ' FOR UPDATE' : '';
             $referral = $this->db->query(
-                "SELECT * FROM {$table} WHERE id = ? AND tenant_id = ?{$lockSql}",
+                "SELECT * FROM {$table} WHERE id = ? AND branch_id = ? AND referral_scope = 'guidance_intake'{$lockSql}",
                 [$referralId, $tenantId]
             )->getRowArray();
             if ($referral === null) {
                 throw new InvalidArgumentException('Intake referral not found.', 404);
             }
-            $this->assertNotInternSelfPerson((int) ($referral['subject_person_id'] ?? 0), $actor);
-            if ((int) $referral['referrer_user_id'] !== $actorId) {
+            $this->assertNotInternSelfPerson((int) ($referral['patient_person_id'] ?? $referral['subject_person_id'] ?? 0), $actor);
+            if ((int) ($referral['issuer_user_id'] ?? $referral['referrer_user_id'] ?? 0) !== $actorId) {
                 throw new DomainException('Only the original referrer can withdraw this referral.', 403);
             }
             if (!in_array($referral['status'], $allowedStatuses, true)) {
@@ -904,10 +904,11 @@ final class GuidanceIntakeService
             }
 
             $now = date('Y-m-d H:i:s');
-            $updated = $this->db->table('guidance_intake_referrals')
+            $updated = $this->db->table('referrals')
                 ->where('id', $referralId)
-                ->where('tenant_id', $tenantId)
-                ->where('referrer_user_id', $actorId)
+                ->where('branch_id', $tenantId)
+                ->where('referral_scope', 'guidance_intake')
+                ->where('issuer_user_id', $actorId)
                 ->whereIn('status', $allowedStatuses)
                 ->update([
                     'status' => 'withdrawn',
@@ -942,7 +943,7 @@ final class GuidanceIntakeService
         ?array $actor = null
     ): array {
         $authority = $this->resolveGuidanceActor($actor, 'guidance.intake.process');
-        $tenantId = (int) $authority['tenant_id'];
+        $tenantId = (int) $authority['branch_id'];
 
         $referral = $this->referralModel->scoped($tenantId)->find($referralId);
         if ($referral === null) {
@@ -995,14 +996,14 @@ final class GuidanceIntakeService
     public function bridgeClinicReferral(int $clinicReferralId, ?array $actor = null): array
     {
         $resolvedActor = $actor !== null ? $this->resolveGuidanceActor($actor) : null;
-        $tenantId = (int) ($resolvedActor['tenant_id'] ?? ($actor['tenant_id'] ?? CurrentTenant::id()));
+        $tenantId = (int) ($resolvedActor['branch_id'] ?? ($actor['branch_id'] ?? CurrentBranch::id()));
 
         // Resolve and validate the clinic referral and subject BEFORE the idempotent early return
         // below. Previously an already-bridged referral returned its decrypted payload without
         // checking intern self-access, target_module, or soft-deleted people rows.
         $clinicRef = $this->db->table('referrals')
             ->where('id', $clinicReferralId)
-            ->where('tenant_id', $tenantId)
+            ->where('branch_id', $tenantId)
             ->get()
             ->getRowArray();
 
@@ -1081,7 +1082,7 @@ final class GuidanceIntakeService
             $auditActor
         ): array {
             $data = [
-                'tenant_id' => $tenantId,
+                'branch_id' => $tenantId,
                 'referral_number' => $refNumber,
                 'source_type' => 'clinic_link',
                 'clinic_referral_id' => $clinicReferralId,
@@ -1119,7 +1120,7 @@ final class GuidanceIntakeService
                 'issuer_user_id' => (int) $clinicRef['issuer_user_id'],
             ]);
             $this->pendingSubmittedEmails[] = [
-                'tenant_id'       => $tenantId,
+                'branch_id'       => $tenantId,
                 'referral_id'     => (int) $id,
                 'referral_number' => $refNumber,
                 'actor_user_id'   => (int) ($auditActor['id'] ?? 0),
@@ -1139,7 +1140,7 @@ final class GuidanceIntakeService
      */
     public function getReferral(int $referralId, ?int $tenantId = null, bool $decrypt = true, ?array $actor = null): array
     {
-        $tid = $tenantId ?? CurrentTenant::id();
+        $tid = $tenantId ?? CurrentBranch::id();
         $record = $this->referralModel->scoped($tid)->find($referralId);
 
         if ($record === null) {
@@ -1308,10 +1309,10 @@ final class GuidanceIntakeService
 
         foreach ($pending as $item) {
             try {
-                $query = $this->db->table('users u')
+                $query = $this->db->table('user_accounts u')
                     ->distinct()
                     ->select('u.id')
-                    ->where('u.tenant_id', $item['tenant_id'])
+                    ->where('u.branch_id', $item['branch_id'])
                     ->where('u.status', 'active')
                     ->where('u.deleted_at', null)
                     ->whereIn('u.role', $roles);
@@ -1333,7 +1334,7 @@ final class GuidanceIntakeService
                     }
                     TransactionalEmailService::enqueue(
                         db: $this->db,
-                        tenantId: $item['tenant_id'],
+                        tenantId: $item['branch_id'],
                         eventKind: TransactionalEmailService::EVENT_GUIDANCE_INTAKE_SUBMITTED,
                         subjectId: $item['referral_id'],
                         recipientUserId: $userId,
@@ -1346,7 +1347,7 @@ final class GuidanceIntakeService
                 }
             } catch (Throwable $e) {
                 SafeExceptionLogger::log($e, 'guidance.intake.post_commit_email', [
-                    'tenant_id'   => $item['tenant_id'],
+                    'branch_id'   => $item['branch_id'],
                     'referral_id' => $item['referral_id'],
                 ], 'warning');
             }

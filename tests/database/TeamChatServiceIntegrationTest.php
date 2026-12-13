@@ -34,22 +34,22 @@ final class TeamChatServiceIntegrationTest extends CIUnitTestCase
         $this->db = Database::connect();
         config(\Config\Realtime::class)->enabled = false;
         $this->db->query('CREATE TABLE isolated_tenants (id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT)');
-        $this->db->query('CREATE TABLE isolated_people (id INTEGER PRIMARY KEY, tenant_id INTEGER, first_name TEXT,
-            last_name TEXT, mis_id TEXT, email TEXT, deleted_at TEXT)');
-        $this->db->query('CREATE TABLE isolated_employee_profiles (person_id INTEGER, tenant_id INTEGER, is_teaching INTEGER)');
-        $this->db->query('CREATE TABLE isolated_users (id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER,
+        $this->db->query('CREATE TABLE isolated_university_users (id INTEGER PRIMARY KEY, branch_id INTEGER, first_name TEXT,
+            last_name TEXT, mis_id TEXT, email TEXT, deleted_at TEXT, program TEXT, year_level INTEGER, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, position TEXT, employment_status TEXT, is_teaching INTEGER, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, medical_history_notes TEXT, surgical_history TEXT, immunization_notes TEXT, family_history TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT)');
+        $this->db->query('CREATE TABLE isolated_employee_profiles (person_id INTEGER, branch_id INTEGER, is_teaching INTEGER)');
+        $this->db->query('CREATE TABLE isolated_user_accounts (id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER,
             username TEXT, email TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT)');
         $this->db->query('CREATE TABLE isolated_permissions (id INTEGER PRIMARY KEY, code TEXT)');
         $this->db->query('CREATE TABLE isolated_role_permissions (role TEXT, permission_id INTEGER)');
-        $this->db->table('tenants')->insertBatch([['id' => 1, 'is_active' => 1], ['id' => 2, 'is_active' => 1]]);
+        $this->db->table('branches')->insertBatch([['id' => 1, 'is_active' => 1], ['id' => 2, 'is_active' => 1]]);
         $roles = [1 => 'clinic_staff', 2 => 'clinic_staff', 3 => 'clinic_staff', 4 => 'clinic_admin',
             5 => 'guidance_supervisor', 6 => 'counsellor', 7 => 'bmg_admin', 8 => 'facilities_op',
             9 => 'superadmin', 10 => 'student', 11 => 'clinic_staff', 12 => 'clinic_staff'];
         foreach ($roles as $id => $role) {
             $tenant = $id === 11 ? 2 : 1;
-            $this->db->table('people')->insert(['id' => $id, 'tenant_id' => $tenant,
+            $this->db->table('university_users')->insert(['id' => $id, 'branch_id' => $tenant,
                 'first_name' => 'Person', 'last_name' => (string) $id]);
-            $this->db->table('users')->insert(['id' => $id, 'tenant_id' => $tenant, 'person_id' => $id,
+            $this->db->table('user_accounts')->insert(['id' => $id, 'branch_id' => $tenant, 'person_id' => $id,
                 'username' => 'user' . $id, 'role' => $role, 'status' => $id === 12 ? 'suspended' : 'active']);
         }
         require_once APPPATH . 'Database/Migrations/2026-10-18-000002_CreateTeamTasks.php';
@@ -75,7 +75,7 @@ final class TeamChatServiceIntegrationTest extends CIUnitTestCase
     private function signIn(int $id): void
     {
         $tenant = $id === 11 ? 2 : 1;
-        session()->set(['tenant_id' => $tenant, 'user' => ['id' => $id, 'tenant_id' => $tenant,
+        session()->set(['branch_id' => $tenant, 'user' => ['id' => $id, 'branch_id' => $tenant,
             'logged_in' => true, 'role' => 'superadmin', 'name' => 'Forged name'],
             '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()]]);
     }
@@ -213,7 +213,7 @@ final class TeamChatServiceIntegrationTest extends CIUnitTestCase
                     // this private in-memory connection, then resume the losing transaction.
                     $this->db->transCommit();
                     $insert = $this->db->table('team_chat_messages')->set([
-                        'tenant_id' => 1, 'unit' => 'clinic', 'sender_user_id' => 1,
+                        'branch_id' => 1, 'unit' => 'clinic', 'sender_user_id' => 1,
                         'client_nonce' => $input['client_nonce'], 'body' => $identical ? $input['body'] : 'Winner text',
                         'task_id' => $input['task_id'], 'created_at' => gmdate('Y-m-d H:i:s'),
                     ])->getCompiledInsert();
@@ -314,7 +314,7 @@ final class TeamChatServiceIntegrationTest extends CIUnitTestCase
             ['mentions' => [['user_id' => 3, 'start' => 3, 'length' => 9]]]] as $change) {
             $this->fails(409, fn () => $this->chat->send('clinic', array_replace($input, $change)));
         }
-        $this->db->table('users')->where('id', 2)->update(['status' => 'suspended']);
+        $this->db->table('user_accounts')->where('id', 2)->update(['status' => 'suspended']);
         $this->assertSame($message['id'], $this->chat->send('clinic', $input)['id']);
         $this->fails(422, fn () => $this->chat->send('clinic', array_replace($input, $this->input($input['body']))));
         $this->assertSame(2, $this->db->table('team_chat_messages')->countAllResults());
@@ -372,7 +372,7 @@ final class TeamChatServiceIntegrationTest extends CIUnitTestCase
     {
         $task = $this->tasks->create('clinic', ['title' => 'Legacy']);
         $input = $this->input() + ['task_id' => $task['id']];
-        $this->db->table('team_chat_messages')->insert(['tenant_id' => 1, 'unit' => 'clinic', 'sender_user_id' => 1,
+        $this->db->table('team_chat_messages')->insert(['branch_id' => 1, 'unit' => 'clinic', 'sender_user_id' => 1,
             'body' => $input['body'], 'client_nonce' => $input['client_nonce'], 'task_id' => $task['id'], 'created_at' => gmdate('Y-m-d H:i:s')]);
         $message = $this->chat->send('clinic', $input);
         $this->assertSame([['id' => $task['id'], 'title' => 'Legacy']], $message['tasks']);
@@ -451,7 +451,7 @@ final class TeamChatServiceIntegrationTest extends CIUnitTestCase
             if (!$injected && str_starts_with($query->getQuery(), 'INSERT')
                 && str_contains($query->getQuery(), 'isolated_team_chat_reads')) {
                 $injected = true;
-                $this->db->table('team_chat_reads')->where('tenant_id', 1)->where('unit', 'clinic')->where('user_id', 1)
+                $this->db->table('team_chat_reads')->where('branch_id', 1)->where('unit', 'clinic')->where('user_id', 1)
                     ->update(['last_read_message_id' => $last['id']]);
             }
         };
@@ -498,7 +498,7 @@ final class TeamChatServiceIntegrationTest extends CIUnitTestCase
             $this->assertSame('team_chat_mentioned', $row['type']);
             $this->assertSame('clinic', $row['chat_unit']);
             $this->assertSame($message['id'], (int) $row['chat_message_id']);
-            $this->assertSame(1, (int) $row['tenant_id']);
+            $this->assertSame(1, (int) $row['branch_id']);
             foreach (['recipient_person_id', 'appointment_id', 'appointment_version', 'referral_id', 'announcement_id',
                 'survey_id', 'workflow_event_id', 'team_unit', 'team_event_id', 'team_task_id', 'team_version', 'team_comment_id', 'read_at'] as $field) {
                 $this->assertNull($row[$field], $field);
@@ -510,7 +510,7 @@ final class TeamChatServiceIntegrationTest extends CIUnitTestCase
         $this->assertSame(1, $hints);
         $this->assertSame(2, $this->db->table('notifications')->countAllResults());
         // Deleting a delivered notice does not cause a nonce retry to backfill it.
-        $this->db->table('notifications')->where('tenant_id', 1)->delete();
+        $this->db->table('notifications')->where('branch_id', 1)->delete();
         $chat->send('clinic', $input);
         $this->assertSame(0, $this->db->table('notifications')->countAllResults());
     }
@@ -539,7 +539,7 @@ final class TeamChatServiceIntegrationTest extends CIUnitTestCase
     public function testRetryOfPreMigrationMentionNeverBackfills(): void
     {
         $input = $this->input('@Person 2') + ['mentions' => [['user_id' => 2, 'start' => 0, 'length' => 9]]];
-        $this->db->table('team_chat_messages')->insert(['tenant_id' => 1, 'unit' => 'clinic', 'sender_user_id' => 1,
+        $this->db->table('team_chat_messages')->insert(['branch_id' => 1, 'unit' => 'clinic', 'sender_user_id' => 1,
             'body' => $input['body'], 'client_nonce' => $input['client_nonce'], 'mentions' => json_encode($input['mentions']),
             'created_at' => gmdate('Y-m-d H:i:s')]);
         $id = (int) $this->db->insertID();
@@ -552,20 +552,20 @@ final class TeamChatServiceIntegrationTest extends CIUnitTestCase
         $other = Database::connect(config('Database')->tests, false);
         try {
             $other->query('CREATE TABLE isolated_tenants (id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT)');
-            $other->query('CREATE TABLE isolated_users (id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER,
+            $other->query('CREATE TABLE isolated_user_accounts (id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER,
                 role TEXT, status TEXT, deleted_at TEXT)');
-            $other->query('CREATE TABLE isolated_people (id INTEGER PRIMARY KEY, tenant_id INTEGER, deleted_at TEXT)');
-            $other->query('CREATE TABLE isolated_team_chat_messages (id INTEGER PRIMARY KEY, tenant_id INTEGER, unit TEXT)');
+            $other->query('CREATE TABLE isolated_university_users (id INTEGER PRIMARY KEY, branch_id INTEGER, deleted_at TEXT, program TEXT, year_level INTEGER, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, position TEXT, employment_status TEXT, is_teaching INTEGER, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, medical_history_notes TEXT, surgical_history TEXT, immunization_notes TEXT, family_history TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT)');
+            $other->query('CREATE TABLE isolated_team_chat_messages (id INTEGER PRIMARY KEY, branch_id INTEGER, unit TEXT)');
             \Tests\Support\TeamChatMentionFixture::install($other);
-            $other->table('tenants')->insert(['id' => 1, 'is_active' => 1]);
-            $other->table('users')->insert(['id' => 2, 'tenant_id' => 1, 'role' => 'superadmin', 'status' => 'active']);
-            $this->db->table('users')->where('id', 2)->update(['status' => 'suspended']);
-            $this->db->table('tenants')->where('id', 1)->update(['is_active' => 0]);
+            $other->table('branches')->insert(['id' => 1, 'is_active' => 1]);
+            $other->table('user_accounts')->insert(['id' => 2, 'branch_id' => 1, 'role' => 'superadmin', 'status' => 'active']);
+            $this->db->table('user_accounts')->where('id', 2)->update(['status' => 'suspended']);
+            $this->db->table('branches')->where('id', 1)->update(['is_active' => 0]);
             $writer = new \App\Services\TeamChatMentionNotifications($other);
             $other->transBegin();
-            $message = ['id' => 1, 'tenant_id' => 1, 'unit' => 'facilities'];
+            $message = ['id' => 1, 'branch_id' => 1, 'unit' => 'facilities'];
             $other->table('team_chat_messages')->insert($message);
-            $writer->enqueue($message, ['id' => 1, 'tenant_id' => 1], [['user_id' => 2]]);
+            $writer->enqueue($message, ['id' => 1, 'branch_id' => 1], [['user_id' => 2]]);
             $other->transCommit();
             $writer->publishCommitted();
             $this->assertSame(1, $other->table('notifications')->countAllResults());
@@ -603,11 +603,11 @@ final class TeamChatServiceIntegrationTest extends CIUnitTestCase
             // Execute after the prepared message INSERT, hence after name/roster validation.
             $this->db->connID->createFunction('change_mention_identity', function () use ($change): int {
                 $sql = match ($change) {
-                    'role' => "UPDATE isolated_users SET role='counsellor' WHERE id=2",
-                    'status' => "UPDATE isolated_users SET status='suspended' WHERE id=2",
-                    'deleted' => "UPDATE isolated_users SET deleted_at='2026-10-26' WHERE id=2",
-                    'tenant' => 'UPDATE isolated_users SET tenant_id=2 WHERE id=2',
-                    'person' => "UPDATE isolated_people SET deleted_at='2026-10-26' WHERE id=2",
+                    'role' => "UPDATE isolated_user_accounts SET role='counsellor' WHERE id=2",
+                    'status' => "UPDATE isolated_user_accounts SET status='suspended' WHERE id=2",
+                    'deleted' => "UPDATE isolated_user_accounts SET deleted_at='2026-10-26' WHERE id=2",
+                    'tenant' => 'UPDATE isolated_user_accounts SET branch_id=2 WHERE id=2',
+                    'person' => "UPDATE isolated_university_users SET deleted_at='2026-10-26' WHERE id=2",
                     'inactive_tenant' => 'UPDATE isolated_tenants SET is_active=0 WHERE id=1',
                 };
                 $this->db->connID->exec($sql);
@@ -618,9 +618,9 @@ final class TeamChatServiceIntegrationTest extends CIUnitTestCase
             $this->chat->send('clinic', $input);
             $this->assertSame(0, $this->db->table('notifications')->countAllResults(), $change);
             $this->db->query('DROP TRIGGER change_mention');
-            $this->db->table('users')->where('id', 2)->update(['role' => 'clinic_staff', 'status' => 'active', 'tenant_id' => 1, 'deleted_at' => null]);
-            $this->db->table('people')->where('id', 2)->update(['deleted_at' => null]);
-            $this->db->table('tenants')->where('id', 1)->update(['is_active' => 1]);
+            $this->db->table('user_accounts')->where('id', 2)->update(['role' => 'clinic_staff', 'status' => 'active', 'branch_id' => 1, 'deleted_at' => null]);
+            $this->db->table('university_users')->where('id', 2)->update(['deleted_at' => null]);
+            $this->db->table('branches')->where('id', 1)->update(['is_active' => 1]);
         }
     }
 
@@ -684,12 +684,12 @@ final class TeamChatServiceIntegrationTest extends CIUnitTestCase
     {
         $this->chat->send('clinic', $this->input());
         $this->signIn(2);
-        $this->db->table('users')->where('id', 1)->update(['role' => 'counsellor']);
+        $this->db->table('user_accounts')->where('id', 1)->update(['role' => 'counsellor']);
         $this->assertSame('Former member', $this->chat->history('clinic')['messages'][0]['sender_name']);
-        $this->db->table('users')->where('id', 1)->update(['role' => 'clinic_staff', 'status' => 'suspended']);
+        $this->db->table('user_accounts')->where('id', 1)->update(['role' => 'clinic_staff', 'status' => 'suspended']);
         $this->assertSame('Former member', $this->chat->history('clinic')['messages'][0]['sender_name']);
-        $this->db->table('users')->where('id', 1)->update(['status' => 'active']);
-        $this->db->table('people')->where('id', 1)->update(['tenant_id' => 2, 'first_name' => 'FOREIGN SECRET']);
+        $this->db->table('user_accounts')->where('id', 1)->update(['status' => 'active']);
+        $this->db->table('university_users')->where('id', 1)->update(['branch_id' => 2, 'first_name' => 'FOREIGN SECRET']);
         $message = $this->chat->history('clinic')['messages'][0];
         $this->assertSame('user1', $message['sender_name']);
         $this->assertNull($message['client_nonce']);
@@ -700,17 +700,17 @@ final class TeamChatServiceIntegrationTest extends CIUnitTestCase
     {
         $input = $this->input();
         $this->chat->send('clinic', $input);
-        $this->db->table('users')->where('id', 1)->update(['role' => 'counsellor']);
+        $this->db->table('user_accounts')->where('id', 1)->update(['role' => 'counsellor']);
         $this->fails(403, fn () => $this->chat->send('clinic', $input));
         $this->fails(403, fn () => $this->chat->history('clinic'));
         $this->fails(403, fn () => $this->chat->markRead('clinic', ['last_read_id' => 0]));
-        $this->db->table('users')->where('id', 1)->update(['role' => 'clinic_staff', 'auth_version' => 2]);
+        $this->db->table('user_accounts')->where('id', 1)->update(['role' => 'clinic_staff', 'auth_version' => 2]);
         $this->fails(401, fn () => $this->chat->send('clinic', $input));
         $this->signIn(2);
-        session()->set('tenant_id', 2);
+        session()->set('branch_id', 2);
         $this->fails(401, fn () => $this->chat->history('clinic'));
         $this->signIn(3);
-        $this->db->table('users')->where('id', 3)->update(['status' => 'suspended']);
+        $this->db->table('user_accounts')->where('id', 3)->update(['status' => 'suspended']);
         $this->fails(401, fn () => $this->chat->context('clinic'));
         $this->signIn(10);
         $this->fails(403, fn () => $this->chat->history('clinic'));
@@ -748,10 +748,10 @@ final class TeamChatServiceIntegrationTest extends CIUnitTestCase
         $fields = $this->db->getFieldData('team_chat_messages');
         $types = [];
         foreach ($fields as $field) { $types[$field->name] = strtoupper($field->type); }
-        $this->assertSame(['id', 'tenant_id', 'unit', 'sender_user_id', 'client_nonce', 'body', 'task_id', 'created_at',
+        $this->assertSame(['id', 'branch_id', 'unit', 'sender_user_id', 'client_nonce', 'body', 'task_id', 'created_at',
                     'task_ids', 'mentions', 'reply_to_id'], array_keys($types));
         $this->assertSame('INTEGER', $types['id']);
-        $this->assertSame('INT', $types['tenant_id']);
+        $this->assertSame('INT', $types['branch_id']);
         $this->assertSame('VARCHAR', $types['unit']);
         $this->assertSame('VARCHAR', $types['client_nonce']);
         $this->assertSame('TEXT', $types['body']);
@@ -759,20 +759,20 @@ final class TeamChatServiceIntegrationTest extends CIUnitTestCase
         $this->assertSame('TEXT', $types['mentions']);
         $this->assertSame('BIGINT', $types['reply_to_id']);
         $indexes = $this->db->getIndexData('team_chat_messages');
-        $this->assertSame(['tenant_id', 'unit', 'sender_user_id', 'client_nonce'], $indexes['team_chat_nonce']->fields);
+        $this->assertSame(['branch_id', 'unit', 'sender_user_id', 'client_nonce'], $indexes['team_chat_nonce']->fields);
         $reads = $this->db->query('PRAGMA table_info(isolated_team_chat_reads)')->getResultArray();
         $this->assertSame([1, 2, 3, 0], array_map(static fn ($row) => (int) $row['pk'], $reads));
         $this->assertSame('0', (string) $reads[3]['dflt_value']);
         $task = $this->tasks->create('clinic', ['title' => 'Scoped']);
         $fk = $this->db->query('PRAGMA foreign_key_list(isolated_team_chat_messages)')->getResultArray();
         $taskFk = array_values(array_filter($fk, static fn ($row) => $row['table'] === 'isolated_team_tasks'));
-        $this->assertSame(['tenant_id', 'unit', 'task_id'], array_column($taskFk, 'from'));
-        $this->assertSame(['tenant_id', 'unit', 'id'], array_column($taskFk, 'to'));
+        $this->assertSame(['branch_id', 'unit', 'task_id'], array_column($taskFk, 'from'));
+        $this->assertSame(['branch_id', 'unit', 'id'], array_column($taskFk, 'to'));
         $this->assertSame([], $this->db->query('PRAGMA foreign_key_check')->getResultArray());
         $this->assertSame($task['id'], $this->chat->send('clinic', $this->input() + ['task_id' => $task['id']])['task_id']);
         try {
             $this->db->connID->exec("INSERT INTO isolated_team_chat_messages
-                (tenant_id, unit, sender_user_id, client_nonce, body, task_id, created_at)
+                (branch_id, unit, sender_user_id, client_nonce, body, task_id, created_at)
                 VALUES (1, 'guidance', 9, '01234567-89ab-4cde-8fab-000000000999', 'Invalid scope', "
                 . $task['id'] . ", '2026-10-19 00:00:00')");
             $this->fail('Composite task FK must reject a cross-department reference.');
@@ -844,21 +844,21 @@ final class TeamChatServiceIntegrationTest extends CIUnitTestCase
     public function testHistoryBatchesNormalizedTaskAndMentionChildTables(): void
     {
         $this->db->query('CREATE TABLE isolated_team_chat_message_tasks (
-            tenant_id INTEGER NOT NULL,
+            branch_id INTEGER NOT NULL,
             unit VARCHAR(16) NOT NULL,
             message_id INTEGER NOT NULL,
             task_id INTEGER NOT NULL,
             position INTEGER NOT NULL DEFAULT 0,
-            PRIMARY KEY (tenant_id, unit, message_id, task_id)
+            PRIMARY KEY (branch_id, unit, message_id, task_id)
         )');
         $this->db->query('CREATE TABLE isolated_team_chat_message_mentions (
-            tenant_id INTEGER NOT NULL,
+            branch_id INTEGER NOT NULL,
             unit VARCHAR(16) NOT NULL,
             message_id INTEGER NOT NULL,
             user_id INTEGER NOT NULL,
             start_offset INTEGER NOT NULL,
             length INTEGER NOT NULL,
-            PRIMARY KEY (tenant_id, unit, message_id, start_offset)
+            PRIMARY KEY (branch_id, unit, message_id, start_offset)
         )');
         $this->db->resetDataCache();
 

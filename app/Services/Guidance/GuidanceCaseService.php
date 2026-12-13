@@ -12,7 +12,7 @@ use App\Models\GuidanceFollowupModel;
 use App\Models\PersonModel;
 use App\Models\StudentProfileModel;
 use App\Services\Crypto\EncryptionService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Scheduling\QueueService;
 use CodeIgniter\Database\BaseConnection;
 use InvalidArgumentException;
@@ -92,7 +92,7 @@ final class GuidanceCaseService
                 throw new InvalidArgumentException('Provide a valid case title and category.', 422);
             }
             $id = $this->caseModel->insert([
-                'tenant_id' => CurrentTenant::id(), 'person_id' => $personId,
+                'branch_id' => CurrentBranch::id(), 'person_id' => $personId,
                 'counsellor_user_id' => $counsellorUserId, 'case_number' => $this->caseModel->nextCaseNumber(),
                 'title' => trim($title), 'category' => $category, 'status' => 'open',
                 'opened_at' => date('Y-m-d H:i:s'), 'summary_notes' => $summaryNotes ? trim($summaryNotes) : null,
@@ -130,7 +130,7 @@ final class GuidanceCaseService
                     throw new InvalidArgumentException('Queue ticket does not match this case or appointment.', 422);
                 }
                 $appointmentId = !empty($ticket['appointment_id']) ? (int) $ticket['appointment_id'] : null;
-                $existing = $this->current('counselling_sessions', 'queue_entry_id = ?', [$queueEntryId]);
+                $existing = $this->current('patient_charts', 'queue_entry_id = ?', [$queueEntryId]);
                 if ($existing !== null) {
                     if ((int) $existing['case_id'] !== $caseId || $existing['deleted_at'] !== null
                         || $existing['status'] !== 'in_progress') {
@@ -145,16 +145,16 @@ final class GuidanceCaseService
                 $this->appointment($appointmentId, (int) $case['person_id']);
             }
             // Include deleted history and use a current read, not COUNT or a stale snapshot.
-            $table = $this->table('counselling_sessions');
+            $table = $this->table('patient_charts');
             $last = $this->db->query("SELECT session_number FROM {$table}
-                WHERE tenant_id = ? AND case_id = ? ORDER BY session_number DESC LIMIT 1 FOR UPDATE",
-                [CurrentTenant::id(), $caseId])->getRowArray();
+                WHERE branch_id = ? AND case_id = ? ORDER BY session_number DESC LIMIT 1 FOR UPDATE",
+                [CurrentBranch::id(), $caseId])->getRowArray();
             $number = (int) ($last['session_number'] ?? 0) + 1;
             if ($number > 4294967295) {
                 throw new RuntimeException('Session numbering is exhausted.', 409);
             }
             $id = $this->sessionModel->insert([
-                'tenant_id' => CurrentTenant::id(), 'case_id' => $caseId,
+                'branch_id' => CurrentBranch::id(), 'case_id' => $caseId,
                 'appointment_id' => $appointmentId, 'queue_entry_id' => $queueEntryId,
                 'session_number' => $number, 'session_type' => $sessionType,
                 'counsellor_user_id' => $counsellorUserId, 'status' => 'in_progress',
@@ -170,7 +170,7 @@ final class GuidanceCaseService
     public function getTicketForSessionSelection(int $queueEntryId, ?array $actor = null): array
     {
         $authority = $this->accessPolicy->resolve($actor, 'guidance.cases.create');
-        $ticket = $this->db->table('queue_entries')->where('tenant_id', $authority['tenant_id'])
+        $ticket = $this->db->table('queue_entries')->where('branch_id', $authority['branch_id'])
             ->where('unit', 'guidance')->where('id', $queueEntryId)->get()->getRowArray();
         if ($ticket === null) {
             throw new InvalidArgumentException('Guidance queue ticket not found.', 404);
@@ -187,7 +187,7 @@ final class GuidanceCaseService
         // readCase() re-resolves with 'guidance.cases.read', which is what the filter already requires
         // on this route, so no client-visible behaviour changes.
         $openCase = $this->db->table('counselling_cases')
-            ->where('tenant_id', $authority['tenant_id'])
+            ->where('branch_id', $authority['branch_id'])
             ->where('person_id', $ticket['person_id'])
             ->where('deleted_at', null)
             ->whereIn('status', ['open', 'active', 'monitoring'])
@@ -225,9 +225,9 @@ final class GuidanceCaseService
             }
             // The tenant mutex serializes guidance writers, so this read is stable without
             // taking a session lock before the case lock (openSession locks case then session).
-            $sessions = $this->table('counselling_sessions');
-            $existing = $this->db->query("SELECT * FROM {$sessions} WHERE tenant_id = ? AND queue_entry_id = ?",
-                [CurrentTenant::id(), $queueEntryId])->getRowArray();
+            $sessions = $this->table('patient_charts');
+            $existing = $this->db->query("SELECT * FROM {$sessions} WHERE branch_id = ? AND queue_entry_id = ?",
+                [CurrentBranch::id(), $queueEntryId])->getRowArray();
             if ($existing !== null) {
                 $case = $this->caseRow((int) $existing['case_id'], true);
                 $this->accessPolicy->writeCase($authority, $case, 'guidance.cases.create', $counsellorUserId, true);
@@ -235,10 +235,10 @@ final class GuidanceCaseService
                     actor: $authority);
             }
             $cases = $this->table('counselling_cases');
-            $case = $this->db->query("SELECT * FROM {$cases} WHERE tenant_id = ? AND person_id = ?
+            $case = $this->db->query("SELECT * FROM {$cases} WHERE branch_id = ? AND person_id = ?
                 AND counsellor_user_id = ? AND deleted_at IS NULL
                 AND status IN ('open', 'active', 'monitoring') ORDER BY id DESC LIMIT 1 FOR UPDATE",
-                [CurrentTenant::id(), $ticket['person_id'], $counsellorUserId])->getRowArray();
+                [CurrentBranch::id(), $ticket['person_id'], $counsellorUserId])->getRowArray();
             if ($case === null) {
                 $case = $this->createCase((int) $ticket['person_id'], $counsellorUserId,
                     'Intake Guidance Session ' . date('Y-m-d'), 'personal', actor: $authority)['case'];
@@ -289,25 +289,25 @@ final class GuidanceCaseService
             $counsellorId = (int) ($case['counsellor_user_id'] ?? 0);
             $actorUserId = (int) ($authority['id'] ?? 0);
             if ($counsellorId > 0) {
-                $pTable = $this->table('guidance_practitioner_profiles');
+                $pTable = $this->table('unit_staff');
                 // Check ANY profile record (including deactivated/expired) so an inactive or expired
                 // credential cannot silently bypass practitioner finalization eligibility checks.
                 $lookupIds = array_values(array_unique(array_filter([$counsellorId, $actorUserId], static fn (int $v): bool => $v > 0)));
                 $placeholders = implode(',', array_fill(0, count($lookupIds), '?'));
                 $hasProfile = $this->db->query(
-                    "SELECT id FROM {$pTable} WHERE tenant_id = ? AND user_id IN ({$placeholders}) LIMIT 1",
-                    array_merge([CurrentTenant::id()], $lookupIds)
+                    "SELECT id FROM {$pTable} WHERE branch_id = ? AND user_id IN ({$placeholders}) LIMIT 1",
+                    array_merge([CurrentBranch::id()], $lookupIds)
                 )->getRowArray();
                 if ($hasProfile !== null) {
-                    $this->accessPolicy->assertCanFinalizeNote($authority, $counsellorId, CurrentTenant::id());
+                    $this->accessPolicy->assertCanFinalizeNote($authority, $counsellorId, CurrentBranch::id());
                 }
             }
             $session = $this->lockedSession($sessionId, $candidate);
             $this->assertSessionOpenForNotes($session);
             $userId = (int) $authority['id'];
             $table = $this->table('counselling_notes');
-            $latest = $this->db->query("SELECT * FROM {$table} WHERE tenant_id = ? AND session_id = ? AND is_draft = 0
-                ORDER BY version DESC, id DESC LIMIT 1 FOR UPDATE", [CurrentTenant::id(), $sessionId])->getRowArray();
+            $latest = $this->db->query("SELECT * FROM {$table} WHERE branch_id = ? AND session_id = ? AND is_draft = 0
+                ORDER BY version DESC, id DESC LIMIT 1 FOR UPDATE", [CurrentBranch::id(), $sessionId])->getRowArray();
             $version = (int) ($latest['version'] ?? 0) + 1;
             if ($version > 4294967295) {
                 throw new RuntimeException('Note version numbering is exhausted.', 409);
@@ -316,7 +316,7 @@ final class GuidanceCaseService
                 'version' => $version, 'is_draft' => 0, 'supersedes_note_id' => $latest['id'] ?? null,
             ]);
             $this->must($id !== false);
-            $this->must($this->db->table('counselling_notes')->where('tenant_id', CurrentTenant::id())
+            $this->must($this->db->table('counselling_notes')->where('branch_id', CurrentBranch::id())
                 ->where('session_id', $sessionId)->where('is_draft', 1)->delete());
             return $this->noteModel->scoped()->find($id);
         });
@@ -424,7 +424,7 @@ final class GuidanceCaseService
             $case = $this->caseRow($caseId, true);
             $this->accessPolicy->writeCase($authority, $case, 'guidance.cases.write', null, true);
             $this->assertNoActiveSessions($caseId);
-            if ((new GuidanceSafetyService(db: $this->db))->hasUnacknowledgedEscalationsForCase($caseId, CurrentTenant::id())) {
+            if ((new GuidanceSafetyService(db: $this->db))->hasUnacknowledgedEscalationsForCase($caseId, CurrentBranch::id())) {
                 throw new UnacknowledgedEscalationException(
                     'Cannot close counseling case while a crisis safety escalation remains unacknowledged by a supervisor.',
                     409
@@ -460,7 +460,7 @@ final class GuidanceCaseService
     private function assertNoActiveSessions(int $caseId): void
     {
         // The tenant and case locks serialize this check with openSession().
-        if ($this->current('counselling_sessions', "case_id = ? AND status = 'in_progress' AND deleted_at IS NULL", [$caseId]) !== null) {
+        if ($this->current('patient_charts', "case_id = ? AND status = 'in_progress' AND deleted_at IS NULL", [$caseId]) !== null) {
             throw new RuntimeException('Close all in-progress sessions before changing case status.', 409);
         }
     }
@@ -581,7 +581,7 @@ final class GuidanceCaseService
     {
         (new \App\Services\Audit\AuditService(null, $this->db))->log(
             'guidance.' . $entity . '.' . $action, match ($entity) {
-                            'case' => 'counselling_cases', 'session' => 'counselling_sessions', 'followup' => 'guidance_followups',
+                            'case' => 'counselling_cases', 'session' => 'patient_charts', 'followup' => 'guidance_followups',
                         },
             (string) $id, $action, [], (int) $actor['id'], $actor['role']
         );
@@ -606,8 +606,23 @@ final class GuidanceCaseService
             if ($parsed === false || $parsed->format('Y-m-d') !== $dueDate || trim($actionPlan) === '') {
                 throw new InvalidArgumentException('Provide a valid due date and action plan.', 422);
             }
+            if (! \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_followups')
+                && \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'entry_type', 'patient_charts')) {
+                $id = $this->sessionModel->insert([
+                    'branch_id' => CurrentBranch::id(), 'case_id' => $caseId,
+                    'entry_type' => 'followup', 'parent_session_id' => $sessionId,
+                    'session_type' => 'follow_up', 'due_date' => $dueDate,
+                    'action_plan' => trim($actionPlan), 'status' => 'pending',
+                ]);
+                $this->must($id !== false);
+                $row = $this->sessionModel->scoped()->find($id);
+                if (is_array($row)) {
+                    $row['session_id'] = $row['parent_session_id'] ?? null;
+                }
+                return $row;
+            }
             $id = $this->followupModel->insert([
-                'tenant_id' => CurrentTenant::id(), 'case_id' => $caseId, 'session_id' => $sessionId,
+                'branch_id' => CurrentBranch::id(), 'case_id' => $caseId, 'session_id' => $sessionId,
                 'due_date' => $dueDate, 'action_plan' => trim($actionPlan), 'status' => 'pending',
             ]);
             $this->must($id !== false);
@@ -637,17 +652,24 @@ final class GuidanceCaseService
         return $this->transaction(function () use ($followupId, $status, $completionNotes, $actor): array {
             $authority = $this->mutationActor($actor, 'guidance.cases.write');
             // Resolve without a lock, then follow the shared case -> session/follow-up order.
-            $candidate = $this->followupModel->scoped()->find($followupId);
+            $useUnifiedFollowup = ! \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_followups')
+                && \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'entry_type', 'patient_charts');
+            $candidate = $useUnifiedFollowup
+                ? $this->sessionModel->scoped()->where('entry_type', 'followup')->find($followupId)
+                : $this->followupModel->scoped()->find($followupId);
             if ($candidate === null) {
                 throw new InvalidArgumentException('Follow-up not found.', 404);
             }
             $case = $this->caseRow((int) $candidate['case_id'], true);
             $this->accessPolicy->writeCase($authority, $case, 'guidance.cases.write', null, true);
-            $followup = $this->current('guidance_followups', 'id = ?', [$followupId]);
+            $followup = $useUnifiedFollowup
+                ? $this->current('patient_charts', 'id = ? AND entry_type = ?', [$followupId, 'followup'])
+                : $this->current('guidance_followups', 'id = ?', [$followupId]);
             if ($followup === null || (int) $followup['case_id'] !== (int) $candidate['case_id']) {
                 throw new RuntimeException('Follow-up changed. Reload before trying again.', 409);
             }
-            if ($followup['session_id'] !== null && (int) $this->getSession((int) $followup['session_id'])['case_id'] !== (int) $followup['case_id']) {
+            $linkedSessionId = $useUnifiedFollowup ? ($followup['parent_session_id'] ?? null) : ($followup['session_id'] ?? null);
+            if ($linkedSessionId !== null && (int) $this->getSession((int) $linkedSessionId)['case_id'] !== (int) $followup['case_id']) {
                 throw new RuntimeException('Follow-up session linkage is inconsistent.', 409);
             }
             if ($followup['status'] !== $status) {
@@ -659,10 +681,11 @@ final class GuidanceCaseService
                     $changes += $this->outcomePayload('completion_notes', $completionNotes);
                     $changes['completed_by'] = (int) $authority['id'];
                 }
-                $this->must($this->followupModel->scoped()->update($followupId, $changes));
+                $targetModel = $useUnifiedFollowup ? $this->sessionModel : $this->followupModel;
+                $this->must($targetModel->scoped()->update($followupId, $changes));
                 $this->audit('followup', $followupId, $status, $authority);
             }
-            $resolved = $this->followupModel->scoped()->find($followupId);
+            $resolved = ($useUnifiedFollowup ? $this->sessionModel : $this->followupModel)->scoped()->find($followupId);
             return $this->withoutOutcomeColumns($resolved ?? []);
         });
     }
@@ -750,7 +773,7 @@ final class GuidanceCaseService
     private function lockedSession(int $id, ?array $candidate = null): array
     {
         $candidate ??= $this->sessionRow($id);
-        $session = $this->current('counselling_sessions', 'id = ? AND deleted_at IS NULL', [$id]);
+        $session = $this->current('patient_charts', 'id = ? AND deleted_at IS NULL', [$id]);
         if ($session === null || (int) $session['case_id'] !== (int) $candidate['case_id']) {
             throw new RuntimeException('Session changed. Reload before trying again.', 409);
         }
@@ -778,15 +801,15 @@ final class GuidanceCaseService
     /** The appointment must be locked before its existing ticket, matching QueueService. */
     private function lockTicket(int $id): array
     {
-        $candidate = $this->db->table('queue_entries')->where('tenant_id', CurrentTenant::id())->where('unit', 'guidance')
+        $candidate = $this->db->table('queue_entries')->where('branch_id', CurrentBranch::id())->where('unit', 'guidance')
             ->where('id', $id)->get()->getRowArray();
         if ($candidate === null) {
             throw new InvalidArgumentException('Guidance queue ticket not found.', 404);
         }
         if (!empty($candidate['appointment_id'])) {
             $table = $this->table('appointments');
-            $appointment = $this->db->query("SELECT * FROM {$table} WHERE tenant_id = ? AND unit = 'guidance'
-                AND id = ? AND deleted_at IS NULL FOR UPDATE", [CurrentTenant::id(), $candidate['appointment_id']])->getRowArray();
+            $appointment = $this->db->query("SELECT * FROM {$table} WHERE branch_id = ? AND unit = 'guidance'
+                AND id = ? AND deleted_at IS NULL FOR UPDATE", [CurrentBranch::id(), $candidate['appointment_id']])->getRowArray();
             if ($appointment === null || (int) $appointment['person_id'] !== (int) $candidate['person_id']) {
                 throw new RuntimeException('Queue appointment linkage is inconsistent.', 409);
             }
@@ -801,7 +824,7 @@ final class GuidanceCaseService
 
     private function appointment(int $id, int $personId): void
     {
-        $row = $this->db->table('appointments')->where('tenant_id', CurrentTenant::id())->where('unit', 'guidance')
+        $row = $this->db->table('appointments')->where('branch_id', CurrentBranch::id())->where('unit', 'guidance')
             ->where('id', $id)->where('person_id', $personId)->where('deleted_at', null)->get()->getRowArray();
         if ($row === null) {
             throw new InvalidArgumentException('Guidance appointment does not match this patient.', 422);
@@ -816,7 +839,7 @@ final class GuidanceCaseService
         }
         $encrypted = $this->encryptionService->encrypt($plaintext);
         return [
-            'tenant_id' => CurrentTenant::id(), 'session_id' => $sessionId,
+            'branch_id' => CurrentBranch::id(), 'session_id' => $sessionId,
             'notes_cipher' => $encrypted['cipher'], 'notes_nonce' => $encrypted['nonce'],
             'notes_tag' => $encrypted['tag'], 'notes_key_version' => $encrypted['key_version'],
             'created_by_user_id' => $userId, 'created_at' => date('Y-m-d H:i:s'),
@@ -831,8 +854,8 @@ final class GuidanceCaseService
     private function current(string $table, string $where, array $params): ?array
     {
         $table = $this->table($table);
-        return $this->db->query("SELECT * FROM {$table} WHERE tenant_id = ? AND {$where} FOR UPDATE",
-            array_merge([CurrentTenant::id()], $params))->getRowArray();
+        return $this->db->query("SELECT * FROM {$table} WHERE branch_id = ? AND {$where} FOR UPDATE",
+            array_merge([CurrentBranch::id()], $params))->getRowArray();
     }
 
     private function must(bool $success): void
@@ -859,8 +882,8 @@ final class GuidanceCaseService
         }
         $queueHints = [];
         try {
-            $table = $this->table('tenants');
-            if ($this->db->query("SELECT id FROM {$table} WHERE id = ? FOR UPDATE", [CurrentTenant::id()])->getRowArray() === null) {
+            $table = $this->table('branches');
+            if ($this->db->query("SELECT id FROM {$table} WHERE id = ? FOR UPDATE", [CurrentBranch::id()])->getRowArray() === null) {
                 throw new RuntimeException('Guidance tenant is unavailable.', 503);
             }
             // Nested intake/session calls contribute to the outer capture, not a new queue.

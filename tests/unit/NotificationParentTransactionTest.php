@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit;
 
 use App\Services\AnnouncementService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Guidance\SurveyService;
 use App\Services\NotificationInvalidation;
 use App\Services\Push\PushPublisher;
@@ -34,11 +34,11 @@ final class NotificationParentTransactionTest extends CIUnitTestCase
         $this->connections = (new ReflectionProperty(\CodeIgniter\Database\Config::class, 'instances'))->getValue();
         $this->savedSession = session()->get();
         session()->set([
-            'tenant_id' => 7,
-            'user' => ['id' => 1, 'tenant_id' => 7, 'logged_in' => true],
+            'branch_id' => 7,
+            'user' => ['id' => 1, 'branch_id' => 7, 'logged_in' => true],
             '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()],
         ]);
-        CurrentTenant::set(7);
+        CurrentBranch::set(7);
     }
 
     protected function tearDown(): void
@@ -46,7 +46,7 @@ final class NotificationParentTransactionTest extends CIUnitTestCase
         (new ReflectionProperty(\CodeIgniter\Database\Config::class, 'instances'))->setValue(null, $this->connections);
         session()->remove(array_keys(session()->get()));
         session()->set($this->savedSession);
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         parent::tearDown();
     }
 
@@ -97,13 +97,13 @@ final class NotificationParentTransactionTest extends CIUnitTestCase
         $tenant = $this->databaseResult(['id' => 7]);
         $db->method('query')->willReturnCallback(static function ($sql) use ($tenant) {
             if ($sql === 'SET TRANSACTION ISOLATION LEVEL READ COMMITTED') return true;
-            if ($sql === 'SELECT id FROM tenants WHERE id = ? FOR UPDATE') return $tenant;
+            if ($sql === 'SELECT id FROM branches WHERE id = ? FOR UPDATE') return $tenant;
             throw new RuntimeException('Unexpected query: ' . $sql);
         });
         // Real EngagementAccess/AuthenticatedUser checks still run for the publication owners.
         $rows = [
-            'tenants' => ['id' => 7],
-            'users' => ['id' => 1, 'tenant_id' => 7, 'person_id' => null, 'role' => 'superadmin',
+            'branches' => ['id' => 7],
+            'users' => ['id' => 1, 'branch_id' => 7, 'person_id' => null, 'role' => 'superadmin',
                 'username' => 'synthetic-owner', 'email' => null, 'auth_version' => 1],
             'role_permissions rp' => null,
         ];
@@ -127,7 +127,7 @@ final class NotificationParentTransactionTest extends CIUnitTestCase
                 self::assertSame(0, $state->depth, 'Audience resolution must happen after the outer commit');
                 self::assertSame(7, $tenant);
                 $state->ids[] = $ids;
-                return [['id' => 5, 'tenant_id' => 7]];
+                return [['id' => 5, 'branch_id' => 7]];
             },
             static fn () => true,
             static function (...$hint) use ($state) {
@@ -244,7 +244,7 @@ final class NotificationParentTransactionTest extends CIUnitTestCase
                 $state->pushBatches[] = [$tenant, $ids, $state->depth, $state->healthy];
                 if ($failure === 'audience exception') throw new RuntimeException('Synthetic push audience failure');
                 return $rows ?? array_map(static fn ($id): array => [
-                    'id' => $id, 'tenant_id' => $tenant, 'recipient_user_id' => $id - 26,
+                    'id' => $id, 'branch_id' => $tenant, 'recipient_user_id' => $id - 26,
                     'type' => 'survey_published', 'survey_id' => 42,
                     'title' => 'PRIVATE synthetic survey title', 'message' => 'PRIVATE synthetic survey details',
                 ], $ids);
@@ -272,7 +272,7 @@ final class NotificationParentTransactionTest extends CIUnitTestCase
                 $state->order[] = 'realtime.resolve';
                 $state->ids[] = [$tenant, $ids, $state->depth, $state->healthy];
                 if ($failure === 'audience exception') throw new RuntimeException('Synthetic realtime audience failure');
-                return [['id' => 5, 'tenant_id' => $tenant]];
+                return [['id' => 5, 'branch_id' => $tenant]];
             }, static fn (): bool => true,
             static function () use ($state, $failure): bool {
                 $state->order[] = 'realtime.send';
@@ -456,12 +456,12 @@ final class NotificationParentTransactionTest extends CIUnitTestCase
     public function testSurveyCommittedPushRetainsRecipientAuthorityAndGenericPayload(): void
     {
         [$service, , $state, $db] = $this->fixture(SurveyService::class);
-        $row = ['tenant_id' => 7, 'type' => 'survey_published', 'survey_id' => 42,
+        $row = ['branch_id' => 7, 'type' => 'survey_published', 'survey_id' => 42,
             'title' => 'PRIVATE synthetic survey title', 'message' => 'PRIVATE synthetic survey details'];
         $rows = [
             ['id' => 31, 'recipient_user_id' => 5] + $row,
             ['id' => 32, 'recipient_user_id' => 6] + $row,
-            ['id' => 33, 'recipient_user_id' => 5, 'tenant_id' => 8] + $row,
+            ['id' => 33, 'recipient_user_id' => 5, 'branch_id' => 8] + $row,
             ['id' => 34, 'recipient_user_id' => 0] + $row,
         ];
         $this->runTransaction($service, $this->surveyRealtime($db, $state), static function (array &$notifications): void {

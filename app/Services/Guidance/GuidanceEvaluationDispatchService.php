@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Guidance;
 
 use App\Services\Crypto\EncryptionService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\UniversityEmail;
 use Closure;
 use CodeIgniter\Database\BaseConnection;
@@ -61,15 +61,15 @@ final class GuidanceEvaluationDispatchService
             return null;
         }
 
-        $tenantId = (int) ($entry['tenant_id'] ?? CurrentTenant::id());
+        $tenantId = (int) ($entry['branch_id'] ?? CurrentBranch::id());
         $appointmentId = ! empty($entry['appointment_id']) ? (int) $entry['appointment_id'] : null;
         $queueEntryId = ! empty($entry['id']) ? (int) $entry['id'] : null;
 
         // If a counseling session is linked to this queue ticket, let session closure dispatch the counseling evaluation.
-        if ($queueEntryId !== null && $queueEntryId > 0 && \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'counselling_sessions')) {
-            $linkedSession = $this->db->table('counselling_sessions')
+        if ($queueEntryId !== null && $queueEntryId > 0 && \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'patient_charts')) {
+            $linkedSession = $this->db->table('patient_charts')
                 ->select('id')
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
                 ->where('queue_entry_id', $queueEntryId)
                 ->where('deleted_at', null)
                 ->limit(1)
@@ -85,7 +85,7 @@ final class GuidanceEvaluationDispatchService
             providerUserId: $actorUserId,
             evaluationType: GuidanceServiceEvaluationService::TYPE_PSYCHOSOCIAL,
             context: [
-                'tenant_id'      => $tenantId,
+                'branch_id'      => $tenantId,
                 'appointment_id' => $appointmentId,
                 'queue_entry_id' => $appointmentId === null ? $queueEntryId : null,
             ],
@@ -111,7 +111,7 @@ final class GuidanceEvaluationDispatchService
             return null;
         }
 
-        $tenantId = (int) ($session['tenant_id'] ?? $case['tenant_id'] ?? CurrentTenant::id());
+        $tenantId = (int) ($session['branch_id'] ?? $case['branch_id'] ?? CurrentBranch::id());
         $sessionId = (int) ($session['id'] ?? 0);
         $appointmentId = ! empty($session['appointment_id']) ? (int) $session['appointment_id'] : null;
 
@@ -120,7 +120,7 @@ final class GuidanceEvaluationDispatchService
             providerUserId: $providerUserId,
             evaluationType: GuidanceServiceEvaluationService::TYPE_COUNSELING,
             context: [
-                'tenant_id'      => $tenantId,
+                'branch_id'      => $tenantId,
                 'session_id'     => $sessionId > 0 ? $sessionId : null,
                 'appointment_id' => $appointmentId,
             ],
@@ -141,9 +141,9 @@ final class GuidanceEvaluationDispatchService
         array $context = [],
         ?int $tenantId = null
     ): array {
-        $tid = $tenantId ?? (isset($context['tenant_id']) ? (int) $context['tenant_id'] : null) ?? CurrentTenant::id();
+        $tid = $tenantId ?? (isset($context['branch_id']) ? (int) $context['branch_id'] : null) ?? CurrentBranch::id();
 
-        if (! \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_evaluation_tokens')) {
+        if (! \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_service_evaluations')) {
             return ['issued' => false, 'email_sent' => false, 'reason' => 'table_missing'];
         }
 
@@ -152,7 +152,7 @@ final class GuidanceEvaluationDispatchService
                 personId: $personId,
                 evaluationType: $evaluationType,
                 providerUserId: $providerUserId,
-                context: $context + ['tenant_id' => $tid],
+                context: $context + ['branch_id' => $tid],
                 tenantId: $tid
             );
         } catch (DomainException $e) {
@@ -206,9 +206,10 @@ final class GuidanceEvaluationDispatchService
             expiresAt: $issued['expires_at'] ?? null
         );
 
-        if (($emailResult['sent'] ?? false) === true && $tokenId > 0 && \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'email_sent_at', 'guidance_evaluation_tokens')) {
-            $this->db->table('guidance_evaluation_tokens')
-                ->where('tenant_id', $tenantId)
+        if (($emailResult['sent'] ?? false) === true && $tokenId > 0 && \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'email_sent_at', 'guidance_service_evaluations')) {
+            $this->db->table('guidance_service_evaluations')
+                ->where('branch_id', $tenantId)
+                ->where('record_kind', 'token')
                 ->where('id', $tokenId)
                 ->update(['email_sent_at' => date('Y-m-d H:i:s')]);
         }
@@ -224,22 +225,23 @@ final class GuidanceEvaluationDispatchService
     public function portalSummaryForPerson(int $personId, ?int $tenantId = null): array
     {
         $empty = ['pending' => [], 'by_appointment' => [], 'evaluated_appointments' => []];
-        if ($personId <= 0 || ! \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_evaluation_tokens')) {
+        if ($personId <= 0 || ! \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_service_evaluations')) {
             return $empty;
         }
-        if (! \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'person_id', 'guidance_evaluation_tokens')
-            || ! \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'encrypted_token', 'guidance_evaluation_tokens')) {
+        if (! \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'person_id', 'guidance_service_evaluations')
+            || ! \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'encrypted_token', 'guidance_service_evaluations')) {
             return $empty;
         }
 
-        $tid = $tenantId ?? CurrentTenant::id();
+        $tid = $tenantId ?? CurrentBranch::id();
         $now = date('Y-m-d H:i:s');
 
-        $rows = $this->db->table('guidance_evaluation_tokens')
-            ->select('id, appointment_id, episode_id, session_id, evaluation_type, encrypted_token, status, issued_at, expires_at')
-            ->where('tenant_id', $tid)
+        $rows = $this->db->table('guidance_service_evaluations')
+            ->select('id, appointment_id, episode_id, session_id, evaluation_type, encrypted_token, token_status AS status, issued_at, expires_at')
+            ->where('branch_id', $tid)
+            ->where('record_kind', 'token')
             ->where('person_id', $personId)
-            ->whereIn('status', ['issued', 'redeemed'])
+            ->whereIn('token_status', ['issued', 'redeemed'])
             ->orderBy('issued_at', 'DESC')
             ->orderBy('id', 'DESC')
             ->limit(25)
@@ -254,7 +256,7 @@ final class GuidanceEvaluationDispatchService
         if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'evaluation_completed', 'appointments')) {
             $evalApptRows = $this->db->table('appointments')
                 ->select('id')
-                ->where('tenant_id', $tid)
+                ->where('branch_id', $tid)
                 ->where('person_id', $personId)
                 ->where('evaluation_completed', 1)
                 ->where('deleted_at', null)
@@ -272,10 +274,11 @@ final class GuidanceEvaluationDispatchService
 
         // PRV-01 fallback: for redeemed appointment tokens whose person_id was purged and where no
         // appointments row/column exists (e.g. standalone fixtures), match via the non-reversible eligibility HMAC.
-        $purgedRedeemedRows = $this->db->table('guidance_evaluation_tokens')
+        $purgedRedeemedRows = $this->db->table('guidance_service_evaluations')
             ->select('appointment_id, evaluation_type, eligibility_hmac')
-            ->where('tenant_id', $tid)
-            ->where('status', 'redeemed')
+            ->where('branch_id', $tid)
+            ->where('record_kind', 'token')
+            ->where('token_status', 'redeemed')
             ->where('person_id', null)
             ->where('appointment_id !=', null)
             ->orderBy('id', 'DESC')
@@ -431,12 +434,12 @@ final class GuidanceEvaluationDispatchService
      */
     private function resolveRecipient(int $tenantId, int $personId): ?array
     {
-        if (! \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'people')) {
+        if (! \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'university_users')) {
             return null;
         }
-        $person = $this->db->table('people')
+        $person = $this->db->table('university_users')
             ->select('first_name, last_name, email')
-            ->where('tenant_id', $tenantId)
+            ->where('branch_id', $tenantId)
             ->where('id', $personId)
             ->get()
             ->getRowArray();

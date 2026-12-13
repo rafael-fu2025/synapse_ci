@@ -7,7 +7,7 @@ namespace Tests\Unit;
 use App\Models\PersonModel;
 use App\Models\UserModel;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Guidance\SurveyService;
 use App\Services\Referrals\ReferralService;
 use CodeIgniter\Events\Events;
@@ -47,7 +47,7 @@ final class ApprovalAttachmentServiceTest extends FreshDatabaseTestCase
         self::assertSame(str_repeat('ab', 32), getenv('COUNSELLING_KEY'));
         AuthenticatedUser::clear();
         $this->tenant = $this->newTenant();
-        CurrentTenant::set($this->tenant);
+        CurrentBranch::set($this->tenant);
         $this->admin = $this->account('guidance_admin');
         $this->clinic = $this->account('clinic_staff');
         $this->counsellor = $this->account('counsellor');
@@ -77,7 +77,7 @@ final class ApprovalAttachmentServiceTest extends FreshDatabaseTestCase
     private function newTenant(): int
     {
         $now = date('Y-m-d H:i:s');
-        self::assertTrue($this->db->table('tenants')->insert(['slug' => uniqid('approval_'),
+        self::assertTrue($this->db->table('branches')->insert(['slug' => uniqid('approval_'),
             'name' => 'Synthetic approval fixture', 'is_active' => 1, 'created_at' => $now, 'updated_at' => $now]));
         return (int) $this->db->insertID();
     }
@@ -85,13 +85,13 @@ final class ApprovalAttachmentServiceTest extends FreshDatabaseTestCase
     private function account(string $role, ?int $tenant = null): array
     {
         $tenant ??= $this->tenant;
-        $person = (new PersonModel())->insert(['tenant_id' => $tenant, 'kind' => 'employee',
+        $person = (new PersonModel())->insert(['branch_id' => $tenant, 'kind' => 'employee',
             'mis_id' => uniqid('AUTH0304_'), 'first_name' => 'Synthetic', 'last_name' => 'Employee']);
         self::assertNotFalse($person);
         $now = date('Y-m-d H:i:s');
-        self::assertTrue($this->db->table('employee_profiles')->insert(['tenant_id' => $tenant,
+        self::assertTrue($this->db->table('employee_profiles')->insert(['branch_id' => $tenant,
             'person_id' => $person, 'is_teaching' => 0, 'created_at' => $now, 'updated_at' => $now]));
-        $id = (new UserModel())->insert(['tenant_id' => $tenant, 'person_id' => $person,
+        $id = (new UserModel())->insert(['branch_id' => $tenant, 'person_id' => $person,
             'username' => uniqid('auth0304_'), 'role' => $role, 'status' => 'active']);
         self::assertNotFalse($id);
         $identity = (new AuthenticatedUser())->forIdentity((int) $id, $tenant);
@@ -104,7 +104,7 @@ final class ApprovalAttachmentServiceTest extends FreshDatabaseTestCase
     {
         AuthenticatedUser::clear();
         $now = time();
-        session()->set(['tenant_id' => $identity['tenant_id'], 'user' => $identity, '_auth' => [
+        session()->set(['branch_id' => $identity['branch_id'], 'user' => $identity, '_auth' => [
             'started_at' => $now, 'last_seen_at' => $now, 'version' => $identity['auth_version'],
             'session_id' => session_id(),
         ]]);
@@ -120,13 +120,13 @@ final class ApprovalAttachmentServiceTest extends FreshDatabaseTestCase
 
     private function rows(string $table): array
     {
-        return $this->db->table($table)->where('tenant_id', $this->tenant)->orderBy('id')->get()->getResultArray();
+        return $this->db->table($table)->where('branch_id', $this->tenant)->orderBy('id')->get()->getResultArray();
     }
 
     private function snapshot(): array
     {
         $state = [];
-        foreach (['surveys', 'survey_responses', 'referrals', 'notifications', 'audit_events', 'clinic_encounters', 'counselling_cases'] as $table) {
+        foreach (['surveys', 'survey_responses', 'referrals', 'notifications', 'audit_logs', 'patient_charts', 'counselling_cases'] as $table) {
             $state[$table] = $this->rows($table);
         }
         return $state;
@@ -134,7 +134,7 @@ final class ApprovalAttachmentServiceTest extends FreshDatabaseTestCase
 
     private function surveyRow(int $id): array
     {
-        return $this->db->table('surveys')->where('tenant_id', $this->tenant)->where('id', $id)->get()->getRowArray();
+        return $this->db->table('surveys')->where('branch_id', $this->tenant)->where('id', $id)->get()->getRowArray();
     }
 
     private function rejectedUnchanged(callable $operation, int $code): void
@@ -180,7 +180,7 @@ final class ApprovalAttachmentServiceTest extends FreshDatabaseTestCase
 
     private function assertSurveyAudit(int $id, array $actions): void
     {
-        $rows = $this->db->table('audit_events')->where('tenant_id', $this->tenant)
+        $rows = $this->db->table('audit_logs')->where('branch_id', $this->tenant)
             ->where('entity_type', 'surveys')->where('entity_id', (string) $id)->orderBy('id')->get()->getResultArray();
         self::assertSame(array_map(static fn (string $action): string => 'guidance.survey.' . $action, $actions), array_column($rows, 'event_type'));
         foreach ($rows as $row) {
@@ -196,7 +196,7 @@ final class ApprovalAttachmentServiceTest extends FreshDatabaseTestCase
         $id = (int) $draft['id'];
         self::assertSame(1, (int) $draft['version']);
         self::assertSame([], $this->rows('notifications'));
-        $this->transactional(fn () => $this->surveys->publish($id, '1'), ['surveys', 'notifications', 'audit_events']);
+        $this->transactional(fn () => $this->surveys->publish($id, '1'), ['surveys', 'notifications', 'audit_logs']);
         $published = $this->surveyRow($id);
         self::assertSame('published', $published['status']);
         self::assertSame(2, (int) $published['version']);
@@ -216,7 +216,7 @@ final class ApprovalAttachmentServiceTest extends FreshDatabaseTestCase
         $this->surveys->publish($id, 2);
         self::assertSame($before, $this->snapshot());
         $this->rejectedUnchanged(fn () => $this->surveys->close($id, 1), 409);
-        $this->transactional(fn () => $this->surveys->close($id, '2'), ['surveys', 'audit_events']);
+        $this->transactional(fn () => $this->surveys->close($id, '2'), ['surveys', 'audit_logs']);
         $closed = $this->surveyRow($id);
         self::assertSame('closed', $closed['status']);
         self::assertSame(3, (int) $closed['version']);
@@ -257,7 +257,7 @@ final class ApprovalAttachmentServiceTest extends FreshDatabaseTestCase
         self::assertSame('draft', $this->surveyRow($id)['status']);
         self::assertSame([], $this->rows('notifications'));
         $this->assertSurveyAudit($id, ['created', 'updated']);
-        $this->transactional(fn () => $this->surveys->publish($id, $edited['version']), ['surveys', 'notifications', 'audit_events']);
+        $this->transactional(fn () => $this->surveys->publish($id, $edited['version']), ['surveys', 'notifications', 'audit_logs']);
         self::assertSame(3, (int) $this->surveyRow($id)['version']);
         $this->assertSurveyAudit($id, ['created', 'updated', 'published']);
     }
@@ -265,8 +265,8 @@ final class ApprovalAttachmentServiceTest extends FreshDatabaseTestCase
     private function encounter(array $owner, array $changes = []): int
     {
         $now = date('Y-m-d H:i:s');
-        self::assertTrue($this->db->table('clinic_encounters')->insert($changes + [
-            'tenant_id' => $owner['tenant_id'], 'person_id' => $owner['person_id'],
+        self::assertTrue($this->db->table('patient_charts')->insert($changes + [
+            'branch_id' => $owner['branch_id'], 'person_id' => $owner['person_id'],
             'attending_user_id' => $owner['id'], 'status' => 'in_progress',
             'chief_complaint' => 'Synthetic attachment fixture', 'started_at' => $now,
             'created_at' => $now, 'updated_at' => $now,
@@ -364,7 +364,7 @@ final class ApprovalAttachmentServiceTest extends FreshDatabaseTestCase
                     self::assertSame(1, $this->db->transDepth);
                     $this->revokeRead();
                 } elseif ($revoked && $this->db->transDepth > 0
-                                    && preg_match('/(?:FROM|INTO|UPDATE)\s+`?(?:referrals|clinic_encounters|notifications)`?\b/i', $sql)) {
+                                    && preg_match('/(?:FROM|INTO|UPDATE)\s+`?(?:referrals|patient_charts|notifications)`?\b/i', $sql)) {
                     $lookupsAfterMutex[] = $sql;
                 }
             };

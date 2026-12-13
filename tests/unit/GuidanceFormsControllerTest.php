@@ -60,7 +60,7 @@ final class GuidanceFormsControllerTest extends CIUnitTestCase
             return array_merge([
                 'id' => 1,
                 'person_id' => 10,
-                'tenant_id' => 1,
+                'branch_id' => 1,
                 'role' => 'counsellor',
                 'permissions' => $permissions,
             ], $actor);

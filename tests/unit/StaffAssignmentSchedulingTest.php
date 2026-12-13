@@ -13,7 +13,7 @@ use App\Models\PersonModel;
 use App\Models\UserModel;
 use App\Services\AuthenticatedUser;
 use App\Services\AuthService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Scheduling\AppointmentService;
 use App\Services\Scheduling\QueueService;
 use CodeIgniter\Database\Exceptions\DatabaseException;
@@ -41,14 +41,14 @@ final class StaffAssignmentSchedulingTest extends CIUnitTestCase
         parent::setUp();
         AuthenticatedUser::clear();
         $now = date('Y-m-d H:i:s');
-        $this->db->table('tenants')->insert(['slug' => uniqid('assignment_'), 'name' => 'Assignment fixtures',
+        $this->db->table('branches')->insert(['slug' => uniqid('assignment_'), 'name' => 'Assignment fixtures',
             'is_active' => 1, 'created_at' => $now, 'updated_at' => $now]);
         $this->tenant = (int) $this->db->insertID();
         $this->appointmentFixtureTenants[] = $this->tenant;
-        CurrentTenant::set($this->tenant);
+        CurrentBranch::set($this->tenant);
         $this->service = new AppointmentService();
         $person = $this->employee('Administration');
-        $id = (int) (new UserModel())->insert(['tenant_id' => $this->tenant, 'person_id' => $person,
+        $id = (int) (new UserModel())->insert(['branch_id' => $this->tenant, 'person_id' => $person,
             'username' => uniqid('assignment_manager_'), 'role' => 'superadmin', 'status' => 'active']);
         $this->appointmentFixtureUsers[] = $id;
         $this->actor = (new UserModel())->find($id);
@@ -58,28 +58,28 @@ final class StaffAssignmentSchedulingTest extends CIUnitTestCase
     protected function tearDown(): void
     {
         AuthenticatedUser::clear();
-        session()->remove(['user', 'tenant_id']);
+        session()->remove(['user', 'branch_id']);
         $this->db->table('notifications')->whereIn('recipient_person_id', $this->appointmentFixturePeople)->delete();
         $this->db->table('queue_entries')->whereIn('person_id', $this->appointmentFixturePeople)->delete();
         $this->db->table('appointments')->whereIn('person_id', $this->appointmentFixturePeople)->delete();
         $ids = array_column($this->db->table('department_staff')->whereIn('person_id', $this->appointmentFixturePeople)->get()->getResultArray(), 'id');
         if ($ids !== []) {
-            $this->db->table('availability_exceptions')->whereIn('staff_assignment_id', $ids)->delete();
+            $this->db->table('provider_availability')->whereIn('staff_assignment_id', $ids)->delete();
             $this->db->table('provider_availability')->whereIn('staff_assignment_id', $ids)->delete();
             $this->db->table('department_staff')->whereIn('id', $ids)->delete();
         }
         $this->cleanupAppointmentFixtures();
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         parent::tearDown();
     }
 
     private function employee(string $department = 'Health Services', ?int $tenant = null): int
     {
         $tenant ??= $this->tenant;
-        $id = (int) (new PersonModel())->insert(['tenant_id' => $tenant, 'kind' => 'employee',
+        $id = (int) (new PersonModel())->insert(['branch_id' => $tenant, 'kind' => 'employee',
             'mis_id' => uniqid('ASSIGN_'), 'first_name' => 'NoLogin', 'last_name' => uniqid('Employee_')]);
         $this->appointmentFixturePeople[] = $id;
-        (new EmployeeProfileModel())->insert(['tenant_id' => $tenant, 'person_id' => $id,
+        (new EmployeeProfileModel())->insert(['branch_id' => $tenant, 'person_id' => $id,
             'department' => $department, 'position' => 'Clinician', 'employment_status' => 'active']);
         return $id;
     }
@@ -143,7 +143,7 @@ final class StaffAssignmentSchedulingTest extends CIUnitTestCase
             // Check-in uses today's date, but does not require the consultation to be in the future.
             $today = date('Y-m-d');
             $this->window($assignment, $today, $unit);
-            $id = (int) (new AppointmentModel())->insert(['tenant_id' => $this->tenant, 'unit' => $unit,
+            $id = (int) (new AppointmentModel())->insert(['branch_id' => $this->tenant, 'unit' => $unit,
                 'person_id' => $this->patient, 'staff_assignment_id' => $assignment, 'provider_user_id' => null,
                 'starts_at' => $today . ' 08:00:00', 'ends_at' => $today . ' 08:30:00', 'local_date' => $today,
                 'status' => 'confirmed', 'type' => 'follow_up', 'version' => 1]);
@@ -152,7 +152,7 @@ final class StaffAssignmentSchedulingTest extends CIUnitTestCase
             $second = $queue->enqueueAppointment($id, $unit, $this->actor);
             $this->assertSame($first['id'], $second['id']);
             $this->assertSame('checked_in', $this->service->appointment($unit, $id)['status']);
-            $this->assertSame(0, $this->db->table('users')->where('person_id', $person)->countAllResults());
+            $this->assertSame(0, $this->db->table('user_accounts')->where('person_id', $person)->countAllResults());
         }
     }
 
@@ -198,7 +198,7 @@ final class StaffAssignmentSchedulingTest extends CIUnitTestCase
         $slots = array_column($this->service->getAvailableSlots('clinic', $clinic, $date), null, 'slot_time');
         $this->assertFalse($slots['09:00']['available']);
         (new AppointmentModel())->update($historical['id'], ['status' => 'cancelled']);
-        $legacyUser = (int) (new UserModel())->insert(['tenant_id' => $this->tenant, 'person_id' => $person,
+        $legacyUser = (int) (new UserModel())->insert(['branch_id' => $this->tenant, 'person_id' => $person,
             'username' => uniqid('legacy_'), 'role' => 'employee', 'status' => 'suspended']);
         $this->appointmentFixtureUsers[] = $legacyUser;
         (new AppointmentModel())->update($historical['id'], ['status' => 'scheduled', 'staff_assignment_id' => null, 'provider_user_id' => $legacyUser]);
@@ -212,7 +212,7 @@ final class StaffAssignmentSchedulingTest extends CIUnitTestCase
         $valid = $this->enroll($person);
         $other = $this->enroll($this->employee('Guidance'), 'guidance');
         $foreignPerson = $this->employee(tenant: 1);
-        $foreign = (int) (new DepartmentStaffModel())->insert(['tenant_id' => 1, 'person_id' => $foreignPerson, 'unit' => 'clinic', 'status' => 'active']);
+        $foreign = (int) (new DepartmentStaffModel())->insert(['branch_id' => 1, 'person_id' => $foreignPerson, 'unit' => 'clinic', 'status' => 'active']);
         $inactive = $this->enroll($this->employee());
         (new DepartmentStaffModel())->update($inactive, ['status' => 'inactive']);
         $deletedPerson = $this->employee();
@@ -267,7 +267,7 @@ final class StaffAssignmentSchedulingTest extends CIUnitTestCase
         $legacy['provider_user_id'] = $this->actor['id'];
         $this->reject(fn () => $this->service->bookAppointment($legacy));
         $this->reject(fn () => $this->service->confirmAppointment('clinic', (int) $request['id'], $legacy + ['version' => 1], $this->actor));
-        $exception = (int) (new AvailabilityExceptionModel())->insert(['tenant_id' => $this->tenant, 'staff_assignment_id' => $id,
+        $exception = (int) (new AvailabilityExceptionModel())->insert(['branch_id' => $this->tenant, 'staff_assignment_id' => $id,
             'provider_user_id' => null, 'exception_date' => $date, 'is_unavailable' => 1]);
         $this->assertSame([], $this->service->getAvailableSlots('clinic', $id, $date));
         $this->reject(fn () => $this->service->bookAppointment($this->booking($id, $date)));
@@ -372,7 +372,7 @@ $job = json_decode((string) fgets(STDIN), true, 512, JSON_THROW_ON_ERROR);
 require $job['bootstrap'];
 config('Database')->tests = $job['database'];
 config('Database')->defaultGroup = 'tests';
-\App\Services\CurrentTenant::set($job['tenant']);
+\App\Services\CurrentBranch::set($job['tenant']);
 echo "READY\n";
 flush();
 fgets(STDIN);
@@ -393,7 +393,7 @@ PHP;
         $workers = [];
         $this->db->transBegin();
         try {
-            $this->db->query('SELECT id FROM ' . $this->db->prefixTable('people') . ' WHERE id = ? FOR UPDATE', [$person]);
+            $this->db->query('SELECT id FROM ' . $this->db->prefixTable('university_users') . ' WHERE id = ? FOR UPDATE', [$person]);
             foreach ($jobs as $job) {
                 $process = proc_open([PHP_BINARY, '-r', $code],
                     [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, ROOTPATH);

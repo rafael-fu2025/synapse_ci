@@ -7,7 +7,7 @@ namespace Tests\Unit;
 use App\Models\CarouselSlideModel;
 use App\Services\Carousel\CarouselAssetStore;
 use App\Services\Carousel\CarouselService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\HTTP\Files\UploadedFile;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
@@ -28,7 +28,7 @@ final class CarouselServiceTest extends CIUnitTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         // Keep the managed artwork out of the live private store.
         $this->storeRoot = sys_get_temp_dir() . '/carousel-service-' . bin2hex(random_bytes(6));
         $this->assets = new CarouselAssetStore($this->storeRoot);
@@ -36,7 +36,7 @@ final class CarouselServiceTest extends CIUnitTestCase
 
     protected function tearDown(): void
     {
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         foreach ($this->ids as $id) {
             (new CarouselService(null, null, $this->assets))->deleteSlide($id);
         }
@@ -46,7 +46,7 @@ final class CarouselServiceTest extends CIUnitTestCase
             }
         }
         $this->removeTree($this->storeRoot);
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         parent::tearDown();
     }
 
@@ -163,10 +163,10 @@ final class CarouselServiceTest extends CIUnitTestCase
         $service = $this->service();
         $slide = $service->createSlide(['light_image' => 'assets/img/brand/fuel-bg.jpg']);
         $this->ids[] = (int) $slide['id'];
-        CurrentTenant::set(999999);
+        CurrentBranch::set(999999);
         $this->assertNull($service->updateSlide((int) $slide['id'], ['title' => 'Intrusion']));
         $this->assertFalse($service->deleteSlide((int) $slide['id']));
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         $this->assertNotNull((new CarouselSlideModel())->find($slide['id']));
     }
 

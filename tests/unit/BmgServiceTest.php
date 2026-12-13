@@ -62,10 +62,10 @@ final class BmgServiceTest extends CIUnitTestCase
         $this->assertNotNull($batch['started_at']);
         $this->assertMatchesRegularExpression('/^BATCH-' . date('Y') . '-[a-f0-9]{20}$/', $batch['batch_code']);
         $this->assertLessThanOrEqual(32, strlen($batch['batch_code']));
-        $audit = $this->batchDb->table('audit_events')->get()->getRowArray();
+        $audit = $this->batchDb->table('audit_logs')->get()->getRowArray();
         $this->assertSame(7, (int) $audit['actor_user_id']);
         $this->assertSame('bmg_admin', $audit['actor_role']);
-        $this->assertSame(1, (int) $audit['tenant_id']);
+        $this->assertSame(1, (int) $audit['branch_id']);
         $this->assertSame('bmg.batch.created', $audit['event_type']);
         $this->assertSame((string) $batch['id'], $audit['entity_id']);
         $this->assertSame('Initial load', json_decode($audit['payload_json'], true)['notes']);
@@ -80,7 +80,7 @@ final class BmgServiceTest extends CIUnitTestCase
             $this->reject(fn () => $this->service->createBatch(1, 1), 409);
         }
         $this->assertSame(1, $this->batchDb->table('bmg_batches')->countAllResults());
-        $this->assertSame(1, $this->batchDb->table('audit_events')->countAllResults());
+        $this->assertSame(1, $this->batchDb->table('audit_logs')->countAllResults());
     }
 
     public function testCreationRequiresActiveUnitWithoutWritingBatchOrAudit(): void
@@ -89,7 +89,7 @@ final class BmgServiceTest extends CIUnitTestCase
             $this->batchDb->table('bmg_units')->where('id', 1)->update(['status' => $status]);
             $this->reject(fn () => $this->service->createBatch(1, 10), 409);
             $this->assertSame(0, $this->batchDb->table('bmg_batches')->countAllResults());
-            $this->assertSame(0, $this->batchDb->table('audit_events')->countAllResults());
+            $this->assertSame(0, $this->batchDb->table('audit_logs')->countAllResults());
         }
         $this->batchDb->table('bmg_units')->where('id', 1)->update(['status' => 'active']);
         $this->assertSame('processing', $this->service->createBatch(1, 10)['status']);
@@ -164,7 +164,7 @@ final class BmgServiceTest extends CIUnitTestCase
 
     public function testBatchCodesAreDistinctAcrossUnitsWithoutSequentialCounter(): void
     {
-        $this->batchDb->table('bmg_units')->insert(['id' => 4, 'tenant_id' => 1, 'unit_code' => 'second', 'status' => 'active', 'drum_capacity_kg' => '500.00']);
+        $this->batchDb->table('bmg_units')->insert(['id' => 4, 'branch_id' => 1, 'unit_code' => 'second', 'status' => 'active', 'drum_capacity_kg' => '500.00']);
         $first = $this->service->createBatch(1, 10);
         $second = $this->service->createBatch(4, 10);
         $this->assertNotSame($first['batch_code'], $second['batch_code']);
@@ -182,7 +182,7 @@ final class BmgServiceTest extends CIUnitTestCase
             $this->invalid(fn () => $this->service->releaseBatch((int) $batch['id'], null, $grade));
         }
         $this->assertSame('processing', $this->service->batchOverview(1)['activeBatch']['status']);
-        $this->assertSame(1, $this->batchDb->table('audit_events')->countAllResults());
+        $this->assertSame(1, $this->batchDb->table('audit_logs')->countAllResults());
     }
 
     public function testCancellationPersistsLegacyVoidedStatusAndReason(): void
@@ -199,7 +199,7 @@ final class BmgServiceTest extends CIUnitTestCase
         $this->reject(fn () => $this->service->releaseBatch((int) $batch['id'], null), 409);
         $next = $this->service->createBatch(1, 1);
         $this->assertNotSame($batch['batch_code'], $next['batch_code']);
-        $audit = $this->batchDb->table('audit_events')->where('event_type', 'bmg.batch.cancelled')->get()->getRowArray();
+        $audit = $this->batchDb->table('audit_logs')->where('event_type', 'bmg.batch.cancelled')->get()->getRowArray();
         $this->assertSame(7, (int) $audit['actor_user_id']);
         $this->assertSame('cancel', $audit['action']);
     }
@@ -233,7 +233,7 @@ final class BmgServiceTest extends CIUnitTestCase
     {
         for ($id = 1; $id <= 55; $id++) {
             $this->batchDb->table('bmg_batches')->insert([
-                'id' => $id, 'tenant_id' => 1, 'unit_id' => 1, 'batch_code' => 'history-' . $id,
+                'id' => $id, 'branch_id' => 1, 'unit_id' => 1, 'batch_code' => 'history-' . $id,
                 'status' => $id % 2 === 0 ? 'released' : 'voided', 'total_input_weight_kg' => '10.00',
                 'started_at' => $id === 1 ? '2026-10-17 12:00:00' : '2026-10-16 12:00:00',
             ]);
@@ -247,7 +247,7 @@ final class BmgServiceTest extends CIUnitTestCase
 
     public function testAllIdentifiersAreTenantScopedAndUnitSoftDeletesAreRespected(): void
     {
-        $this->batchDb->query("INSERT INTO bmg_batches (id, tenant_id, unit_id, batch_code, status, total_input_weight_kg) VALUES (900, 2, 2, 'foreign', 'processing', '10.00')");
+        $this->batchDb->query("INSERT INTO bmg_batches (id, branch_id, unit_id, batch_code, status, total_input_weight_kg) VALUES (900, 2, 2, 'foreign', 'processing', '10.00')");
         foreach ([2, 3, 999] as $unit) {
             $this->reject(fn () => $this->service->batchOverview($unit), 404);
             $this->reject(fn () => $this->service->createBatch($unit, 1), 404);
@@ -267,7 +267,7 @@ final class BmgServiceTest extends CIUnitTestCase
     public function testForeignBatchCannotBlockOrAppearOnLocalUnit(): void
     {
         // Defense in depth for historical rows whose unit and batch tenant disagree.
-        $this->batchDb->query("INSERT INTO bmg_batches (tenant_id, unit_id, batch_code, status, total_input_weight_kg) VALUES (2, 1, 'foreign-mismatch', 'processing', '10.00')");
+        $this->batchDb->query("INSERT INTO bmg_batches (branch_id, unit_id, batch_code, status, total_input_weight_kg) VALUES (2, 1, 'foreign-mismatch', 'processing', '10.00')");
         $this->assertNull($this->service->batchOverview(1)['activeBatch']);
         $this->assertNull($this->service->getUnitsOverview()[0]['active_batch']);
         $batch = $this->service->createBatch(1, 10);
@@ -299,14 +299,14 @@ final class BmgServiceTest extends CIUnitTestCase
     public function testAllowedRolesComeFromDatabaseNotSession(): void
     {
         foreach (['facilities_op', 'superadmin'] as $role) {
-            $this->batchDb->table('users')->where('id', 7)->update(['role' => $role]);
+            $this->batchDb->table('user_accounts')->where('id', 7)->update(['role' => $role]);
             $batch = $this->service->createBatch(1, 10);
             $this->service->cancelBatch((int) $batch['id'], 'Next role');
-            $audit = $this->batchDb->table('audit_events')->orderBy('id', 'DESC')->get()->getRowArray();
+            $audit = $this->batchDb->table('audit_logs')->orderBy('id', 'DESC')->get()->getRowArray();
             $this->assertSame($role, $audit['actor_role']);
         }
         // Even a valid non-facilities role with DB grants is not a facilities actor.
-        $this->batchDb->table('users')->where('id', 7)->update(['role' => 'employee']);
+        $this->batchDb->table('user_accounts')->where('id', 7)->update(['role' => 'employee']);
         $this->signIn();
         $this->reject(fn () => $this->service->createBatch(1, 10), 403);
         $this->reject(fn () => $this->service->batchOverview(1), 403);
@@ -329,7 +329,7 @@ final class BmgServiceTest extends CIUnitTestCase
                     $this->reject(fn () => $this->service->getUnitsOverview(), 403);
                 }
                 $this->assertSame(1, $this->batchDb->table('bmg_batches')->countAllResults());
-                $this->assertSame(1, $this->batchDb->table('audit_events')->countAllResults());
+                $this->assertSame(1, $this->batchDb->table('audit_logs')->countAllResults());
             } finally {
                 $request->removeHeader($header);
             }
@@ -343,17 +343,17 @@ final class BmgServiceTest extends CIUnitTestCase
         AuthenticatedUser::clear();
         $this->reject(fn () => $this->service->createBatch(1, 1), 401);
         $this->signIn();
-        session()->set('tenant_id', 2);
+        session()->set('branch_id', 2);
         $this->reject(fn () => $this->service->getUnitsOverview(), 401);
         $this->signIn();
-        $this->batchDb->table('users')->where('id', 7)->update(['status' => 'suspended']);
+        $this->batchDb->table('user_accounts')->where('id', 7)->update(['status' => 'suspended']);
         $this->reject(fn () => $this->service->createBatch(1, 1), 401);
         $this->assertSame(0, $this->batchDb->table('bmg_batches')->countAllResults());
     }
 
     public function testInactiveTenantCannotReadOrWrite(): void
     {
-        $this->batchDb->table('tenants')->where('id', 1)->update(['is_active' => 0]);
+        $this->batchDb->table('branches')->where('id', 1)->update(['is_active' => 0]);
         $this->reject(fn () => $this->service->batchOverview(1), 401);
         $this->signIn();
         $this->reject(fn () => $this->service->createBatch(1, 10), 401);
@@ -362,7 +362,7 @@ final class BmgServiceTest extends CIUnitTestCase
     public function testAuditFailureRollsBackCreationAndBothTerminalTransitions(): void
     {
         $batch = $this->service->createBatch(1, 100);
-        $this->batchDb->query("CREATE TRIGGER reject_batch_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END");
+        $this->batchDb->query("CREATE TRIGGER reject_batch_audit BEFORE INSERT ON audit_logs BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END");
         foreach ([fn () => $this->service->releaseBatch((int) $batch['id'], 10),
             fn () => $this->service->cancelBatch((int) $batch['id'], 'Cancel')] as $operation) {
             $this->fails($operation);
@@ -377,7 +377,7 @@ final class BmgServiceTest extends CIUnitTestCase
         $this->batchDb->table('bmg_batches')->delete(['id' => $batch['id']]);
         $this->fails(fn () => $this->service->createBatch(1, 10));
         $this->assertSame(0, $this->batchDb->table('bmg_batches')->countAllResults());
-        $this->assertSame(1, $this->batchDb->table('audit_events')->countAllResults());
+        $this->assertSame(1, $this->batchDb->table('audit_logs')->countAllResults());
         $this->batchDb->query('DROP TRIGGER reject_batch_audit');
         $this->batchDb->resetTransStatus();
         $this->assertSame('processing', $this->service->createBatch(1, 10)['status']);
@@ -396,7 +396,7 @@ final class BmgServiceTest extends CIUnitTestCase
     {
         session()->set('_auth', ['started_at' => time(), 'last_seen_at' => time(),
             'version' => 1, 'session_id' => session_id()]);
-        session()->set(['tenant_id' => 1, 'user' => ['id' => 7, 'tenant_id' => 1, 'logged_in' => true,
+        session()->set(['branch_id' => 1, 'user' => ['id' => 7, 'branch_id' => 1, 'logged_in' => true,
             'role' => 'superadmin', 'permissions' => ['facilities.read', 'facilities.manage']]]);
     }
 
@@ -424,22 +424,22 @@ final class BmgServiceTest extends CIUnitTestCase
     private function fixture(): void
     {
         $statements = [
-            'CREATE TABLE tenants (id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT)',
-            'CREATE TABLE users (auth_version INTEGER NOT NULL DEFAULT 1, id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, role TEXT, username TEXT, email TEXT, status TEXT, deleted_at TEXT)',
-            'CREATE TABLE people (id INTEGER PRIMARY KEY, tenant_id INTEGER, first_name TEXT, last_name TEXT, mis_id TEXT, deleted_at TEXT)',
-            'CREATE TABLE employee_profiles (id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, is_teaching INTEGER)',
+            'CREATE TABLE branches (id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT)',
+            'CREATE TABLE user_accounts (auth_version INTEGER NOT NULL DEFAULT 1, id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, role TEXT, username TEXT, email TEXT, status TEXT, deleted_at TEXT)',
+            'CREATE TABLE university_users (id INTEGER PRIMARY KEY, branch_id INTEGER, first_name TEXT, last_name TEXT, mis_id TEXT, deleted_at TEXT)',
+            'CREATE TABLE employee_profiles (id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, is_teaching INTEGER)',
             'CREATE TABLE permissions (id INTEGER PRIMARY KEY, code TEXT)',
             'CREATE TABLE role_permissions (role TEXT, permission_id INTEGER)',
-            'CREATE TABLE bmg_units (id INTEGER PRIMARY KEY, tenant_id INTEGER, unit_code TEXT, name TEXT, status TEXT, drum_capacity_kg TEXT, deleted_at TEXT)',
-            "CREATE TABLE bmg_batches (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, unit_id INTEGER, batch_code TEXT, status TEXT, total_input_weight_kg TEXT, output_weight_kg TEXT, quality_grade TEXT DEFAULT 'unclassified', started_at TEXT, completed_at TEXT, notes TEXT, release_notes TEXT, created_at TEXT, updated_at TEXT, UNIQUE(tenant_id, batch_code))",
-            'CREATE TABLE audit_events (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, event_type TEXT, entity_type TEXT, entity_id TEXT, actor_user_id INTEGER NOT NULL, actor_role TEXT, actor_ip TEXT, action TEXT, payload_json TEXT, prev_hash TEXT, curr_hash TEXT, hash_version INTEGER NOT NULL DEFAULT 1, occurred_at TEXT)',
+            'CREATE TABLE bmg_units (id INTEGER PRIMARY KEY, branch_id INTEGER, unit_code TEXT, name TEXT, status TEXT, drum_capacity_kg TEXT, deleted_at TEXT)',
+            "CREATE TABLE bmg_batches (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, unit_id INTEGER, batch_code TEXT, status TEXT, total_input_weight_kg TEXT, output_weight_kg TEXT, quality_grade TEXT DEFAULT 'unclassified', started_at TEXT, completed_at TEXT, notes TEXT, release_notes TEXT, created_at TEXT, updated_at TEXT, UNIQUE(branch_id, batch_code))",
+            'CREATE TABLE audit_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, event_type TEXT, entity_type TEXT, entity_id TEXT, actor_user_id INTEGER NOT NULL, actor_role TEXT, actor_ip TEXT, action TEXT, payload_json TEXT, prev_hash TEXT, curr_hash TEXT, hash_version INTEGER NOT NULL DEFAULT 1, occurred_at TEXT)',
             'CREATE TABLE bmg_process_logs (id INTEGER PRIMARY KEY, notes TEXT)',
-            'INSERT INTO tenants (id, is_active) VALUES (1, 1), (2, 1)',
-            "INSERT INTO people (id, tenant_id, first_name, last_name) VALUES (7, 1, 'Batch', 'Admin')",
-            "INSERT INTO users (id, tenant_id, person_id, role, username, status) VALUES (7, 1, 7, 'bmg_admin', 'batch-admin', 'active')",
+            'INSERT INTO branches (id, is_active) VALUES (1, 1), (2, 1)',
+            "INSERT INTO university_users (id, branch_id, first_name, last_name) VALUES (7, 1, 'Batch', 'Admin')",
+            "INSERT INTO user_accounts (id, branch_id, person_id, role, username, status) VALUES (7, 1, 7, 'bmg_admin', 'batch-admin', 'active')",
             "INSERT INTO permissions (id, code) VALUES (1, 'facilities.read'), (2, 'facilities.manage')",
-            "INSERT INTO bmg_units (id, tenant_id, unit_code, status, drum_capacity_kg) VALUES (1, 1, 'local', 'active', '500.00'), (2, 2, 'foreign', 'active', '500.00')",
-            "INSERT INTO bmg_units (id, tenant_id, unit_code, drum_capacity_kg, deleted_at) VALUES (3, 1, 'deleted', '500.00', '2026-10-17 00:00:00')",
+            "INSERT INTO bmg_units (id, branch_id, unit_code, status, drum_capacity_kg) VALUES (1, 1, 'local', 'active', '500.00'), (2, 2, 'foreign', 'active', '500.00')",
+            "INSERT INTO bmg_units (id, branch_id, unit_code, drum_capacity_kg, deleted_at) VALUES (3, 1, 'deleted', '500.00', '2026-10-17 00:00:00')",
             "INSERT INTO bmg_process_logs (id, notes) VALUES (1, 'historical sensor record')",
         ];
         foreach ($statements as $sql) { $this->batchDb->query($sql); }

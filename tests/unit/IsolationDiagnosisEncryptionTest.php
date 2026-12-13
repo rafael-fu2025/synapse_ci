@@ -6,7 +6,7 @@ namespace Tests\Unit;
 
 use App\Services\Clinic\IsolationTrackingService;
 use App\Services\Crypto\EncryptionService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Guidance\GuidanceEvaluationDispatchService;
 use App\Services\Guidance\GuidanceServiceEvaluationService;
 use App\Services\Reporting\ClinicSummaryReportService;
@@ -16,7 +16,7 @@ use Tests\Support\FreshDatabaseTestCase;
 
 /**
  * Real MariaDB integration coverage for:
- *  - Appendix A: encrypted `clinic_isolation_cases` diagnosis + notes at rest with AAD & HMAC blind index
+ *  - Appendix A: encrypted `clinic_cases` diagnosis + notes at rest with AAD & HMAC blind index
  *  - PRV-01: full `person_id` purge on `guidance_evaluation_tokens` + `appointments.evaluation_completed`
  */
 final class IsolationDiagnosisEncryptionTest extends FreshDatabaseTestCase
@@ -34,11 +34,11 @@ final class IsolationDiagnosisEncryptionTest extends FreshDatabaseTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         $now = gmdate('Y-m-d H:i:s');
 
-        $this->db->table('people')->insert([
-            'tenant_id'  => 1,
+        $this->db->table('university_users')->insert([
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'ISO-EMP-' . bin2hex(random_bytes(3)),
             'first_name' => 'Clinic',
@@ -49,8 +49,8 @@ final class IsolationDiagnosisEncryptionTest extends FreshDatabaseTestCase
         ]);
         $empPersonId = (int) $this->db->insertID();
 
-        $this->db->table('users')->insert([
-            'tenant_id'  => 1,
+        $this->db->table('user_accounts')->insert([
+            'branch_id'  => 1,
             'person_id'  => $empPersonId,
             'username'   => 'iso_nurse_' . bin2hex(random_bytes(3)),
             'email'      => 'iso-nurse-' . bin2hex(random_bytes(3)) . '@example.test',
@@ -62,8 +62,8 @@ final class IsolationDiagnosisEncryptionTest extends FreshDatabaseTestCase
         $this->actorUserId = (int) $this->db->insertID();
 
         foreach ([1, 2] as $idx) {
-            $this->db->table('people')->insert([
-                'tenant_id'  => 1,
+            $this->db->table('university_users')->insert([
+                'branch_id'  => 1,
                 'kind'       => 'student',
                 'mis_id'     => 'ISO-STU-' . $idx . '-' . bin2hex(random_bytes(3)),
                 'first_name' => 'Student',
@@ -82,7 +82,7 @@ final class IsolationDiagnosisEncryptionTest extends FreshDatabaseTestCase
 
     protected function tearDown(): void
     {
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         parent::tearDown();
     }
 
@@ -112,8 +112,8 @@ final class IsolationDiagnosisEncryptionTest extends FreshDatabaseTestCase
         self::assertSame('Positive sputum AFB test; referred to DOTS.', $case1['notes']);
 
         // Raw database row must contain ZERO plaintext diagnosis or notes
-        $raw = $this->db->table('clinic_isolation_cases')
-            ->where('tenant_id', 1)
+        $raw = $this->db->table('clinic_cases')
+            ->where('branch_id', 1)
             ->where('id', (int) $case1['id'])
             ->get()
             ->getRowArray();
@@ -128,7 +128,7 @@ final class IsolationDiagnosisEncryptionTest extends FreshDatabaseTestCase
 
         // AAD verification: cross-subject decryption of condition_code_cipher MUST fail
         $crypto = new EncryptionService();
-        $wrongAad = EncryptionService::contextAad(1, 'clinic_isolation_cases', 'condition_code', $this->patientPersonId2);
+        $wrongAad = EncryptionService::contextAad(1, 'clinic_cases', 'condition_code', $this->patientPersonId2);
         try {
             $crypto->decryptEnvelope((string) $raw['condition_code_cipher'], $wrongAad);
             self::fail('AAD must reject cross-subject ciphertext substitution.');
@@ -159,8 +159,8 @@ final class IsolationDiagnosisEncryptionTest extends FreshDatabaseTestCase
         // Clearing a case appends notes into encrypted notes_cipher while keeping plaintext notes NULL
         $cleared = $service->clearCase((int) $case2['id'], $this->actorUserId, 'cleared', 'Negative repeat test.');
         self::assertStringContainsString('Clearance note: Negative repeat test.', (string) $cleared['notes']);
-        $rawCleared = $this->db->table('clinic_isolation_cases')
-            ->where('tenant_id', 1)
+        $rawCleared = $this->db->table('clinic_cases')
+            ->where('branch_id', 1)
             ->where('id', (int) $case2['id'])
             ->get()
             ->getRowArray();
@@ -171,7 +171,7 @@ final class IsolationDiagnosisEncryptionTest extends FreshDatabaseTestCase
     {
         $now = gmdate('Y-m-d H:i:s');
         $this->db->table('appointments')->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'unit'       => 'guidance',
             'person_id'  => $this->patientPersonId1,
             'status'     => 'completed',
@@ -217,7 +217,7 @@ final class IsolationDiagnosisEncryptionTest extends FreshDatabaseTestCase
             'qualitative_comments'     => 'Helpful.',
         ], 1, [
             'id'          => $this->actorUserId + 500,
-            'tenant_id'   => 1,
+            'branch_id'   => 1,
             'person_id'   => $this->patientPersonId1,
             'role'        => 'student',
             'permissions' => ['guidance.evaluations.submit'],
@@ -225,7 +225,7 @@ final class IsolationDiagnosisEncryptionTest extends FreshDatabaseTestCase
 
         // Token row has ALL 4 linkable columns purged (including person_id!)
         $tokenRow = $this->db->table('guidance_evaluation_tokens')
-            ->where('tenant_id', 1)
+            ->where('branch_id', 1)
             ->where('id', (int) $issued['token_id'])
             ->get()
             ->getRowArray();
@@ -238,7 +238,7 @@ final class IsolationDiagnosisEncryptionTest extends FreshDatabaseTestCase
 
         // Appointment carries the evaluated badge cleanly without reading tokens.person_id
         $apptRow = $this->db->table('appointments')
-            ->where('tenant_id', 1)
+            ->where('branch_id', 1)
             ->where('id', $appointmentId)
             ->get()
             ->getRowArray();

@@ -19,7 +19,7 @@ final class PortalQueueProgressTest extends CIUnitTestCase
     {
         parent::setUp();
         $this->fixture = Database::connect(['DBDriver' => 'SQLite3', 'database' => ':memory:', 'DBPrefix' => '', 'DBDebug' => true], false);
-        $this->fixture->query('CREATE TABLE queue_entries (id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, unit TEXT, queue_date TEXT, ticket_no INTEGER, ticket_code TEXT, status TEXT, priority TEXT, started_at TEXT, completed_at TEXT)');
+        $this->fixture->query('CREATE TABLE queue_entries (id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, unit TEXT, queue_date TEXT, ticket_no INTEGER, ticket_code TEXT, status TEXT, priority TEXT, started_at TEXT, completed_at TEXT)');
     }
 
     protected function tearDown(): void
@@ -31,7 +31,7 @@ final class PortalQueueProgressTest extends CIUnitTestCase
     private function insert(array $changes = []): int
     {
         $this->fixture->table('queue_entries')->insert(array_replace([
-            'tenant_id' => 7, 'person_id' => 99, 'unit' => 'clinic', 'queue_date' => SchedulingClock::today(),
+            'branch_id' => 7, 'person_id' => 99, 'unit' => 'clinic', 'queue_date' => SchedulingClock::today(),
             'ticket_no' => 1, 'ticket_code' => 'PRIVATE-PEER', 'status' => 'waiting', 'priority' => 'routine',
         ], $changes));
         return (int) $this->fixture->insertID();
@@ -39,7 +39,7 @@ final class PortalQueueProgressTest extends CIUnitTestCase
 
     private function snapshot(string $role = 'student'): array
     {
-        $actor = ['id' => 3, 'tenant_id' => 7, 'person_id' => 88, 'role' => $role, 'logged_in' => true,
+        $actor = ['id' => 3, 'branch_id' => 7, 'person_id' => 88, 'role' => $role, 'logged_in' => true,
             'permissions' => ['portal.records.read', 'portal.appointments.read']];
         return (new PortalQueueService($this->fixture, static fn () => $actor, static fn () => 7))->snapshot();
     }
@@ -76,7 +76,7 @@ final class PortalQueueProgressTest extends CIUnitTestCase
         $this->insert(['ticket_no' => 900]);
         $this->insert(['status' => 'called']);
         $this->insert(['status' => 'in_consultation']);
-        foreach ([['tenant_id' => 8], ['unit' => 'guidance'], ['queue_date' => '2000-01-01'],
+        foreach ([['branch_id' => 8], ['unit' => 'guidance'], ['queue_date' => '2000-01-01'],
             ['queue_date' => '2999-01-01'], ['status' => 'skipped'], ['status' => 'done'], ['status' => 'no_show']] as $change) {
             $this->insert(array_replace(['priority' => 'emergency'], $change));
         }
@@ -103,7 +103,7 @@ final class PortalQueueProgressTest extends CIUnitTestCase
         }
         foreach (['OLD', 'NEW', 'NEWEST'] as $code) $this->insert(['person_id' => 88, 'ticket_code' => $code]);
         $this->insert(['person_id' => 88, 'unit' => 'other']);
-        $this->insert(['person_id' => 88, 'tenant_id' => 8]);
+        $this->insert(['person_id' => 88, 'branch_id' => 8]);
         $this->insert(['person_id' => 88, 'queue_date' => '2000-01-01']);
         self::assertSame(['NEWEST', 'NEW'], array_column($this->snapshot()['tickets'], 'ticket_code'));
     }
@@ -131,7 +131,7 @@ final class PortalQueueProgressTest extends CIUnitTestCase
     {
         $this->insert(['person_id' => 88, 'ticket_code' => 'OWN', 'ticket_no' => 50]);
         $this->insert();
-        $this->history([5, 10], ['tenant_id' => 8]);
+        $this->history([5, 10], ['branch_id' => 8]);
         $this->history([5, 10], ['unit' => 'guidance']);
         $this->history([5, 10], ['status' => 'skipped']);
         $this->history([5, 10], ['started_at' => '2000-01-01 00:00:00', 'completed_at' => '2000-01-01 01:00:00']);

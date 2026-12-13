@@ -38,9 +38,9 @@ final class NotificationInvalidation
     ) {
         $this->enabled = $enabled ?? config(Realtime::class)->enabled;
         $this->recipients = Closure::fromCallable($recipients ?? function (int $tenant, array $ids): array {
-            return ($this->db ?? Database::connect())->table('users u')->distinct()->select('u.id,u.tenant_id')
-                ->join('notifications n', 'n.tenant_id=u.tenant_id AND (n.recipient_user_id=u.id OR n.recipient_person_id=u.person_id)')
-                ->where('u.tenant_id', $tenant)->whereIn('n.id', $ids)->get()->getResultArray();
+            return ($this->db ?? Database::connect())->table('user_accounts u')->distinct()->select('u.id,u.branch_id')
+                ->join('notifications n', 'n.branch_id=u.branch_id AND (n.recipient_user_id=u.id OR n.recipient_person_id=u.person_id)')
+                ->where('u.branch_id', $tenant)->whereIn('n.id', $ids)->get()->getResultArray();
         });
         $this->permitted = Closure::fromCallable($permitted ?? [new NotificationService(), 'canReceiveInvalidation']);
         if ($send === null) {
@@ -69,14 +69,14 @@ final class NotificationInvalidation
             foreach (($this->recipients)($tenant, $ids) as $recipient) {
                 if (!$this->hasBudget()) return;
                 $id = (int) ($recipient['id'] ?? 0);
-                if ($id < 1 || (int) ($recipient['tenant_id'] ?? 0) !== $tenant || isset($seen[$id])) continue;
+                if ($id < 1 || (int) ($recipient['branch_id'] ?? 0) !== $tenant || isset($seen[$id])) continue;
                 $seen[$id] = true;
                 try {
                     $permitted = ($this->permitted)($tenant, $id, $ids);
                 } catch (Throwable $error) {
                     // One identity failure need not prevent other authorized recipients.
                     \App\Services\Logging\SafeExceptionLogger::log($error, 'notification.invalidation.authorization', [
-                        'tenant_id' => $tenant,
+                        'branch_id' => $tenant,
                         'user_id'   => $id,
                     ], 'warning');
                     continue;
@@ -90,7 +90,7 @@ final class NotificationInvalidation
                 } catch (Throwable $error) {
                     // A transport outage is request-wide, not a reason to retry every recipient.
                     \App\Services\Logging\SafeExceptionLogger::log($error, 'notification.invalidation.transport', [
-                        'tenant_id' => $tenant,
+                        'branch_id' => $tenant,
                         'user_id'   => $id,
                     ], 'warning');
                 }
@@ -100,7 +100,7 @@ final class NotificationInvalidation
         } catch (Throwable $error) {
             // Reconciliation polling covers unavailable audience storage and transport.
             \App\Services\Logging\SafeExceptionLogger::log($error, 'notification.invalidation.audience', [
-                'tenant_id' => $tenant,
+                'branch_id' => $tenant,
             ], 'warning');
         }
     }

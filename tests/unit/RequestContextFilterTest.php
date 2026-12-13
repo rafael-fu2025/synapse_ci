@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit;
 
 use App\Filters\RequestContextFilter;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\FeatureTestTrait;
 
@@ -19,12 +19,12 @@ final class RequestContextFilterTest extends CIUnitTestCase
     {
         parent::setUp();
         $this->tenantEnvironment = getenv('SYNAPSE_TENANT_ID');
-        CurrentTenant::reset();
+        CurrentBranch::reset();
     }
 
     protected function tearDown(): void
     {
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         if ($this->tenantEnvironment === false) {
             putenv('SYNAPSE_TENANT_ID');
         } else {
@@ -53,31 +53,31 @@ final class RequestContextFilterTest extends CIUnitTestCase
     public function testPublicRequestClearsStaleTenantBeforeDispatchAndAfterResponse(): void
     {
         putenv('SYNAPSE_TENANT_ID=7');
-        CurrentTenant::set(99);
+        CurrentBranch::set(99);
 
         // Uses the real public path so the probe exercises the production RouteAccessPolicy allowlist
         // instead of an unlisted synthetic path, which DenyByDefaultAuthFilter correctly rejects.
         $response = $this->withRoutes([
-            ['GET', 'auth/login', static fn () => service('response')->setBody((string) CurrentTenant::id())],
+            ['GET', 'auth/login', static fn () => service('response')->setBody((string) CurrentBranch::id())],
         ])->get('auth/login');
 
         $response->assertStatus(200);
         $this->assertStringContainsString('7', $response->getBody());
 
         putenv('SYNAPSE_TENANT_ID=8');
-        $this->assertSame(8, CurrentTenant::id(), 'The request tenant must not remain cached after the response.');
+        $this->assertSame(8, CurrentBranch::id(), 'The request tenant must not remain cached after the response.');
     }
 
     public function testRejectedRouteStillClearsTenantAfterResponse(): void
     {
         putenv('SYNAPSE_TENANT_ID=11');
-        CurrentTenant::set(99);
+        CurrentBranch::set(99);
         $rejected = $this->withRoutes([
             ['GET', 'context/rejected', static fn () => service('response')->setBody('unreachable'), ['filter' => 'api_auth']],
         ])->get('context/rejected');
         $rejected->assertStatus(401);
 
         putenv('SYNAPSE_TENANT_ID=12');
-        $this->assertSame(12, CurrentTenant::id(), 'An authentication rejection must not retain request state.');
+        $this->assertSame(12, CurrentBranch::id(), 'An authentication rejection must not retain request state.');
     }
 }

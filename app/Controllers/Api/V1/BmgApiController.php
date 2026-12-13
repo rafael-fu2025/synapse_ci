@@ -30,14 +30,14 @@ final class BmgApiController extends ApiV1Controller
             $rotation = BmgRotationService::forBearer($identity);
             $units = $rotation->overview();
             $stats = $rotation->statistics();
-            $tenantId = (int) ($identity['tenant_id'] ?? 0);
+            $tenantId = (int) ($identity['branch_id'] ?? 0);
             $now = $this->manilaNow();
 
             $activeBatchesByUnit = [];
             if ($units !== [] && $tenantId > 0) {
                 $unitIds = array_map(static fn (array $item): int => (int) $item['unit']['id'], $units);
                 $rows = Database::connect()->table('bmg_batches')
-                    ->where('tenant_id', $tenantId)
+                    ->where('branch_id', $tenantId)
                     ->whereIn('unit_id', $unitIds)
                     ->whereIn('status', self::ACTIVE_BATCH_STATUSES)
                     ->orderBy('started_at', 'DESC')

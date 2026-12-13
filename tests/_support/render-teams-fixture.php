@@ -24,14 +24,14 @@ $request->setGlobal('get', $_GET);
 \Config\Services::injectMock('request', $request);
 \Config\Services::injectMock('uri', $request->getUri());
 helper(['url', 'form']);
-session()->set(['tenant_id' => 1, 'user' => ['id' => 1, 'name' => 'Teams Fixture', 'username' => 'fixture', 'role' => 'superadmin', 'logged_in' => true]]);
+session()->set(['branch_id' => 1, 'user' => ['id' => 1, 'name' => 'Teams Fixture', 'username' => 'fixture', 'role' => 'superadmin', 'logged_in' => true]]);
 $unit = explode('/', trim(parse_url($fixture['path'], PHP_URL_PATH), '/'))[0];
 if (!in_array($unit, ['clinic', 'guidance', 'facilities'], true)) {
     throw new InvalidArgumentException('Unknown Teams fixture unit');
 }
 $base = site_url($unit . '/teams');
 $payload = '<img src=x onerror="window.teamXss=1">';
-$task = ['id' => 31, 'tenant_id' => 1, 'unit' => $unit, 'title' => 'Fixture task ' . $payload,
+$task = ['id' => 31, 'branch_id' => 1, 'unit' => $unit, 'title' => 'Fixture task ' . $payload,
     'description' => 'Stored description ' . $payload, 'status' => 'todo', 'priority' => 'high',
     'assignee_user_id' => 1, 'created_by_user_id' => 1, 'due_date' => '2028-02-29', 'version' => 3,
     'checklist' => [['text' => 'Stored item ' . $payload, 'done' => true], ['text' => 'Second item', 'done' => false]],
@@ -41,7 +41,7 @@ $data = ['unit' => $unit, 'baseUrl' => $base, 'cancelUrl' => $base,
     'statuses' => ['todo' => 'To do', 'in_progress' => 'In progress', 'blocked' => 'Blocked', 'done' => 'Done'],
     'priorities' => ['low' => 'Low', 'normal' => 'Normal', 'high' => 'High'],
     'members' => [['id' => 1, 'name' => 'Fixture Member', 'role' => 'superadmin']], 'memberNames' => [1 => 'Fixture Member'],
-    'actor' => ['id' => 1, 'tenant_id' => 1, 'role' => 'superadmin'], 'canManage' => true];
+    'actor' => ['id' => 1, 'branch_id' => 1, 'role' => 'superadmin'], 'canManage' => true];
 $path = parse_url($fixture['path'], PHP_URL_PATH);
 if (str_ends_with($path, '/create') || str_ends_with($path, '/edit')) {
     $edit = str_ends_with($path, '/edit');

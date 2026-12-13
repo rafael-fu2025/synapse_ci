@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit;
 
 use App\Services\Audit\AuditService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Guidance\GuidanceAccessPolicy;
 use App\Services\Guidance\GuidanceCumulativeService;
 use CodeIgniter\Database\BaseConnection;
@@ -25,7 +25,7 @@ final class GuidanceClientRecordTest extends TestCase
     private ?BaseConnection $fixture = null;
     private array $savedConnections = [];
     private ?int $savedTenant = null;
-    private ?array $identity = ['id' => 1, 'tenant_id' => 1];
+    private ?array $identity = ['id' => 1, 'branch_id' => 1];
     private GuidanceCumulativeService $service;
     private array $queries = [];
     private array $businessTables = [];
@@ -53,7 +53,7 @@ final class GuidanceClientRecordTest extends TestCase
         if (!extension_loaded('sqlite3')) $this->markTestSkipped('Private SQLite fixtures require sqlite3.');
         $instances = new ReflectionProperty(\CodeIgniter\Database\Config::class, 'instances');
         $this->savedConnections = $instances->getValue();
-        $this->savedTenant = (new ReflectionProperty(CurrentTenant::class, 'id'))->getValue();
+        $this->savedTenant = (new ReflectionProperty(CurrentBranch::class, 'id'))->getValue();
         $this->fixture = Database::connect([
             'DSN' => '', 'DBDriver' => 'SQLite3', 'database' => ':memory:',
             'DBPrefix' => '', 'DBDebug' => true, 'foreignKeys' => true, 'busyTimeout' => 1000,
@@ -62,7 +62,7 @@ final class GuidanceClientRecordTest extends TestCase
         self::assertSame(':memory:', $this->fixture->database);
         $instances->setValue(null, ['tests' => $this->fixture, 'default' => $this->fixture]);
         self::assertSame($this->fixture, Database::connect());
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         $this->initializeFixture();
     }
 
@@ -81,7 +81,7 @@ final class GuidanceClientRecordTest extends TestCase
             $this->fixture->close();
             (new ReflectionProperty(\CodeIgniter\Database\Config::class, 'instances'))
                 ->setValue(null, $this->savedConnections);
-            CurrentTenant::set($this->savedTenant);
+            CurrentBranch::set($this->savedTenant);
         }
         parent::tearDown();
     }
@@ -89,39 +89,39 @@ final class GuidanceClientRecordTest extends TestCase
     private function schema(): void
     {
         $tables = [
-            'audit_events' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, event_type TEXT, entity_type TEXT, entity_id TEXT, actor_user_id INTEGER, actor_role TEXT, actor_ip TEXT, action TEXT, payload_json TEXT, prev_hash TEXT, curr_hash TEXT, hash_version INTEGER, occurred_at TEXT',
-            'tenants' => 'id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT',
-            'people' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, kind TEXT, mis_id TEXT, first_name TEXT, middle_name TEXT, last_name TEXT, date_of_birth TEXT, gender TEXT, email TEXT, phone TEXT, address TEXT, deleted_at TEXT',
-            'users' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, username TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, password_hash TEXT, deleted_at TEXT',
-            'student_profiles' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, program TEXT, year_level INTEGER, section TEXT, department TEXT',
-            'employee_profiles' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, department TEXT, position TEXT',
+            'audit_logs' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, event_type TEXT, entity_type TEXT, entity_id TEXT, actor_user_id INTEGER, actor_role TEXT, actor_ip TEXT, action TEXT, payload_json TEXT, prev_hash TEXT, curr_hash TEXT, hash_version INTEGER, occurred_at TEXT',
+            'branches' => 'id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT',
+            'university_users' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, kind TEXT, mis_id TEXT, first_name TEXT, middle_name TEXT, last_name TEXT, date_of_birth TEXT, gender TEXT, email TEXT, phone TEXT, address TEXT, deleted_at TEXT, program TEXT, year_level INTEGER, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, position TEXT, employment_status TEXT, is_teaching INTEGER, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, medical_history_notes TEXT, surgical_history TEXT, immunization_notes TEXT, family_history TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT',
+            'user_accounts' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, username TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, password_hash TEXT, deleted_at TEXT',
+            'student_profiles' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, program TEXT, year_level INTEGER, section TEXT, department TEXT',
+            'employee_profiles' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, department TEXT, position TEXT',
             'permissions' => 'id INTEGER PRIMARY KEY, code TEXT',
             'role_permissions' => 'role TEXT, permission_id INTEGER, PRIMARY KEY(role, permission_id)',
-            'counselling_cases' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, counsellor_user_id INTEGER, case_number TEXT, title TEXT, category TEXT, status TEXT, opened_at TEXT, closed_at TEXT, summary_notes TEXT, closure_disposition_cipher TEXT, deleted_at TEXT',
-            'counselling_sessions' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, case_id INTEGER, appointment_id INTEGER, session_number INTEGER, session_type TEXT, status TEXT, started_at TEXT, ended_at TEXT, counsellor_user_id INTEGER, deleted_at TEXT',
-            'guidance_followups' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, case_id INTEGER, due_date TEXT, status TEXT, completed_at TEXT, action_plan TEXT, completion_notes_cipher TEXT',
-            'guidance_episodes' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, case_id INTEGER, intake_referral_id INTEGER, status TEXT, opened_at TEXT, closed_at TEXT, primary_counselor_user_id INTEGER, closure_reason TEXT, closure_notes_cipher TEXT, deleted_at TEXT',
-            'guidance_supervision_assignments' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, associate_user_id INTEGER, supervisor_user_id INTEGER, status TEXT',
-            'guidance_case_transfers' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, case_id INTEGER, from_counsellor_user_id INTEGER, to_counsellor_user_id INTEGER, transfer_type TEXT, status TEXT, requested_at TEXT, responded_at TEXT, reason TEXT',
-            'guidance_case_assignments' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, case_id INTEGER, counsellor_user_id INTEGER, assignment_type TEXT, assigned_at TEXT, relinquished_at TEXT, notes TEXT',
-            'guidance_practitioner_profiles' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, credential_tier TEXT, is_active INTEGER, professional_standing TEXT, credential_expiry TEXT, license_number TEXT',
-            'guidance_mi_assignments' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, status TEXT, academic_term TEXT, academic_year TEXT, assigned_at TEXT, due_at TEXT, deleted_at TEXT',
-            'guidance_mi_submissions' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, assignment_id INTEGER, status TEXT, domain_scores_json TEXT, attested_at TEXT, created_at TEXT, answers_cipher TEXT, deleted_at TEXT',
-            'surveys' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, title TEXT, audience TEXT, deleted_at TEXT',
-            'survey_responses' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, survey_id INTEGER, submitted_at TEXT, interviewed_by_user_id INTEGER, interviewed_at TEXT, staff_remarks_cipher TEXT',
-            'guidance_intake_referrals' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, subject_person_id INTEGER, referral_number TEXT, source_type TEXT, status TEXT, linked_case_id INTEGER, clinic_referral_id INTEGER, submitted_at TEXT, created_at TEXT, narrative_cipher TEXT',
-            'referrals' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, patient_person_id INTEGER, target_case_id INTEGER, referral_code TEXT, source_module TEXT, target_module TEXT, status TEXT, created_at TEXT, narrative_cipher TEXT',
-            'guidance_safety_assessments' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, case_id INTEGER, assessor_user_id INTEGER, assessed_at TEXT, safety_plan_cipher TEXT',
-            'queue_entries' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, unit TEXT, status TEXT',
-            'appointments' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, provider_user_id INTEGER, starts_at TEXT, ends_at TEXT, status TEXT, type TEXT, unit TEXT, deleted_at TEXT',
-            'guidance_appointments' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, counselor_user_id INTEGER, episode_id INTEGER, form_instance_id INTEGER, appointment_number TEXT, scheduled_date TEXT, scheduled_time TEXT, status TEXT, notes_cipher TEXT, deleted_at TEXT',
-            'guidance_call_slips' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, issuing_counselor_user_id INTEGER, episode_id INTEGER, form_instance_id INTEGER, call_slip_number TEXT, call_date TEXT, call_time TEXT, attendance_status TEXT, delivery_notes TEXT, deleted_at TEXT',
-            'guidance_form_definitions' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, internal_key TEXT, form_code TEXT, canonical_title TEXT, is_active INTEGER DEFAULT 1',
-            'guidance_form_definition_revisions' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, form_definition_id INTEGER',
-            'guidance_form_instances' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, case_id INTEGER, episode_id INTEGER, session_id INTEGER, appointment_id INTEGER, referral_id INTEGER, intake_id INTEGER, form_definition_id INTEGER, definition_revision_id INTEGER, instance_number TEXT, status TEXT, privacy_notice_id INTEGER, created_by_user_id INTEGER, finalized_at TEXT, created_at TEXT, assigned_supervisor_user_id INTEGER, submitted_for_cosign_at TEXT, submission_notes TEXT, supervisor_notes TEXT',
-            'guidance_form_attestations' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, form_instance_id INTEGER, signer_role TEXT, attested_at TEXT, signature_cipher TEXT',
+            'counselling_cases' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, counsellor_user_id INTEGER, case_number TEXT, title TEXT, category TEXT, status TEXT, opened_at TEXT, closed_at TEXT, summary_notes TEXT, closure_disposition_cipher TEXT, deleted_at TEXT',
+            'patient_charts' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, unit_id INTEGER, chart_type TEXT DEFAULT "clinic_encounter", entry_type TEXT DEFAULT "encounter", person_id INTEGER, case_id INTEGER, appointment_id INTEGER, queue_entry_id INTEGER, attending_user_id INTEGER, encoded_by_user_id INTEGER, counsellor_user_id INTEGER, session_number INTEGER, session_type TEXT DEFAULT "regular", status TEXT, chief_complaint TEXT, complaint_category TEXT, complaint_qualifier TEXT, assessment_notes TEXT, disposition TEXT, disposition_notes TEXT, follow_up_date TEXT, started_at TEXT, visited_at TEXT, ended_at TEXT, completed_at TEXT, due_date TEXT, action_plan TEXT, completed_by INTEGER, parent_session_id INTEGER, completion_notes_cipher BLOB, completion_notes_nonce BLOB, completion_notes_tag BLOB, completion_notes_key_version INTEGER, bp_systolic INTEGER, bp_diastolic INTEGER, pulse_bpm INTEGER, temp_c REAL, spo2_pct INTEGER, weight_kg REAL, height_cm REAL, bmi REAL, vitals_recorded_by_user_id INTEGER, vitals_recorded_at TEXT, diagnosis TEXT, treatment_plan TEXT, services_rendered TEXT, addenda_json TEXT, review_requested_at TEXT, review_requested_by_user_id INTEGER, created_at TEXT, updated_at TEXT, deleted_at TEXT',
+            'guidance_followups' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, case_id INTEGER, due_date TEXT, status TEXT, completed_at TEXT, action_plan TEXT, completion_notes_cipher TEXT',
+            'guidance_episodes' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, case_id INTEGER, intake_referral_id INTEGER, status TEXT, opened_at TEXT, closed_at TEXT, primary_counselor_user_id INTEGER, closure_reason TEXT, closure_notes_cipher TEXT, deleted_at TEXT',
+            'guidance_supervision_assignments' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, associate_user_id INTEGER, supervisor_user_id INTEGER, status TEXT',
+            'guidance_case_transfers' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, case_id INTEGER, from_counsellor_user_id INTEGER, to_counsellor_user_id INTEGER, transfer_type TEXT, status TEXT, requested_at TEXT, responded_at TEXT, reason TEXT',
+            'guidance_case_assignments' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, case_id INTEGER, counsellor_user_id INTEGER, assignment_type TEXT, assigned_at TEXT, relinquished_at TEXT, notes TEXT',
+            'guidance_practitioner_profiles' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, user_id INTEGER, credential_tier TEXT, is_active INTEGER, professional_standing TEXT, credential_expiry TEXT, license_number TEXT',
+            'guidance_mi_assignments' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, status TEXT, academic_term TEXT, academic_year TEXT, assigned_at TEXT, due_at TEXT, deleted_at TEXT',
+            'guidance_mi_submissions' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, assignment_id INTEGER, status TEXT, domain_scores_json TEXT, attested_at TEXT, created_at TEXT, answers_cipher TEXT, deleted_at TEXT',
+            'surveys' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, title TEXT, audience TEXT, deleted_at TEXT',
+            'survey_responses' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, survey_id INTEGER, submitted_at TEXT, interviewed_by_user_id INTEGER, interviewed_at TEXT, staff_remarks_cipher TEXT',
+            'guidance_intake_referrals' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, subject_person_id INTEGER, referral_number TEXT, source_type TEXT, status TEXT, linked_case_id INTEGER, clinic_referral_id INTEGER, submitted_at TEXT, created_at TEXT, narrative_cipher TEXT',
+            'referrals' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, patient_person_id INTEGER, target_case_id INTEGER, referral_code TEXT, source_module TEXT, target_module TEXT, status TEXT, created_at TEXT, narrative_cipher TEXT',
+            'guidance_safety_assessments' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, case_id INTEGER, assessor_user_id INTEGER, assessed_at TEXT, safety_plan_cipher TEXT',
+            'queue_entries' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, unit TEXT, status TEXT',
+            'appointments' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, provider_user_id INTEGER, starts_at TEXT, ends_at TEXT, status TEXT, type TEXT, unit TEXT, deleted_at TEXT',
+            'guidance_appointments' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, counselor_user_id INTEGER, episode_id INTEGER, form_instance_id INTEGER, appointment_number TEXT, scheduled_date TEXT, scheduled_time TEXT, status TEXT, notes_cipher TEXT, deleted_at TEXT',
+            'guidance_call_slips' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, issuing_counselor_user_id INTEGER, episode_id INTEGER, form_instance_id INTEGER, call_slip_number TEXT, call_date TEXT, call_time TEXT, attendance_status TEXT, delivery_notes TEXT, deleted_at TEXT',
+            'guidance_form_definitions' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, internal_key TEXT, form_code TEXT, canonical_title TEXT, is_active INTEGER DEFAULT 1',
+            'guidance_form_definition_revisions' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, form_definition_id INTEGER',
+            'guidance_form_instances' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, case_id INTEGER, episode_id INTEGER, session_id INTEGER, appointment_id INTEGER, referral_id INTEGER, intake_id INTEGER, form_definition_id INTEGER, definition_revision_id INTEGER, instance_number TEXT, status TEXT, privacy_notice_id INTEGER, created_by_user_id INTEGER, finalized_at TEXT, created_at TEXT, assigned_supervisor_user_id INTEGER, submitted_for_cosign_at TEXT, submission_notes TEXT, supervisor_notes TEXT',
+            'guidance_form_attestations' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, form_instance_id INTEGER, signer_role TEXT, attested_at TEXT, signature_cipher TEXT',
         ];
-        $this->businessTables = array_values(array_diff(array_keys($tables), ['audit_events']));
+        $this->businessTables = array_values(array_diff(array_keys($tables), ['audit_logs']));
         foreach ($tables as $table => $columns) {
             $this->fixture->query('CREATE TABLE ' . $this->fixture->prefixTable($table) . ' (' . $columns . ')');
         }
@@ -134,25 +134,25 @@ final class GuidanceClientRecordTest extends TestCase
 
     private function seed(): void
     {
-        foreach ([1, 2] as $id) $this->insert('tenants', ['id' => $id, 'is_active' => 1]);
+        foreach ([1, 2] as $id) $this->insert('branches', ['id' => $id, 'is_active' => 1]);
         foreach ([
             [10, 1, 'student', null], [20, 1, 'employee', null], [30, 1, 'guest', null],
             [31, 1, 'external', null], [40, 2, 'student', null], [50, 1, 'student', '2026-01-01'],
             [60, 1, 'student', null], [101, 1, 'employee', null], [102, 1, 'employee', null],
             [103, 1, 'employee', null], [109, 2, 'employee', null],
         ] as [$id, $tenantId, $kind, $deleted]) {
-            $this->insert('people', ['id' => $id, 'tenant_id' => $tenantId, 'kind' => $kind,
+            $this->insert('people', ['id' => $id, 'branch_id' => $tenantId, 'kind' => $kind,
                 'mis_id' => 'SYNTH-' . $id, 'first_name' => 'Synthetic', 'last_name' => 'Person ' . $id,
                 'email' => 'person-' . $id . '@synthetic.invalid', 'deleted_at' => $deleted]);
         }
-        $this->insert('student_profiles', ['id' => 1, 'tenant_id' => 1, 'person_id' => 10,
+        $this->insert('student_profiles', ['id' => 1, 'branch_id' => 1, 'person_id' => 10,
             'program' => 'Synthetic BS', 'year_level' => 2, 'section' => 'Synthetic A', 'department' => 'Synthetic School']);
-        $this->insert('student_profiles', ['id' => 2, 'tenant_id' => 2, 'person_id' => 10,
+        $this->insert('student_profiles', ['id' => 2, 'branch_id' => 2, 'person_id' => 10,
             'program' => self::PRIVATE_VALUE]);
-        $this->insert('employee_profiles', ['id' => 1, 'tenant_id' => 1, 'person_id' => 20,
+        $this->insert('employee_profiles', ['id' => 1, 'branch_id' => 1, 'person_id' => 20,
             'department' => 'Synthetic Department', 'position' => 'Synthetic Teacher']);
         foreach ([[1, 1, 101], [2, 1, 102], [3, 1, 103], [9, 2, 109]] as [$id, $tenantId, $personId]) {
-            $this->insert('users', ['id' => $id, 'tenant_id' => $tenantId, 'person_id' => $personId,
+            $this->insert('users', ['id' => $id, 'branch_id' => $tenantId, 'person_id' => $personId,
                 'username' => 'synthetic-' . $id, 'role' => 'counsellor', 'status' => 'active',
                 'password_hash' => self::PRIVATE_VALUE]);
         }
@@ -165,95 +165,95 @@ final class GuidanceClientRecordTest extends TestCase
         }
         $this->insert('role_permissions', ['role' => 'counsellor', 'permission_id' => $this->grants['guidance.cases.read']]);
         foreach ([[1, 'counselor_associate'], [2, 'licensed_counselor'], [3, 'licensed_counselor']] as [$id, $tier]) {
-            $this->insert('guidance_practitioner_profiles', ['id' => $id, 'tenant_id' => 1, 'user_id' => $id,
+            $this->insert('guidance_practitioner_profiles', ['id' => $id, 'branch_id' => 1, 'user_id' => $id,
                 'credential_tier' => $tier, 'is_active' => 1, 'professional_standing' => 'active', 'license_number' => self::PRIVATE_VALUE]);
         }
         foreach ([[201, 1, 10, 1, 'active', null], [202, 1, 10, 2, 'active', null],
             [203, 1, 10, 1, 'closed', null], [204, 1, 10, 1, 'open', '2026-01-01'],
             [205, 1, 20, 1, 'open', null], [209, 2, 40, 9, 'active', null]] as [$id, $tenant, $person, $owner, $status, $deleted]) {
-            $this->case($id, ['tenant_id' => $tenant, 'person_id' => $person,
+            $this->case($id, ['branch_id' => $tenant, 'person_id' => $person,
                 'counsellor_user_id' => $owner, 'status' => $status, 'deleted_at' => $deleted]);
         }
         foreach ([[301, 1, 201, null], [302, 1, 203, null], [303, 1, 202, null],
             [304, 1, 201, '2026-01-01'], [305, 2, 201, null], [306, 1, 204, null],
             [307, 1, 205, null], [309, 2, 209, null]] as [$id, $tenant, $case, $deleted]) {
-            $this->session($id, ['tenant_id' => $tenant, 'case_id' => $case, 'deleted_at' => $deleted]);
+            $this->session($id, ['branch_id' => $tenant, 'case_id' => $case, 'deleted_at' => $deleted]);
         }
         foreach ([[401, 1, 201, 'pending'], [402, 1, 203, 'completed'], [403, 1, 202, 'pending'],
             [404, 2, 201, 'pending'], [405, 1, 204, 'pending']] as [$id, $tenant, $case, $status]) {
-            $this->followup($id, ['tenant_id' => $tenant, 'case_id' => $case, 'status' => $status]);
+            $this->followup($id, ['branch_id' => $tenant, 'case_id' => $case, 'status' => $status]);
         }
         foreach ([[501, 1, 10, 1, 201, null], [502, 1, 10, 1, null, null],
             [503, 1, 10, 2, 202, null], [504, 1, 10, 2, null, null],
             [505, 1, 10, 1, null, '2026-01-01'], [509, 2, 10, 1, null, null]] as [$id, $tenant, $person, $owner, $case, $deleted]) {
-            $this->episode($id, ['tenant_id' => $tenant, 'person_id' => $person,
+            $this->episode($id, ['branch_id' => $tenant, 'person_id' => $person,
                 'primary_counselor_user_id' => $owner, 'case_id' => $case, 'deleted_at' => $deleted]);
         }
         foreach ([[601, 1, 201], [602, 1, 202], [603, 2, 201], [604, 1, 204]] as [$id, $tenant, $case]) {
-            $this->insert('guidance_case_transfers', ['id' => $id, 'tenant_id' => $tenant, 'case_id' => $case,
+            $this->insert('guidance_case_transfers', ['id' => $id, 'branch_id' => $tenant, 'case_id' => $case,
                 'from_counsellor_user_id' => 1, 'to_counsellor_user_id' => 3, 'transfer_type' => 'full_transfer',
                 'status' => 'pending', 'requested_at' => '2026-01-01', 'reason' => self::PRIVATE_VALUE]);
-            $this->insert('guidance_case_assignments', ['id' => $id, 'tenant_id' => $tenant, 'case_id' => $case,
+            $this->insert('guidance_case_assignments', ['id' => $id, 'branch_id' => $tenant, 'case_id' => $case,
                 'counsellor_user_id' => 1, 'assignment_type' => 'primary', 'assigned_at' => '2026-01-01',
                 'notes' => self::PRIVATE_VALUE]);
-            $this->insert('guidance_safety_assessments', ['id' => $id, 'tenant_id' => $tenant, 'person_id' => 10,
+            $this->insert('guidance_safety_assessments', ['id' => $id, 'branch_id' => $tenant, 'person_id' => 10,
                 'case_id' => $case, 'assessor_user_id' => 1, 'assessed_at' => '2026-01-01', 'safety_plan_cipher' => self::PRIVATE_VALUE]);
         }
         foreach ([[701, 1, 10, 'completed', null], [702, 1, 10, 'assigned', null],
             [703, 1, 10, 'in_progress', null], [704, 2, 10, 'assigned', null],
             [705, 1, 20, 'assigned', null], [706, 1, 10, 'assigned', '2026-01-01']] as [$id, $tenant, $person, $status, $deleted]) {
-            $this->insert('guidance_mi_assignments', ['id' => $id, 'tenant_id' => $tenant, 'person_id' => $person,
+            $this->insert('guidance_mi_assignments', ['id' => $id, 'branch_id' => $tenant, 'person_id' => $person,
                 'status' => $status, 'academic_term' => 'Synthetic Term', 'academic_year' => '2026-2027',
                 'assigned_at' => '2026-01-01', 'due_at' => '2026-02-01', 'deleted_at' => $deleted]);
         }
         foreach ([[711, 1, 10, 701, null], [712, 2, 10, 701, null], [713, 1, 10, 706, null],
             [714, 1, 10, 701, '2026-01-01'], [715, 1, 10, 999, null], [716, 1, 10, 705, null]] as [$id, $tenant, $person, $assignment, $deleted]) {
-            $this->insert('guidance_mi_submissions', ['id' => $id, 'tenant_id' => $tenant, 'person_id' => $person,
+            $this->insert('guidance_mi_submissions', ['id' => $id, 'branch_id' => $tenant, 'person_id' => $person,
                 'assignment_id' => $assignment, 'status' => 'finalized',
                 'domain_scores_json' => json_encode(self::MI_SCORES, JSON_THROW_ON_ERROR),
                 'attested_at' => '2026-01-01', 'created_at' => '2026-01-01', 'answers_cipher' => self::PRIVATE_VALUE, 'deleted_at' => $deleted]);
         }
         foreach ([[721, 1, null], [722, 2, null], [723, 1, '2026-01-01']] as [$id, $tenant, $deleted]) {
-            $this->insert('surveys', ['id' => $id, 'tenant_id' => $tenant, 'title' => 'Synthetic Survey',
+            $this->insert('surveys', ['id' => $id, 'branch_id' => $tenant, 'title' => 'Synthetic Survey',
                 'audience' => 'student', 'deleted_at' => $deleted]);
         }
         foreach ([[731, 1, 10, 721], [732, 2, 10, 721], [733, 1, 10, 722],
             [734, 1, 10, 723], [735, 1, 20, 721]] as [$id, $tenant, $person, $survey]) {
-            $this->insert('survey_responses', ['id' => $id, 'tenant_id' => $tenant, 'person_id' => $person,
+            $this->insert('survey_responses', ['id' => $id, 'branch_id' => $tenant, 'person_id' => $person,
                 'survey_id' => $survey, 'submitted_at' => '2026-01-01', 'interviewed_by_user_id' => 1,
                 'interviewed_at' => '2026-01-02', 'staff_remarks_cipher' => self::PRIVATE_VALUE]);
         }
         foreach ([[801, 1, 10, null], [802, 1, 10, 201], [803, 1, 10, 202],
             [804, 2, 10, null], [805, 1, 10, 999], [806, 1, 20, null]] as [$id, $tenant, $person, $case]) {
-            $this->insert('guidance_intake_referrals', ['id' => $id, 'tenant_id' => $tenant,
+            $this->insert('guidance_intake_referrals', ['id' => $id, 'branch_id' => $tenant,
                 'subject_person_id' => $person, 'referral_number' => 'SYNTH-INTAKE-' . $id,
                 'source_type' => 'self', 'status' => 'triaged', 'linked_case_id' => $case,
                 'submitted_at' => '2026-01-01', 'created_at' => '2026-01-01', 'narrative_cipher' => self::PRIVATE_VALUE]);
         }
         foreach ([[821, 1, 10, 'clinic', 'guidance'], [822, 1, 10, 'clinic', 'clinic'],
             [823, 2, 10, 'clinic', 'guidance'], [824, 1, 20, 'clinic', 'guidance']] as [$id, $tenant, $person, $source, $target]) {
-            $this->insert('referrals', ['id' => $id, 'tenant_id' => $tenant, 'patient_person_id' => $person,
+            $this->insert('referrals', ['id' => $id, 'branch_id' => $tenant, 'patient_person_id' => $person,
                 'referral_code' => 'SYNTH-BRIDGE-' . $id, 'source_module' => $source, 'target_module' => $target,
                 'status' => 'pending', 'created_at' => '2026-01-01', 'narrative_cipher' => self::PRIVATE_VALUE]);
         }
         foreach ([[901, 1, 10, 'guidance', 'done'], [902, 1, 10, 'guidance', 'waiting'],
             [903, 1, 10, 'guidance', 'cancelled'], [904, 1, 10, 'clinic', 'done'],
             [905, 2, 10, 'guidance', 'done'], [906, 1, 20, 'guidance', 'done']] as [$id, $tenant, $person, $unit, $status]) {
-            $this->insert('queue_entries', ['id' => $id, 'tenant_id' => $tenant, 'person_id' => $person, 'unit' => $unit, 'status' => $status]);
+            $this->insert('queue_entries', ['id' => $id, 'branch_id' => $tenant, 'person_id' => $person, 'unit' => $unit, 'status' => $status]);
         }
         foreach ([[921, 1, 10, 'guidance', null], [922, 1, 10, 'clinic', null],
             [923, 2, 10, 'guidance', null], [924, 1, 10, 'guidance', '2026-01-01'],
             [925, 1, 20, 'guidance', null]] as [$id, $tenant, $person, $unit, $deleted]) {
-            $this->insert('appointments', ['id' => $id, 'tenant_id' => $tenant, 'person_id' => $person,
+            $this->insert('appointments', ['id' => $id, 'branch_id' => $tenant, 'person_id' => $person,
                 'provider_user_id' => 1, 'starts_at' => '2026-01-01', 'ends_at' => '2026-01-01',
                 'status' => 'scheduled', 'type' => 'routine', 'unit' => $unit, 'deleted_at' => $deleted]);
         }
-        $this->insert('guidance_form_definitions', ['id' => 1001, 'tenant_id' => 1,
+        $this->insert('guidance_form_definitions', ['id' => 1001, 'branch_id' => 1,
             'internal_key' => 'synthetic_intake', 'form_code' => 'SYNTH-01', 'canonical_title' => 'Synthetic Intake Form']);
-        $this->insert('guidance_form_definitions', ['id' => 1002, 'tenant_id' => 2,
+        $this->insert('guidance_form_definitions', ['id' => 1002, 'branch_id' => 2,
             'internal_key' => 'foreign', 'form_code' => 'SYNTH-02', 'canonical_title' => self::PRIVATE_VALUE]);
-        $this->insert('guidance_form_definition_revisions', ['id' => 1101, 'tenant_id' => 1, 'form_definition_id' => 1001]);
-        $this->insert('guidance_form_definition_revisions', ['id' => 1102, 'tenant_id' => 2, 'form_definition_id' => 1002]);
+        $this->insert('guidance_form_definition_revisions', ['id' => 1101, 'branch_id' => 1, 'form_definition_id' => 1001]);
+        $this->insert('guidance_form_definition_revisions', ['id' => 1102, 'branch_id' => 2, 'form_definition_id' => 1002]);
         foreach ([
             [1011, 1, 10, 201, 501, 301, 1, 1001], [1012, 1, 10, null, null, null, 1, 1001],
             [1013, 1, 10, 202, null, 303, 1, 1001], [1014, 1, 10, 201, 503, 301, 1, 1001],
@@ -262,12 +262,12 @@ final class GuidanceClientRecordTest extends TestCase
             [1019, 1, 10, null, null, null, 2, 1001], [1020, 1, 10, null, null, null, 1, 1002],
             [1021, 1, 10, 201, null, 303, 1, 1001],
         ] as [$id, $tenant, $person, $case, $episode, $session, $creator, $definition]) {
-            $this->form($id, ['tenant_id' => $tenant, 'person_id' => $person, 'case_id' => $case,
+            $this->form($id, ['branch_id' => $tenant, 'person_id' => $person, 'case_id' => $case,
                 'episode_id' => $episode, 'session_id' => $session, 'created_by_user_id' => $creator,
                 'form_definition_id' => $definition]);
         }
         foreach ([[1051, 1, 1011], [1052, 2, 1011], [1053, 1, 1013]] as [$id, $tenant, $form]) {
-            $this->insert('guidance_form_attestations', ['id' => $id, 'tenant_id' => $tenant,
+            $this->insert('guidance_form_attestations', ['id' => $id, 'branch_id' => $tenant,
                 'form_instance_id' => $form, 'signer_role' => 'counselor', 'attested_at' => '2026-01-01',
                 'signature_cipher' => self::PRIVATE_VALUE]);
         }
@@ -279,7 +279,7 @@ final class GuidanceClientRecordTest extends TestCase
             [949, 1, 10, null, null, '2026-01-01'], [950, 1, 10, null, 999, null],
             [951, 1, 10, null, 1021, null],
         ] as [$id, $tenant, $person, $episode, $form, $deleted]) {
-            $common = ['id' => $id, 'tenant_id' => $tenant, 'person_id' => $person,
+            $common = ['id' => $id, 'branch_id' => $tenant, 'person_id' => $person,
                 'episode_id' => $episode, 'form_instance_id' => $form, 'deleted_at' => $deleted];
             $this->insert('guidance_appointments', $common + ['counselor_user_id' => 1,
                 'appointment_number' => 'SYNTH-APPT-' . $id, 'scheduled_date' => '2026-01-01',
@@ -292,7 +292,7 @@ final class GuidanceClientRecordTest extends TestCase
 
     private function case(int $id, array $overrides = []): void
     {
-        $this->insert('counselling_cases', array_replace(['id' => $id, 'tenant_id' => 1, 'person_id' => 10,
+        $this->insert('counselling_cases', array_replace(['id' => $id, 'branch_id' => 1, 'person_id' => 10,
             'counsellor_user_id' => 1, 'case_number' => 'SYNTH-CASE-' . $id, 'title' => 'Synthetic case ' . $id,
             'category' => 'personal', 'status' => 'active', 'opened_at' => '2026-01-01', 'closed_at' => null,
             'summary_notes' => self::PRIVATE_VALUE, 'closure_disposition_cipher' => self::PRIVATE_VALUE, 'deleted_at' => null], $overrides));
@@ -300,21 +300,21 @@ final class GuidanceClientRecordTest extends TestCase
 
     private function session(int $id, array $overrides = []): void
     {
-        $this->insert('counselling_sessions', array_replace(['id' => $id, 'tenant_id' => 1, 'case_id' => 201,
+        $this->insert('patient_charts', array_replace(['id' => $id, 'branch_id' => 1, 'case_id' => 201,
             'session_number' => $id, 'session_type' => 'regular', 'status' => 'completed',
             'started_at' => '2026-01-01', 'ended_at' => '2026-01-01', 'counsellor_user_id' => 1, 'deleted_at' => null], $overrides));
     }
 
     private function followup(int $id, array $overrides = []): void
     {
-        $this->insert('guidance_followups', array_replace(['id' => $id, 'tenant_id' => 1, 'case_id' => 201,
+        $this->insert('guidance_followups', array_replace(['id' => $id, 'branch_id' => 1, 'case_id' => 201,
             'due_date' => '2026-01-01', 'status' => 'pending', 'completed_at' => null,
             'action_plan' => self::PRIVATE_VALUE, 'completion_notes_cipher' => self::PRIVATE_VALUE], $overrides));
     }
 
     private function episode(int $id, array $overrides = []): void
     {
-        $this->insert('guidance_episodes', array_replace(['id' => $id, 'tenant_id' => 1, 'person_id' => 10,
+        $this->insert('guidance_episodes', array_replace(['id' => $id, 'branch_id' => 1, 'person_id' => 10,
             'case_id' => null, 'intake_referral_id' => 802, 'status' => 'open', 'opened_at' => '2026-01-01',
             'closed_at' => null, 'primary_counselor_user_id' => 1, 'closure_reason' => self::PRIVATE_VALUE,
             'closure_notes_cipher' => self::PRIVATE_VALUE, 'deleted_at' => null], $overrides));
@@ -322,7 +322,7 @@ final class GuidanceClientRecordTest extends TestCase
 
     private function form(int $id, array $overrides = []): void
     {
-        $this->insert('guidance_form_instances', array_replace(['id' => $id, 'tenant_id' => 1,
+        $this->insert('guidance_form_instances', array_replace(['id' => $id, 'branch_id' => 1,
             'person_id' => 10, 'case_id' => null, 'episode_id' => null, 'session_id' => null,
             'appointment_id' => null, 'referral_id' => null, 'intake_id' => null,
             'form_definition_id' => 1001, 'definition_revision_id' => 1101,
@@ -346,7 +346,7 @@ final class GuidanceClientRecordTest extends TestCase
     {
         foreach ($this->businessTables as $table) {
             foreach (['INSERT', 'DELETE', 'UPDATE'] as $operation) {
-                if ($table === 'tenants' && $operation === 'UPDATE') continue;
+                if ($table === 'branches' && $operation === 'UPDATE') continue;
                 $trigger = $this->fixture->prefixTable('deny_record_' . strtolower($operation) . '_' . $table);
                 $this->fixture->query('CREATE TRIGGER ' . $trigger . ' BEFORE ' . $operation . ' ON ' . $this->fixture->prefixTable($table)
                     . " BEGIN SELECT RAISE(ABORT, 'Synthetic record read must not mutate domain rows'); END");
@@ -377,8 +377,8 @@ final class GuidanceClientRecordTest extends TestCase
     private function record(array $query = [], int $personId = 10, ?array $actor = null): array
     {
         $before = $this->snapshot();
-        $tenantTable = preg_quote($this->fixture->prefixTable('tenants'), '/');
-        $usersTable = $this->fixture->prefixTable('users');
+        $tenantTable = preg_quote($this->fixture->prefixTable('branches'), '/');
+        $usersTable = $this->fixture->prefixTable('user_accounts');
         $this->queries = [];
         $listener = function ($query): void { $this->queries[] = (string) $query; };
         Events::on('DBQuery', $listener);
@@ -394,7 +394,7 @@ final class GuidanceClientRecordTest extends TestCase
             foreach ($this->queries as $sql) {
                 $lower = strtolower($sql);
                 if (preg_match('/^\s*(insert|update|delete|replace|create|alter|drop)\b/i', $sql)) {
-                    self::assertTrue(str_contains($lower, 'audit_events')
+                    self::assertTrue(str_contains($lower, 'audit_logs')
                         || preg_match('/^\s*update\s+["`]?' . $tenantTable . '["`]?\s+set\s+id\s*=\s*id\b/i', $sql) === 1,
                         'Only audit append and its tenant no-op mutex may write.');
                 }
@@ -402,7 +402,7 @@ final class GuidanceClientRecordTest extends TestCase
                     'guidance_clinical_', 'survey_answers', 'guidance_mi_answers'] as $table) {
                     self::assertStringNotContainsString($table, $lower);
                 }
-                if (!str_contains($lower, 'audit_events') && str_starts_with(ltrim($lower), 'select')
+                if (!str_contains($lower, 'audit_logs') && str_starts_with(ltrim($lower), 'select')
                     && !str_contains($lower, 'select * from "' . $usersTable . '"')) {
                     foreach (['cipher', 'nonce', 'closure_reason', 'summary_notes', 'action_plan',
                         'staff_remarks', 'delivery_notes', 'submission_notes', 'supervisor_notes', 'license_number'] as $content) {
@@ -420,12 +420,12 @@ final class GuidanceClientRecordTest extends TestCase
 
     private function denied(array $query, int $personId, int $code, ?array $actor = null): void
     {
-        $audits = $this->fixture->table('audit_events')->countAllResults();
+        $audits = $this->fixture->table('audit_logs')->countAllResults();
         try {
             $this->record($query, $personId, $actor);
         } catch (DomainException | InvalidArgumentException | RuntimeException $error) {
             self::assertSame($code, $error->getCode(), $error->getMessage());
-            self::assertSame($audits, $this->fixture->table('audit_events')->countAllResults());
+            self::assertSame($audits, $this->fixture->table('audit_logs')->countAllResults());
             return;
         }
         self::fail('Expected cumulative record read to be rejected.');
@@ -448,11 +448,11 @@ final class GuidanceClientRecordTest extends TestCase
             self::assertSame(0, $record['totals'][$key]);
         }
         foreach ($this->queries as $sql) {
-            if (str_contains(strtolower($sql), 'from counselling_sessions') || str_contains(strtolower($sql), 'from "counselling_sessions"')) {
+            if (str_contains(strtolower($sql), 'from patient_charts') || str_contains(strtolower($sql), 'from "patient_charts"')) {
                 self::assertStringContainsString('COUNT(*)', $sql);
             }
         }
-        $event = $this->fixture->table('audit_events')->get()->getRowArray();
+        $event = $this->fixture->table('audit_logs')->get()->getRowArray();
         self::assertSame('guidance.student_cumulative.viewed', $event['event_type']);
         self::assertSame('people', $event['entity_type']);
         self::assertSame('10', $event['entity_id']);
@@ -499,7 +499,7 @@ final class GuidanceClientRecordTest extends TestCase
         self::assertNotNull($directoryQueryIndex);
         self::assertLessThan($directoryQueryIndex, $pendingQueryIndex,
             'Pending followup count must execute before practitioner get resets connection aliases.');
-        self::assertSame(1, $this->fixture->table('audit_events')->countAllResults());
+        self::assertSame(1, $this->fixture->table('audit_logs')->countAllResults());
     }
 
     public function testSelectedCasesAndSessionsTabsReturnOnlyAuthorizedProjection(): void
@@ -520,7 +520,7 @@ final class GuidanceClientRecordTest extends TestCase
     public function testAcceptedConsultationAddsCaseHistoriesButNotUnauthorizedEpisodes(): void
     {
         $this->enableWrites();
-        $this->insert('guidance_case_transfers', ['id' => 699, 'tenant_id' => 1, 'case_id' => 202,
+        $this->insert('guidance_case_transfers', ['id' => 699, 'branch_id' => 1, 'case_id' => 202,
             'to_counsellor_user_id' => 1, 'transfer_type' => 'consultation', 'status' => 'accepted']);
         $this->protectDomain();
         $record = $this->record(['tab' => 'cases']);
@@ -684,11 +684,11 @@ final class GuidanceClientRecordTest extends TestCase
         foreach (['guidance_appointments', 'guidance_call_slips'] as $table) {
             $number = $table === 'guidance_appointments' ? 'appointment_number' : 'call_slip_number';
             foreach ([1201, 1202, 1203, 1204, 1205, 1206, 1207] as $id) {
-                $this->insert($table, ['id' => $id, 'tenant_id' => 1, 'person_id' => 10,
+                $this->insert($table, ['id' => $id, 'branch_id' => 1, 'person_id' => 10,
                     'form_instance_id' => $id, $number => 'SYNTH-DENIED-' . $id]);
             }
             // Even an otherwise standalone form cannot ignore a conflicting reverse subject.
-            $this->insert($table, ['id' => 1208, 'tenant_id' => 1, 'person_id' => 20,
+            $this->insert($table, ['id' => 1208, 'branch_id' => 1, 'person_id' => 20,
                 'form_instance_id' => 1208, $number => 'SYNTH-DENIED-1208']);
         }
         $this->protectDomain();
@@ -707,9 +707,9 @@ final class GuidanceClientRecordTest extends TestCase
     {
         $this->grant('guidance.clinical.author');
         $this->enableWrites();
-        $this->insert('guidance_supervision_assignments', ['id' => 1, 'tenant_id' => 1,
+        $this->insert('guidance_supervision_assignments', ['id' => 1, 'branch_id' => 1,
             'associate_user_id' => 1, 'supervisor_user_id' => 2, 'status' => 'active']);
-        $this->identity = ['id' => 2, 'tenant_id' => 1];
+        $this->identity = ['id' => 2, 'branch_id' => 1];
         $this->protectDomain();
         $current = $this->record(['tab' => 'forms']);
         self::assertContains(1012, $this->ids($current['forms']));
@@ -726,7 +726,7 @@ final class GuidanceClientRecordTest extends TestCase
             ->update(['status' => 'active', 'supervisor_user_id' => 3]);
         $this->protectDomain();
         self::assertNotContains(1012, $this->ids($this->record(['tab' => 'forms'])['forms']));
-        $this->identity = ['id' => 3, 'tenant_id' => 1];
+        $this->identity = ['id' => 3, 'branch_id' => 1];
         self::assertContains(1012, $this->ids($this->record(['tab' => 'forms'])['forms']));
 
         $this->enableWrites();
@@ -763,7 +763,7 @@ final class GuidanceClientRecordTest extends TestCase
         $this->form(1023, ['case_id' => 203, 'session_id' => 302]);
         $this->form(1024, ['case_id' => null, 'session_id' => 302]);
         foreach ([[952, 1022], [953, 1023], [954, 1024]] as [$id, $formId]) {
-            $common = ['id' => $id, 'tenant_id' => 1, 'person_id' => 10, 'episode_id' => null,
+            $common = ['id' => $id, 'branch_id' => 1, 'person_id' => 10, 'episode_id' => null,
                 'form_instance_id' => $formId, 'deleted_at' => null];
             $this->insert('guidance_appointments', $common + ['counselor_user_id' => 1,
                 'appointment_number' => 'SYNTH-APPT-' . $id, 'scheduled_date' => '2026-01-01',
@@ -789,7 +789,7 @@ final class GuidanceClientRecordTest extends TestCase
 
     public function testRecordWithoutAnyOwnedCasesDoesNotLeakRestrictedCaseOrSessionCounts(): void
     {
-        $this->identity = ['id' => 3, 'tenant_id' => 1];
+        $this->identity = ['id' => 3, 'branch_id' => 1];
         $record = $this->record(['tab' => 'sessions']);
         self::assertSame(0, $record['metrics']['cases_total']);
         self::assertSame(0, $record['metrics']['sessions_total']);
@@ -812,14 +812,14 @@ final class GuidanceClientRecordTest extends TestCase
 
     public function testReadGrantIsReloadedAndNoActorHintCanGrantOrReplaceTransportIdentity(): void
     {
-        $forged = ['id' => 1, 'tenant_id' => 1, 'role' => 'superadmin',
+        $forged = ['id' => 1, 'branch_id' => 1, 'role' => 'superadmin',
             'permissions' => ['guidance.cases.read', 'guidance.cases.read_any']];
         self::assertSame(2, $this->record([], 10, $forged)['metrics']['cases_total']);
         $this->enableWrites();
         $this->fixture->table('role_permissions')->where('role', 'counsellor')
             ->where('permission_id', $this->grants['guidance.cases.read'])->delete();
         $this->denied([], 10, 403, $forged);
-        $this->denied([], 10, 403, ['id' => 2, 'tenant_id' => 1]);
+        $this->denied([], 10, 403, ['id' => 2, 'branch_id' => 1]);
     }
 
     public static function invalidPeople(): iterable
@@ -840,12 +840,12 @@ final class GuidanceClientRecordTest extends TestCase
 
     public function testUnauthenticatedAndMismatchedTenantRecordRequestsAreRejected(): void
     {
-        CurrentTenant::set(2);
+        CurrentBranch::set(2);
         $this->denied([], 10, 403);
-        CurrentTenant::set(1);
-        $this->denied([], 10, 403, ['id' => 1, 'tenant_id' => 2]);
+        CurrentBranch::set(1);
+        $this->denied([], 10, 403, ['id' => 1, 'branch_id' => 2]);
         $this->identity = null;
-        $this->denied([], 10, 401, ['id' => 1, 'tenant_id' => 1]);
+        $this->denied([], 10, 401, ['id' => 1, 'branch_id' => 1]);
     }
 
     public static function invalidPagination(): iterable
@@ -871,7 +871,7 @@ final class GuidanceClientRecordTest extends TestCase
         $this->record();
         $this->record(['tab' => 'sessions']);
         self::assertSame($before, $this->snapshot());
-        $events = $this->fixture->table('audit_events')->orderBy('id')->get()->getResultArray();
+        $events = $this->fixture->table('audit_logs')->orderBy('id')->get()->getResultArray();
         self::assertCount(2, $events);
         foreach ($events as $event) {
             self::assertSame('guidance.student_cumulative.viewed', $event['event_type']);
@@ -893,12 +893,12 @@ final class GuidanceClientRecordTest extends TestCase
     public function testAuditFailureReturnsNoRecordAndDoesNotChangeBusinessRows(string $failure): void
     {
         if ($failure === 'missing') {
-            $this->fixture->query('DROP TABLE audit_events');
+            $this->fixture->query('DROP TABLE audit_logs');
         } elseif ($failure === 'refused') {
-            $this->fixture->query("CREATE TRIGGER deny_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT, 'Synthetic audit failure'); END");
+            $this->fixture->query("CREATE TRIGGER deny_audit BEFORE INSERT ON audit_logs BEGIN SELECT RAISE(ABORT, 'Synthetic audit failure'); END");
         } else {
             (new AuditService(null, $this->fixture))->log('fixture', 'fixture', '1', 'fixture');
-            $this->fixture->table('audit_events')->update(['curr_hash' => str_repeat('f', 64)]);
+            $this->fixture->table('audit_logs')->update(['curr_hash' => str_repeat('f', 64)]);
         }
         $result = null;
         $caught = null;

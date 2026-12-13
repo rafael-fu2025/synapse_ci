@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-final class GuidanceEpisodeModel extends TenantModel
+final class GuidanceEpisodeModel extends BranchModel
 {
     protected $table = 'guidance_episodes';
     protected $primaryKey = 'id';
@@ -13,7 +13,7 @@ final class GuidanceEpisodeModel extends TenantModel
     protected $useSoftDeletes = true;
 
     protected $allowedFields = [
-        'tenant_id',
+        'branch_id',
         'person_id',
         'intake_referral_id',
         'case_id',

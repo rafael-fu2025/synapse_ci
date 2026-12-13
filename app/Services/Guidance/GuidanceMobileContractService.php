@@ -9,7 +9,7 @@ use App\Models\GuidanceCallSlipModel;
 use App\Models\GuidanceEvaluationTokenModel;
 use App\Models\PersonModel;
 use App\Models\UserModel;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
 use DomainException;
@@ -108,7 +108,7 @@ final class GuidanceMobileContractService
     ): array {
         if (is_array($tenantId)) {
             $actor    = $tenantId;
-            $tenantId = isset($actor['tenant_id']) ? (int) $actor['tenant_id'] : null;
+            $tenantId = isset($actor['branch_id']) ? (int) $actor['branch_id'] : null;
         }
         if (is_int($actor)) {
             $actor = ['id' => $actor];
@@ -118,19 +118,34 @@ final class GuidanceMobileContractService
             throw new InvalidArgumentException('Valid student person_id is required.', 422);
         }
 
-        $tid = $tenantId ?? (is_array($actor) && isset($actor['tenant_id']) ? (int) $actor['tenant_id'] : null) ?? CurrentTenant::id();
+        $tid = $tenantId ?? (is_array($actor) && isset($actor['branch_id']) ? (int) $actor['branch_id'] : null) ?? CurrentBranch::id();
 
         $this->assertStudentActorMatchesPerson($personId, $tid, $actor);
 
         // 1. Upcoming / active appointments (strictly stripped of notes_cipher / clinical notes)
-        $rawAppointments = \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_appointments')
-            ? $this->appointmentModel->scoped($tid)
+        if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_appointments')) {
+            $rawAppointments = $this->appointmentModel->scoped($tid)
                 ->where('person_id', $personId)
                 ->whereNotIn('status', ['cancelled'])
                 ->orderBy('scheduled_date', 'ASC')
                 ->orderBy('scheduled_time', 'ASC')
-                ->findAll()
-            : [];
+                ->findAll();
+        } elseif (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'appointment_number', 'appointments')) {
+            $rawAppointments = $this->db->table('appointments')
+                ->select('id, person_id, appointment_number, local_date AS scheduled_date, TIME(starts_at) AS scheduled_time, purpose, purpose_other, status, provider_user_id AS counselor_user_id', false)
+                ->where('branch_id', $tid)
+                ->where('unit', 'guidance')
+                ->where('person_id', $personId)
+                ->where('appointment_number IS NOT NULL', null, false)
+                ->where('deleted_at', null)
+                ->whereNotIn('status', ['cancelled'])
+                ->orderBy('local_date', 'ASC')
+                ->orderBy('starts_at', 'ASC')
+                ->get()
+                ->getResultArray();
+        } else {
+            $rawAppointments = [];
+        }
 
         $appointments = [];
         foreach ($rawAppointments as $apt) {
@@ -177,9 +192,9 @@ final class GuidanceMobileContractService
         }
 
         // 3. Available (issued, unexpired) evaluation tokens matching student's eligibility HMAC
-        $issuedTokenRows = \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_evaluation_tokens')
+        $issuedTokenRows = \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_service_evaluations')
             ? $this->evaluationTokenModel->scoped($tid)
-                ->where('status', 'issued')
+                ->where('token_status', 'issued')
                 ->orderBy('id', 'DESC')
                 ->findAll()
             : [];
@@ -234,7 +249,7 @@ final class GuidanceMobileContractService
             $cutoff = gmdate('Y-m-d H:i:s', strtotime('-14 days'));
             $rawReferrals = $this->db->table('referrals')
                 ->select('id, referral_code, target_module, status, created_at')
-                ->where('tenant_id', $tid)
+                ->where('branch_id', $tid)
                 ->where('patient_person_id', $personId)
                 ->groupStart()
                     ->whereNotIn('status', ['closed', 'declined'])
@@ -260,7 +275,7 @@ final class GuidanceMobileContractService
 
         return [
             'person_id'         => $personId,
-            'tenant_id'         => $tid,
+            'branch_id'         => $tid,
             'surface'           => 'mobile_student',
             'appointments'      => $appointments,
             'call_slips'        => $callSlips,
@@ -288,7 +303,7 @@ final class GuidanceMobileContractService
     ): array {
         if (is_array($tenantId)) {
             $actor    = $tenantId;
-            $tenantId = isset($actor['tenant_id']) ? (int) $actor['tenant_id'] : null;
+            $tenantId = isset($actor['branch_id']) ? (int) $actor['branch_id'] : null;
         }
         if (is_int($actor)) {
             $actor = ['id' => $actor];
@@ -300,7 +315,7 @@ final class GuidanceMobileContractService
             throw new InvalidArgumentException('Valid student person_id is required.', 422);
         }
 
-        $tid = $tenantId ?? (is_array($actor) && isset($actor['tenant_id']) ? (int) $actor['tenant_id'] : null) ?? CurrentTenant::id();
+        $tid = $tenantId ?? (is_array($actor) && isset($actor['branch_id']) ? (int) $actor['branch_id'] : null) ?? CurrentBranch::id();
 
         $this->assertStudentActorMatchesPerson($personId, $tid, $actor);
 
@@ -327,7 +342,7 @@ final class GuidanceMobileContractService
 
         return [
             'id'                        => (int) $updated['id'],
-            'tenant_id'                 => (int) $updated['tenant_id'],
+            'branch_id'                 => (int) $updated['branch_id'],
             'person_id'                 => (int) $updated['person_id'],
             'call_slip_number'          => (string) $updated['call_slip_number'],
             'call_date'                 => (string) $updated['call_date'],
@@ -354,7 +369,7 @@ final class GuidanceMobileContractService
             return;
         }
 
-        if (isset($actor['tenant_id']) && (int) $actor['tenant_id'] !== $tenantId) {
+        if (isset($actor['branch_id']) && (int) $actor['branch_id'] !== $tenantId) {
             throw new DomainException('Cross-tenant mobile guidance access forbidden.', 403);
         }
 
@@ -397,7 +412,7 @@ final class GuidanceMobileContractService
             if ($userRow !== null && ($userRow['status'] ?? '') === 'active') {
                 return [
                     'id'        => (int) $userRow['id'],
-                    'tenant_id' => $tenantId,
+                    'branch_id' => $tenantId,
                     'person_id' => !empty($userRow['person_id']) ? (int) $userRow['person_id'] : $personId,
                     'role'      => (string) ($userRow['role'] ?? 'student'),
                 ];
@@ -412,7 +427,7 @@ final class GuidanceMobileContractService
         if ($studentUser !== null) {
             return [
                 'id'        => (int) $studentUser['id'],
-                'tenant_id' => $tenantId,
+                'branch_id' => $tenantId,
                 'person_id' => $personId,
                 'role'      => (string) ($studentUser['role'] ?? 'student'),
             ];
@@ -420,7 +435,7 @@ final class GuidanceMobileContractService
 
         return [
             'id'        => (int) $slip['issuing_counselor_user_id'],
-            'tenant_id' => $tenantId,
+            'branch_id' => $tenantId,
         ];
     }
 

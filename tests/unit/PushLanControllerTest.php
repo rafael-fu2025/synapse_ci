@@ -42,23 +42,23 @@ final class PushLanControllerTest extends TestCase
             'DBDebug' => true, 'foreignKeys' => true,
         ], false);
         $this->db->query('CREATE TABLE lancontroller_push_tokens (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, user_id INTEGER NOT NULL,
+            id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER NOT NULL, user_id INTEGER NOT NULL,
             token TEXT NOT NULL UNIQUE, platform TEXT NOT NULL, installation_id TEXT NULL, api_family_id TEXT NULL,
             team_workspace_capable INTEGER NOT NULL DEFAULT 0, device_label TEXT NULL, created_ip TEXT NULL,
             last_used_at TEXT NULL, revoked_at TEXT NULL, created_at TEXT NOT NULL, updated_at TEXT NULL
         )');
         $this->db->query('CREATE TABLE lancontroller_api_tokens (
-            id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, user_id INTEGER NOT NULL, token_hash TEXT,
+            id INTEGER PRIMARY KEY, branch_id INTEGER NOT NULL, user_id INTEGER NOT NULL, token_hash TEXT,
             family_id TEXT, revoked_at TEXT NULL, rotated_at TEXT NULL
         )');
-        $this->db->table('api_tokens')->insert(['id' => 1, 'tenant_id' => 7, 'user_id' => 5,
+        $this->db->table('api_tokens')->insert(['id' => 1, 'branch_id' => 7, 'user_id' => 5,
             'token_hash' => self::TOKEN_HASH, 'family_id' => self::FAMILY]);
         require_once APPPATH . 'Database/Migrations/2026-11-09-000001_AddLanPushRegistrationScope.php';
         (new AddLanPushRegistrationScope(Database::forge($this->db)))->up();
         $this->config = new Push();
         $this->config->deploymentId = 'synapse-lan-university';
         $this->registry = new PushTokenService($this->db, $this->config);
-        ApiContext::set(['id' => 5, 'tenant_id' => 7], self::TOKEN_HASH);
+        ApiContext::set(['id' => 5, 'branch_id' => 7], self::TOKEN_HASH);
     }
 
     protected function tearDown(): void
@@ -106,14 +106,14 @@ final class PushLanControllerTest extends TestCase
 
     public function testLanRegistrationUsesAuthenticatedFamilyAndReturnsExactScopeEnvelope(): void
     {
-        $body = $this->registration() + ['tenant_id' => 99, 'user_id' => 99, 'api_family_id' => str_repeat('c', 32)];
+        $body = $this->registration() + ['branch_id' => 99, 'user_id' => 99, 'api_family_id' => str_repeat('c', 32)];
         $response = $this->call('register', $body);
         self::assertSame(200, $response->getStatusCode());
         self::assertSame(['data' => ['registered' => true, 'scope_version' => 1,
             'deployment_id' => 'synapse-lan-university', 'registration_id' => self::REGISTRATION]],
             json_decode($response->getBody(), true));
         $row = $this->db->table('push_tokens')->get()->getRowArray();
-        self::assertSame([7, 5, self::FAMILY, 1], [$row['tenant_id'], $row['user_id'], $row['api_family_id'], $row['team_workspace_capable']]);
+        self::assertSame([7, 5, self::FAMILY, 1], [$row['branch_id'], $row['user_id'], $row['api_family_id'], $row['team_workspace_capable']]);
         self::assertStringNotContainsString($body['token'], $response->getBody());
     }
 
@@ -169,9 +169,9 @@ final class PushLanControllerTest extends TestCase
 
     public function testUnmatchedRevokedOrRotatedBearerFamiliesCannotSupplyPushBinding(): void
     {
-        ApiContext::set(['id' => 6, 'tenant_id' => 7], self::TOKEN_HASH);
+        ApiContext::set(['id' => 6, 'branch_id' => 7], self::TOKEN_HASH);
         self::assertSame(401, $this->call('register', $this->registration())->getStatusCode());
-        ApiContext::set(['id' => 5, 'tenant_id' => 7], self::TOKEN_HASH);
+        ApiContext::set(['id' => 5, 'branch_id' => 7], self::TOKEN_HASH);
         $this->db->table('api_tokens')->update(['rotated_at' => '2026-11-09 12:00:00']);
         self::assertSame(401, $this->call('register', $this->registration())->getStatusCode());
         $this->db->table('api_tokens')->update(['rotated_at' => null, 'revoked_at' => '2026-11-09 12:00:00']);

@@ -35,21 +35,21 @@ final class TeamCalendarServiceIntegrationTest extends CIUnitTestCase
         require_once ROOTPATH . 'tests/_support/TeamsNotificationFixture.php';
         \Tests\Support\TeamsNotificationFixture::install($this->db);
         $this->db->query('CREATE TABLE isolated_tenants (id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT)');
-        $this->db->query('CREATE TABLE isolated_people (id INTEGER PRIMARY KEY, tenant_id INTEGER, first_name TEXT,
-            last_name TEXT, mis_id TEXT, email TEXT, deleted_at TEXT)');
-        $this->db->query('CREATE TABLE isolated_employee_profiles (person_id INTEGER, tenant_id INTEGER, is_teaching INTEGER)');
-        $this->db->query('CREATE TABLE isolated_users (id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER,
+        $this->db->query('CREATE TABLE isolated_university_users (id INTEGER PRIMARY KEY, branch_id INTEGER, first_name TEXT,
+            last_name TEXT, mis_id TEXT, email TEXT, deleted_at TEXT, program TEXT, year_level INTEGER, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, position TEXT, employment_status TEXT, is_teaching INTEGER, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, medical_history_notes TEXT, surgical_history TEXT, immunization_notes TEXT, family_history TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT)');
+        $this->db->query('CREATE TABLE isolated_employee_profiles (person_id INTEGER, branch_id INTEGER, is_teaching INTEGER)');
+        $this->db->query('CREATE TABLE isolated_user_accounts (id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER,
             username TEXT, email TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT)');
         $this->db->query('CREATE TABLE isolated_permissions (id INTEGER PRIMARY KEY, code TEXT)');
         $this->db->query('CREATE TABLE isolated_role_permissions (role TEXT, permission_id INTEGER)');
-        $this->db->table('tenants')->insertBatch([['id' => 1, 'is_active' => 1], ['id' => 2, 'is_active' => 1]]);
+        $this->db->table('branches')->insertBatch([['id' => 1, 'is_active' => 1], ['id' => 2, 'is_active' => 1]]);
         $roles = [1 => 'clinic_staff', 2 => 'clinic_staff', 3 => 'clinic_staff', 4 => 'clinic_admin',
             5 => 'guidance_supervisor', 6 => 'counsellor', 7 => 'bmg_admin', 8 => 'facilities_op',
             9 => 'superadmin', 10 => 'student', 11 => 'clinic_staff', 12 => 'clinic_staff'];
         foreach ($roles as $id => $role) {
             $tenant = $id === 11 ? 2 : 1;
-            $this->db->table('people')->insert(['id' => $id, 'tenant_id' => $tenant, 'first_name' => 'Person', 'last_name' => (string) $id]);
-            $this->db->table('users')->insert(['id' => $id, 'tenant_id' => $tenant, 'person_id' => $id,
+            $this->db->table('university_users')->insert(['id' => $id, 'branch_id' => $tenant, 'first_name' => 'Person', 'last_name' => (string) $id]);
+            $this->db->table('user_accounts')->insert(['id' => $id, 'branch_id' => $tenant, 'person_id' => $id,
                 'username' => 'user' . $id, 'role' => $role, 'status' => $id === 12 ? 'suspended' : 'active']);
         }
         require_once APPPATH . 'Database/Migrations/2026-10-18-000002_CreateTeamTasks.php';
@@ -73,7 +73,7 @@ final class TeamCalendarServiceIntegrationTest extends CIUnitTestCase
     private function signIn(int $id): void
     {
         $tenant = $id === 11 ? 2 : 1;
-        session()->set(['tenant_id' => $tenant, 'user' => ['id' => $id, 'tenant_id' => $tenant,
+        session()->set(['branch_id' => $tenant, 'user' => ['id' => $id, 'branch_id' => $tenant,
             'logged_in' => true, 'role' => 'superadmin', 'name' => 'Forged name'],
             '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()]]);
     }
@@ -250,7 +250,7 @@ final class TeamCalendarServiceIntegrationTest extends CIUnitTestCase
         ]));
         $this->assertSame([[1, 'team_event_updated'], [3, 'team_event_added']], $this->alerts());
         $this->db->table('notifications')->where('id >', 0)->delete();
-        $this->db->table('users')->where('id', 2)->update(['status' => 'suspended']);
+        $this->db->table('user_accounts')->where('id', 2)->update(['status' => 'suspended']);
         $this->calendar->cancel('clinic', $event['id'], ['version' => $event['version']]);
         $this->assertSame([[1, 'team_event_cancelled'], [3, 'team_event_cancelled']], $this->alerts());
     }
@@ -268,7 +268,7 @@ final class TeamCalendarServiceIntegrationTest extends CIUnitTestCase
     {
         $this->assertSame($this->tasks->context('clinic'), $this->calendar->context('clinic'));
         $event = $this->calendar->create('clinic', ['title' => ' Plan ', 'starts_at' => '2026-10-01T00:00',
-            'ends_at' => '2026-10-01T00:01', 'status' => 'cancelled', 'version' => 90, 'tenant_id' => 2,
+            'ends_at' => '2026-10-01T00:01', 'status' => 'cancelled', 'version' => 90, 'branch_id' => 2,
             'unit' => 'facilities', 'created_by_user_id' => 9, 'patient_id' => 5]);
         $this->assertSame('Plan', $event['title']);
         $this->assertSame('', $event['description']);
@@ -277,13 +277,13 @@ final class TeamCalendarServiceIntegrationTest extends CIUnitTestCase
         $this->assertSame('2026-09-30 16:01:00', $event['ends_at']);
         $this->assertSame('scheduled', $event['status']);
         $this->assertSame(1, $event['version']);
-        $this->assertSame(1, $event['tenant_id']);
+        $this->assertSame(1, $event['branch_id']);
         $this->assertSame(1, $event['created_by_user_id']);
         $this->assertSame('clinic', $event['unit']);
         $this->assertTrue($event['canEdit']);
         $this->assertSame([], $event['participant_ids']);
         $this->assertSame([], $event['participants']);
-        $keys = ['id', 'tenant_id', 'unit', 'title', 'description', 'location', 'starts_at', 'ends_at',
+        $keys = ['id', 'branch_id', 'unit', 'title', 'description', 'location', 'starts_at', 'ends_at',
             'created_by_user_id', 'status', 'version', 'created_at', 'updated_at', 'participants', 'participant_ids', 'canEdit'];
         $this->assertEqualsCanonicalizing($keys, array_keys($event));
         $this->assertSame($event, $this->calendar->detail('clinic', $event['id']));
@@ -377,7 +377,7 @@ final class TeamCalendarServiceIntegrationTest extends CIUnitTestCase
         $this->signIn(10);
         $this->fails(403, fn () => $this->calendar->create('clinic', $this->input()));
         $this->signIn(1);
-        $this->db->table('users')->where('id', 1)->update(['status' => 'suspended']);
+        $this->db->table('user_accounts')->where('id', 1)->update(['status' => 'suspended']);
         $this->fails(401, fn () => $this->calendar->context('clinic'));
         $this->fails(401, fn () => $this->calendar->listing('clinic'));
         $this->fails(401, fn () => $this->calendar->detail('clinic', $event['id']));
@@ -385,7 +385,7 @@ final class TeamCalendarServiceIntegrationTest extends CIUnitTestCase
         $this->fails(401, fn () => $this->calendar->update('clinic', $event['id'], $this->input(['version' => 4])));
         $this->fails(401, fn () => $this->calendar->cancel('clinic', $event['id'], ['version' => 4]));
         $this->signIn(2);
-        $this->db->table('users')->where('id', 2)->update(['auth_version' => 2]);
+        $this->db->table('user_accounts')->where('id', 2)->update(['auth_version' => 2]);
         $this->fails(401, fn () => $this->calendar->context('clinic'));
     }
 
@@ -404,7 +404,7 @@ final class TeamCalendarServiceIntegrationTest extends CIUnitTestCase
             foreach (['tasks', 'events'] as $source) {
                 $this->assertSame($user, $list[$source][0]['created_by_user_id']);
                 $this->assertSame($unit, $list[$source][0]['unit']);
-                $this->assertSame($user === 11 ? 2 : 1, $list[$source][0]['tenant_id']);
+                $this->assertSame($user === 11 ? 2 : 1, $list[$source][0]['branch_id']);
             }
         }
     }
@@ -430,8 +430,8 @@ final class TeamCalendarServiceIntegrationTest extends CIUnitTestCase
         $event = $this->create(['participant_ids' => ['3', 2]]);
         $this->assertSame([2, 3], $event['participant_ids']);
         $this->assertSame(['id' => 2, 'name' => 'Person 2', 'role' => 'clinic_staff'], $event['participants'][0]);
-        $this->db->table('users')->where('id', 2)->update(['status' => 'suspended']);
-        $this->db->table('users')->where('id', 3)->update(['role' => 'counsellor']);
+        $this->db->table('user_accounts')->where('id', 2)->update(['status' => 'suspended']);
+        $this->db->table('user_accounts')->where('id', 3)->update(['role' => 'counsellor']);
         $detail = $this->calendar->detail('clinic', $event['id']);
         $this->assertSame([], $detail['participants']);
         $this->assertSame([], $detail['participant_ids']);
@@ -449,13 +449,13 @@ final class TeamCalendarServiceIntegrationTest extends CIUnitTestCase
     {
         foreach ([['status' => 'suspended'], ['role' => 'counsellor']] as $change) {
             foreach ([1, 4] as $editor) {
-                $this->db->table('users')->where('id', 2)->update(['status' => 'active', 'role' => 'clinic_staff']);
+                $this->db->table('user_accounts')->where('id', 2)->update(['status' => 'active', 'role' => 'clinic_staff']);
                 $this->signIn(1);
                 $event = $this->create(['participant_ids' => [2, 3]]);
                 $this->assertSame([2, 3], $event['participant_ids']);
                 $stored = $this->db->table('team_event_participants')->where('event_id', $event['id'])
                     ->orderBy('user_id', 'ASC')->get()->getResultArray();
-                $this->db->table('users')->where('id', 2)->update($change);
+                $this->db->table('user_accounts')->where('id', 2)->update($change);
 
                 $this->signIn(2);
                 $denied = isset($change['status']) ? 401 : 403;
@@ -550,7 +550,7 @@ final class TeamCalendarServiceIntegrationTest extends CIUnitTestCase
         $event = $this->create();
         foreach ([[2, 'clinic'], [1, 'guidance']] as [$tenant, $unit]) {
             try {
-                $this->db->table('team_event_participants')->insert(['tenant_id' => $tenant, 'unit' => $unit,
+                $this->db->table('team_event_participants')->insert(['branch_id' => $tenant, 'unit' => $unit,
                     'event_id' => $event['id'], 'user_id' => 2]);
                 $this->fail('Composite scope FK must reject mismatched child');
             } catch (\CodeIgniter\Database\Exceptions\DatabaseException) {
@@ -561,7 +561,7 @@ final class TeamCalendarServiceIntegrationTest extends CIUnitTestCase
         (new CreateTeamEvents())->down();
         $this->assertFalse($this->db->tableExists('team_events'));
         $this->assertFalse($this->db->tableExists('team_event_participants'));
-        $this->assertTrue($this->db->tableExists('users'));
+        $this->assertTrue($this->db->tableExists('user_accounts'));
         $this->assertTrue($this->db->tableExists('team_tasks'));
         (new CreateTeamEvents())->up();
         $this->assertSame(0, $this->calendar->listing('clinic')['totalEvents']);

@@ -105,7 +105,7 @@ try {
     $db = \Config\Database::connect();
     $connectionId = QueueIsolatedSafety::connection($db);
     $db->query('SET SESSION innodb_lock_wait_timeout=5');
-    \App\Services\CurrentTenant::set(1);
+    \App\Services\CurrentBranch::set(1);
     stream_set_timeout(STDIN, 10);
     echo json_encode(['ready' => $connectionId], JSON_THROW_ON_ERROR) . "\n";
     flush();

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Clinic;
 
 use App\Models\PersonModel;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Reporting\ClinicMedicalCertificateLatex;
 use App\Services\Reporting\ClinicSummaryReportLatex;
 use App\Services\Reporting\ClinicSummaryReportService;
@@ -119,11 +119,11 @@ final class ClinicCertificateService
      */
     public function buildClearanceCertificateData(int $clearanceId, string $signerName): array
     {
-        $clearance = $this->db->table('clinic_enrollment_clearances c')
+        $clearance = $this->db->table('clinic_cases c')
             ->select('c.*, u.username AS cleared_by_name, p_staff.first_name AS cleared_first, p_staff.last_name AS cleared_last')
-            ->join('users u', 'u.id = c.cleared_by_user_id AND u.tenant_id = c.tenant_id', 'left')
-            ->join('people p_staff', 'p_staff.id = u.person_id AND p_staff.tenant_id = u.tenant_id AND p_staff.deleted_at IS NULL', 'left')
-            ->where('c.tenant_id', CurrentTenant::id())
+            ->join('user_accounts u', 'u.id = c.cleared_by_user_id AND u.branch_id = c.branch_id', 'left')
+            ->join('university_users p_staff', 'p_staff.id = u.person_id AND p_staff.branch_id = u.branch_id AND p_staff.deleted_at IS NULL', 'left')
+            ->where('c.branch_id', CurrentBranch::id())
             ->where('c.id', $clearanceId)
             ->where('c.deleted_at', null)
             ->get()

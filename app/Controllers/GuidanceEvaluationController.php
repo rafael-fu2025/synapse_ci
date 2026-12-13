@@ -98,7 +98,7 @@ final class GuidanceEvaluationController extends BaseController
             return $actor;
         }
 
-        $tenantId = (int) $actor['tenant_id'];
+        $tenantId = (int) $actor['branch_id'];
 
         return $this->renderEvaluationForm($actor, $tenantId, '', null, false);
     }
@@ -114,7 +114,7 @@ final class GuidanceEvaluationController extends BaseController
             return $actor;
         }
 
-        $tenantId = (int) $actor['tenant_id'];
+        $tenantId = (int) $actor['branch_id'];
         $tokenId = (int) ($this->request->getPost('token_id') ?? 0);
         $rawToken = '';
         $tokenRow = null;
@@ -283,7 +283,7 @@ final class GuidanceEvaluationController extends BaseController
             return $actor;
         }
 
-        $tenantId = (int) $actor['tenant_id'];
+        $tenantId = (int) $actor['branch_id'];
 
         try {
             $input = $this->requestInput();
@@ -353,7 +353,7 @@ final class GuidanceEvaluationController extends BaseController
             return $actor;
         }
 
-        $tenantId = (int) $actor['tenant_id'];
+        $tenantId = (int) $actor['branch_id'];
         $canViewAnyProvider = $this->canViewAnyProvider($actor);
 
         $requestedProviderId = (int) ($this->request->getGet('provider_user_id') ?? 0);
@@ -384,10 +384,10 @@ final class GuidanceEvaluationController extends BaseController
 
         $providers = [];
         if ($canViewAnyProvider) {
-            $providers = Database::connect()->table('users u')
+            $providers = Database::connect()->table('user_accounts u')
                 ->select('u.id, u.username, u.role, p.first_name, p.last_name')
-                ->join('people p', 'p.id = u.person_id AND p.tenant_id = u.tenant_id', 'left')
-                ->where('u.tenant_id', $tenantId)
+                ->join('university_users p', 'p.id = u.person_id AND p.branch_id = u.branch_id', 'left')
+                ->where('u.branch_id', $tenantId)
                 ->where('u.status', 'active')
                 ->where('u.deleted_at', null)
                 ->whereIn('u.role', ['counsellor', 'guidance_supervisor', 'guidance_admin'])
@@ -435,7 +435,7 @@ final class GuidanceEvaluationController extends BaseController
             return $actor;
         }
 
-        $tenantId = (int) $actor['tenant_id'];
+        $tenantId = (int) $actor['branch_id'];
 
         $rows = $this->evaluationModel->scoped($tenantId)
             ->select('id, evaluation_type, form_code, academic_term, academic_year, visit_type, comments_cipher, comment_moderation_status, submitted_date')
@@ -490,7 +490,7 @@ final class GuidanceEvaluationController extends BaseController
             return $actor;
         }
 
-        $tenantId = (int) $actor['tenant_id'];
+        $tenantId = (int) $actor['branch_id'];
 
         try {
             $input = $this->requestInput();
@@ -533,7 +533,7 @@ final class GuidanceEvaluationController extends BaseController
             return $actor;
         }
 
-        $tenantId = (int) $actor['tenant_id'];
+        $tenantId = (int) $actor['branch_id'];
         $canViewAnyProvider = $this->canViewAnyProvider($actor);
 
         $requestedProviderId = (int) ($this->request->getGet('provider_user_id') ?? 0);
@@ -589,7 +589,7 @@ final class GuidanceEvaluationController extends BaseController
             return $actor;
         }
 
-        $tenantId = (int) $actor['tenant_id'];
+        $tenantId = (int) $actor['branch_id'];
 
         try {
             $input = $this->requestInput();
@@ -599,9 +599,9 @@ final class GuidanceEvaluationController extends BaseController
             }
 
             $db = Database::connect();
-            $person = $db->table('people')
+            $person = $db->table('university_users')
                 ->select('id')
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
                 ->where('id', $personId)
                 ->where('deleted_at', null)
                 ->get()
@@ -614,7 +614,7 @@ final class GuidanceEvaluationController extends BaseController
             if ($episodeId > 0) {
                 $episode = $db->table('guidance_episodes')
                     ->select('id, person_id')
-                    ->where('tenant_id', $tenantId)
+                    ->where('branch_id', $tenantId)
                     ->where('id', $episodeId)
                     ->where('deleted_at', null)
                     ->get()
@@ -629,10 +629,10 @@ final class GuidanceEvaluationController extends BaseController
 
             $sessionId = (int) ($input['session_id'] ?? 0);
             if ($sessionId > 0) {
-                $sessionRow = $db->table('counselling_sessions gs')
+                $sessionRow = $db->table('patient_charts gs')
                     ->select('gs.id, cc.person_id')
-                    ->join('counselling_cases cc', 'cc.id = gs.case_id AND cc.tenant_id = gs.tenant_id', 'inner')
-                    ->where('gs.tenant_id', $tenantId)
+                    ->join('counselling_cases cc', 'cc.id = gs.case_id AND cc.branch_id = gs.branch_id', 'inner')
+                    ->where('gs.branch_id', $tenantId)
                     ->where('gs.id', $sessionId)
                     ->where('cc.deleted_at', null)
                     ->get()
@@ -648,9 +648,9 @@ final class GuidanceEvaluationController extends BaseController
             $providerUserId = (int) $actor['id'];
             $requestedProviderId = (int) ($input['provider_user_id'] ?? 0);
             if ($this->canViewAnyProvider($actor) && $requestedProviderId > 0) {
-                $providerRow = $db->table('users')
+                $providerRow = $db->table('user_accounts')
                     ->select('id')
-                    ->where('tenant_id', $tenantId)
+                    ->where('branch_id', $tenantId)
                     ->where('id', $requestedProviderId)
                     ->where('status', 'active')
                     ->where('deleted_at', null)
@@ -789,11 +789,11 @@ final class GuidanceEvaluationController extends BaseController
 
     private function resolveProviderDisplayName(int $userId, int $tenantId): string
     {
-        $row = Database::connect()->table('users u')
+        $row = Database::connect()->table('user_accounts u')
             ->select('u.username, p.first_name, p.last_name')
-            ->join('people p', 'p.id = u.person_id AND p.tenant_id = u.tenant_id', 'left')
+            ->join('university_users p', 'p.id = u.person_id AND p.branch_id = u.branch_id', 'left')
             ->where('u.id', $userId)
-            ->where('u.tenant_id', $tenantId)
+            ->where('u.branch_id', $tenantId)
             ->get()
             ->getRowArray();
 

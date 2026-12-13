@@ -34,7 +34,7 @@ final class PushLanTransportTest extends TestCase
             'DBDebug' => true, 'foreignKeys' => true,
         ], false);
         $this->db->query('CREATE TABLE lantransport_push_tokens (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, user_id INTEGER NOT NULL,
+            id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER NOT NULL, user_id INTEGER NOT NULL,
             token TEXT NOT NULL UNIQUE, platform TEXT NOT NULL, installation_id TEXT NULL, api_family_id TEXT NULL,
             team_workspace_capable INTEGER NOT NULL DEFAULT 0, device_label TEXT NULL, created_ip TEXT NULL,
             last_used_at TEXT NULL, revoked_at TEXT NULL, created_at TEXT NOT NULL, updated_at TEXT NULL
@@ -58,7 +58,7 @@ final class PushLanTransportTest extends TestCase
 
     private function register(string $token, string $registration = self::REGISTRATION, bool $capable = false): void
     {
-        $this->registry->register(['id' => 5, 'tenant_id' => 7], $token, 'android', null, null,
+        $this->registry->register(['id' => 5, 'branch_id' => 7], $token, 'android', null, null,
             self::INSTALLATION, self::FAMILY, $capable, 'lan-test', $registration);
     }
 
@@ -81,7 +81,7 @@ final class PushLanTransportTest extends TestCase
         $lan = str_repeat('a', 40);
         $legacy = str_repeat('b', 40);
         $this->register($lan);
-        $this->registry->register(['id' => 5, 'tenant_id' => 7], $legacy, 'ios', null, null);
+        $this->registry->register(['id' => 5, 'branch_id' => 7], $legacy, 'ios', null, null);
         $message = ['title' => 'PRIVATE CLI override', 'body' => 'SECRET clinical body',
             'data' => ['type' => 'appointment_confirmed', 'id' => '42', 'scope_version' => 'spoofed',
                 'deployment_id' => 'wrong-deployment', 'registration_id' => 'wrong-activation']];
@@ -104,7 +104,7 @@ final class PushLanTransportTest extends TestCase
         $first = str_repeat('a', 40);
         $second = str_repeat('b', 40);
         $this->register($first);
-        $this->registry->register(['id' => 5, 'tenant_id' => 7], $second, 'android', null, null,
+        $this->registry->register(['id' => 5, 'branch_id' => 7], $second, 'android', null, null,
             '44444444-4444-4444-8444-444444444444', self::FAMILY, false, 'lan-test', self::REPLACEMENT);
         self::assertTrue($this->transport()->send(7, 5, ['title' => 'x', 'body' => 'y']));
         $byToken = array_column(array_column(array_column($this->calls, 2), 'message'), null, 'token');
@@ -138,7 +138,7 @@ final class PushLanTransportTest extends TestCase
         $lan = str_repeat('a', 40);
         $legacy = str_repeat('b', 40);
         $this->register($lan);
-        $this->registry->register(['id' => 5, 'tenant_id' => 7], $legacy, 'ios', null, null);
+        $this->registry->register(['id' => 5, 'branch_id' => 7], $legacy, 'ios', null, null);
         $this->config->deploymentId = '';
         self::assertFalse($this->transport()->send(7, 5, ['title' => 'Legacy title', 'body' => 'Legacy body']));
         self::assertCount(1, $this->calls);
@@ -150,7 +150,7 @@ final class PushLanTransportTest extends TestCase
     {
         $lan = str_repeat('a', 40);
         $this->register($lan, self::REGISTRATION, true);
-        $this->registry->register(['id' => 5, 'tenant_id' => 7], str_repeat('b', 40), 'android', null, null);
+        $this->registry->register(['id' => 5, 'branch_id' => 7], str_repeat('b', 40), 'android', null, null);
         $transport = $this->transport();
         self::assertTrue($transport->teamCapable(7, 5));
         self::assertTrue($transport->sendTeam(7, 5, ['title' => 'Private team detail', 'body' => 'Private team message',

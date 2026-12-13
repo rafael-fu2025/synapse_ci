@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Tests\Database;
 
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\NotificationService;
 use App\Services\PortalContext;
 use App\Services\Scheduling\AppointmentService;
@@ -90,7 +90,7 @@ final class WorkflowNotificationDeliveryTest extends FreshDatabaseTestCase
 
     private function newTenant(): int
     {
-        return $this->insert('tenants', ['slug' => 'workflow_' . bin2hex(random_bytes(8)), 'name' => 'Synthetic workflow',
+        return $this->insert('branches', ['slug' => 'workflow_' . bin2hex(random_bytes(8)), 'name' => 'Synthetic workflow',
             'is_active' => 1, 'created_at' => $this->stamp(), 'updated_at' => $this->stamp()]);
     }
 
@@ -98,21 +98,21 @@ final class WorkflowNotificationDeliveryTest extends FreshDatabaseTestCase
     {
         $tenant ??= $this->tenant;
         $nonce = bin2hex(random_bytes(8));
-        $person = $this->insert('people', ['tenant_id' => $tenant, 'kind' => $role === 'student' ? 'student' : 'employee',
+        $person = $this->insert('people', ['branch_id' => $tenant, 'kind' => $role === 'student' ? 'student' : 'employee',
             'mis_id' => $nonce, 'first_name' => 'SECRET', 'last_name' => 'PRIVATE',
             'created_at' => $this->stamp(), 'updated_at' => $this->stamp()]);
-        $id = $this->insert('users', ['tenant_id' => $tenant, 'person_id' => $person, 'username' => 'workflow_' . $nonce,
+        $id = $this->insert('users', ['branch_id' => $tenant, 'person_id' => $person, 'username' => 'workflow_' . $nonce,
             'role' => $role, 'status' => 'active', 'created_at' => $this->stamp(), 'updated_at' => $this->stamp()]);
-        return ['id' => $id, 'person_id' => $person, 'tenant_id' => $tenant, 'role' => $role];
+        return ['id' => $id, 'person_id' => $person, 'branch_id' => $tenant, 'role' => $role];
     }
 
     private function login(array $user): void
     {
-        CurrentTenant::reset();
-        session()->set(['tenant_id' => $user['tenant_id'], 'user' => ['id' => $user['id'], 'tenant_id' => $user['tenant_id'],
+        CurrentBranch::reset();
+        session()->set(['branch_id' => $user['branch_id'], 'user' => ['id' => $user['id'], 'branch_id' => $user['branch_id'],
             'logged_in' => true, 'role' => 'superadmin', 'permissions' => ['*']],
             '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()]]);
-        CurrentTenant::set($user['tenant_id']);
+        CurrentBranch::set($user['branch_id']);
     }
 
     private function grant(string $role, array $codes): void
@@ -140,7 +140,7 @@ final class WorkflowNotificationDeliveryTest extends FreshDatabaseTestCase
 
     private function appointment(string $unit = 'clinic', string $status = 'requested', array $changes = []): int
     {
-        return $this->insert('appointments', array_replace(['tenant_id' => $this->tenant, 'unit' => $unit,
+        return $this->insert('appointments', array_replace(['branch_id' => $this->tenant, 'unit' => $unit,
             'person_id' => $this->patient['person_id'], 'status' => $status, 'version' => 1,
             'starts_at' => $this->local('+2 hours'), 'ends_at' => $this->local('+3 hours'),
             'local_date' => substr($this->local('+2 hours'), 0, 10), 'type' => 'routine', 'reason' => 'SECRET reason',
@@ -149,23 +149,23 @@ final class WorkflowNotificationDeliveryTest extends FreshDatabaseTestCase
 
     private function followup(string $date): int
     {
-        $case = $this->insert('counselling_cases', ['tenant_id' => $this->tenant, 'person_id' => $this->patient['person_id'],
+        $case = $this->insert('counselling_cases', ['branch_id' => $this->tenant, 'person_id' => $this->patient['person_id'],
             'counsellor_user_id' => $this->guidance['id'], 'case_number' => 'WF-' . bin2hex(random_bytes(8)),
             'title' => 'SECRET case', 'summary_notes' => 'PRIVATE notes', 'status' => 'open', 'opened_at' => $this->stamp(),
             'created_at' => $this->stamp(), 'updated_at' => $this->stamp()]);
-        return $this->insert('guidance_followups', ['tenant_id' => $this->tenant, 'case_id' => $case, 'due_date' => $date,
+        return $this->insert('guidance_followups', ['branch_id' => $this->tenant, 'case_id' => $case, 'due_date' => $date,
             'action_plan' => 'SECRET action plan', 'status' => 'pending', 'created_at' => $this->stamp(), 'updated_at' => $this->stamp()]);
     }
 
     private function medicine(): int
     {
-        return $this->insert('clinic_medicines', ['tenant_id' => $this->tenant, 'name' => 'SECRET medicine',
+        return $this->insert('clinic_medicines', ['branch_id' => $this->tenant, 'name' => 'SECRET medicine',
             'minimum_stock_level' => 10, 'is_active' => 1, 'created_at' => $this->stamp(), 'updated_at' => $this->stamp()]);
     }
 
     private function batch(int $medicine, string $date, array $changes = []): int
     {
-        return $this->insert('clinic_medicine_batches', array_replace(['tenant_id' => $this->tenant, 'medicine_id' => $medicine,
+        return $this->insert('clinic_medicine_batches', array_replace(['branch_id' => $this->tenant, 'medicine_id' => $medicine,
             'batch_number' => 'SECRET-' . bin2hex(random_bytes(8)), 'expiration_date' => $date,
             'initial_quantity' => 2, 'remaining_quantity' => 2, 'status' => 'active',
             'created_at' => $this->stamp(), 'updated_at' => $this->stamp()], $changes));
@@ -173,9 +173,9 @@ final class WorkflowNotificationDeliveryTest extends FreshDatabaseTestCase
 
     private function device(): array
     {
-        $unit = $this->insert('bmg_units', ['tenant_id' => $this->tenant, 'unit_code' => bin2hex(random_bytes(8)),
+        $unit = $this->insert('bmg_units', ['branch_id' => $this->tenant, 'unit_code' => bin2hex(random_bytes(8)),
             'name' => 'SECRET device location', 'status' => 'active', 'created_at' => $this->stamp(), 'updated_at' => $this->stamp()]);
-        $device = $this->insert('bmg_devices', ['tenant_id' => $this->tenant, 'unit_id' => $unit,
+        $device = $this->insert('bmg_devices', ['branch_id' => $this->tenant, 'unit_id' => $unit,
             'chip_mac' => bin2hex(random_bytes(6)), 'device_token_hash' => hash('sha256', random_bytes(32)),
             'status' => 'active', 'rotation_bound_at' => $this->local('-2 hours'), 'last_seen_at' => $this->local('-1 hour'),
             'rtc_valid' => 0, 'rtc_reported_at' => $this->local('-1 hour'),
@@ -185,7 +185,7 @@ final class WorkflowNotificationDeliveryTest extends FreshDatabaseTestCase
 
     private function episode(string $kind, int $id, bool $active = true): void
     {
-        $this->insert('workflow_alert_states', ['tenant_id' => $this->tenant, 'event_kind' => $kind, 'subject_id' => $id,
+        $this->insert('workflow_alert_states', ['branch_id' => $this->tenant, 'event_kind' => $kind, 'subject_id' => $id,
             'active' => (int) $active, 'episode_number' => 1, 'started_at' => $this->stamp(),
             'resolved_at' => $active ? null : $this->stamp()]);
     }
@@ -201,7 +201,7 @@ final class WorkflowNotificationDeliveryTest extends FreshDatabaseTestCase
         }
         if (str_starts_with($kind, 'referral_')) {
             $issuer = $unit === 'clinic' ? $this->clinic : $this->guidance;
-            $id = $this->insert('referrals', ['tenant_id' => $this->tenant, 'referral_code' => 'WF-' . bin2hex(random_bytes(8)),
+            $id = $this->insert('referrals', ['branch_id' => $this->tenant, 'referral_code' => 'WF-' . bin2hex(random_bytes(8)),
                 'patient_person_id' => $this->patient['person_id'], 'source_module' => $unit,
                 'target_module' => $unit === 'clinic' ? 'guidance' : 'clinic', 'issuer_user_id' => $issuer['id'],
                 'reason_code' => 'academic_distress', 'reason_description' => 'SECRET referral summary',
@@ -225,7 +225,7 @@ final class WorkflowNotificationDeliveryTest extends FreshDatabaseTestCase
         [$drum, $device] = $this->device();
         if (str_starts_with($kind, 'bmg_command_')) {
             $outcome = substr($kind, strlen('bmg_command_'));
-            $id = $this->insert('bmg_rotation_commands', ['tenant_id' => $this->tenant, 'unit_id' => $drum, 'device_id' => $device,
+            $id = $this->insert('bmg_rotation_commands', ['branch_id' => $this->tenant, 'unit_id' => $drum, 'device_id' => $device,
                 'command' => 'rotate', 'created_by_user_id' => $this->operator['id'],
                 'status' => in_array($outcome, ['cancelled', 'expired'], true) ? $outcome : 'acknowledged',
                 'ack_status' => in_array($outcome, ['cancelled', 'expired'], true) ? null : $outcome,
@@ -233,7 +233,7 @@ final class WorkflowNotificationDeliveryTest extends FreshDatabaseTestCase
             return [$id, 'terminal', $this->operator, 'bmg_rotation_commands'];
         }
         if (str_starts_with($kind, 'bmg_run_')) {
-            $id = $this->insert('bmg_rotation_runs', ['tenant_id' => $this->tenant, 'unit_id' => $drum, 'device_id' => $device,
+            $id = $this->insert('bmg_rotation_runs', ['branch_id' => $this->tenant, 'unit_id' => $drum, 'device_id' => $device,
                 'run_uid' => bin2hex(random_bytes(8)), 'motor_state' => substr($kind, strlen('bmg_run_')),
                 'rotations' => 7, 'occurred_at' => $this->local(), 'created_at' => $this->stamp()]);
             return [$id, '1', $this->operator, 'bmg_rotation_runs'];
@@ -254,7 +254,7 @@ final class WorkflowNotificationDeliveryTest extends FreshDatabaseTestCase
             $this->db->resetTransStatus();
             throw $error;
         }
-        return (int) $this->db->table('workflow_events')->selectMax('id')->where('tenant_id', $this->tenant)->get()->getRow('id');
+        return (int) $this->db->table('workflow_events')->selectMax('id')->where('branch_id', $this->tenant)->get()->getRow('id');
     }
 
     private function worker(?DateTimeImmutable $now = null): WorkflowNotifications
@@ -265,12 +265,12 @@ final class WorkflowNotificationDeliveryTest extends FreshDatabaseTestCase
 
     private function notices(): array
     {
-        return $this->db->table('notifications')->where('tenant_id', $this->tenant)->where('type', 'workflow_alert')->orderBy('id')->get()->getResultArray();
+        return $this->db->table('notifications')->where('branch_id', $this->tenant)->where('type', 'workflow_alert')->orderBy('id')->get()->getResultArray();
     }
 
     private function events(): array
     {
-        return $this->db->table('workflow_events')->where('tenant_id', $this->tenant)->orderBy('id')->get()->getResultArray();
+        return $this->db->table('workflow_events')->where('branch_id', $this->tenant)->orderBy('id')->get()->getResultArray();
     }
 
     private function denied(int $code, callable $operation): void
@@ -283,7 +283,7 @@ final class WorkflowNotificationDeliveryTest extends FreshDatabaseTestCase
     {
         $this->login($user);
         $this->assertSame(['items' => [], 'unread_count' => 0], $this->bell->ownInbox());
-        $this->assertFalse($this->bell->canReceiveInvalidation($user['tenant_id'], $user['id'], [$id]));
+        $this->assertFalse($this->bell->canReceiveInvalidation($user['branch_id'], $user['id'], [$id]));
         $this->denied(404, fn () => $this->bell->markRead($id));
         $this->bell->markAllRead();
         $this->assertNull($this->db->table('notifications')->where('id', $id)->get()->getRow('read_at'));
@@ -385,8 +385,8 @@ final class WorkflowNotificationDeliveryTest extends FreshDatabaseTestCase
         $recipient = $this->account($role);
         $inactive = $this->account($role);
         $deleted = $this->account($role);
-        $this->db->table('users')->where('id', $inactive['id'])->update(['status' => 'suspended']);
-        $this->db->table('users')->where('id', $deleted['id'])->update(['deleted_at' => $this->stamp()]);
+        $this->db->table('user_accounts')->where('id', $inactive['id'])->update(['status' => 'suspended']);
+        $this->db->table('user_accounts')->where('id', $deleted['id'])->update(['deleted_at' => $this->stamp()]);
         $foreign = $this->account($role, $this->newTenant());
         $source = $this->appointment($unit);
         $this->record('appointment_requested_staff', $unit, $source, '1', $actor['id']);
@@ -394,7 +394,7 @@ final class WorkflowNotificationDeliveryTest extends FreshDatabaseTestCase
         $this->assertSame([$recipient['id']], array_map('intval', array_column($this->notices(), 'recipient_user_id')));
         $id = (int) $this->notices()[0]['id'];
         foreach ([$actor, $inactive, $deleted, $foreign, $this->patient, $this->operator] as $excluded) {
-            $this->assertFalse($this->bell->canReceiveInvalidation($excluded['tenant_id'], $excluded['id'], [$id]));
+            $this->assertFalse($this->bell->canReceiveInvalidation($excluded['branch_id'], $excluded['id'], [$id]));
         }
         $this->revoke($role, $unit === 'clinic' ? 'clinic.appointments.write' : 'guidance.schedule.manage');
         $this->hidden($recipient, $id);
@@ -545,7 +545,7 @@ final class WorkflowNotificationDeliveryTest extends FreshDatabaseTestCase
         $this->db->table('clinic_medicine_batches')->where('id', $batch)->update(['remaining_quantity' => 2]);
         $this->record('inventory_low_stock', 'clinic', $medicine, 'episode_1');
         // A processed, recipient-less occurrence is not backfilled. A later real episode is distinct.
-        $this->db->table('workflow_alert_states')->where('tenant_id', $this->tenant)->where('subject_id', $medicine)
+        $this->db->table('workflow_alert_states')->where('branch_id', $this->tenant)->where('subject_id', $medicine)
             ->where('event_kind', 'inventory_low_stock')->update(['episode_number' => 2]);
         $this->record('inventory_low_stock', 'clinic', $medicine, 'episode_2');
         $this->worker()->dispatch(1);
@@ -569,7 +569,7 @@ final class WorkflowNotificationDeliveryTest extends FreshDatabaseTestCase
         foreach ([false, true] as $deliverFirst) {
             [$device] = $this->source($kind, 'facilities');
             $opening = str_starts_with($kind, 'bmg_device_') ? 'bmg_device_offline' : 'bmg_rtc_invalid';
-            $this->db->table('workflow_alert_states')->where('tenant_id', $this->tenant)->where('event_kind', $opening)->where('subject_id', $device)
+            $this->db->table('workflow_alert_states')->where('branch_id', $this->tenant)->where('event_kind', $opening)->where('subject_id', $device)
                 ->update(['started_at' => $this->now->modify('-10 minutes')->format('Y-m-d H:i:s')]);
             $this->record($kind, 'facilities', $device, 'episode_1');
             if ($deliverFirst) {
@@ -620,7 +620,7 @@ final class WorkflowNotificationDeliveryTest extends FreshDatabaseTestCase
         $this->alerts->batchLimit = 1;
         $tables = ['appointments', 'guidance_followups', 'clinic_medicines', 'clinic_medicine_batches', 'bmg_rotation_commands'];
         $before = [];
-        foreach ($tables as $table) $before[$table] = $this->db->table($table)->where('tenant_id', $this->tenant)->orderBy('id')->get()->getResultArray();
+        foreach ($tables as $table) $before[$table] = $this->db->table($table)->where('branch_id', $this->tenant)->orderBy('id')->get()->getResultArray();
         $scanner = new WorkflowNotificationScanner($this->db, $this->alerts, $this->now);
         $scan = $scanner->scan();
         $this->assertSame(0, $scan['failed']);
@@ -632,7 +632,7 @@ final class WorkflowNotificationDeliveryTest extends FreshDatabaseTestCase
         $this->assertSame(['processed' => 2, 'failed' => 0], $this->worker()->dispatch(2));
         $this->assertSame(['processed' => 3, 'failed' => 0], $this->worker()->dispatch(5));
         $this->assertCount(5, $this->notices());
-        foreach ($before as $table => $rows) $this->assertSame($rows, $this->db->table($table)->where('tenant_id', $this->tenant)->orderBy('id')->get()->getResultArray(), $table);
+        foreach ($before as $table => $rows) $this->assertSame($rows, $this->db->table($table)->where('branch_id', $this->tenant)->orderBy('id')->get()->getResultArray(), $table);
         $this->login($this->patient);
         $inbox = $this->bell->ownInbox();
         $this->assertSame(1, $inbox['unread_count']);
@@ -683,7 +683,7 @@ final class WorkflowNotificationDeliveryTest extends FreshDatabaseTestCase
         // Reject the second recipient, proving that the first recipient is rolled back too.
         $recipient = $this->clinic['id'];
         $this->db->query("CREATE TRIGGER {$trigger} BEFORE INSERT ON notifications FOR EACH ROW
-            BEGIN IF NEW.tenant_id = {$this->tenant} AND NEW.type = 'workflow_alert' AND NEW.recipient_user_id <> {$recipient}
+            BEGIN IF NEW.branch_id = {$this->tenant} AND NEW.type = 'workflow_alert' AND NEW.recipient_user_id <> {$recipient}
             THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'SECRET synthetic delivery failure'; END IF; END");
         $this->alerts->maxAttempts = 2;
         $clock = new DateTimeImmutable('now', new DateTimeZone('UTC'));

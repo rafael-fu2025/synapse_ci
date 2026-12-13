@@ -82,7 +82,7 @@ $initials = strtoupper(
       <div class="ce-patient-top">
         <div class="ce-patient-identity">
           <?php
-            $irTenantId = (int) (session()->get('user')['tenant_id'] ?? 0);
+            $irTenantId = (int) (session()->get('user')['branch_id'] ?? 0);
             $irPhotoUrl = synapse_person_photo_url($irTenantId, (int) ($subjectPerson['id'] ?? 0));
             $irInitials = $initials !== '' ? $initials : 'IR';
           ?>

@@ -9,7 +9,7 @@ use App\Models\PersonModel;
 use App\Models\ReferralModel;
 use App\Models\UserModel;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Referrals\ReferralService;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
@@ -35,7 +35,7 @@ final class ReferralGuardTest extends CIUnitTestCase
         \Tests\Support\InventoryTestDatabase::verify();
         parent::setUp();
         AuthenticatedUser::clear();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         $this->service = new ReferralService();
         $this->patient = $this->person();
         $this->clinic = $this->user('clinic_staff');
@@ -51,7 +51,7 @@ final class ReferralGuardTest extends CIUnitTestCase
     private function person(int $tenant = 1): int
     {
         return (int) (new PersonModel())->insert([
-            'tenant_id' => $tenant, 'kind' => 'student', 'mis_id' => uniqid('guard_person_'),
+            'branch_id' => $tenant, 'kind' => 'student', 'mis_id' => uniqid('guard_person_'),
             'first_name' => 'Guard', 'last_name' => 'Patient',
         ]);
     }
@@ -59,10 +59,10 @@ final class ReferralGuardTest extends CIUnitTestCase
     private function user(string $role, int $tenant = 1): array
     {
         $id = (int) (new UserModel())->insert([
-            'tenant_id' => $tenant, 'person_id' => $this->person($tenant),
+            'branch_id' => $tenant, 'person_id' => $this->person($tenant),
             'username' => uniqid('guard_user_'), 'role' => $role, 'status' => 'active',
         ]);
-        return ['id' => $id, 'tenant_id' => $tenant, 'role' => 'superadmin', 'permissions' => ['*']];
+        return ['id' => $id, 'branch_id' => $tenant, 'role' => 'superadmin', 'permissions' => ['*']];
     }
 
     private function data(): array
@@ -109,7 +109,7 @@ final class ReferralGuardTest extends CIUnitTestCase
             $this->denied(422, fn () => $this->service->createReferral(array_replace($this->data(), ['patient_person_id' => $bad])));
         }
         $encounter = (int) (new ClinicEncounterModel())->insert([
-            'tenant_id' => 1, 'person_id' => $this->person(), 'attending_user_id' => $this->clinic['id'],
+            'branch_id' => 1, 'person_id' => $this->person(), 'attending_user_id' => $this->clinic['id'],
             'status' => 'in_progress', 'chief_complaint' => 'Private', 'started_at' => date('Y-m-d H:i:s'),
         ]);
         $this->denied(422, fn () => $this->service->createReferral($this->data() + ['source_encounter_id' => $encounter]));
@@ -167,12 +167,12 @@ final class ReferralGuardTest extends CIUnitTestCase
         $ref = $this->service->createReferral($this->data());
         $id = (int) $ref['id'];
         // Test a foreign caller without constructing a row forbidden by the notification FK.
-        CurrentTenant::set(2);
+        CurrentBranch::set(2);
         try {
             $this->denied(404, fn () => $this->service->acknowledge($id, $this->guidance['id']));
             $this->denied(404, fn () => $this->service->close($id));
         } finally {
-            CurrentTenant::set(1);
+            CurrentBranch::set(1);
         }
         $this->assertSame('submitted', (new ReferralModel())->find($id)['status']);
     }

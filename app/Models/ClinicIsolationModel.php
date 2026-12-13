@@ -4,16 +4,17 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-final class ClinicIsolationModel extends TenantModel
+final class ClinicIsolationModel extends BranchModel
 {
-    protected $table = 'clinic_isolation_cases';
+    protected $table = 'clinic_cases';
     protected $primaryKey = 'id';
     protected $useAutoIncrement = true;
     protected $returnType = 'array';
     protected $useSoftDeletes = true;
 
     protected $allowedFields = [
-        'tenant_id',
+        'branch_id',
+        'case_type',
         'person_id',
         'encounter_id',
         'condition_code',

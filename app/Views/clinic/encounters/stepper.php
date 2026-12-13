@@ -70,7 +70,7 @@ $initialVitalsJson = (string) json_encode([
     <div class="ce-patient-top">
       <div class="ce-patient-identity">
         <?php
-          $ceTenantId = (int) (session()->get('user')['tenant_id'] ?? 0);
+          $ceTenantId = (int) (session()->get('user')['branch_id'] ?? 0);
           $cePhotoUrl = synapse_person_photo_url($ceTenantId, (int) ($patient['id'] ?? 0));
           $ceInitials = strtoupper(substr((string) $patient['first_name'], 0, 1) . substr((string) $patient['last_name'], 0, 1));
         ?>

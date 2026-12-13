@@ -22,8 +22,8 @@ $session = new \CodeIgniter\Test\Mock\MockSession(new \CodeIgniter\Session\Handl
 $_SESSION = [];
 \Config\Services::injectMock('session', $session);
 // A linked person enables personal navigation; tenant zero prevents profile-photo lookup.
-$session->set(['tenant_id' => 0, 'user' => [
-    'id' => 1, 'tenant_id' => 0, 'person_id' => 1, 'name' => 'Visit Fixture',
+$session->set(['branch_id' => 0, 'user' => [
+    'id' => 1, 'branch_id' => 0, 'person_id' => 1, 'name' => 'Visit Fixture',
     'username' => 'fixture', 'role' => 'student', 'logged_in' => true,
     'permissions' => ['portal.records.read'],
 ]]);

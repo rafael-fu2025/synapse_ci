@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filters;
 
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Filters\FilterInterface;
 use CodeIgniter\HTTP\RequestInterface;
 use CodeIgniter\HTTP\ResponseInterface;
@@ -14,11 +14,11 @@ final class RequestContextFilter implements FilterInterface
 {
     public function before(RequestInterface $request, $arguments = null): void
     {
-        CurrentTenant::reset();
+        CurrentBranch::reset();
     }
 
     public function after(RequestInterface $request, ResponseInterface $response, $arguments = null): void
     {
-        CurrentTenant::reset();
+        CurrentBranch::reset();
     }
 }

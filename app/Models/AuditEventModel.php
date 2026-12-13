@@ -4,16 +4,16 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-final class AuditEventModel extends TenantModel
+final class AuditEventModel extends BranchModel
 {
-    protected $table = 'audit_events';
+    protected $table = 'audit_logs';
     protected $primaryKey = 'id';
     protected $useAutoIncrement = true;
     protected $returnType = 'array';
     protected $useSoftDeletes = false;
 
     protected $allowedFields = [
-        'tenant_id',
+        'branch_id',
         'event_type',
         'entity_type',
         'entity_id',

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-final class ArchiveRecordModel extends TenantModel
+final class ArchiveRecordModel extends BranchModel
 {
     protected $table            = 'archive_records';
     protected $primaryKey       = 'id';
@@ -13,7 +13,7 @@ final class ArchiveRecordModel extends TenantModel
     protected $useSoftDeletes   = false;
 
     protected $allowedFields = [
-        'tenant_id',
+        'branch_id',
         'module',
         'entity_type',
         'entity_id',

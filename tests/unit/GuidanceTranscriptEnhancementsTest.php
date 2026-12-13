@@ -12,7 +12,7 @@ use App\Models\PersonModel;
 use App\Models\StudentProfileModel;
 use App\Models\UserModel;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Guidance\GuidanceAccessPolicy;
 use App\Services\Guidance\GuidanceClinicalFormService;
 use App\Services\Guidance\GuidanceCumulativeService;
@@ -46,7 +46,7 @@ final class GuidanceTranscriptEnhancementsTest extends FreshDatabaseTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        CurrentTenant::set($this->tenantId);
+        CurrentBranch::set($this->tenantId);
         AuthenticatedUser::clear();
 
         $this->prevSurveyKeyVersion = (string) (getenv('SURVEY_KEY_VERSION') ?: '');
@@ -58,8 +58,8 @@ final class GuidanceTranscriptEnhancementsTest extends FreshDatabaseTestCase
         $_ENV['SURVEY_KEY'] = $_SERVER['SURVEY_KEY'] = $keyHex;
 
         (new PermissionsAndRolesSeeder(config('Database'), $this->db))->run();
-        if ($this->db->table('tenants')->where('id', $this->tenantId)->countAllResults() === 0) {
-            $this->db->table('tenants')->insert([
+        if ($this->db->table('branches')->where('id', $this->tenantId)->countAllResults() === 0) {
+            $this->db->table('branches')->insert([
                 'id'        => $this->tenantId,
                 'slug'      => 'fu-main',
                 'name'      => 'Foundation University',
@@ -73,7 +73,7 @@ final class GuidanceTranscriptEnhancementsTest extends FreshDatabaseTestCase
         $this->studentMisId = 'TR-2026-' . $suffix;
 
         $this->studentPersonId = (int) $personModel->insert([
-            'tenant_id'     => $this->tenantId,
+            'branch_id'     => $this->tenantId,
             'kind'          => 'student',
             'mis_id'        => $this->studentMisId,
             'first_name'    => 'Klara',
@@ -85,7 +85,7 @@ final class GuidanceTranscriptEnhancementsTest extends FreshDatabaseTestCase
             'date_of_birth' => '2004-05-10',
         ]);
         (new StudentProfileModel($this->db))->insert([
-            'tenant_id'  => $this->tenantId,
+            'branch_id'  => $this->tenantId,
             'person_id'  => $this->studentPersonId,
             'program'    => 'BS Psychology',
             'year_level' => 3,
@@ -94,7 +94,7 @@ final class GuidanceTranscriptEnhancementsTest extends FreshDatabaseTestCase
         ]);
 
         $assocPersonId = (int) $personModel->insert([
-            'tenant_id'  => $this->tenantId,
+            'branch_id'  => $this->tenantId,
             'kind'       => 'employee',
             'mis_id'     => 'EMP-ASSOC-' . $suffix,
             'first_name' => 'Ana',
@@ -102,7 +102,7 @@ final class GuidanceTranscriptEnhancementsTest extends FreshDatabaseTestCase
             'email'      => "ana.{$suffix}@foundationu.edu",
         ]);
         $this->associateUserId = (int) $userModel->insert([
-            'tenant_id'     => $this->tenantId,
+            'branch_id'     => $this->tenantId,
             'person_id'     => $assocPersonId,
             'username'      => 'assoc_' . $suffix,
             'email'         => "ana.{$suffix}@foundationu.edu",
@@ -113,7 +113,7 @@ final class GuidanceTranscriptEnhancementsTest extends FreshDatabaseTestCase
         ]);
 
         $licPersonId = (int) $personModel->insert([
-            'tenant_id'  => $this->tenantId,
+            'branch_id'  => $this->tenantId,
             'kind'       => 'employee',
             'mis_id'     => 'EMP-LIC-' . $suffix,
             'first_name' => 'Ramon',
@@ -121,7 +121,7 @@ final class GuidanceTranscriptEnhancementsTest extends FreshDatabaseTestCase
             'email'      => "ramon.{$suffix}@foundationu.edu",
         ]);
         $this->licensedUserId = (int) $userModel->insert([
-            'tenant_id'     => $this->tenantId,
+            'branch_id'     => $this->tenantId,
             'person_id'     => $licPersonId,
             'username'      => 'lic_' . $suffix,
             'email'         => "ramon.{$suffix}@foundationu.edu",
@@ -132,7 +132,7 @@ final class GuidanceTranscriptEnhancementsTest extends FreshDatabaseTestCase
         ]);
 
         $otherPersonId = (int) $personModel->insert([
-            'tenant_id'  => $this->tenantId,
+            'branch_id'  => $this->tenantId,
             'kind'       => 'employee',
             'mis_id'     => 'EMP-OTH-' . $suffix,
             'first_name' => 'Marco',
@@ -140,7 +140,7 @@ final class GuidanceTranscriptEnhancementsTest extends FreshDatabaseTestCase
             'email'      => "marco.{$suffix}@foundationu.edu",
         ]);
         $this->unsharedCounselorUserId = (int) $userModel->insert([
-            'tenant_id'     => $this->tenantId,
+            'branch_id'     => $this->tenantId,
             'person_id'     => $otherPersonId,
             'username'      => 'other_' . $suffix,
             'email'         => "marco.{$suffix}@foundationu.edu",
@@ -153,7 +153,7 @@ final class GuidanceTranscriptEnhancementsTest extends FreshDatabaseTestCase
         $profileModel = new GuidancePractitionerProfileModel($this->db);
         $now = date('Y-m-d H:i:s');
         $profileModel->insert([
-            'tenant_id'             => $this->tenantId,
+            'branch_id'             => $this->tenantId,
             'user_id'               => $this->associateUserId,
             'person_id'             => $assocPersonId,
             'credential_tier'       => 'counselor_associate',
@@ -163,7 +163,7 @@ final class GuidanceTranscriptEnhancementsTest extends FreshDatabaseTestCase
             'verified_at'           => $now,
         ]);
         $profileModel->insert([
-            'tenant_id'             => $this->tenantId,
+            'branch_id'             => $this->tenantId,
             'user_id'               => $this->licensedUserId,
             'person_id'             => $licPersonId,
             'credential_tier'       => 'licensed_counselor',
@@ -175,9 +175,9 @@ final class GuidanceTranscriptEnhancementsTest extends FreshDatabaseTestCase
         ]);
 
         $policy = new GuidanceAccessPolicy(db: $this->db);
-        $this->associateActor = $policy->authorize(['id' => $this->associateUserId, 'tenant_id' => $this->tenantId]);
-        $this->licensedActor  = $policy->authorize(['id' => $this->licensedUserId, 'tenant_id' => $this->tenantId]);
-        $this->unsharedActor  = $policy->authorize(['id' => $this->unsharedCounselorUserId, 'tenant_id' => $this->tenantId]);
+        $this->associateActor = $policy->authorize(['id' => $this->associateUserId, 'branch_id' => $this->tenantId]);
+        $this->licensedActor  = $policy->authorize(['id' => $this->licensedUserId, 'branch_id' => $this->tenantId]);
+        $this->unsharedActor  = $policy->authorize(['id' => $this->unsharedCounselorUserId, 'branch_id' => $this->tenantId]);
     }
 
     protected function tearDown(): void
@@ -203,7 +203,7 @@ final class GuidanceTranscriptEnhancementsTest extends FreshDatabaseTestCase
     {
         AuthenticatedUser::clear();
         session()->set([
-            'tenant_id' => $this->tenantId,
+            'branch_id' => $this->tenantId,
             'user'      => $actor + ['logged_in' => true],
             '_auth'     => [
                 'started_at'   => time(),
@@ -218,7 +218,7 @@ final class GuidanceTranscriptEnhancementsTest extends FreshDatabaseTestCase
     {
         $caseModel = new CounsellingCaseModel($this->db);
         $caseId = (int) $caseModel->insert([
-            'tenant_id'          => $this->tenantId,
+            'branch_id'          => $this->tenantId,
             'person_id'          => $this->studentPersonId,
             'counsellor_user_id' => $this->associateUserId,
             'case_number'        => 'GC-2026-TR1',
@@ -299,7 +299,7 @@ final class GuidanceTranscriptEnhancementsTest extends FreshDatabaseTestCase
         // Create second unshared counselor case to confirm boundary counting without leakage
         $caseModel = new CounsellingCaseModel($this->db);
         $ownedCaseId = (int) $caseModel->insert([
-            'tenant_id'          => $this->tenantId,
+            'branch_id'          => $this->tenantId,
             'person_id'          => $this->studentPersonId,
             'counsellor_user_id' => $this->associateUserId,
             'case_number'        => 'GC-2026-CUM1',
@@ -309,7 +309,7 @@ final class GuidanceTranscriptEnhancementsTest extends FreshDatabaseTestCase
             'opened_at'          => date('Y-m-d H:i:s'),
         ]);
         $caseModel->insert([
-            'tenant_id'          => $this->tenantId,
+            'branch_id'          => $this->tenantId,
             'person_id'          => $this->studentPersonId,
             'counsellor_user_id' => $this->unsharedCounselorUserId,
             'case_number'        => 'GC-2026-CUM2',
@@ -321,7 +321,7 @@ final class GuidanceTranscriptEnhancementsTest extends FreshDatabaseTestCase
 
         // Add longitudinal MI submission
         $this->db->table('guidance_mi_assignments')->insert([
-            'tenant_id'     => $this->tenantId,
+            'branch_id'     => $this->tenantId,
             'person_id'     => $this->studentPersonId,
             'status'        => 'completed',
             'academic_term' => '1st Semester',
@@ -333,7 +333,7 @@ final class GuidanceTranscriptEnhancementsTest extends FreshDatabaseTestCase
         ]);
         $assignId = (int) $this->db->insertID();
         $this->db->table('guidance_mi_submissions')->insert([
-            'tenant_id'          => $this->tenantId,
+            'branch_id'          => $this->tenantId,
             'assignment_id'      => $assignId,
             'person_id'          => $this->studentPersonId,
             'status'             => 'finalized',
@@ -345,7 +345,7 @@ final class GuidanceTranscriptEnhancementsTest extends FreshDatabaseTestCase
 
         // Create published survey + student response, then record staff-only interview remarks
         $this->db->table('surveys')->insert([
-            'tenant_id'      => $this->tenantId,
+            'branch_id'      => $this->tenantId,
             'title'          => 'Needs Assessment',
             'description'    => 'Annual Guidance Check-in',
             'audience'       => 'students',
@@ -373,7 +373,7 @@ final class GuidanceTranscriptEnhancementsTest extends FreshDatabaseTestCase
             16
         );
         $this->db->table('survey_responses')->insert([
-            'tenant_id'           => $this->tenantId,
+            'branch_id'           => $this->tenantId,
             'survey_id'           => $surveyId,
             'person_id'           => $this->studentPersonId,
             'submitted_by'        => $this->associateUserId,
@@ -386,10 +386,10 @@ final class GuidanceTranscriptEnhancementsTest extends FreshDatabaseTestCase
         $responseId = (int) $this->db->insertID();
 
         // Promote licensed practitioner user to guidance_supervisor so role holds guidance.responses.read
-        $this->db->table('users')->where('id', $this->licensedUserId)->update(['role' => 'guidance_supervisor']);
+        $this->db->table('user_accounts')->where('id', $this->licensedUserId)->update(['role' => 'guidance_supervisor']);
         $supervisorActor = (new GuidanceAccessPolicy(db: $this->db))->authorize([
             'id'        => $this->licensedUserId,
-            'tenant_id' => $this->tenantId,
+            'branch_id' => $this->tenantId,
         ]);
         $this->actAs($supervisorActor);
         $surveyService = new SurveyService();

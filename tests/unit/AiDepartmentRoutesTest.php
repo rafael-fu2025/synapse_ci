@@ -67,22 +67,22 @@ final class AiDepartmentRoutesTest extends CIUnitTestCase
         (new ReflectionProperty(Database::class, 'instances'))->setValue(null, ['tests' => $this->fixture, 'default' => $this->fixture]);
         self::assertSame($this->fixture, Database::connect());
         foreach ([
-            'tenants' => 'id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT',
-            'people' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, first_name TEXT, last_name TEXT, email TEXT, mis_id TEXT, deleted_at TEXT',
-            'users' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, username TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT',
-            'employee_profiles' => 'person_id INTEGER, tenant_id INTEGER, is_teaching INTEGER',
+            'branches' => 'id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT',
+            'university_users' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, first_name TEXT, last_name TEXT, email TEXT, mis_id TEXT, deleted_at TEXT, program TEXT, year_level INTEGER, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, position TEXT, employment_status TEXT, is_teaching INTEGER, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, medical_history_notes TEXT, surgical_history TEXT, immunization_notes TEXT, family_history TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT',
+            'user_accounts' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, username TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT',
+            'employee_profiles' => 'person_id INTEGER, branch_id INTEGER, is_teaching INTEGER',
             'permissions' => 'id INTEGER PRIMARY KEY, code TEXT',
             'role_permissions' => 'role TEXT, permission_id INTEGER',
-            'ai_department_access' => 'tenant_id INTEGER, unit TEXT, role TEXT, permission TEXT, created_by INTEGER, created_at TEXT,
-                UNIQUE (tenant_id, unit, role, permission)',
+            'ai_department_access' => 'branch_id INTEGER, unit TEXT, role TEXT, permission TEXT, created_by INTEGER, created_at TEXT,
+                UNIQUE (branch_id, unit, role, permission)',
         ] as $table => $columns) {
             $this->fixture->query('CREATE TABLE ai_route_' . $table . ' (' . $columns . ')');
         }
-        $this->fixture->table('tenants')->insertBatch([['id' => 1, 'is_active' => 1], ['id' => 2, 'is_active' => 1]]);
+        $this->fixture->table('branches')->insertBatch([['id' => 1, 'is_active' => 1], ['id' => 2, 'is_active' => 1]]);
         foreach ([...array_values(self::STAFF), 'superadmin', 'student'] as $i => $role) {
             $id = $i + 1;
-            $this->fixture->table('people')->insert(['id' => $id, 'tenant_id' => 1, 'first_name' => 'Synthetic', 'last_name' => $role]);
-            $this->fixture->table('users')->insert(['id' => $id, 'tenant_id' => 1, 'person_id' => $id,
+            $this->fixture->table('university_users')->insert(['id' => $id, 'branch_id' => 1, 'first_name' => 'Synthetic', 'last_name' => $role]);
+            $this->fixture->table('user_accounts')->insert(['id' => $id, 'branch_id' => 1, 'person_id' => $id,
                 'username' => $role, 'role' => $role, 'status' => 'active']);
         }
         foreach ([...array_values(self::SOURCE), 'rbac.manage'] as $i => $permission) {
@@ -91,7 +91,7 @@ final class AiDepartmentRoutesTest extends CIUnitTestCase
         }
         foreach (self::STAFF as $path => $role) {
             foreach (['read', 'generate', 'review', 'approve'] as $action) {
-                $this->fixture->table('ai_department_access')->insert(['tenant_id' => 1, 'unit' => self::unit($path),
+                $this->fixture->table('ai_department_access')->insert(['branch_id' => 1, 'unit' => self::unit($path),
                     'role' => $role, 'permission' => 'ai.insights.' . $action, 'created_by' => 4, 'created_at' => '2026-10-29 00:00:00']);
             }
         }
@@ -126,8 +126,8 @@ final class AiDepartmentRoutesTest extends CIUnitTestCase
 
     private function signIn(string $role, int $tenant = 1): void
     {
-        $user = $this->fixture->table('users')->where('role', $role)->get()->getRowArray();
-        $this->sessionData = ['tenant_id' => $tenant, 'user' => ['id' => (int) $user['id'], 'tenant_id' => $tenant,
+        $user = $this->fixture->table('user_accounts')->where('role', $role)->get()->getRowArray();
+        $this->sessionData = ['branch_id' => $tenant, 'user' => ['id' => (int) $user['id'], 'branch_id' => $tenant,
             'logged_in' => true, 'role' => 'superadmin', 'permissions' => ['*', 'facilities.manage']],
             '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()]];
     }
@@ -195,7 +195,7 @@ final class AiDepartmentRoutesTest extends CIUnitTestCase
             self::assertInstanceOf(RequestInterface::class, $this->boundary($request), 'Registered route filters must not hide an authorized workstation.');
             self::assertSame(self::STAFF[$unit], session('user')['role']);
             self::assertSame([self::SOURCE[$unit]], session('user')['permissions'], 'Forged cached grants must be replaced.');
-            self::assertSame(1, AiAccess::current('ai.insights.read', self::unit($unit))['tenant_id']);
+            self::assertSame(1, AiAccess::current('ai.insights.read', self::unit($unit))['branch_id']);
             if ($verb === 'POST') {
                 $controller = new RouteAuthorizedInsightsController();
                 $controller->initController($request, service('response'), new NullLogger());

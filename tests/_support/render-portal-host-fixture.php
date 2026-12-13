@@ -27,6 +27,6 @@ $permissions = match ($role) {
     'report_viewer' => ['reports.read'],
     default => [],
 };
-session()->set(['tenant_id' => 1, 'user' => ['id' => 1, 'person_id' => 1, 'tenant_id' => 1,
+session()->set(['branch_id' => 1, 'user' => ['id' => 1, 'person_id' => 1, 'branch_id' => 1,
     'role' => $role, 'name' => 'Host Fixture', 'username' => 'fixture', 'permissions' => $permissions, 'logged_in' => true]]);
 echo view('layouts/app', ['title' => 'Host navigation fixture']);

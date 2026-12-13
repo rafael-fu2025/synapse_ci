@@ -53,15 +53,15 @@ final class AuditServiceTest extends FreshDatabaseTestCase
         $ev = $this->auditService->log('test.tamper', 'test_entity', '999', 'update', ['authorized' => true], 1);
         $eventId = (int) $ev['id'];
         $db = \Config\Database::connect();
-        $original = $db->table('audit_events')->where('id', $eventId)->get()->getRowArray();
+        $original = $db->table('audit_logs')->where('id', $eventId)->get()->getRowArray();
 
         $this->expectException(DatabaseException::class);
         try {
-            $db->table('audit_events')
+            $db->table('audit_logs')
                 ->where('id', $eventId)
                 ->update(['payload_json' => json_encode(['authorized' => false, 'tampered' => true])]);
         } finally {
-            $this->assertSame($original, $db->table('audit_events')->where('id', $eventId)->get()->getRowArray());
+            $this->assertSame($original, $db->table('audit_logs')->where('id', $eventId)->get()->getRowArray());
         }
     }
 
@@ -70,13 +70,13 @@ final class AuditServiceTest extends FreshDatabaseTestCase
         $ev = $this->auditService->log('test.delete', 'test_entity', '999', 'delete', ['authorized' => true], 1);
         $eventId = (int) $ev['id'];
         $db = \Config\Database::connect();
-        $original = $db->table('audit_events')->where('id', $eventId)->get()->getRowArray();
+        $original = $db->table('audit_logs')->where('id', $eventId)->get()->getRowArray();
 
         $this->expectException(DatabaseException::class);
         try {
-            $db->table('audit_events')->where('id', $eventId)->delete();
+            $db->table('audit_logs')->where('id', $eventId)->delete();
         } finally {
-            $this->assertSame($original, $db->table('audit_events')->where('id', $eventId)->get()->getRowArray());
+            $this->assertSame($original, $db->table('audit_logs')->where('id', $eventId)->get()->getRowArray());
         }
     }
 }

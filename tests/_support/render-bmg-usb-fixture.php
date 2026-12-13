@@ -15,7 +15,7 @@ $request = new \CodeIgniter\HTTP\IncomingRequest($app, new \CodeIgniter\HTTP\Sit
 \Config\Services::injectMock('request', $request);
 \Config\Services::injectMock('uri', $request->getUri());
 helper(['url', 'form']);
-session()->set(['user' => ['id' => 1, 'name' => 'USB Fixture', 'username' => 'usb-fixture', 'role' => 'superadmin', 'logged_in' => true], 'tenant_id' => 1]);
+session()->set(['user' => ['id' => 1, 'name' => 'USB Fixture', 'username' => 'usb-fixture', 'role' => 'superadmin', 'logged_in' => true], 'branch_id' => 1]);
 $html = view('facilities/usb', [
     'title' => 'USB fixture', 'pageTitle' => 'USB fixture',
     'detail' => ['unit' => ['id' => 11, 'name' => 'North drum', 'unit_code' => 'DRUM-11'],

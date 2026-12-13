@@ -47,7 +47,7 @@ final class GuidanceCumulativeService
     public function getStudentCumulativeRecord(int $personId, ?array $actor = null, array $query = []): array
     {
         $authority = $this->accessPolicy->resolve($actor, 'guidance.cases.read');
-        $tenantId = (int) $authority['tenant_id'];
+        $tenantId = (int) $authority['branch_id'];
         $activeTab = $query['tab'] ?? 'overview';
         if (!is_string($activeTab) || !in_array($activeTab, self::TABS, true)) {
             throw new InvalidArgumentException('Invalid Guidance record section.', 422);
@@ -57,21 +57,25 @@ final class GuidanceCumulativeService
             $pages[$key] = TablePage::forList($query, $parameter);
         }
 
-        $person = $this->db->table('people')
-            ->select('id, tenant_id, kind, mis_id, first_name, middle_name, last_name, date_of_birth, gender, email, phone, address')
-            ->where('tenant_id', $tenantId)->where('id', $personId)
+        $person = $this->db->table('university_users')
+            ->select('id, branch_id, kind, mis_id, first_name, middle_name, last_name, date_of_birth, gender, email, phone, address, program, year_level, section, department, position')
+            ->where('branch_id', $tenantId)->where('id', $personId)
             ->whereIn('kind', ['student', 'employee'])->where('deleted_at', null)
             ->get()->getRowArray();
         if ($person === null) {
             throw new InvalidArgumentException('Guidance client not found.', 404);
         }
 
-        $studentProfile = $person['kind'] === 'student' ? $this->db->table('student_profiles')
-            ->select('program, year_level, section, department')
-            ->where('tenant_id', $tenantId)->where('person_id', $personId)->get()->getRowArray() : null;
-        $employeeProfile = $person['kind'] === 'employee' ? $this->db->table('employee_profiles')
-            ->select('department, position')
-            ->where('tenant_id', $tenantId)->where('person_id', $personId)->get()->getRowArray() : null;
+        $studentProfile = $person['kind'] === 'student' ? [
+            'program'    => $person['program'] ?? null,
+            'year_level' => $person['year_level'] ?? null,
+            'section'    => $person['section'] ?? null,
+            'department' => $person['department'] ?? null,
+        ] : null;
+        $employeeProfile = $person['kind'] === 'employee' ? [
+            'department' => $person['department'] ?? null,
+            'position'   => $person['position'] ?? null,
+        ] : null;
 
         $can = [
             'queue' => $this->hasPermission($authority, 'guidance.queue.read'),
@@ -91,8 +95,8 @@ final class GuidanceCumulativeService
 
         // Only the minimal authorization scope is loaded across tabs, never private titles or notes.
         $caseScope = $this->db->table('counselling_cases')
-            ->select('id, tenant_id, person_id, counsellor_user_id, status')
-            ->where('tenant_id', $tenantId)->where('person_id', $personId)->where('deleted_at', null)
+            ->select('id, branch_id, person_id, counsellor_user_id, status')
+            ->where('branch_id', $tenantId)->where('person_id', $personId)->where('deleted_at', null)
             ->get()->getResultArray();
         $authorizedScope = [];
         foreach ($caseScope as $case) {
@@ -117,13 +121,25 @@ final class GuidanceCumulativeService
         $builders = array_fill_keys(array_keys(self::PAGE_PARAMS), null);
         $builders['authorizedCases'] = $caseIds === [] ? null : $this->db->table('counselling_cases c')
             ->select('c.id, c.case_number, c.title, c.category, c.status, c.opened_at, c.closed_at, c.counsellor_user_id')
-            ->where('c.tenant_id', $tenantId)->where('c.person_id', $personId)
+            ->where('c.branch_id', $tenantId)->where('c.person_id', $personId)
             ->where('c.deleted_at', null)->whereIn('c.id', $caseIds);
-        $builders['sessions'] = $this->caseHistory('counselling_sessions', 's', $tenantId, $caseIds)
+        $builders['sessions'] = $this->caseHistory('patient_charts', 's', $tenantId, $caseIds)
             ?->select('s.id, s.case_id, s.session_number, s.session_type, s.status, s.started_at, s.ended_at, s.counsellor_user_id, c.case_number')
             ->where('s.deleted_at', null);
-        $builders['followups'] = $this->caseHistory('guidance_followups', 'f', $tenantId, $caseIds)
-            ?->select('f.id, f.case_id, f.due_date, f.status, f.completed_at, c.case_number');
+        if ($builders['sessions'] !== null && \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'entry_type', 'patient_charts')) {
+            $builders['sessions']->where('s.entry_type', 'session');
+        }
+        if ($this->hasTable('guidance_followups')) {
+            $builders['followups'] = $this->caseHistory('guidance_followups', 'f', $tenantId, $caseIds)
+                ?->select('f.id, f.case_id, f.due_date, f.status, f.completed_at, c.case_number');
+        } elseif (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'entry_type', 'patient_charts')) {
+            $builders['followups'] = $this->caseHistory('patient_charts', 'f', $tenantId, $caseIds)
+                ?->select('f.id, f.case_id, f.due_date, f.status, f.completed_at, c.case_number')
+                ->where('f.entry_type', 'followup')
+                ->where('f.deleted_at', null);
+        } else {
+            $builders['followups'] = null;
+        }
 
         if ($can['assessments'] && $this->hasTable('guidance_mi_assignments')) {
             $builders['pendingAssessments'] = $this->personHistory('guidance_mi_assignments', 'a', $tenantId, $personId, softDelete: true)
@@ -132,7 +148,7 @@ final class GuidanceCumulativeService
             if ($this->hasTable('guidance_mi_submissions')) {
                 $builders['miAttempts'] = $this->personHistory('guidance_mi_submissions', 's', $tenantId, $personId, softDelete: true)
                     ->select('s.id, s.assignment_id, s.status, s.domain_scores_json, s.attested_at, s.created_at, a.academic_term, a.academic_year')
-                    ->join('guidance_mi_assignments a', 'a.id = s.assignment_id AND a.tenant_id = s.tenant_id AND a.person_id = s.person_id')
+                    ->join('guidance_mi_assignments a', 'a.id = s.assignment_id AND a.branch_id = s.branch_id AND a.person_id = s.person_id')
                     ->where('a.deleted_at', null);
             }
         }
@@ -141,23 +157,32 @@ final class GuidanceCumulativeService
             $builders['surveys'] = $this->personHistory('survey_responses', 'r', $tenantId, $personId)
                 ->select('r.id AS response_id, r.survey_id, r.submitted_at, s.title, s.audience'
                     . ($hasInterview ? ', r.interviewed_by_user_id, r.interviewed_at' : ''))
-                ->join('surveys s', 's.id = r.survey_id AND s.tenant_id = r.tenant_id');
+                ->join('surveys s', 's.id = r.survey_id AND s.branch_id = r.branch_id');
             if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'deleted_at', 'surveys')) {
                 $builders['surveys']->where('s.deleted_at', null);
             }
         }
         if ($can['intake']) {
-            $builders['intakes'] = $this->personHistory('guidance_intake_referrals', 'i', $tenantId, $personId, 'subject_person_id')
-                ?->select('i.id, i.referral_number, i.source_type, i.status, i.linked_case_id, i.submitted_at, i.created_at');
-            $this->allowLinkedContext($builders['intakes'], 'i.linked_case_id', $caseIds);
+            $builders['intakes'] = $this->personHistory('referrals', 'i', $tenantId, $personId, 'patient_person_id')
+                ?->select('i.id, i.referral_code AS referral_number, i.source_type, i.status, i.target_case_id AS linked_case_id, i.submitted_at, i.created_at')
+                ->where('i.referral_scope', 'guidance_intake');
+            $this->allowLinkedContext($builders['intakes'], 'i.target_case_id', $caseIds);
         }
         if ($can['referrals']) {
             $builders['bridgeReferrals'] = $this->personHistory('referrals', 'r', $tenantId, $personId, 'patient_person_id')
                 ?->select('r.id, r.referral_code, r.source_module, r.target_module, r.status, r.created_at')
                 ->groupStart()->where('r.source_module', 'guidance')->orWhere('r.target_module', 'guidance')->groupEnd();
         }
-        $builders['transfers'] = $this->caseHistory('guidance_case_transfers', 't', $tenantId, $caseIds)
-            ?->select('t.id, t.case_id, t.from_counsellor_user_id, t.to_counsellor_user_id, t.transfer_type, t.status, t.requested_at, t.responded_at, c.case_number');
+        if ($this->hasTable('guidance_case_transfers')) {
+            $builders['transfers'] = $this->caseHistory('guidance_case_transfers', 't', $tenantId, $caseIds)
+                ?->select('t.id, t.case_id, t.from_counsellor_user_id, t.to_counsellor_user_id, t.transfer_type, t.status, t.requested_at, t.responded_at, c.case_number');
+        } elseif (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'transfer_type', 'guidance_case_assignments')) {
+            $builders['transfers'] = $this->caseHistory('guidance_case_assignments', 't', $tenantId, $caseIds)
+                ?->select('t.id, t.case_id, t.from_counsellor_user_id, t.counsellor_user_id AS to_counsellor_user_id, t.transfer_type, t.status, t.requested_at, t.responded_at, c.case_number')
+                ->where('t.transfer_type IS NOT NULL', null, false);
+        } else {
+            $builders['transfers'] = null;
+        }
         $builders['assignments'] = $this->caseHistory('guidance_case_assignments', 'a', $tenantId, $caseIds)
             ?->select('a.id, a.case_id, a.counsellor_user_id, a.assignment_type, a.assigned_at, a.relinquished_at, c.case_number');
         if ($can['safety']) {
@@ -169,8 +194,17 @@ final class GuidanceCumulativeService
         if ($can['schedule']) {
             $builders['sharedAppointments'] = $this->personHistory('appointments', 'a', $tenantId, $personId, softDelete: true)
                 ?->select('a.id, a.provider_user_id, a.starts_at, a.ends_at, a.status, a.type')->where('a.unit', 'guidance');
-            $builders['guidanceAppointments'] = $this->personHistory('guidance_appointments', 'a', $tenantId, $personId, softDelete: true)
-                ?->select('a.id, a.appointment_number, a.counselor_user_id, a.scheduled_date, a.scheduled_time, a.status, a.form_instance_id');
+            if ($this->hasTable('guidance_appointments')) {
+                $builders['guidanceAppointments'] = $this->personHistory('guidance_appointments', 'a', $tenantId, $personId, softDelete: true)
+                    ?->select('a.id, a.appointment_number, a.counselor_user_id, a.scheduled_date, a.scheduled_time, a.status, a.form_instance_id');
+            } elseif (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'appointment_number', 'appointments')) {
+                $builders['guidanceAppointments'] = $this->personHistory('appointments', 'a', $tenantId, $personId, softDelete: true)
+                    ?->select('a.id, a.appointment_number, a.provider_user_id AS counselor_user_id, a.local_date AS scheduled_date, TIME(a.starts_at) AS scheduled_time, a.status, a.form_instance_id', false)
+                    ->where('a.unit', 'guidance')
+                    ->where('a.appointment_number IS NOT NULL', null, false);
+            } else {
+                $builders['guidanceAppointments'] = null;
+            }
             $this->allowLinkedContext($builders['guidanceAppointments'], 'a.episode_id', $episodeIds);
             $this->allowDocumentContext($builders['guidanceAppointments'], 'a', $tenantId, $personId, $caseIds, $episodeIds, $formIds);
         }
@@ -184,7 +218,7 @@ final class GuidanceCumulativeService
             $builders['forms'] = $this->personHistory('guidance_form_instances', 'f', $tenantId, $personId,
                 softDelete: $this->hasTable('guidance_form_instances') && \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'deleted_at', 'guidance_form_instances'))
                 ?->select('f.id, f.instance_number, f.case_id, f.session_id, f.status, f.privacy_notice_id, f.created_by_user_id, f.finalized_at, f.created_at, d.internal_key, d.form_code, d.canonical_title')
-                ->join('guidance_form_definitions d', 'd.id = f.form_definition_id AND d.tenant_id = f.tenant_id');
+                ->join('guidance_form_definitions d', 'd.id = f.form_definition_id AND d.branch_id = f.branch_id');
             $this->allowLinkedContext($builders['forms'], 'f.case_id', $caseIds);
             if ($this->hasTable('guidance_form_instances') && \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'episode_id', 'guidance_form_instances')) {
                 $this->allowLinkedContext($builders['forms'], 'f.episode_id', $episodeIds);
@@ -334,11 +368,11 @@ final class GuidanceCumulativeService
             return [];
         }
         $fields = array_intersect([
-            'id', 'tenant_id', 'person_id', 'created_by_user_id', 'form_definition_id', 'definition_revision_id',
+            'id', 'branch_id', 'person_id', 'created_by_user_id', 'form_definition_id', 'definition_revision_id',
             'case_id', 'session_id', 'episode_id', 'appointment_id', 'referral_id', 'intake_id',
         ], \App\Services\Database\SchemaCapabilities::fieldNames($this->db, 'guidance_form_instances'));
         $instancesQuery = $this->db->table('guidance_form_instances')->select($fields)
-            ->where('tenant_id', $tenantId)->where('person_id', $personId);
+            ->where('branch_id', $tenantId)->where('person_id', $personId);
         if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'deleted_at', 'guidance_form_instances')) {
             $instancesQuery->where('deleted_at', null);
         }
@@ -373,7 +407,7 @@ final class GuidanceCumulativeService
             return null;
         }
         $builder = $this->db->table($table . ' ' . $alias)
-            ->where($alias . '.tenant_id', $tenantId)->where($alias . '.' . $personColumn, $personId);
+            ->where($alias . '.branch_id', $tenantId)->where($alias . '.' . $personColumn, $personId);
         if ($softDelete) {
             $builder->where($alias . '.deleted_at', null);
         }
@@ -386,8 +420,8 @@ final class GuidanceCumulativeService
             return null;
         }
         return $this->db->table($table . ' ' . $alias)
-            ->join('counselling_cases c', 'c.id = ' . $alias . '.case_id AND c.tenant_id = ' . $alias . '.tenant_id')
-            ->where($alias . '.tenant_id', $tenantId)->whereIn($alias . '.case_id', $caseIds)
+            ->join('counselling_cases c', 'c.id = ' . $alias . '.case_id AND c.branch_id = ' . $alias . '.branch_id')
+            ->where($alias . '.branch_id', $tenantId)->whereIn($alias . '.case_id', $caseIds)
             ->where('c.deleted_at', null);
     }
 
@@ -410,11 +444,11 @@ final class GuidanceCumulativeService
             return;
         }
         $sessionAlias = $alias . '_session';
-        $builder->join('counselling_sessions ' . $sessionAlias,
-            $sessionAlias . '.id = ' . $alias . '.session_id AND ' . $sessionAlias . '.tenant_id = ' . $alias . '.tenant_id', 'left');
+        $builder->join('patient_charts ' . $sessionAlias,
+            $sessionAlias . '.id = ' . $alias . '.session_id AND ' . $sessionAlias . '.branch_id = ' . $alias . '.branch_id', 'left');
         $builder->groupStart()->where($alias . '.session_id', null)->orWhere($alias . '.session_id', 0);
         if ($caseIds !== []) {
-            $builder->orGroupStart()->where($sessionAlias . '.tenant_id', $tenantId)
+            $builder->orGroupStart()->where($sessionAlias . '.branch_id', $tenantId)
                 ->where($sessionAlias . '.deleted_at', null)->whereIn($sessionAlias . '.case_id', $caseIds)
                 ->groupStart()->where($alias . '.case_id', null)->orWhere($alias . '.case_id', 0)
                 ->orWhere($sessionAlias . '.case_id = ' . $alias . '.case_id', null, false)->groupEnd()->groupEnd();
@@ -436,9 +470,9 @@ final class GuidanceCumulativeService
         }
         $documentAlias = $alias . '_document';
         $builder->join('guidance_form_instances ' . $documentAlias,
-            $documentAlias . '.id = ' . $alias . '.form_instance_id AND ' . $documentAlias . '.tenant_id = ' . $alias . '.tenant_id', 'left');
+            $documentAlias . '.id = ' . $alias . '.form_instance_id AND ' . $documentAlias . '.branch_id = ' . $alias . '.branch_id', 'left');
         $builder->groupStart()->where($alias . '.form_instance_id', null)
-            ->orGroupStart()->where($documentAlias . '.tenant_id', $tenantId)->where($documentAlias . '.person_id', $personId)->groupEnd()->groupEnd();
+            ->orGroupStart()->where($documentAlias . '.branch_id', $tenantId)->where($documentAlias . '.person_id', $personId)->groupEnd()->groupEnd();
         $this->allowLinkedContext($builder, $documentAlias . '.case_id', $caseIds);
         if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'episode_id', 'guidance_form_instances')) {
             $this->allowLinkedContext($builder, $documentAlias . '.episode_id', $episodeIds);
@@ -448,13 +482,14 @@ final class GuidanceCumulativeService
 
     private function addAttestationMetadata(array &$forms, int $tenantId): void
     {
-        if ($forms === [] || !$this->hasTable('guidance_form_attestations')) {
+        if ($forms === [] || !$this->hasTable('guidance_form_revisions')) {
             return;
         }
         $ids = array_map('intval', array_column($forms, 'id'));
-        $attestations = $this->db->table('guidance_form_attestations')
+        $attestations = $this->db->table('guidance_form_revisions')
             ->select('form_instance_id, signer_role, attested_at')
-            ->where('tenant_id', $tenantId)->whereIn('form_instance_id', $ids)
+            ->where('branch_id', $tenantId)->whereIn('form_instance_id', $ids)
+            ->where('attested_at IS NOT NULL', null, false)
             ->orderBy('attested_at', 'DESC')->get()->getResultArray();
         $byForm = [];
         foreach ($attestations as $attestation) {

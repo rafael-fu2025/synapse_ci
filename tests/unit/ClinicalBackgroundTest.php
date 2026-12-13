@@ -52,7 +52,7 @@ final class ClinicalBackgroundTest extends CIUnitTestCase
                 $controller,
                 static fn (?string $permission = null): array => [
                     'id' => 42,
-                    'tenant_id' => 1,
+                    'branch_id' => 1,
                     'role' => 'counsellor',
                     'permissions' => ['guidance.cases.write'],
                 ]

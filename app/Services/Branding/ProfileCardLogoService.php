@@ -286,10 +286,10 @@ final class ProfileCardLogoService
     {
         self::assertCanManage($actor);
 
-        $tenantId = max(1, (int) ($actor['tenant_id'] ?? 1));
+        $tenantId = max(1, (int) ($actor['branch_id'] ?? 1));
         $actorUserId = (int) ($actor['id'] ?? 0);
 
-        if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, self::TABLE)) {
+        if (!$this->storageReady()) {
             throw new RuntimeException('Profile card branding storage is not migrated yet.', 503);
         }
 
@@ -337,7 +337,7 @@ final class ProfileCardLogoService
         $hash = hash('sha256', $processed['bytes']);
 
         $record = [
-            'tenant_id'          => $tenantId,
+            'branch_id'          => $tenantId,
             'asset_file'         => $fileName,
             'mime_type'          => $processed['mime_type'],
             'width'              => $processed['width'],
@@ -349,14 +349,7 @@ final class ProfileCardLogoService
         ];
 
         try {
-            if ($previous !== null) {
-                $this->db->table(self::TABLE)
-                    ->where('tenant_id', $tenantId)
-                    ->update($record);
-            } else {
-                $record['created_at'] = $now;
-                $this->db->table(self::TABLE)->insert($record);
-            }
+            $this->saveBrandingRecord($tenantId, $record, $previous !== null, $now);
         } catch (\Throwable $e) {
             @unlink($destination);
             throw new RuntimeException('Unable to save profile card branding settings.', 503, $e);
@@ -390,9 +383,9 @@ final class ProfileCardLogoService
     {
         self::assertCanManage($actor);
 
-        $tenantId = max(1, (int) ($actor['tenant_id'] ?? 1));
+        $tenantId = max(1, (int) ($actor['branch_id'] ?? 1));
         $actorUserId = (int) ($actor['id'] ?? 0);
-        if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, self::TABLE)) {
+        if (!$this->storageReady()) {
             throw new RuntimeException('Profile card branding storage is not migrated yet.', 503);
         }
 
@@ -400,28 +393,7 @@ final class ProfileCardLogoService
         $existing = $this->findRow($tenantId);
         $now = date('Y-m-d H:i:s');
 
-        if ($existing !== null) {
-            $this->db->table(self::TABLE)
-                ->where('tenant_id', $tenantId)
-                ->update([
-                    'school_year_label'  => $label,
-                    'updated_by_user_id' => $actorUserId > 0 ? $actorUserId : null,
-                    'updated_at'         => $now,
-                ]);
-        } else {
-            $this->db->table(self::TABLE)->insert([
-                'tenant_id'          => $tenantId,
-                'asset_file'         => null,
-                'mime_type'          => null,
-                'width'              => null,
-                'height'             => null,
-                'content_hash'       => null,
-                'school_year_label'  => $label,
-                'updated_by_user_id' => $actorUserId > 0 ? $actorUserId : null,
-                'created_at'         => $now,
-                'updated_at'         => $now,
-            ]);
-        }
+        $this->saveBrandingLabel($tenantId, $label, $actorUserId > 0 ? $actorUserId : null, $existing !== null, $now);
 
         $this->recordAudit($actor, $tenantId, 'label_updated', [
             'school_year_label' => $label,
@@ -440,10 +412,10 @@ final class ProfileCardLogoService
     {
         self::assertCanManage($actor);
 
-        $tenantId = max(1, (int) ($actor['tenant_id'] ?? 1));
+        $tenantId = max(1, (int) ($actor['branch_id'] ?? 1));
         $actorUserId = (int) ($actor['id'] ?? 0);
 
-        if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, self::TABLE)) {
+        if (!$this->storageReady()) {
             return $this->currentMetadata($tenantId);
         }
 
@@ -451,18 +423,7 @@ final class ProfileCardLogoService
         if ($existing !== null) {
             $oldFile = !empty($existing['asset_file']) ? (string) $existing['asset_file'] : null;
 
-            $this->db->table(self::TABLE)
-                ->where('tenant_id', $tenantId)
-                ->update([
-                    'asset_file'         => null,
-                    'mime_type'          => null,
-                    'width'              => null,
-                    'height'             => null,
-                    'content_hash'       => null,
-                    'school_year_label'  => null,
-                    'updated_by_user_id' => $actorUserId > 0 ? $actorUserId : null,
-                    'updated_at'         => date('Y-m-d H:i:s'),
-                ]);
+            $this->clearBrandingRecord($tenantId, $actorUserId > 0 ? $actorUserId : null, date('Y-m-d H:i:s'));
 
             if ($oldFile !== null) {
                 $oldPath = $this->resolveFile($tenantId, $oldFile);
@@ -795,15 +756,151 @@ final class ProfileCardLogoService
         return $trimmed === '' ? null : $trimmed;
     }
 
+    private function usesTenantColumns(): bool
+    {
+        return \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'branches')
+            && \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'card_logo_asset_file', 'branches');
+    }
+
+    private function storageReady(): bool
+    {
+        return $this->usesTenantColumns()
+            || \App\Services\Database\SchemaCapabilities::tableExists($this->db, self::TABLE);
+    }
+
+    /** @param array<string, mixed> $record */
+    private function saveBrandingRecord(int $tenantId, array $record, bool $hasPrevious, string $now): void
+    {
+        if ($this->usesTenantColumns()) {
+            $this->db->table('branches')
+                ->where('id', $tenantId)
+                ->update([
+                    'card_logo_asset_file'         => $record['asset_file'],
+                    'card_logo_mime_type'          => $record['mime_type'],
+                    'card_logo_width'              => $record['width'],
+                    'card_logo_height'             => $record['height'],
+                    'card_logo_content_hash'       => $record['content_hash'],
+                    'card_logo_school_year_label'  => $record['school_year_label'],
+                    'card_logo_updated_by_user_id' => $record['updated_by_user_id'],
+                    'card_logo_updated_at'         => $record['updated_at'],
+                ]);
+            return;
+        }
+
+        if ($hasPrevious) {
+            $this->db->table(self::TABLE)
+                ->where('branch_id', $tenantId)
+                ->update($record);
+        } else {
+            $record['created_at'] = $now;
+            $this->db->table(self::TABLE)->insert($record);
+        }
+    }
+
+    private function saveBrandingLabel(int $tenantId, ?string $label, ?int $actorUserId, bool $hasExisting, string $now): void
+    {
+        if ($this->usesTenantColumns()) {
+            $this->db->table('branches')
+                ->where('id', $tenantId)
+                ->update([
+                    'card_logo_school_year_label'  => $label,
+                    'card_logo_updated_by_user_id' => $actorUserId,
+                    'card_logo_updated_at'         => $now,
+                ]);
+            return;
+        }
+
+        if ($hasExisting) {
+            $this->db->table(self::TABLE)
+                ->where('branch_id', $tenantId)
+                ->update([
+                    'school_year_label'  => $label,
+                    'updated_by_user_id' => $actorUserId,
+                    'updated_at'         => $now,
+                ]);
+        } else {
+            $this->db->table(self::TABLE)->insert([
+                'branch_id'          => $tenantId,
+                'asset_file'         => null,
+                'mime_type'          => null,
+                'width'              => null,
+                'height'             => null,
+                'content_hash'       => null,
+                'school_year_label'  => $label,
+                'updated_by_user_id' => $actorUserId,
+                'created_at'         => $now,
+                'updated_at'         => $now,
+            ]);
+        }
+    }
+
+    private function clearBrandingRecord(int $tenantId, ?int $actorUserId, string $now): void
+    {
+        if ($this->usesTenantColumns()) {
+            $this->db->table('branches')
+                ->where('id', $tenantId)
+                ->update([
+                    'card_logo_asset_file'         => null,
+                    'card_logo_mime_type'          => null,
+                    'card_logo_width'              => null,
+                    'card_logo_height'             => null,
+                    'card_logo_content_hash'       => null,
+                    'card_logo_school_year_label'  => null,
+                    'card_logo_updated_by_user_id' => $actorUserId,
+                    'card_logo_updated_at'         => $now,
+                ]);
+            return;
+        }
+
+        $this->db->table(self::TABLE)
+            ->where('branch_id', $tenantId)
+            ->update([
+                'asset_file'         => null,
+                'mime_type'          => null,
+                'width'              => null,
+                'height'             => null,
+                'content_hash'       => null,
+                'school_year_label'  => null,
+                'updated_by_user_id' => $actorUserId,
+                'updated_at'         => $now,
+            ]);
+    }
+
     /** @return array<string, mixed>|null */
     private function findRow(int $tenantId): ?array
     {
-        if ($tenantId <= 0 || !\App\Services\Database\SchemaCapabilities::tableExists($this->db, self::TABLE)) {
+        if ($tenantId <= 0) {
+            return null;
+        }
+
+        if ($this->usesTenantColumns()) {
+            $tenant = $this->db->table('branches')
+                ->select('id, card_logo_asset_file, card_logo_mime_type, card_logo_width, card_logo_height, card_logo_content_hash, card_logo_school_year_label, card_logo_updated_by_user_id, card_logo_updated_at')
+                ->where('id', $tenantId)
+                ->get()
+                ->getRowArray();
+            if (!is_array($tenant)) {
+                return null;
+            }
+            return [
+                'branch_id'          => (int) $tenant['id'],
+                'asset_file'         => $tenant['card_logo_asset_file'],
+                'mime_type'          => $tenant['card_logo_mime_type'],
+                'width'              => $tenant['card_logo_width'],
+                'height'             => $tenant['card_logo_height'],
+                'content_hash'       => $tenant['card_logo_content_hash'],
+                'school_year_label'  => $tenant['card_logo_school_year_label'],
+                'updated_by_user_id' => $tenant['card_logo_updated_by_user_id'],
+                'updated_at'         => $tenant['card_logo_updated_at'],
+            ];
+        }
+
+        if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, self::TABLE)) {
             return null;
         }
 
         $row = $this->db->table(self::TABLE)
-            ->where('tenant_id', $tenantId)
+            ->where('branch_id', $tenantId)
             ->get()
             ->getRowArray();
 
@@ -852,7 +949,7 @@ final class ProfileCardLogoService
     /** @param array<string, mixed> $actor @param array<string, mixed> $payload */
     private function recordAudit(array $actor, int $tenantId, string $action, array $payload): void
     {
-        if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'audit_events')) {
+        if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'audit_logs')) {
             return;
         }
         try {

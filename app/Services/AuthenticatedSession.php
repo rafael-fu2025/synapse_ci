@@ -42,11 +42,11 @@ final class AuthenticatedSession extends Session
         if ($this->autoStarting && $this->isBackgroundRequest()) return;
 
         $identity = $this->get('user');
-        $tenant = $this->get('tenant_id');
+        $tenant = $this->get('branch_id');
         $auth = $this->get('_auth');
         $oldId = session_id();
         $bound = is_array($auth) && ($auth['session_id'] ?? null) === $oldId && $oldId !== '';
-        $this->remove(['user', 'tenant_id', '_auth', '_ci_old_input', '_auth_handoff_doc_retries']);
+        $this->remove(['user', 'branch_id', '_auth', '_ci_old_input', '_auth_handoff_doc_retries']);
         $this->set('_auth_obsolete', true);
         if ($bound) {
             $this->set('_auth_rotated_at', time());
@@ -65,7 +65,7 @@ final class AuthenticatedSession extends Session
         $this->remove(['_auth_rotated_at', '_auth_obsolete', '_auth_handoff_doc_retries']);
         if ($bound) {
             $auth['session_id'] = session_id();
-            $this->set(['user' => $identity, 'tenant_id' => $tenant, '_auth' => $auth]);
+            $this->set(['user' => $identity, 'branch_id' => $tenant, '_auth' => $auth]);
         }
     }
 

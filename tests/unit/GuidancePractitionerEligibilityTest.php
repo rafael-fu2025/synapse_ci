@@ -10,7 +10,7 @@ use App\Models\GuidanceSupervisionAssignmentModel;
 use App\Models\PersonModel;
 use App\Models\UserModel;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Guidance\GuidanceAccessPolicy;
 use App\Services\Guidance\GuidancePractitionerService;
 use CodeIgniter\Test\DatabaseTestTrait;
@@ -44,7 +44,7 @@ final class GuidancePractitionerEligibilityTest extends FreshDatabaseTestCase
     {
         parent::setUp();
         AuthenticatedUser::clear();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
 
         (new PermissionsAndRolesSeeder(config('Database'), $this->db))->run();
 
@@ -66,14 +66,14 @@ final class GuidancePractitionerEligibilityTest extends FreshDatabaseTestCase
 
         // 1. Associate Counselor
         $assocPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'EMP_ASSOC_' . $unique,
             'first_name' => 'Ana',
             'last_name'  => 'Associate',
         ]);
         $this->associateUserId = (int) $this->userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $assocPersonId,
             'username'  => 'assoc_' . $unique,
             'role'      => 'counsellor',
@@ -82,14 +82,14 @@ final class GuidancePractitionerEligibilityTest extends FreshDatabaseTestCase
 
         // 2. Licensed Counselor
         $licPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'EMP_LIC_' . $unique,
             'first_name' => 'Luis',
             'last_name'  => 'Licensed',
         ]);
         $this->licensedUserId = (int) $this->userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $licPersonId,
             'username'  => 'lic_' . $unique,
             'role'      => 'counsellor',
@@ -98,14 +98,14 @@ final class GuidancePractitionerEligibilityTest extends FreshDatabaseTestCase
 
         // 3. Guidance Supervisor
         $supPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'EMP_SUP_' . $unique,
             'first_name' => 'Sofia',
             'last_name'  => 'Supervisor',
         ]);
         $this->supervisorUserId = (int) $this->userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $supPersonId,
             'username'  => 'sup_' . $unique,
             'role'      => 'guidance_supervisor',
@@ -114,7 +114,7 @@ final class GuidancePractitionerEligibilityTest extends FreshDatabaseTestCase
 
         // 4. Superadmin (no clinical credentials)
         $this->superadminUserId = (int) $this->userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => null,
             'username'  => 'superadmin_' . $unique,
             'role'      => 'superadmin',
@@ -123,14 +123,14 @@ final class GuidancePractitionerEligibilityTest extends FreshDatabaseTestCase
 
         // 5. Guidance Admin (administrative manager, no clinical credentials)
         $adminPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'EMP_ADM_' . $unique,
             'first_name' => 'George',
             'last_name'  => 'Admin',
         ]);
         $this->guidanceAdminUserId = (int) $this->userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $adminPersonId,
             'username'  => 'admin_' . $unique,
             'role'      => 'guidance_admin',
@@ -139,7 +139,7 @@ final class GuidancePractitionerEligibilityTest extends FreshDatabaseTestCase
 
         // Student for form instances
         $this->studentPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'student',
             'mis_id'     => 'STU_' . $unique,
             'first_name' => 'Maria',
@@ -155,7 +155,7 @@ final class GuidancePractitionerEligibilityTest extends FreshDatabaseTestCase
 
     private function signInUser(int $userId, int $tenantId = 1): array
     {
-        CurrentTenant::set($tenantId);
+        CurrentBranch::set($tenantId);
         $authority = new AuthenticatedUser();
         $identity = $authority->forIdentity($userId, $tenantId);
         $this->assertNotNull($identity, 'User identity must exist.');
@@ -163,7 +163,7 @@ final class GuidancePractitionerEligibilityTest extends FreshDatabaseTestCase
         $now = time();
         session()->set([
             'user' => $identity,
-            'tenant_id' => $identity['tenant_id'],
+            'branch_id' => $identity['branch_id'],
             '_auth' => [
                 'started_at' => $now,
                 'last_seen_at' => $now,
@@ -261,14 +261,14 @@ final class GuidancePractitionerEligibilityTest extends FreshDatabaseTestCase
 
         // Reassigning supervisor closes previous active assignment
         $otherSupPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'EMP_SUP2_' . bin2hex(random_bytes(3)),
             'first_name' => 'Eduardo',
             'last_name'  => 'SupervisorTwo',
         ]);
         $otherSupUserId = (int) $this->userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $otherSupPersonId,
             'username'  => 'sup2_' . bin2hex(random_bytes(3)),
             'role'      => 'guidance_supervisor',
@@ -318,7 +318,7 @@ final class GuidancePractitionerEligibilityTest extends FreshDatabaseTestCase
         $now = date('Y-m-d H:i:s');
         $uniq = bin2hex(random_bytes(3));
         $this->db->table('guidance_form_definitions')->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'internal_key' => 'intake_assessment_' . $uniq,
             'form_code' => 'OGC-IA-' . $uniq,
             'canonical_title' => 'Intake Assessment Form',
@@ -330,7 +330,7 @@ final class GuidancePractitionerEligibilityTest extends FreshDatabaseTestCase
         $defId = (int) $this->db->insertID();
         $schemaJson = json_encode(['type' => 'object', 'properties' => ['notes' => ['type' => 'string']]]);
         $this->db->table('guidance_form_definition_revisions')->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'form_definition_id' => $defId,
             'revision_number' => '01',
             'schema_version' => '1.0.0',
@@ -346,7 +346,7 @@ final class GuidancePractitionerEligibilityTest extends FreshDatabaseTestCase
         // Associate creates a form instance in draft status
         $associateActor = $this->signInUser($this->associateUserId);
         $this->db->table('guidance_form_instances')->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'form_definition_id' => $defId,
             'definition_revision_id' => $revId,
             'person_id' => $this->studentPersonId,

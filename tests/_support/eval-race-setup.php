@@ -45,22 +45,22 @@ if ($action === 'seed') {
     $migrate->setNamespace('App')->latest();
     (new \App\Database\Seeds\PermissionsAndRolesSeeder(new \Config\Database()))->run();
     $db = \Config\Database::connect();
-    \App\Services\CurrentTenant::set(1);
+    \App\Services\CurrentBranch::set(1);
 
     $persons = new \App\Models\PersonModel($db);
     $users = new \App\Models\UserModel($db);
 
     $spid = (int) $persons->insert([
-        'tenant_id' => 1, 'kind' => 'student', 'mis_id' => 'race-s1', 'first_name' => 'Race', 'last_name' => 'Stu',
+        'branch_id' => 1, 'kind' => 'student', 'mis_id' => 'race-s1', 'first_name' => 'Race', 'last_name' => 'Stu',
     ]);
     $suid = (int) $users->insert([
-        'tenant_id' => 1, 'person_id' => $spid, 'username' => 'race-s1', 'role' => 'student', 'status' => 'active',
+        'branch_id' => 1, 'person_id' => $spid, 'username' => 'race-s1', 'role' => 'student', 'status' => 'active',
     ]);
     $ppid = (int) $persons->insert([
-        'tenant_id' => 1, 'kind' => 'employee', 'mis_id' => 'race-p1', 'first_name' => 'Race', 'last_name' => 'Pro',
+        'branch_id' => 1, 'kind' => 'employee', 'mis_id' => 'race-p1', 'first_name' => 'Race', 'last_name' => 'Pro',
     ]);
     $puid = (int) $users->insert([
-        'tenant_id' => 1, 'person_id' => $ppid, 'username' => 'race-p1', 'role' => 'counsellor', 'status' => 'active',
+        'branch_id' => 1, 'person_id' => $ppid, 'username' => 'race-p1', 'role' => 'counsellor', 'status' => 'active',
     ]);
 
     $svc = new \App\Services\Guidance\GuidanceServiceEvaluationService(db: $db);
@@ -74,7 +74,7 @@ if ($action === 'seed') {
 
     echo json_encode([
         'database'  => config('Database')->tests,
-        'tenant_id' => 1,
+        'branch_id' => 1,
         'raw_token' => $issued['token'],
         'payload'   => [
             'visit_type'               => 'walk_in',
@@ -86,7 +86,7 @@ if ($action === 'seed') {
             'future_visit_willingness' => true,
             'qualitative_comments'     => 'Race barrier test',
         ],
-        'actor' => ['id' => $suid, 'tenant_id' => 1],
+        'actor' => ['id' => $suid, 'branch_id' => 1],
     ], JSON_THROW_ON_ERROR) . "\n";
     exit(0);
 }

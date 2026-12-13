@@ -25,10 +25,10 @@ $kind = ($fixture['kind'] ?? '') === 'employee' ? 'employee' : 'student';
 $permissions = $fixture['permissions'] ?? ['portal.records.read', 'portal.appointments.read', 'portal.surveys.submit'];
 $person = ['id' => 999999999, 'kind' => $kind, 'mis_id' => 'FIXTURE-123', 'first_name' => 'Synthetic', 'middle_name' => '',
     'last_name' => ucfirst($kind), 'email' => 'fixture@example.test'];
-$actor = ['id' => 1, 'person_id' => $person['id'], 'person_kind' => $kind, 'tenant_id' => 999999999, 'name' => 'Synthetic ' . ucfirst($kind),
+$actor = ['id' => 1, 'person_id' => $person['id'], 'person_kind' => $kind, 'branch_id' => 999999999, 'name' => 'Synthetic ' . ucfirst($kind),
     'role' => $kind, 'email' => $person['email'], 'permissions' => $permissions, 'logged_in' => true,
     'avatar_initials' => \App\Services\ProfileAvatar::initials($person)];
-session()->set(['user' => $actor, 'tenant_id' => $actor['tenant_id']]);
+session()->set(['user' => $actor, 'branch_id' => $actor['branch_id']]);
 $path = parse_url($fixture['path'], PHP_URL_PATH);
 $data = ['actor' => $actor, 'person' => $person, 'breadcrumbs' => [['label' => 'My Health Portal', 'url' => site_url('portal')]],
     'baseUrl' => site_url('portal/surveys')];

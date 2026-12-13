@@ -9,7 +9,7 @@ use App\Controllers\GuidanceClinicalController;
 use App\Controllers\GuidanceEpisodeController;
 use App\Controllers\GuidanceGovernanceController;
 use App\Controllers\GuidanceIntakeController;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Guidance\GuidanceAccessPolicy;
 use App\Services\Guidance\GuidanceClinicalFormService;
 use CodeIgniter\Database\BaseConnection;
@@ -41,7 +41,7 @@ final class GuidanceRegistryPaginationTest extends CIUnitTestCase
         $instances = new ReflectionProperty(Database::class, 'instances');
         $this->previousConnections = $instances->getValue();
         $instances->setValue(null, ['default' => $this->registryDb, 'tests' => $this->registryDb]);
-        CurrentTenant::set(7);
+        CurrentBranch::set(7);
         $this->createSchema();
         $this->seedAuthority();
     }
@@ -50,7 +50,7 @@ final class GuidanceRegistryPaginationTest extends CIUnitTestCase
     {
         Services::resetSingle('renderer');
         Services::resetSingle('request');
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         if (isset($this->registryDb)) {
             (new ReflectionProperty(Database::class, 'instances'))->setValue(null, $this->previousConnections);
             $this->registryDb->close();
@@ -61,21 +61,21 @@ final class GuidanceRegistryPaginationTest extends CIUnitTestCase
     private function createSchema(): void
     {
         $tables = [
-            'tenants' => 'id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT',
-            'people' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, first_name TEXT, middle_name TEXT, last_name TEXT, mis_id TEXT, kind TEXT, deleted_at TEXT',
-            'users' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, username TEXT, email TEXT, role TEXT, status TEXT, deleted_at TEXT',
+            'branches' => 'id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT',
+            'university_users' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, first_name TEXT, middle_name TEXT, last_name TEXT, mis_id TEXT, kind TEXT, deleted_at TEXT, program TEXT, year_level INTEGER, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, position TEXT, employment_status TEXT, is_teaching INTEGER, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, medical_history_notes TEXT, surgical_history TEXT, immunization_notes TEXT, family_history TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT',
+            'user_accounts' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, username TEXT, email TEXT, role TEXT, status TEXT, deleted_at TEXT',
             'permissions' => 'id INTEGER PRIMARY KEY, code TEXT',
             'role_permissions' => 'role TEXT, permission_id INTEGER',
-            'student_profiles' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, program TEXT, year_level INTEGER',
-            'counselling_cases' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, case_number TEXT, title TEXT',
-            'guidance_episodes' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, primary_counselor_user_id INTEGER, case_id INTEGER, status TEXT, opened_at TEXT, deleted_at TEXT',
-            'guidance_call_slips' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, issuing_counselor_user_id INTEGER, form_instance_id INTEGER, episode_id INTEGER, attendance_status TEXT, call_date TEXT, call_time TEXT, deleted_at TEXT',
-            'guidance_form_definitions' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, internal_key TEXT, form_code TEXT, canonical_title TEXT',
-            'guidance_form_instances' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, form_definition_id INTEGER, created_by_user_id INTEGER, assigned_supervisor_user_id INTEGER, instance_number TEXT, status TEXT, submitted_for_cosign_at TEXT',
-            'guidance_practitioner_profiles' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, user_id INTEGER, credential_tier TEXT, credential_expiry TEXT, professional_standing TEXT, service_scope_json TEXT, is_active INTEGER',
-            'guidance_supervision_assignments' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, associate_user_id INTEGER, supervisor_user_id INTEGER, status TEXT, starts_at TEXT, co_sign_required INTEGER',
-            'guidance_intake_referrals' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, referral_number TEXT, source_type TEXT, clinic_referral_id INTEGER, subject_person_id INTEGER, referrer_name_snapshot TEXT, referrer_department_snapshot TEXT, priority_hint TEXT, status TEXT, assigned_counsellor_user_id INTEGER, linked_case_id INTEGER, submitted_at TEXT, received_at TEXT, triaged_at TEXT, created_at TEXT',
-            'referrals' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, patient_person_id INTEGER, issuer_user_id INTEGER, referral_code TEXT, target_module TEXT, priority TEXT, reason_code TEXT, status TEXT, created_at TEXT',
+            'student_profiles' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, program TEXT, year_level INTEGER',
+            'counselling_cases' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, case_number TEXT, title TEXT',
+            'guidance_episodes' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, primary_counselor_user_id INTEGER, case_id INTEGER, status TEXT, opened_at TEXT, deleted_at TEXT',
+            'guidance_call_slips' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, issuing_counselor_user_id INTEGER, form_instance_id INTEGER, episode_id INTEGER, attendance_status TEXT, call_date TEXT, call_time TEXT, deleted_at TEXT',
+            'guidance_form_definitions' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, internal_key TEXT, form_code TEXT, canonical_title TEXT',
+            'guidance_form_instances' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, form_definition_id INTEGER, created_by_user_id INTEGER, assigned_supervisor_user_id INTEGER, instance_number TEXT, status TEXT, submitted_for_cosign_at TEXT',
+            'guidance_practitioner_profiles' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, user_id INTEGER, credential_tier TEXT, credential_expiry TEXT, professional_standing TEXT, service_scope_json TEXT, is_active INTEGER',
+            'guidance_supervision_assignments' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, associate_user_id INTEGER, supervisor_user_id INTEGER, status TEXT, starts_at TEXT, co_sign_required INTEGER',
+            'guidance_intake_referrals' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, referral_number TEXT, source_type TEXT, clinic_referral_id INTEGER, subject_person_id INTEGER, referrer_name_snapshot TEXT, referrer_department_snapshot TEXT, priority_hint TEXT, status TEXT, assigned_counsellor_user_id INTEGER, linked_case_id INTEGER, submitted_at TEXT, received_at TEXT, triaged_at TEXT, created_at TEXT',
+            'referrals' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, patient_person_id INTEGER, issuer_user_id INTEGER, referral_code TEXT, target_module TEXT, priority TEXT, reason_code TEXT, status TEXT, created_at TEXT',
         ];
         foreach ($tables as $table => $columns) {
             $this->registryDb->query('CREATE TABLE ' . $table . ' (' . $columns . ')');
@@ -84,23 +84,23 @@ final class GuidanceRegistryPaginationTest extends CIUnitTestCase
 
     private function seedAuthority(): void
     {
-        $this->registryDb->table('tenants')->insertBatch([
+        $this->registryDb->table('branches')->insertBatch([
             ['id' => 7, 'is_active' => 1], ['id' => 8, 'is_active' => 1],
         ]);
         foreach ([11 => 'counsellor', 12 => 'counsellor', 13 => 'guidance_admin', 14 => 'guidance_supervisor'] as $id => $role) {
-            $this->registryDb->table('people')->insert([
-                'id' => $id, 'tenant_id' => 7, 'first_name' => 'Synthetic', 'last_name' => 'Staff',
+            $this->registryDb->table('university_users')->insert([
+                'id' => $id, 'branch_id' => 7, 'first_name' => 'Synthetic', 'last_name' => 'Staff',
                 'kind' => 'employee', 'mis_id' => 'STAFF-' . $id,
             ]);
-            $this->registryDb->table('users')->insert([
-                'id' => $id, 'tenant_id' => 7, 'person_id' => $id, 'username' => 'staff-' . $id,
+            $this->registryDb->table('user_accounts')->insert([
+                'id' => $id, 'branch_id' => 7, 'person_id' => $id, 'username' => 'staff-' . $id,
                 'role' => $role, 'status' => 'active',
             ]);
         }
-        $this->registryDb->table('people')->insertBatch([
-            ['id' => 101, 'tenant_id' => 7, 'first_name' => 'Synthetic', 'middle_name' => '', 'last_name' => 'Subject', 'mis_id' => 'SUBJECT-101', 'kind' => 'student', 'deleted_at' => null],
-            ['id' => 102, 'tenant_id' => 7, 'first_name' => 'Deleted', 'middle_name' => '', 'last_name' => 'Subject', 'mis_id' => 'SUBJECT-102', 'kind' => 'student', 'deleted_at' => '2026-01-01'],
-            ['id' => 103, 'tenant_id' => 8, 'first_name' => 'Foreign', 'middle_name' => '', 'last_name' => 'Subject', 'mis_id' => 'SUBJECT-103', 'kind' => 'student', 'deleted_at' => null],
+        $this->registryDb->table('university_users')->insertBatch([
+            ['id' => 101, 'branch_id' => 7, 'first_name' => 'Synthetic', 'middle_name' => '', 'last_name' => 'Subject', 'mis_id' => 'SUBJECT-101', 'kind' => 'student', 'deleted_at' => null],
+            ['id' => 102, 'branch_id' => 7, 'first_name' => 'Deleted', 'middle_name' => '', 'last_name' => 'Subject', 'mis_id' => 'SUBJECT-102', 'kind' => 'student', 'deleted_at' => '2026-01-01'],
+            ['id' => 103, 'branch_id' => 8, 'first_name' => 'Foreign', 'middle_name' => '', 'last_name' => 'Subject', 'mis_id' => 'SUBJECT-103', 'kind' => 'student', 'deleted_at' => null],
         ]);
         $this->registryDb->table('permissions')->insertBatch([
             ['id' => 1, 'code' => 'guidance.cases.read'],
@@ -117,7 +117,7 @@ final class GuidanceRegistryPaginationTest extends CIUnitTestCase
 
     private function handler(string $class, string $method, array $query = [], int $actorId = 11): array
     {
-        $policy = new GuidanceAccessPolicy(static fn (): array => ['id' => $actorId, 'tenant_id' => 7], $this->registryDb);
+        $policy = new GuidanceAccessPolicy(static fn (): array => ['id' => $actorId, 'branch_id' => 7], $this->registryDb);
         $controller = match ($class) {
             GuidanceIntakeController::class => new GuidanceIntakeController(db: $this->registryDb, actorResolver: static fn (): array => $policy->current()),
             GuidanceGovernanceController::class => new GuidanceGovernanceController(db: $this->registryDb, actorResolver: static fn (): array => $policy->current()),
@@ -153,14 +153,14 @@ final class GuidanceRegistryPaginationTest extends CIUnitTestCase
 
     private function seedCallSlips(): void
     {
-        $base = ['tenant_id' => 7, 'person_id' => 101, 'issuing_counselor_user_id' => 11,
+        $base = ['branch_id' => 7, 'person_id' => 101, 'issuing_counselor_user_id' => 11,
             'call_date' => '2026-11-20', 'call_time' => '09:00:00', 'attendance_status' => 'pending'];
         for ($id = 1; $id <= 130; $id++) {
             $this->registryDb->table('guidance_call_slips')->insert(['id' => $id, 'attendance_status' => $id > 125 ? 'attended' : 'pending'] + $base);
         }
         foreach ([
             ['id' => 201, 'deleted_at' => '2026-01-01'], ['id' => 202, 'person_id' => 102],
-            ['id' => 203, 'tenant_id' => 8, 'person_id' => 103], ['id' => 204, 'person_id' => 103],
+            ['id' => 203, 'branch_id' => 8, 'person_id' => 103], ['id' => 204, 'person_id' => 103],
         ] as $excluded) {
             $this->registryDb->table('guidance_call_slips')->insert($excluded + $base);
         }
@@ -205,7 +205,7 @@ final class GuidanceRegistryPaginationTest extends CIUnitTestCase
 
     private function seedEpisodes(): void
     {
-        $base = ['tenant_id' => 7, 'person_id' => 101, 'primary_counselor_user_id' => 11, 'opened_at' => '2026-11-20 09:00:00'];
+        $base = ['branch_id' => 7, 'person_id' => 101, 'primary_counselor_user_id' => 11, 'opened_at' => '2026-11-20 09:00:00'];
         $statuses = ['open', 'active', 'closed', 'transferred'];
         for ($id = 1; $id <= 158; $id++) {
             $this->registryDb->table('guidance_episodes')->insert([
@@ -214,7 +214,7 @@ final class GuidanceRegistryPaginationTest extends CIUnitTestCase
             ] + $base);
         }
         foreach ([['id' => 201, 'deleted_at' => '2026-01-01'], ['id' => 202, 'person_id' => 102],
-            ['id' => 203, 'tenant_id' => 8, 'person_id' => 103], ['id' => 204, 'person_id' => 103]] as $excluded) {
+            ['id' => 203, 'branch_id' => 8, 'person_id' => 103], ['id' => 204, 'person_id' => 103]] as $excluded) {
             $this->registryDb->table('guidance_episodes')->insert($excluded + ['status' => 'open'] + $base);
         }
     }
@@ -243,21 +243,21 @@ final class GuidanceRegistryPaginationTest extends CIUnitTestCase
 
     private function seedIntake(): void
     {
-        $base = ['tenant_id' => 7, 'subject_person_id' => 101, 'referral_number' => 'SYNTHETIC', 'source_type' => 'staff_on_behalf',
+        $base = ['branch_id' => 7, 'subject_person_id' => 101, 'referral_number' => 'SYNTHETIC', 'source_type' => 'staff_on_behalf',
             'priority_hint' => 'crisis', 'status' => 'submitted', 'created_at' => '2026-11-20 09:00:00'];
         for ($id = 1; $id <= 125; $id++) {
             $this->registryDb->table('guidance_intake_referrals')->insert(['id' => $id] + $base);
         }
         $this->registryDb->table('guidance_intake_referrals')->insert(['id' => 126, 'priority_hint' => 'urgent', 'status' => 'received'] + $base);
         $this->registryDb->table('guidance_intake_referrals')->insert(['id' => 127, 'priority_hint' => 'routine', 'status' => 'received'] + $base);
-        $this->registryDb->table('guidance_intake_referrals')->insert(['id' => 201, 'tenant_id' => 8, 'subject_person_id' => 103] + $base);
-        $incoming = ['tenant_id' => 7, 'patient_person_id' => 101, 'issuer_user_id' => 11, 'referral_code' => 'SYNTHETIC',
+        $this->registryDb->table('guidance_intake_referrals')->insert(['id' => 201, 'branch_id' => 8, 'subject_person_id' => 103] + $base);
+        $incoming = ['branch_id' => 7, 'patient_person_id' => 101, 'issuer_user_id' => 11, 'referral_code' => 'SYNTHETIC',
             'target_module' => 'guidance', 'priority' => 'crisis', 'status' => 'submitted', 'created_at' => '2026-11-20 09:00:00'];
         for ($id = 1; $id <= 65; $id++) {
             $this->registryDb->table('referrals')->insert(['id' => $id, 'priority' => $id > 63 ? 'routine' : 'crisis',
                 'status' => $id > 63 ? 'acknowledged' : 'submitted'] + $incoming);
         }
-        foreach ([['id' => 201, 'tenant_id' => 8], ['id' => 202, 'target_module' => 'clinic'], ['id' => 203, 'status' => 'closed']] as $excluded) {
+        foreach ([['id' => 201, 'branch_id' => 8], ['id' => 202, 'target_module' => 'clinic'], ['id' => 203, 'status' => 'closed']] as $excluded) {
             $this->registryDb->table('referrals')->insert($excluded + $incoming);
         }
         $this->registryDb->table('guidance_intake_referrals')->where('id', 1)->update(['clinic_referral_id' => 1]);
@@ -285,30 +285,30 @@ final class GuidanceRegistryPaginationTest extends CIUnitTestCase
     private function seedPractitioners(): void
     {
         for ($id = 1; $id <= 65; $id++) {
-            $this->registryDb->table('users')->insert([
-                'id' => 1000 + $id, 'tenant_id' => 7, 'person_id' => 101, 'username' => 'tied-name', 'role' => 'counsellor', 'status' => 'active',
+            $this->registryDb->table('user_accounts')->insert([
+                'id' => 1000 + $id, 'branch_id' => 7, 'person_id' => 101, 'username' => 'tied-name', 'role' => 'counsellor', 'status' => 'active',
             ]);
             $this->registryDb->table('guidance_practitioner_profiles')->insert([
-                'id' => $id, 'tenant_id' => 7, 'person_id' => 101, 'user_id' => 1000 + $id,
+                'id' => $id, 'branch_id' => 7, 'person_id' => 101, 'user_id' => 1000 + $id,
                 'credential_tier' => 'licensed_counselor', 'professional_standing' => 'active', 'service_scope_json' => '["intake"]', 'is_active' => 1,
             ]);
         }
         $this->registryDb->table('guidance_practitioner_profiles')->insert([
-            'id' => 69, 'tenant_id' => 7, 'user_id' => 13, 'credential_tier' => 'licensed_counselor', 'is_active' => 0,
+            'id' => 69, 'branch_id' => 7, 'user_id' => 13, 'credential_tier' => 'licensed_counselor', 'is_active' => 0,
         ]);
-        $this->registryDb->table('users')->insertBatch([
-            ['id' => 1070, 'tenant_id' => 7, 'person_id' => 101, 'username' => 'deleted', 'role' => 'counsellor', 'status' => 'active', 'deleted_at' => '2026-01-01'],
-            ['id' => 2001, 'tenant_id' => 8, 'person_id' => 103, 'username' => 'foreign', 'role' => 'counsellor', 'status' => 'active', 'deleted_at' => null],
+        $this->registryDb->table('user_accounts')->insertBatch([
+            ['id' => 1070, 'branch_id' => 7, 'person_id' => 101, 'username' => 'deleted', 'role' => 'counsellor', 'status' => 'active', 'deleted_at' => '2026-01-01'],
+            ['id' => 2001, 'branch_id' => 8, 'person_id' => 103, 'username' => 'foreign', 'role' => 'counsellor', 'status' => 'active', 'deleted_at' => null],
         ]);
-        foreach ([['id' => 66, 'tenant_id' => 7, 'user_id' => 1070], ['id' => 67, 'tenant_id' => 8, 'user_id' => 2001],
-            ['id' => 68, 'tenant_id' => 7, 'user_id' => 2001]] as $excluded) {
+        foreach ([['id' => 66, 'branch_id' => 7, 'user_id' => 1070], ['id' => 67, 'branch_id' => 8, 'user_id' => 2001],
+            ['id' => 68, 'branch_id' => 7, 'user_id' => 2001]] as $excluded) {
             $this->registryDb->table('guidance_practitioner_profiles')->insert($excluded + ['credential_tier' => 'licensed_counselor', 'is_active' => 1]);
         }
-        $base = ['tenant_id' => 7, 'associate_user_id' => 11, 'supervisor_user_id' => 12, 'status' => 'active', 'starts_at' => '2026-11-20 09:00:00'];
+        $base = ['branch_id' => 7, 'associate_user_id' => 11, 'supervisor_user_id' => 12, 'status' => 'active', 'starts_at' => '2026-11-20 09:00:00'];
         for ($id = 1; $id <= 63; $id++) {
             $this->registryDb->table('guidance_supervision_assignments')->insert(['id' => $id] + $base);
         }
-        foreach ([['id' => 64, 'status' => 'closed'], ['id' => 65, 'tenant_id' => 8],
+        foreach ([['id' => 64, 'status' => 'closed'], ['id' => 65, 'branch_id' => 8],
             ['id' => 66, 'associate_user_id' => 999], ['id' => 67, 'supervisor_user_id' => 999]] as $excluded) {
             $this->registryDb->table('guidance_supervision_assignments')->insert($excluded + $base);
         }
@@ -340,18 +340,18 @@ final class GuidanceRegistryPaginationTest extends CIUnitTestCase
     private function seedCosign(): void
     {
         $this->registryDb->table('guidance_form_definitions')->insertBatch([
-            ['id' => 1, 'tenant_id' => 7, 'internal_key' => GuidanceClinicalFormService::FORM_COUNSELING_CONTACT],
-            ['id' => 2, 'tenant_id' => 7, 'internal_key' => 'unrelated_form'],
-            ['id' => 3, 'tenant_id' => 8, 'internal_key' => GuidanceClinicalFormService::FORM_COUNSELING_CONTACT],
+            ['id' => 1, 'branch_id' => 7, 'internal_key' => GuidanceClinicalFormService::FORM_COUNSELING_CONTACT],
+            ['id' => 2, 'branch_id' => 7, 'internal_key' => 'unrelated_form'],
+            ['id' => 3, 'branch_id' => 8, 'internal_key' => GuidanceClinicalFormService::FORM_COUNSELING_CONTACT],
         ]);
-        $base = ['tenant_id' => 7, 'person_id' => 101, 'form_definition_id' => 1, 'created_by_user_id' => 12,
+        $base = ['branch_id' => 7, 'person_id' => 101, 'form_definition_id' => 1, 'created_by_user_id' => 12,
             'status' => 'pending_cosign', 'submitted_for_cosign_at' => '2026-11-20 09:00:00'];
         for ($id = 1; $id <= 162; $id++) {
             $supervisor = $id <= 125 ? 11 : ($id <= 155 ? 12 : 13);
             $this->registryDb->table('guidance_form_instances')->insert(['id' => $id, 'assigned_supervisor_user_id' => $supervisor] + $base);
         }
         foreach ([['id' => 201, 'status' => 'draft'], ['id' => 202, 'form_definition_id' => 2],
-            ['id' => 203, 'tenant_id' => 8, 'form_definition_id' => 3], ['id' => 204, 'form_definition_id' => 3]] as $excluded) {
+            ['id' => 203, 'branch_id' => 8, 'form_definition_id' => 3], ['id' => 204, 'form_definition_id' => 3]] as $excluded) {
             $this->registryDb->table('guidance_form_instances')->insert($excluded + ['assigned_supervisor_user_id' => 11] + $base);
         }
     }

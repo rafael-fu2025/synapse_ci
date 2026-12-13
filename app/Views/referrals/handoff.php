@@ -4,7 +4,7 @@
 $clinic = $unit === 'clinic';
 $options = $clinic ? $encounters : $cases;
 $initials = strtoupper(mb_substr((string) ($patient['first_name'] ?? ''), 0, 1) . mb_substr((string) ($patient['last_name'] ?? ''), 0, 1));
-$handoffTenantId = (int) (session()->get('user')['tenant_id'] ?? 0);
+$handoffTenantId = (int) (session()->get('user')['branch_id'] ?? 0);
 $handoffPhotoUrl = synapse_person_photo_url($handoffTenantId, (int) ($patient['id'] ?? 0));
 ?>
 <div class="rw-modal-form">

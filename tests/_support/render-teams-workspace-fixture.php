@@ -31,7 +31,7 @@ function session(?string $key = null) {
     $session ??= new class {
         public function get(?string $key = null) {
             // Zero photo/tenant identities deliberately prevent any photo lookup.
-            $values = ['tenant_id' => 0, 'user' => ['id' => 1, 'name' => 'Workspace Actor', 'role' => 'superadmin', 'tenant_id' => 0, 'person_id' => 0]];
+            $values = ['branch_id' => 0, 'user' => ['id' => 1, 'name' => 'Workspace Actor', 'role' => 'superadmin', 'branch_id' => 0, 'person_id' => 0]];
             return $key === null ? $values : ($values[$key] ?? null);
         }
         public function getFlashdata(string $key) { return null; }
@@ -124,7 +124,7 @@ $statuses = ['todo' => 'To do', 'in_progress' => 'In progress', 'blocked' => 'Bl
 $priorities = ['low' => 'Low', 'normal' => 'Normal', 'high' => 'High'];
 $teamsUrl = site_url($unit . '/teams');
 $baseUrl = $teamsUrl;
-$actor = ['id' => 1, 'tenant_id' => 0, 'person_id' => 0];
+$actor = ['id' => 1, 'branch_id' => 0, 'person_id' => 0];
 $allTasks = $fixture['tasks'] ?? [];
 $allEvents = $fixture['events'] ?? [];
 $empty = !empty($fixtureGet['empty']);

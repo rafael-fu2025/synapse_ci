@@ -11,7 +11,7 @@ use App\Services\Ai\Profile;
 use App\Services\Ai\SettingsStore;
 use App\Services\Api\ApiContext;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Guidance\SurveyDraftAiExtractor;
 use App\Services\Guidance\SurveySourceTextExtractor;
 use CodeIgniter\Events\Events;
@@ -46,7 +46,7 @@ final class SurveyDraftAiExtractorTest extends CIUnitTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
 
         $this->tempRoot = sys_get_temp_dir() . '/humus-survey-ai-' . bin2hex(random_bytes(8));
         self::assertTrue(mkdir($this->tempRoot, 0700));
@@ -58,14 +58,14 @@ final class SurveyDraftAiExtractorTest extends CIUnitTestCase
         $users   = new UserModel();
 
         $adminPersonId = (int) $persons->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'SAI_ADM_' . $unique,
             'first_name' => 'Guidance',
             'last_name'  => 'Admin',
         ]);
         $this->adminUserId = (int) $users->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $adminPersonId,
             'username'  => 'sai_adm_' . $unique,
             'role'      => 'guidance_admin',
@@ -73,14 +73,14 @@ final class SurveyDraftAiExtractorTest extends CIUnitTestCase
         ]);
 
         $studentPersonId = (int) $persons->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'student',
             'mis_id'     => 'SAI_STU_' . $unique,
             'first_name' => 'Student',
             'last_name'  => 'One',
         ]);
         $this->studentUserId = (int) $users->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $studentPersonId,
             'username'  => 'sai_stu_' . $unique,
             'role'      => 'student',
@@ -93,7 +93,7 @@ final class SurveyDraftAiExtractorTest extends CIUnitTestCase
         ApiContext::clear();
         AuthenticatedUser::clear();
         session()->destroy();
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         putenv('SURVEY_PDFTOTEXT_PATH');
 
         if (isset($this->tempRoot) && is_dir($this->tempRoot)) {
@@ -116,13 +116,13 @@ final class SurveyDraftAiExtractorTest extends CIUnitTestCase
 
     private function actingAs(int $userId): void
     {
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         $actor = (new AuthenticatedUser())->forIdentity($userId, 1);
         self::assertNotNull($actor);
         ApiContext::set($actor, str_repeat('a', 64));
         $now = time();
         session()->set([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'user'      => $actor,
             '_auth'     => [
                 'started_at'   => $now,
@@ -391,17 +391,17 @@ final class SurveyDraftAiExtractorTest extends CIUnitTestCase
         self::assertStringContainsString('Additional pasted item', $capturedBody);
 
         foreach ($queries as $sql) {
-            if (preg_match('/\A\s*INSERT\s+INTO\s+[`"]?audit_events[`"]?/i', $sql) === 1) {
+            if (preg_match('/\A\s*INSERT\s+INTO\s+[`"]?audit_logs[`"]?/i', $sql) === 1) {
                 continue;
             }
             self::assertDoesNotMatchRegularExpression(
-                '/\b(?:people|student_profiles|employee_profiles|counselling_cases|clinic_encounters|survey_responses|surveys)\b/i',
+                '/\b(?:people|student_profiles|employee_profiles|counselling_cases|patient_charts|survey_responses|surveys)\b/i',
                 $sql,
                 'AI survey extractor must never read student/clinical/survey tables: ' . $sql
             );
         }
 
-        $audits = $this->db->table('audit_events')->where('event_type', 'guidance.survey.ai_prefill')->get()->getResultArray();
+        $audits = $this->db->table('audit_logs')->where('event_type', 'guidance.survey.ai_prefill')->get()->getResultArray();
         self::assertCount(1, $audits);
     }
 

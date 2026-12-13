@@ -21,7 +21,7 @@ $request->setGlobal('get', $_GET);
 \Config\Services::injectMock('request', $request);
 \Config\Services::injectMock('uri', $request->getUri());
 helper(['url', 'form']);
-session()->set(['user' => ['id' => 1, 'name' => 'Fixture Admin', 'username' => 'fixture-admin', 'role' => 'superadmin', 'logged_in' => true], 'tenant_id' => 1]);
+session()->set(['user' => ['id' => 1, 'name' => 'Fixture Admin', 'username' => 'fixture-admin', 'role' => 'superadmin', 'logged_in' => true], 'branch_id' => 1]);
 $slide = ['id' => 23, 'title' => 'Existing Slide', 'subtitle' => 'Stored subtitle',
     'light_image' => 'assets/img/brand/fuel-bg.jpg', 'dark_image' => null,
     'fit_mode' => 'cover', 'is_active' => 1, 'sort_order' => 1];
@@ -92,7 +92,7 @@ switch ($kind) {
                 'slot_duration_minutes' => 30, 'is_active' => 1]]];
         $today = new \DateTimeImmutable(\App\Services\Scheduling\SchedulingClock::today());
         $exceptionRow = static fn (int $id, int $assignmentId, string $date, string $name, string $reason): array => [
-            'id' => $id, 'tenant_id' => 1, 'staff_assignment_id' => $assignmentId, 'provider_user_id' => null,
+            'id' => $id, 'branch_id' => 1, 'staff_assignment_id' => $assignmentId, 'provider_user_id' => null,
             'exception_date' => $date, 'is_unavailable' => 1, 'custom_start_time' => null, 'custom_end_time' => null,
             'reason' => $reason, 'provider_name' => $name,
             'created_at' => '2026-01-01 00:00:00', 'updated_at' => '2026-01-01 00:00:00',

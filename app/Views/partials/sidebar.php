@@ -71,7 +71,7 @@ $sidebarGroup = static function (string $label, string $icon, array $items) use 
 };
 $canAiInsights = static function (string $unit) use ($currentUser): bool {
     try {
-        AiAccess::assertActor($currentUser, (int) ($currentUser['tenant_id'] ?? 0), 'ai.insights.read', $unit);
+        AiAccess::assertActor($currentUser, (int) ($currentUser['branch_id'] ?? 0), 'ai.insights.read', $unit);
         return true;
     } catch (\Throwable) { return false; }
 };

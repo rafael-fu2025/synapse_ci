@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-final class GuidanceServiceEvaluationModel extends TenantModel
+final class GuidanceServiceEvaluationModel extends BranchModel
 {
     protected $table            = 'guidance_service_evaluations';
     protected $primaryKey       = 'id';
@@ -13,7 +13,8 @@ final class GuidanceServiceEvaluationModel extends TenantModel
     protected $useSoftDeletes   = false;
 
     protected $allowedFields = [
-        'tenant_id',
+        'branch_id',
+        'record_kind',
         'evaluation_type',
         'form_code',
         'provider_user_id',
@@ -32,6 +33,82 @@ final class GuidanceServiceEvaluationModel extends TenantModel
     protected $useTimestamps = true;
     protected $createdField  = 'created_at';
     protected $updatedField  = 'updated_at';
+
+    protected $beforeInsert = ['injectBranchId', 'injectResponseKind'];
+    protected $afterFind    = ['stripTokenFieldsFromResponse'];
+
+    private const TOKEN_ONLY_FIELDS = [
+        'episode_id',
+        'session_id',
+        'appointment_id',
+        'person_id',
+        'eligibility_hmac',
+        'token_hash',
+        'encrypted_token',
+        'token_status',
+        'issued_at',
+        'email_sent_at',
+        'redeemed_at',
+        'expires_at',
+    ];
+
+    /**
+     * Strip token-lifecycle columns from pseudonymous evaluation response rows (PRV-01 unlinkability).
+     *
+     * @param array<string, mixed> $data
+     * @return array<string, mixed>
+     */
+    protected function stripTokenFieldsFromResponse(array $data): array
+    {
+        if (! isset($data['data']) || ! is_array($data['data'])) {
+            return $data;
+        }
+        $strip = static function (array $row): array {
+            if (($row['record_kind'] ?? 'response') === 'response') {
+                foreach (self::TOKEN_ONLY_FIELDS as $field) {
+                    unset($row[$field]);
+                }
+            }
+
+            return $row;
+        };
+        if ($data['singleton'] ?? false) {
+            $data['data'] = $strip($data['data']);
+        } else {
+            foreach ($data['data'] as $idx => $row) {
+                if (is_array($row)) {
+                    $data['data'][$idx] = $strip($row);
+                }
+            }
+        }
+
+        return $data;
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     * @return array<string, mixed>
+     */
+    protected function injectResponseKind(array $data): array
+    {
+        if (isset($data['data']) && is_array($data['data']) && ! isset($data['data']['record_kind'])) {
+            if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'record_kind', $this->table)) {
+                $data['data']['record_kind'] = 'response';
+            }
+        }
+
+        return $data;
+    }
+
+    public function scoped(?int $branchId = null): static
+    {
+        parent::scoped($branchId);
+        if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'record_kind', $this->table)) {
+            $this->where($this->table . '.record_kind', 'response');
+        }
+
+        return $this;
+    }
 
     /**
      * Retrieve evaluations for a provider and evaluation type with optional filters.

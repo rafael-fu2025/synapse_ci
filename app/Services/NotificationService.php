@@ -65,28 +65,28 @@ final class NotificationService
         if ($db->transDepth < 1 || !$db->transStatus()) {
             throw new RuntimeException('Confirmation notifications require an active transaction.');
         }
-        foreach (['id', 'tenant_id', 'person_id', 'version'] as $key) {
+        foreach (['id', 'branch_id', 'person_id', 'version'] as $key) {
             if (filter_var($appointment[$key] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) === false) {
                 throw new RuntimeException('Invalid confirmation notification.');
             }
         }
-        if ((int) $appointment['tenant_id'] !== CurrentTenant::id()) {
+        if ((int) $appointment['branch_id'] !== CurrentBranch::id()) {
             throw new RuntimeException('Invalid confirmation notification.');
         }
         $table = $db->protectIdentifiers($db->prefixTable('appointments'));
-        $stored = $db->query("SELECT id, tenant_id, person_id, version, status FROM {$table} WHERE tenant_id=? AND id=? AND deleted_at IS NULL FOR UPDATE",
-            [$appointment['tenant_id'], $appointment['id']])->getRowArray();
+        $stored = $db->query("SELECT id, branch_id, person_id, version, status FROM {$table} WHERE branch_id=? AND id=? AND deleted_at IS NULL FOR UPDATE",
+            [$appointment['branch_id'], $appointment['id']])->getRowArray();
         if ($stored === null || $stored['status'] !== 'confirmed' || ($appointment['status'] ?? null) !== 'confirmed'
             || (int) $stored['person_id'] !== (int) $appointment['person_id']
             || (int) $stored['version'] !== (int) $appointment['version']) {
             throw new RuntimeException('Invalid confirmation notification.');
         }
-        $person = $db->table('people')->where('tenant_id', $stored['tenant_id'])->where('id', $stored['person_id'])
+        $person = $db->table('university_users')->where('branch_id', $stored['branch_id'])->where('id', $stored['person_id'])
             ->where('deleted_at', null)->get()->getRowArray();
         if ($person === null) {
             throw new RuntimeException('Invalid confirmation recipient.');
         }
-        $key = ['tenant_id' => $stored['tenant_id'], 'appointment_id' => $stored['id'],
+        $key = ['branch_id' => $stored['branch_id'], 'appointment_id' => $stored['id'],
             'type' => 'appointment_confirmed', 'appointment_version' => $stored['version']];
         // The appointment lock serializes retries; do not suppress unrelated SQL failures.
         $existing = $db->table('notifications')->where($key)->get()->getRowArray();
@@ -110,17 +110,17 @@ final class NotificationService
         if ($db->transDepth < 1 || !$db->transStatus()) {
             throw new RuntimeException('Referral notifications require an active transaction.');
         }
-        foreach (['id', 'tenant_id'] as $key) {
+        foreach (['id', 'branch_id'] as $key) {
             if (filter_var($referral[$key] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) === false) {
                 throw new RuntimeException('Invalid referral notification.');
             }
         }
-        if ((int) $referral['tenant_id'] !== CurrentTenant::id()) {
+        if ((int) $referral['branch_id'] !== CurrentBranch::id()) {
             throw new RuntimeException('Invalid referral notification.');
         }
         $table = $db->protectIdentifiers($db->prefixTable('referrals'));
-        $stored = $db->query("SELECT id, tenant_id, patient_person_id, source_module, target_module, status FROM {$table} WHERE tenant_id=? AND id=? FOR UPDATE",
-            [$referral['tenant_id'], $referral['id']])->getRowArray();
+        $stored = $db->query("SELECT id, branch_id, patient_person_id, source_module, target_module, status FROM {$table} WHERE branch_id=? AND id=? FOR UPDATE",
+            [$referral['branch_id'], $referral['id']])->getRowArray();
         if ($stored === null || $stored['status'] !== 'submitted' || ($referral['status'] ?? null) !== 'submitted'
             || !in_array($stored['target_module'], ['clinic', 'guidance'], true)
             || $stored['source_module'] !== ($stored['target_module'] === 'clinic' ? 'guidance' : 'clinic')
@@ -128,11 +128,11 @@ final class NotificationService
             || ($referral['target_module'] ?? null) !== $stored['target_module']) {
             throw new RuntimeException('Invalid referral notification.');
         }
-        $recipients = $this->receivingUsers((int) $stored['tenant_id'])
+        $recipients = $this->receivingUsers((int) $stored['branch_id'])
             ->whereIn('u.role', self::departmentRoles($stored['target_module']))->get()->getResultArray();
         $inserted = [];
         foreach ($recipients as $recipient) {
-            $key = ['tenant_id' => $stored['tenant_id'], 'referral_id' => $stored['id'],
+            $key = ['branch_id' => $stored['branch_id'], 'referral_id' => $stored['id'],
                 'recipient_user_id' => $recipient['id'], 'type' => 'referral_received'];
             $existing = $db->table('notifications')->where($key)->get()->getRowArray();
             if ($existing !== null) {
@@ -151,11 +151,11 @@ final class NotificationService
         }
         // Address the stored patient, never an identity supplied by the caller. No account
         // or staff grant is required to own a personal notice.
-        $person = $db->table('people')->where('tenant_id', $stored['tenant_id'])
+        $person = $db->table('university_users')->where('branch_id', $stored['branch_id'])
             ->where('id', $stored['patient_person_id'])->where('deleted_at', null)->get()->getRowArray();
         if ($person !== null && $person['kind'] === 'student') {
-            $key = ['tenant_id' => $stored['tenant_id'], 'referral_id' => $stored['id'], 'type' => 'student_referral'];
-            $existing = $db->table('notifications')->where('tenant_id', $stored['tenant_id'])
+            $key = ['branch_id' => $stored['branch_id'], 'referral_id' => $stored['id'], 'type' => 'student_referral'];
+            $existing = $db->table('notifications')->where('branch_id', $stored['branch_id'])
                 ->where('referral_id', $stored['id'])->where('type', 'student_referral')->get()->getRowArray();
             if ($existing !== null) {
                 if ((int) $existing['recipient_person_id'] !== (int) $stored['patient_person_id']
@@ -164,7 +164,7 @@ final class NotificationService
                     throw new RuntimeException('Invalid student referral notification shape.');
                 }
             } else {
-                if (!$db->table('notifications')->insert(['tenant_id' => $stored['tenant_id'], 'referral_id' => $stored['id'],
+                if (!$db->table('notifications')->insert(['branch_id' => $stored['branch_id'], 'referral_id' => $stored['id'],
                     'type' => 'student_referral', 'recipient_person_id' => $stored['patient_person_id'],
                     'recipient_user_id' => null, 'created_at' => gmdate('Y-m-d H:i:s'), 'read_at' => null])) {
                     throw new RuntimeException('Unable to save student referral notification.');
@@ -184,12 +184,12 @@ final class NotificationService
     /** No superadmin wildcard: an actual department role and read grant are required. */
     private function receivingUsers(int $tenant): BaseBuilder
     {
-        return Database::connect()->table('users u')->distinct()->select('u.id')
-            ->join('tenants t', 't.id=u.tenant_id')
-            ->join('people p', 'p.tenant_id=u.tenant_id AND p.id=u.person_id')
+        return Database::connect()->table('user_accounts u')->distinct()->select('u.id')
+            ->join('branches t', 't.id=u.branch_id')
+            ->join('university_users p', 'p.branch_id=u.branch_id AND p.id=u.person_id')
             ->join('role_permissions rp', 'rp.role=u.role')
             ->join('permissions perm', 'perm.id=rp.permission_id')
-            ->where('u.tenant_id', $tenant)->where('u.status', 'active')->where('u.deleted_at', null)
+            ->where('u.branch_id', $tenant)->where('u.status', 'active')->where('u.deleted_at', null)
             ->where('t.is_active', 1)->where('t.deleted_at', null)->where('p.deleted_at', null)
             ->where('perm.code', 'referrals.read');
     }
@@ -236,15 +236,15 @@ final class NotificationService
         if ($unreadOnly) $query->where('read_at', null);
         $targetColumns = $this->targetColumns();
         $rows = $query->select('id,type,created_at,read_at' . ($targetColumns === [] ? '' : ',' . implode(',', $targetColumns)))
-            ->select($workflowAvailable ? "(SELECT event_kind FROM {$workflow} WHERE tenant_id={$notifications}.tenant_id AND id={$notifications}.workflow_event_id) AS workflow_kind" : 'NULL AS workflow_kind', false)
-            ->select($workflowAvailable ? "(SELECT unit FROM {$workflow} WHERE tenant_id={$notifications}.tenant_id AND id={$notifications}.workflow_event_id) AS workflow_unit" : 'NULL AS workflow_unit', false)
-            ->select($workflowAvailable ? "(SELECT subject_id FROM {$workflow} WHERE tenant_id={$notifications}.tenant_id AND id={$notifications}.workflow_event_id) AS workflow_subject_id" : 'NULL AS workflow_subject_id', false)
+            ->select($workflowAvailable ? "(SELECT event_kind FROM {$workflow} WHERE branch_id={$notifications}.branch_id AND id={$notifications}.workflow_event_id) AS workflow_kind" : 'NULL AS workflow_kind', false)
+            ->select($workflowAvailable ? "(SELECT unit FROM {$workflow} WHERE branch_id={$notifications}.branch_id AND id={$notifications}.workflow_event_id) AS workflow_unit" : 'NULL AS workflow_unit', false)
+            ->select($workflowAvailable ? "(SELECT subject_id FROM {$workflow} WHERE branch_id={$notifications}.branch_id AND id={$notifications}.workflow_event_id) AS workflow_subject_id" : 'NULL AS workflow_subject_id', false)
             ->select($this->teamsAvailable() ? 'team_unit' : 'NULL AS team_unit', false)
             ->select($this->chatAvailable() ? 'chat_unit,chat_message_id' : 'NULL AS chat_unit,NULL AS chat_message_id', false)
             ->select($scope['recipient_person_id'] === null ? 'NULL AS target_module'
-                : "(SELECT target_module FROM {$referrals} WHERE tenant_id={$notifications}.tenant_id AND id={$notifications}.referral_id) AS target_module", false)
+                : "(SELECT target_module FROM {$referrals} WHERE branch_id={$notifications}.branch_id AND id={$notifications}.referral_id) AS target_module", false)
             ->select($scope['recipient_person_id'] === null ? 'NULL AS referral_status'
-                : "(SELECT referral_row.status FROM {$referrals} referral_row WHERE referral_row.tenant_id={$notifications}.tenant_id AND referral_row.id={$notifications}.referral_id) AS referral_status", false)
+                : "(SELECT referral_row.status FROM {$referrals} referral_row WHERE referral_row.branch_id={$notifications}.branch_id AND referral_row.id={$notifications}.referral_id) AS referral_status", false)
             ->orderBy('id', 'DESC')->limit($limit, $offset)->get()->getResultArray();
         $unread = $this->inbox($scope)->select('id')->where('read_at', null)->limit(100)->get()->getResultArray();
         $destinations = self::destinationUrls();
@@ -360,11 +360,11 @@ final class NotificationService
     private function invalidateRead(array $scope, array $ids): void
     {
         try {
-            (new NotificationInvalidation())->publishCommitted($scope['tenant_id'], $ids);
+            (new NotificationInvalidation())->publishCommitted($scope['branch_id'], $ids);
         } catch (\Throwable $error) {
             // Optional realtime setup must not change the outcome of a committed write.
             \App\Services\Logging\SafeExceptionLogger::log($error, 'notification.mark_all_read.realtime', [
-                'tenant_id' => $scope['tenant_id'] ?? 0,
+                'branch_id' => $scope['branch_id'] ?? 0,
                 'id_count'  => count($ids),
             ], 'warning');
         }
@@ -375,7 +375,7 @@ final class NotificationService
     {
         $actor = (new AuthenticatedUser())->forIdentity($user, $tenant);
         if ($actor === null || $ids === []) return false;
-        return $this->inbox(['tenant_id' => $tenant, 'recipient_user_id' => $user,
+        return $this->inbox(['branch_id' => $tenant, 'recipient_user_id' => $user,
             'recipient_person_id' => $actor['person_id'] === null ? null : (int) $actor['person_id']])->select('id')->whereIn('id', $ids)
             ->limit(1)->get()->getRowArray() !== null;
     }
@@ -396,7 +396,7 @@ final class NotificationService
         }
         // AuthenticatedUser refreshes and verifies the same-tenant, live person link.
         return [
-            'tenant_id' => (int) $actor['tenant_id'],
+            'branch_id' => (int) $actor['branch_id'],
             'recipient_person_id' => $actor['person_id'] === null ? null : (int) $actor['person_id'],
                         'recipient_user_id' => (int) $actor['id'],
         ];
@@ -408,9 +408,9 @@ final class NotificationService
         $db = Database::connect();
         if (array_diff(['team_unit', 'team_event_id', 'team_task_id', 'team_version', 'team_comment_id'],
             \App\Services\Database\SchemaCapabilities::fieldNames($db, 'notifications')) !== []) return false;
-        foreach (['team_events' => ['id', 'tenant_id', 'unit', 'version'],
-            'team_tasks' => ['id', 'tenant_id', 'unit', 'version'],
-            'team_task_comments' => ['id', 'tenant_id', 'unit', 'task_id']] as $table => $fields) {
+        foreach (['team_events' => ['id', 'branch_id', 'unit', 'version'],
+            'team_tasks' => ['id', 'branch_id', 'unit', 'version'],
+            'team_task_comments' => ['id', 'branch_id', 'unit', 'task_id']] as $table => $fields) {
             if (!\App\Services\Database\SchemaCapabilities::tableExists($db, $table) || array_diff($fields, \App\Services\Database\SchemaCapabilities::fieldNames($db, $table)) !== []) return false;
         }
         return true;
@@ -422,7 +422,7 @@ final class NotificationService
         $db = Database::connect();
         return array_diff(['chat_unit', 'chat_message_id'], \App\Services\Database\SchemaCapabilities::fieldNames($db, 'notifications')) === []
             && \App\Services\Database\SchemaCapabilities::tableExists($db, 'team_chat_messages')
-            && array_diff(['id', 'tenant_id', 'unit'], \App\Services\Database\SchemaCapabilities::fieldNames($db, 'team_chat_messages')) === [];
+            && array_diff(['id', 'branch_id', 'unit'], \App\Services\Database\SchemaCapabilities::fieldNames($db, 'team_chat_messages')) === [];
     }
 
     /** Only reference optional columns that this deployment actually has. */
@@ -494,7 +494,7 @@ final class NotificationService
     {
         $db = Database::connect();
         $notifications = $db->protectIdentifiers($db->prefixTable('notifications'));
-        $query = $db->table('notifications')->where('tenant_id', $scope['tenant_id']);
+        $query = $db->table('notifications')->where('branch_id', $scope['branch_id']);
         // Chat references must never be smuggled into another notification type.
         if (array_intersect(['chat_unit', 'chat_message_id'], \App\Services\Database\SchemaCapabilities::fieldNames($db, 'notifications')) !== []) {
             $query->groupStart()->where('type', 'team_chat_mentioned')->orGroupStart();
@@ -505,9 +505,9 @@ final class NotificationService
         // A null person ID must never turn a personal-recipient comparison into IS NULL.
         // Break-glass identities may receive only explicitly addressed Teams notifications.
         if ($scope['recipient_person_id'] !== null) {
-            $eligible = $this->receivingUsers($scope['tenant_id'])
-                ->join('referrals r', 'r.tenant_id=u.tenant_id')
-                ->join('people referral_patient', 'referral_patient.tenant_id=r.tenant_id AND referral_patient.id=r.patient_person_id AND referral_patient.deleted_at IS NULL')
+            $eligible = $this->receivingUsers($scope['branch_id'])
+                ->join('referrals r', 'r.branch_id=u.branch_id')
+                ->join('university_users referral_patient', 'referral_patient.branch_id=r.branch_id AND referral_patient.id=r.patient_person_id AND referral_patient.deleted_at IS NULL')
                 ->where('u.id', $scope['recipient_user_id'])
                 ->where("r.id = {$notifications}.referral_id", null, false)
                 ->groupStart()
@@ -515,8 +515,8 @@ final class NotificationService
                     ->orGroupStart()->where('r.target_module', 'guidance')->whereIn('u.role', self::departmentRoles('guidance'))->groupEnd()
                 ->groupEnd()->getCompiledSelect();
             $ownedReferral = $db->table('referrals r')->select('1', false)
-                ->join('people p', 'p.tenant_id=r.tenant_id AND p.id=r.patient_person_id AND p.deleted_at IS NULL')
-                ->where('r.tenant_id', $scope['tenant_id'])->where('r.patient_person_id', $scope['recipient_person_id'])
+                ->join('university_users p', 'p.branch_id=r.branch_id AND p.id=r.patient_person_id AND p.deleted_at IS NULL')
+                ->where('r.branch_id', $scope['branch_id'])->where('r.patient_person_id', $scope['recipient_person_id'])
                 ->where("r.id={$notifications}.referral_id", null, false)->getCompiledSelect();
             $query->orGroupStart()->where('type', 'student_referral')
                 ->where('recipient_person_id', $scope['recipient_person_id'])->where('recipient_user_id', null)
@@ -562,10 +562,10 @@ final class NotificationService
     private function teamRecipient(array $scope, string $notifications, string $unitColumn): string
     {
         $db = Database::connect();
-        $recipient = $db->table('users u')->select('1', false)
-            ->join('tenants t', 't.id=u.tenant_id')
-            ->join('people p', 'p.tenant_id=u.tenant_id AND p.id=u.person_id AND p.deleted_at IS NULL', 'left')
-            ->where('u.tenant_id', $scope['tenant_id'])->where('u.id', $scope['recipient_user_id'])
+        $recipient = $db->table('user_accounts u')->select('1', false)
+            ->join('branches t', 't.id=u.branch_id')
+            ->join('university_users p', 'p.branch_id=u.branch_id AND p.id=u.person_id AND p.deleted_at IS NULL', 'left')
+            ->where('u.branch_id', $scope['branch_id'])->where('u.id', $scope['recipient_user_id'])
             ->where('u.status', 'active')->where('u.deleted_at', null)->where('t.is_active', 1)->where('t.deleted_at', null)
             ->groupStart()->where('p.id IS NOT NULL', null, false)
                 ->orGroupStart()->where('u.person_id', null)->where('u.role', 'superadmin')->groupEnd()->groupEnd()
@@ -585,7 +585,7 @@ final class NotificationService
         // The writer binds the exact recipient to immutable mentions; the composite FK
         // and this scoped existence check bind the notification to its source message.
         $message = $db->table('team_chat_messages m')->select('1', false)
-            ->where("m.tenant_id={$notifications}.tenant_id AND m.unit={$notifications}.chat_unit
+            ->where("m.branch_id={$notifications}.branch_id AND m.unit={$notifications}.chat_unit
                 AND m.id={$notifications}.chat_message_id", null, false)->getCompiledSelect();
         $query->orGroupStart()->where('type', 'team_chat_mentioned')
             ->where('recipient_user_id', $scope['recipient_user_id'])->where('recipient_person_id', null)
@@ -602,12 +602,12 @@ final class NotificationService
         $db = Database::connect();
         $recipient = $this->teamRecipient($scope, $notifications, 'team_unit');
         $event = $db->table('team_events e')->select('1', false)
-            ->where("e.tenant_id={$notifications}.tenant_id AND e.unit={$notifications}.team_unit
+            ->where("e.branch_id={$notifications}.branch_id AND e.unit={$notifications}.team_unit
                 AND e.id={$notifications}.team_event_id AND e.version>={$notifications}.team_version", null, false)->getCompiledSelect();
         $task = $db->table('team_tasks task')->select('1', false)
-            ->where("task.tenant_id={$notifications}.tenant_id AND task.unit={$notifications}.team_unit
+            ->where("task.branch_id={$notifications}.branch_id AND task.unit={$notifications}.team_unit
                 AND task.id={$notifications}.team_task_id AND task.version>={$notifications}.team_version", null, false);
-        $comment = (clone $task)->join('team_task_comments c', 'c.tenant_id=task.tenant_id AND c.unit=task.unit AND c.task_id=task.id')
+        $comment = (clone $task)->join('team_task_comments c', 'c.branch_id=task.branch_id AND c.unit=task.unit AND c.task_id=task.id')
             ->where("c.id={$notifications}.team_comment_id", null, false)->getCompiledSelect();
         $task = $task->getCompiledSelect();
         // Participation/assignment is intentionally not required: removal notices remain readable.

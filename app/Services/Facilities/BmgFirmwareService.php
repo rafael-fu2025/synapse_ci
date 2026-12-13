@@ -97,8 +97,8 @@ final class BmgFirmwareService
         if (!$db->transBegin()) { throw new RuntimeException('USB authorization unavailable.', 503); }
         try {
             // Same tenant mutex as rotation configuration and command publication.
-            $table = $db->protectIdentifiers($db->prefixTable('tenants'));
-            $tenant = (int) $actor['tenant_id'];
+            $table = $db->protectIdentifiers($db->prefixTable('branches'));
+            $tenant = (int) $actor['branch_id'];
             if ($db->DBDriver === 'SQLite3') {
                 // SQLite has no row locks: acquire its writer lock before reading unit/device state.
                 $db->query('UPDATE ' . $table . ' SET id = id WHERE id = ?', [$tenant]);
@@ -106,18 +106,18 @@ final class BmgFirmwareService
             $lock = $db->DBDriver === 'SQLite3' ? '' : ' FOR UPDATE';
             $row = $db->query('SELECT id FROM ' . $table . ' WHERE id = ? AND is_active = 1 AND deleted_at IS NULL' . $lock, [$tenant])->getRowArray();
             $fresh = $this->actor(true);
-            if ($row === null || $fresh['id'] !== $actor['id'] || $fresh['tenant_id'] !== $actor['tenant_id']) {
+            if ($row === null || $fresh['id'] !== $actor['id'] || $fresh['branch_id'] !== $actor['branch_id']) {
                 throw new RuntimeException('USB access denied.', 403);
             }
             if (!$this->flashEnabled()) { throw new RuntimeException('USB flashing is disabled or hardware operation is enabled.', 409); }
-            $unit = $db->table('bmg_units')->where('tenant_id', $tenant)->where('id', $id)->where('deleted_at', null)->get()->getRowArray();
+            $unit = $db->table('bmg_units')->where('branch_id', $tenant)->where('id', $id)->where('deleted_at', null)->get()->getRowArray();
             if ($unit === null) { throw new RuntimeException('Unit not found.', 404); }
-            $schedule = $db->table('bmg_rotation_schedules')->where('tenant_id', $tenant)->where('unit_id', $id)->get()->getRowArray();
+            $schedule = $db->table('bmg_rotation_schedules')->where('branch_id', $tenant)->where('unit_id', $id)->get()->getRowArray();
             if ($unit['status'] !== 'maintenance' || $schedule === null || (bool) $schedule['enabled']
                 || (int) $schedule['version'] !== (int) $expected) {
                 throw new RuntimeException('Maintenance, a disabled published schedule, and its current version are required.', 409);
             }
-            $devices = $db->table('bmg_devices')->where('tenant_id', $tenant)->where('unit_id', $id)
+            $devices = $db->table('bmg_devices')->where('branch_id', $tenant)->where('unit_id', $id)
                 ->where('status', 'active')->where('revoked_at', null)->where('rotation_bound_at !=', null)->limit(2)->get()->getResultArray();
             if (count($devices) !== 1 || !hash_equals(strtolower($devices[0]['chip_mac']), strtolower($data['chip_mac']))) {
                 throw new RuntimeException('Detected chip does not match the current device binding.', 409);
@@ -168,7 +168,7 @@ final class BmgFirmwareService
     private function accessUnit(int $id): void
     {
         $actor = $this->actor();
-        if ($this->database()->table('bmg_units')->where('tenant_id', $actor['tenant_id'])->where('id', $id)
+        if ($this->database()->table('bmg_units')->where('branch_id', $actor['branch_id'])->where('id', $id)
             ->where('deleted_at', null)->countAllResults() !== 1) { throw new RuntimeException('Unit not found.', 404); }
     }
 
@@ -191,9 +191,9 @@ final class BmgFirmwareService
         if ($detail['schedule']['enabled']) {
             $blockers[] = 'Disable and publish the rotation schedule before flashing.';
         }
-        $tenant = (int) $actor['tenant_id'];
+        $tenant = (int) $actor['branch_id'];
         $id = (int) $detail['unit']['id'];
-        if ($this->database()->table('bmg_rotation_schedules')->where('tenant_id', $tenant)->where('unit_id', $id)->countAllResults() !== 1) {
+        if ($this->database()->table('bmg_rotation_schedules')->where('branch_id', $tenant)->where('unit_id', $id)->countAllResults() !== 1) {
             $blockers[] = 'Publish exactly one rotation schedule version for this unit before flashing.';
         }
         if (!is_string($detail['device']['chip_mac'] ?? null)
@@ -209,7 +209,7 @@ final class BmgFirmwareService
     private function hasPendingCommands(int $tenant, int $id): bool
     {
         $now = (new DateTimeImmutable('now', new DateTimeZone('Asia/Manila')))->format('Y-m-d H:i:s');
-        return $this->database()->table('bmg_rotation_commands')->where('tenant_id', $tenant)->where('unit_id', $id)
+        return $this->database()->table('bmg_device_records')->where('branch_id', $tenant)->where('record_type', 'command')->where('unit_id', $id)
             ->where('status', 'pending')->where('expires_at >', $now)->countAllResults() > 0;
     }
 

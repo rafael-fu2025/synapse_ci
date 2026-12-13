@@ -476,7 +476,7 @@ $shiftNow = method_exists(\App\Services\Scheduling\SchedulingClock::class, 'now'
                     $initials = strtoupper(substr((string) ($rc['first_name'] ?? ''), 0, 1) . substr((string) ($rc['last_name'] ?? ''), 0, 1));
                     $catLabel = ucfirst((string) ($rc['category'] ?? 'General'));
                     $openedStr = $formatManilaTime($rc['opened_at'] ?? null);
-                    $rcTenantId = (int) (session()->get('user')['tenant_id'] ?? 0);
+                    $rcTenantId = (int) (session()->get('user')['branch_id'] ?? 0);
                     $rcPhotoUrl = synapse_person_photo_url($rcTenantId, (int) ($rc['person_id'] ?? 0));
                   ?>
                   <tr>

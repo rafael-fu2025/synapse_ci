@@ -260,7 +260,7 @@ final class AiModelSettingsHttpTest extends CIUnitTestCase
     public static function invalidRequests(): iterable
     {
         foreach (['previewModels', 'importModels'] as $action) {
-            foreach (['query', 'json', 'multipart', 'tenant_id', 'enabled', 'approved_revision', 'messages', 'defaults', 'models', 'url'] as $field) {
+            foreach (['query', 'json', 'multipart', 'branch_id', 'enabled', 'approved_revision', 'messages', 'defaults', 'models', 'url'] as $field) {
                 yield "$action/$field" => [$action, $field];
             }
         }
@@ -305,7 +305,7 @@ final class AiModelSettingsHttpTest extends CIUnitTestCase
                 case 'role': $fixture->identity['role'] = 'clinic_admin'; break;
                 case 'auth_version': $fixture->identity['auth_version'] = 2; break;
                 case 'actor': $fixture->identity['id'] = 24; break;
-                case 'tenant': $fixture->identity['tenant_id'] = 18; break;
+                case 'tenant': $fixture->identity['branch_id'] = 18; break;
                 case 'settings': $this->store->save(17, 23, $this->input(['version' => $saved['version']]) + ['model' => 'racing-model']); break;
             }
         };
@@ -354,7 +354,7 @@ final class AiModelSettingsHttpTest extends CIUnitTestCase
     public function testImportIsBoundToTenantActorCurrentTokenAndExpiry(): void
     {
         $preview = $this->preview();
-        foreach ([['id' => 24], ['tenant_id' => 18]] as $changes) {
+        foreach ([['id' => 24], ['branch_id' => 18]] as $changes) {
             $controller = $this->controller('POST', $this->selection($preview));
             $controller->identity = array_replace($controller->identity, $changes);
             self::assertSame('catalog_preview_invalid', $this->payload($controller->importModels(), 409)['reason']);
@@ -414,7 +414,7 @@ final class AiModelSettingsHttpTest extends CIUnitTestCase
         $preview = $this->preview();
         $this->payload($this->controller('POST', $this->selection($preview))->importModels());
         $otherTenant = $this->controller('GET');
-        $otherTenant->identity['tenant_id'] = 18;
+        $otherTenant->identity['branch_id'] = 18;
         self::assertSame([], $this->payload($otherTenant->status())['catalog']['models']);
         $saved = $this->saved();
         $before = file_get_contents($this->directory . '/settings/provider.enc');
@@ -430,7 +430,7 @@ final class AiModelSettingsHttpTest extends CIUnitTestCase
             self::assertNotContains('csrf', $controller->events);
         }
         $controller = $this->controller('GET');
-        $controller->identity['tenant_id'] = 18;
+        $controller->identity['branch_id'] = 18;
         // The deployment settings are owned by tenant 17; a second tenant cannot read either payload.
         $this->payload($controller->status(), 403);
         self::assertSame($before, file_get_contents($this->directory . '/settings/provider.enc'));
@@ -464,13 +464,13 @@ final class AiModelSettingsHttpFixtureController extends AiConfigurationControll
     public array $discovered = [];
     public ?\Closure $duringDiscovery = null;
     public ?Throwable $discoveryError = null;
-    public ?array $identity = ['id' => 23, 'tenant_id' => 17, 'logged_in' => true, 'role' => 'superadmin',
+    public ?array $identity = ['id' => 23, 'branch_id' => 17, 'logged_in' => true, 'role' => 'superadmin',
         'auth_version' => 1, 'permissions' => ['rbac.manage']];
 
     protected function actor(string $permission): array
     {
         $this->events[] = $permission;
-        return AiAccess::assertActor($this->identity, (int) ($this->identity['tenant_id'] ?? 17), $permission);
+        return AiAccess::assertActor($this->identity, (int) ($this->identity['branch_id'] ?? 17), $permission);
     }
     protected function freshIdentity(int $actorId, int $tenantId): ?array
     {

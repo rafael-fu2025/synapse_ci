@@ -49,20 +49,20 @@ final class CarouselAdminRoutesTest extends CIUnitTestCase
         (new PermissionsAndRolesSeeder(config('Database')))->run();
         // Session identity is revalidated from the database; the fixture needs real rows.
         $this->adminId = (int) (new UserModel())->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'username'  => uniqid('carousel_admin_'),
             'role'      => 'superadmin',
             'status'    => 'active',
         ]);
         $this->studentPersonId = (int) (new PersonModel())->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'student',
             'mis_id'     => uniqid('carousel_student_'),
             'first_name' => 'Carousel',
             'last_name'  => 'Student',
         ]);
         $this->studentId = (int) (new UserModel())->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'person_id'  => $this->studentPersonId,
             'username'   => uniqid('carousel_student_'),
             'role'       => 'student',
@@ -116,14 +116,14 @@ final class CarouselAdminRoutesTest extends CIUnitTestCase
         return [
             'user' => [
                 'id'          => $this->adminId,
-                'tenant_id'   => 1,
+                'branch_id'   => 1,
                 'name'        => 'Carousel Admin',
                 'username'    => 'carousel_admin',
                 'role'        => 'superadmin',
                 'permissions' => ['rbac.manage'],
                 'logged_in'   => true,
             ],
-            'tenant_id' => 1,
+            'branch_id' => 1,
             '_auth'     => $this->authMeta(),
         ];
     }
@@ -133,14 +133,14 @@ final class CarouselAdminRoutesTest extends CIUnitTestCase
         return [
             'user' => [
                 'id'          => $this->studentId,
-                'tenant_id'   => 1,
+                'branch_id'   => 1,
                 'name'        => 'Regular Student',
                 'username'    => 'student_one',
                 'role'        => 'student',
                 'permissions' => [],
                 'logged_in'   => true,
             ],
-            'tenant_id' => 1,
+            'branch_id' => 1,
             '_auth'     => $this->authMeta(),
         ];
     }
@@ -150,7 +150,7 @@ final class CarouselAdminRoutesTest extends CIUnitTestCase
         $model = new CarouselSlideModel();
 
         return (int) $model->insert([
-            'tenant_id'   => 1,
+            'branch_id'   => 1,
             'title'       => $title,
             'subtitle'    => 'Subtitle here',
             'light_image' => 'assets/img/brand/fuel-bg.jpg',

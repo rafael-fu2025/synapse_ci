@@ -8,7 +8,7 @@ use App\Models\PersonModel;
 use App\Models\UserModel;
 use App\Services\AnnouncementService;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\NotificationService;
 use Tests\Support\FreshDatabaseTestCase;
 use Tests\Support\PublicationRecipientFixtures;
@@ -41,10 +41,10 @@ final class AnnouncementWorkflowTest extends FreshDatabaseTestCase
         parent::setUp();
         $this->service = new AnnouncementService();
         $now = date('Y-m-d H:i:s');
-        $this->db->table('tenants')->insert(['slug' => uniqid('announcement_test_'), 'name' => 'Announcement fixtures',
+        $this->db->table('branches')->insert(['slug' => uniqid('announcement_test_'), 'name' => 'Announcement fixtures',
             'is_active' => 1, 'created_at' => $now, 'updated_at' => $now]);
         $this->tenant = (int) $this->db->insertID();
-        CurrentTenant::set($this->tenant);
+        CurrentBranch::set($this->tenant);
         $this->admin = $this->account('clinic_admin', 'employee');
         $this->employee = $this->account('clinic_staff', 'employee');
         $this->student = $this->account('student', 'student');
@@ -63,20 +63,20 @@ final class AnnouncementWorkflowTest extends FreshDatabaseTestCase
         }
         foreach ($this->permissions as $id) { $this->db->table('permissions')->where('id', $id)->delete(); }
         AuthenticatedUser::clear();
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         Services::resetSingle('renderer');
         parent::tearDown();
     }
 
     private function account(string $role, string $profile): array
     {
-        $person = (int) (new PersonModel())->insert(['tenant_id' => $this->tenant, 'kind' => $profile,
+        $person = (int) (new PersonModel())->insert(['branch_id' => $this->tenant, 'kind' => $profile,
             'mis_id' => uniqid('announcement_person_'), 'first_name' => 'Announcement', 'last_name' => 'Tester']);
         $now = date('Y-m-d H:i:s');
-        $this->db->table($profile . '_profiles')->insert(['tenant_id' => $this->tenant, 'person_id' => $person, 'created_at' => $now, 'updated_at' => $now]);
-        $id = (int) (new UserModel())->insert(['tenant_id' => $this->tenant, 'person_id' => $person,
+        $this->db->table($profile . '_profiles')->insert(['branch_id' => $this->tenant, 'person_id' => $person, 'created_at' => $now, 'updated_at' => $now]);
+        $id = (int) (new UserModel())->insert(['branch_id' => $this->tenant, 'person_id' => $person,
             'username' => uniqid('announcement_user_'), 'role' => $role, 'status' => 'active']);
-        return ['id' => $id, 'tenant_id' => $this->tenant, 'person_id' => $person, 'role' => 'superadmin', 'permissions' => ['*'], 'logged_in' => true];
+        return ['id' => $id, 'branch_id' => $this->tenant, 'person_id' => $person, 'role' => 'superadmin', 'permissions' => ['*'], 'logged_in' => true];
     }
 
     private function as(array $actor): void
@@ -124,7 +124,7 @@ final class AnnouncementWorkflowTest extends FreshDatabaseTestCase
 
     private function tenantCount(string $table): int
     {
-        return $this->db->table($table)->where('tenant_id', $this->tenant)->countAllResults();
+        return $this->db->table($table)->where('branch_id', $this->tenant)->countAllResults();
     }
 
     public static function publicationAudiences(): array
@@ -158,10 +158,10 @@ final class AnnouncementWorkflowTest extends FreshDatabaseTestCase
 
     public function testDraftPublishImmutabilityArchiveAndOneNotificationFanout(): void
     {
-        $row = $this->service->create('clinic', $this->payload(['status' => 'published', 'unit' => 'guidance', 'tenant_id' => 999]));
+        $row = $this->service->create('clinic', $this->payload(['status' => 'published', 'unit' => 'guidance', 'branch_id' => 999]));
         $this->assertSame('draft', $row['status']);
         $this->assertSame('clinic', $row['unit']);
-        $this->assertSame($this->tenant, (int) $row['tenant_id']);
+        $this->assertSame($this->tenant, (int) $row['branch_id']);
         $this->assertSame(0, $this->tenantCount('notifications'));
         $row = $this->service->update((int) $row['id'], 'clinic', $this->payload(['title' => 'Updated', 'version' => $row['version']]));
         $this->assertSame('Updated', $row['title']);
@@ -194,9 +194,9 @@ final class AnnouncementWorkflowTest extends FreshDatabaseTestCase
         $this->db->table('role_permissions')->where(['role' => 'clinic_admin', 'permission_id' => $permission])->delete();
         $this->rejected(403, fn () => $this->service->publish((int) $row['id'], 'clinic', $row['version']));
         $this->grant('clinic_admin', 'clinic.announcements.manage');
-        $this->db->table('users')->where('id', $this->admin['id'])->update(['role' => 'clinic_staff']);
+        $this->db->table('user_accounts')->where('id', $this->admin['id'])->update(['role' => 'clinic_staff']);
         $this->rejected(403, fn () => $this->service->draft((int) $row['id'], 'clinic'));
-        $this->db->table('users')->where('id', $this->admin['id'])->update(['status' => 'suspended']);
+        $this->db->table('user_accounts')->where('id', $this->admin['id'])->update(['status' => 'suspended']);
         $this->rejected(401, fn () => $this->service->listing('clinic'));
     }
 
@@ -260,8 +260,8 @@ final class AnnouncementWorkflowTest extends FreshDatabaseTestCase
     {
         $employees = $this->published(['audience' => 'employees']);
         $students = $this->published(['audience' => 'students']);
-        $this->db->table('people')->where('tenant_id', $this->tenant)->where('id', $this->employee['person_id'])->update(['kind' => 'student']);
-        $this->db->table('people')->where('tenant_id', $this->tenant)->where('id', $this->student['person_id'])->update(['kind' => 'employee']);
+        $this->db->table('university_users')->where('branch_id', $this->tenant)->where('id', $this->employee['person_id'])->update(['kind' => 'student']);
+        $this->db->table('university_users')->where('branch_id', $this->tenant)->where('id', $this->student['person_id'])->update(['kind' => 'employee']);
         $this->as($this->employee);
         $this->assertSame($employees['id'], $this->service->show((int) $employees['id'])['id']);
         $this->rejected(404, fn () => $this->service->show((int) $students['id']));
@@ -275,14 +275,14 @@ final class AnnouncementWorkflowTest extends FreshDatabaseTestCase
         $notice = $this->published(['audience' => 'employees']);
         $this->as($this->employee);
         $this->service->read((int) $notice['id']);
-        $this->db->table('employee_profiles')->where('tenant_id', $this->tenant)->where('person_id', $this->employee['person_id'])->delete();
+        $this->db->table('employee_profiles')->where('branch_id', $this->tenant)->where('person_id', $this->employee['person_id'])->delete();
         // The same session still has a staff role, but the audience membership has gone.
         $this->assertSame([], $this->service->portalListing()['announcements']);
-        $before = $this->tenantCount('audit_events');
+        $before = $this->tenantCount('audit_logs');
         $this->rejected(404, fn () => $this->service->show((int) $notice['id']));
         $this->rejected(404, fn () => $this->service->read((int) $notice['id']));
         $this->assertSame(1, $this->tenantCount('announcements_reads'));
-        $this->assertSame($before, $this->tenantCount('audit_events'));
+        $this->assertSame($before, $this->tenantCount('audit_logs'));
     }
 
     public function testNotificationRecipientsFollowProfilesNotOperationalRoles(): void
@@ -290,7 +290,7 @@ final class AnnouncementWorkflowTest extends FreshDatabaseTestCase
         $employeeStudentRole = $this->account('student', 'employee');
         $studentStaffRole = $this->account('clinic_staff', 'student');
         $notice = $this->published(['audience' => 'employees', 'body' => 'PRIVATE NOTIFICATION BODY SENTINEL']);
-        $rows = $this->db->table('notifications')->where('tenant_id', $this->tenant)
+        $rows = $this->db->table('notifications')->where('branch_id', $this->tenant)
             ->where('announcement_id', $notice['id'])->get()->getResultArray();
         $recipients = array_map('intval', array_column($rows, 'recipient_person_id'));
         $this->assertContains($employeeStudentRole['person_id'], $recipients);
@@ -303,7 +303,7 @@ final class AnnouncementWorkflowTest extends FreshDatabaseTestCase
 
     private function publicationNotification(array $notice, array $recipient): array
     {
-        $row = $this->db->table('notifications')->where('tenant_id', $this->tenant)
+        $row = $this->db->table('notifications')->where('branch_id', $this->tenant)
             ->where('announcement_id', $notice['id'])->where('recipient_person_id', $recipient['person_id'])
             ->where('type', 'announcement_published')->get()->getRowArray();
         $this->assertNotNull($row, 'Publication must have delivered a personal bell notification.');
@@ -336,7 +336,7 @@ final class AnnouncementWorkflowTest extends FreshDatabaseTestCase
             $json = json_encode($inbox, JSON_THROW_ON_ERROR);
             $this->assertStringNotContainsString($private['title'], $json);
             $this->assertStringNotContainsString($private['body'], $json);
-            $this->assertSame(0, $this->db->table('notifications')->where('tenant_id', $this->tenant)
+            $this->assertSame(0, $this->db->table('notifications')->where('branch_id', $this->tenant)
                 ->where('announcement_id', $other['id'])->where('recipient_person_id', $actor['person_id'])->countAllResults());
         }
         $this->assertSame(0, $this->tenantCount('announcements_reads'));
@@ -349,7 +349,7 @@ final class AnnouncementWorkflowTest extends FreshDatabaseTestCase
         $expired = $this->published(['ends_at' => $this->inputTime(3600)]);
         $archived = $this->published();
         $this->service->archive((int) $archived['id'], 'clinic', $archived['version']);
-        $this->db->table('announcements')->where('tenant_id', $this->tenant)->where('id', $expired['id'])
+        $this->db->table('announcements')->where('branch_id', $this->tenant)->where('id', $expired['id'])
             ->update(['ends_at' => gmdate('Y-m-d H:i:s', time() - 1)]);
         $visibleNotification = $this->publicationNotification($visible, $this->student);
         $hidden = array_map(fn (array $notice): array => $this->publicationNotification($notice, $this->student), [$future, $expired, $archived]);
@@ -384,12 +384,12 @@ final class AnnouncementWorkflowTest extends FreshDatabaseTestCase
         $this->assertNull($this->publicationNotification($notice, $this->student)['read_at']);
         $original = $this->tenant;
         $now = gmdate('Y-m-d H:i:s');
-        $this->db->table('tenants')->insert(['slug' => uniqid('announcement_bell_foreign_'), 'name' => 'Foreign bell fixtures',
+        $this->db->table('branches')->insert(['slug' => uniqid('announcement_bell_foreign_'), 'name' => 'Foreign bell fixtures',
             'is_active' => 1, 'created_at' => $now, 'updated_at' => $now]);
         $foreignTenant = (int) $this->db->insertID();
         try {
             $this->tenant = $foreignTenant;
-            CurrentTenant::set($foreignTenant);
+            CurrentBranch::set($foreignTenant);
             $this->as($this->account('student', 'student'));
             $this->assertSame(['items' => [], 'unread_count' => 0], $bell->ownInbox());
             $this->rejected(404, fn () => $bell->markRead((int) $studentNotification['id']));
@@ -398,9 +398,9 @@ final class AnnouncementWorkflowTest extends FreshDatabaseTestCase
             $this->tenant = $original;
             $this->as($this->student);
             foreach (['student_profiles', 'users', 'people'] as $table) {
-                $this->db->table($table)->where('tenant_id', $foreignTenant)->delete();
+                $this->db->table($table)->where('branch_id', $foreignTenant)->delete();
             }
-            $this->db->table('tenants')->where('id', $foreignTenant)->delete();
+            $this->db->table('branches')->where('id', $foreignTenant)->delete();
         }
         $this->assertNull($this->publicationNotification($notice, $this->student)['read_at']);
         $this->assertSame(1, $bell->ownInbox()['unread_count']);
@@ -414,7 +414,7 @@ final class AnnouncementWorkflowTest extends FreshDatabaseTestCase
         $this->as($this->employee);
         $bell = new NotificationService();
         $this->assertSame(1, $bell->ownInbox()['unread_count']);
-        $this->db->table('employee_profiles')->where('tenant_id', $this->tenant)->where('person_id', $this->employee['person_id'])->delete();
+        $this->db->table('employee_profiles')->where('branch_id', $this->tenant)->where('person_id', $this->employee['person_id'])->delete();
         $this->assertSame(['items' => [], 'unread_count' => 0], $bell->ownInbox());
         $this->rejected(404, fn () => $bell->markRead((int) $notification['id']));
         $bell->markAllRead();
@@ -463,14 +463,14 @@ final class AnnouncementWorkflowTest extends FreshDatabaseTestCase
         $this->assertSame(12, $inbox['unread_count']);
         $bell->markAllRead();
         $this->assertSame(0, $bell->ownInbox()['unread_count']);
-        $this->assertSame(12, $this->db->table('notifications')->where('tenant_id', $this->tenant)
+        $this->assertSame(12, $this->db->table('notifications')->where('branch_id', $this->tenant)
             ->where('type', 'announcement_published')->where('recipient_person_id', $this->student['person_id'])
             ->where('read_at IS NOT NULL', null, false)->countAllResults());
         $bell->markAllRead();
         $this->assertSame(0, $this->tenantCount('announcements_reads'));
         $this->as($this->employee);
         $this->assertSame(12, $bell->ownInbox()['unread_count']);
-        $this->assertSame(12, $this->db->table('notifications')->where('tenant_id', $this->tenant)
+        $this->assertSame(12, $this->db->table('notifications')->where('branch_id', $this->tenant)
             ->where('type', 'announcement_published')->where('recipient_person_id', $this->employee['person_id'])
             ->where('read_at', null)->countAllResults());
     }
@@ -501,11 +501,11 @@ final class AnnouncementWorkflowTest extends FreshDatabaseTestCase
         $draft = $this->service->create('clinic', $this->payload());
         $this->db->table('announcements')->where('id', $expired['id'])->update(['ends_at' => gmdate('Y-m-d H:i:s', time() - 1)]);
         $this->as($this->student);
-        $before = $this->tenantCount('audit_events');
+        $before = $this->tenantCount('audit_logs');
         $this->service->portalListing();
         $this->assertNull($this->service->show((int) $visible['id'])['read_at']);
         $this->assertSame(0, $this->tenantCount('announcements_reads'));
-        $this->assertSame($before, $this->tenantCount('audit_events'));
+        $this->assertSame($before, $this->tenantCount('audit_logs'));
         foreach ([$future, $expired, $draft] as $hidden) {
             $this->rejected(404, fn () => $this->service->show((int) $hidden['id']));
             $this->rejected(404, fn () => $this->service->read((int) $hidden['id']));
@@ -541,19 +541,19 @@ final class AnnouncementWorkflowTest extends FreshDatabaseTestCase
     public function testTenantScopeAndAuditContainsNoContent(): void
     {
         $row = $this->published(['title' => 'PRIVATE TITLE SENTINEL', 'body' => 'PRIVATE BODY SENTINEL']);
-        $audit = $this->db->table('audit_events')->where('tenant_id', $this->tenant)->get()->getResultArray();
+        $audit = $this->db->table('audit_logs')->where('branch_id', $this->tenant)->get()->getResultArray();
         $json = json_encode($audit, JSON_THROW_ON_ERROR);
         $this->assertStringNotContainsString('PRIVATE TITLE SENTINEL', $json);
         $this->assertStringNotContainsString('PRIVATE BODY SENTINEL', $json);
         // Even a valid superadmin in a different tenant cannot address this notice.
         $original = $this->tenant;
         $now = date('Y-m-d H:i:s');
-        $this->db->table('tenants')->insert(['slug' => uniqid('announcement_other_'), 'name' => 'Foreign fixtures',
+        $this->db->table('branches')->insert(['slug' => uniqid('announcement_other_'), 'name' => 'Foreign fixtures',
             'is_active' => 1, 'created_at' => $now, 'updated_at' => $now]);
         $foreignTenant = (int) $this->db->insertID();
         try {
             $this->tenant = $foreignTenant;
-            CurrentTenant::set($foreignTenant);
+            CurrentBranch::set($foreignTenant);
             $foreign = $this->account('superadmin', 'employee');
             $this->as($foreign);
             $this->assertSame(0, $this->service->listing('clinic')['pagination']['total']);
@@ -566,9 +566,9 @@ final class AnnouncementWorkflowTest extends FreshDatabaseTestCase
             $this->tenant = $original;
             $this->as($this->admin);
             foreach (['employee_profiles', 'users', 'people'] as $table) {
-                $this->db->table($table)->where('tenant_id', $foreignTenant)->delete();
+                $this->db->table($table)->where('branch_id', $foreignTenant)->delete();
             }
-            $this->db->table('tenants')->where('id', $foreignTenant)->delete();
+            $this->db->table('branches')->where('id', $foreignTenant)->delete();
         }
     }
 

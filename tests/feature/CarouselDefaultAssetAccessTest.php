@@ -110,7 +110,7 @@ final class CarouselDefaultAssetAccessTest extends CIUnitTestCase
         $personId = null;
         if ($role !== 'superadmin') {
             $personId = (int) (new PersonModel())->insert([
-                'tenant_id'  => 1,
+                'branch_id'  => 1,
                 'kind'       => 'employee',
                 'mis_id'     => uniqid('carousel_actor_'),
                 'first_name' => 'Carousel',
@@ -120,7 +120,7 @@ final class CarouselDefaultAssetAccessTest extends CIUnitTestCase
         }
 
         $id = (int) (new UserModel())->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $personId,
             'username'  => uniqid('carousel_' . $role . '_'),
             'role'      => $role,
@@ -151,14 +151,14 @@ final class CarouselDefaultAssetAccessTest extends CIUnitTestCase
         return [
             'user' => [
                 'id'          => $userId,
-                'tenant_id'   => 1,
+                'branch_id'   => 1,
                 'name'        => 'Carousel Actor',
                 'username'    => 'carousel_actor',
                 'role'        => $role,
                 'permissions' => [],
                 'logged_in'   => true,
             ],
-            'tenant_id' => 1,
+            'branch_id' => 1,
             '_auth'     => $this->authMeta(),
         ];
     }
@@ -166,7 +166,7 @@ final class CarouselDefaultAssetAccessTest extends CIUnitTestCase
     private function slide(int $id, string $lightImage, int $active = 1): int
     {
         $slideId = (int) (new CarouselSlideModel())->insert([
-            'tenant_id'   => 1,
+            'branch_id'   => 1,
             'title'       => 'Slide ' . $id,
             'subtitle'    => 'Subtitle',
             'light_image' => $lightImage,

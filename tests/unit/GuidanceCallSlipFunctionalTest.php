@@ -6,7 +6,7 @@ namespace Tests\Unit;
 
 use App\Database\Seeds\PermissionsAndRolesSeeder;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Guidance\GuidanceCallSlipService;
 use App\Services\Guidance\GuidanceFormDefinitionService;
 use CodeIgniter\Test\DatabaseTestTrait;
@@ -35,7 +35,7 @@ final class GuidanceCallSlipFunctionalTest extends FreshDatabaseTestCase
     {
         parent::setUp();
         AuthenticatedUser::clear();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         $this->db = Database::connect();
         $this->suffix = bin2hex(random_bytes(4));
         (new PermissionsAndRolesSeeder(new Database(), $this->db))->run();
@@ -50,7 +50,7 @@ final class GuidanceCallSlipFunctionalTest extends FreshDatabaseTestCase
     {
         AuthenticatedUser::clear();
         $_SESSION = [];
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         parent::tearDown();
     }
 
@@ -184,7 +184,7 @@ final class GuidanceCallSlipFunctionalTest extends FreshDatabaseTestCase
             ->get()->getResultArray(), 'code');
         return [
             'user' => $user + ['permissions' => $permissions, 'logged_in' => true],
-            'tenant_id' => 1,
+            'branch_id' => 1,
             '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()],
         ];
     }
@@ -193,33 +193,33 @@ final class GuidanceCallSlipFunctionalTest extends FreshDatabaseTestCase
     {
         $tag = 'cs_functional_' . $label . '_' . $this->suffix;
         $now = date('Y-m-d H:i:s');
-        $this->db->table('people')->insert([
-            'tenant_id' => 1, 'kind' => $role === 'student' ? 'student' : 'employee',
+        $this->db->table('university_users')->insert([
+            'branch_id' => 1, 'kind' => $role === 'student' ? 'student' : 'employee',
             'mis_id' => strtoupper($tag), 'first_name' => 'Synthetic', 'last_name' => $tag,
             'created_at' => $now, 'updated_at' => $now,
         ]);
         $personId = (int) $this->db->insertID();
         if ($role === 'student') {
             $this->db->table('student_profiles')->insert([
-                'tenant_id' => 1, 'person_id' => $personId, 'program' => 'BSCS', 'year_level' => 2,
+                'branch_id' => 1, 'person_id' => $personId, 'program' => 'BSCS', 'year_level' => 2,
                 'created_at' => $now, 'updated_at' => $now,
             ]);
         }
-        $this->db->table('users')->insert([
-            'tenant_id' => 1, 'person_id' => $personId, 'username' => $tag,
+        $this->db->table('user_accounts')->insert([
+            'branch_id' => 1, 'person_id' => $personId, 'username' => $tag,
             'role' => $role, 'status' => 'active', 'auth_version' => 1,
             'created_at' => $now, 'updated_at' => $now,
         ]);
         $userId = (int) $this->db->insertID();
         if ($tier !== null) {
             $this->db->table('guidance_practitioner_profiles')->insert([
-                'tenant_id' => 1, 'person_id' => $personId, 'user_id' => $userId,
+                'branch_id' => 1, 'person_id' => $personId, 'user_id' => $userId,
                 'credential_tier' => $tier, 'license_number' => 'SYNTHETIC-' . $tag,
                 'credential_expiry' => date('Y-m-d', strtotime('+1 year')), 'professional_standing' => 'active',
                 'service_scope_json' => json_encode(['counseling', 'psychosocial']), 'is_active' => 1,
                 'created_at' => $now, 'updated_at' => $now,
             ]);
         }
-        return ['id' => $userId, 'tenant_id' => 1, 'person_id' => $personId, 'username' => $tag, 'role' => $role, 'auth_version' => 1];
+        return ['id' => $userId, 'branch_id' => 1, 'person_id' => $personId, 'username' => $tag, 'role' => $role, 'auth_version' => 1];
     }
 }

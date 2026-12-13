@@ -40,9 +40,10 @@ final class LegalHoldService
             return false;
         }
 
-        if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'archive_legal_holds')) {
-            $count = $this->db->table('archive_legal_holds')
-                ->where('tenant_id', $tenantId)
+        if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'archive_records')) {
+            $count = $this->db->table('archive_records')
+                ->where('branch_id', $tenantId)
+                ->where('record_kind', 'legal_hold')
                 ->where('entity_type', $entityType)
                 ->where('entity_id', $entityId)
                 ->where('is_active', 1)
@@ -55,7 +56,7 @@ final class LegalHoldService
         $legacyTypes = $this->legacyHoldTypes($entityType);
         if ($legacyTypes !== [] && \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_legal_holds')) {
             $count = $this->db->table('guidance_legal_holds')
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
                 ->whereIn('entity_type', $legacyTypes)
                 ->where('entity_id', $entityId)
                 ->where('is_active', 1)
@@ -87,7 +88,7 @@ final class LegalHoldService
      */
     public function activeHoldKeys(int $tenantId, array $pairs): array
     {
-        if ($pairs === [] || !\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'archive_legal_holds')) {
+        if ($pairs === [] || !\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'archive_records')) {
             return [];
         }
 
@@ -100,8 +101,9 @@ final class LegalHoldService
             return [];
         }
 
-        $rows = $this->db->table('archive_legal_holds')
-            ->where('tenant_id', $tenantId)
+        $rows = $this->db->table('archive_records')
+            ->where('branch_id', $tenantId)
+            ->where('record_kind', 'legal_hold')
             ->where('is_active', 1)
             ->whereIn('entity_id', $entityIds)
             ->get()
@@ -114,7 +116,7 @@ final class LegalHoldService
 
         if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_legal_holds')) {
             $legacyRows = $this->db->table('guidance_legal_holds')
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
                 ->where('is_active', 1)
                 ->whereIn('entity_id', $entityIds)
                 ->get()
@@ -134,7 +136,7 @@ final class LegalHoldService
     {
         $def = ArchiveEntityRegistry::assertSupported($entityType);
         $actor = $this->policy->requireActor('archive.legal_hold.manage');
-        $tenantId = (int) $actor['tenant_id'];
+        $tenantId = (int) $actor['branch_id'];
 
         $cleanReason = $this->cleanText($reason, 5, 1000, 'Legal hold reason');
         $cleanRef = $referenceCode !== null ? trim(preg_replace('/[\x00-\x1F\x7F]+/', ' ', $referenceCode) ?? '') : '';
@@ -144,7 +146,7 @@ final class LegalHoldService
 
         return $this->inTransaction($tenantId, function () use ($tenantId, $actor, $def, $entityType, $entityId, $cleanReason, $cleanRef): array {
             $row = $this->db->table($def['table'])
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
                 ->where('id', $entityId)
                 ->get()
                 ->getRowArray();
@@ -161,12 +163,14 @@ final class LegalHoldService
 
             $now = gmdate('Y-m-d H:i:s');
             $recordRef = ArchiveEntityRegistry::safeRecordRef($entityType, $row);
-            $this->db->table('archive_legal_holds')->insert([
-                'tenant_id'         => $tenantId,
+            $this->db->table('archive_records')->insert([
+                'branch_id'         => $tenantId,
+                'record_kind'       => 'legal_hold',
                 'module'            => $module,
                 'entity_type'       => $entityType,
                 'entity_id'         => $entityId,
                 'record_ref'        => $recordRef,
+                'state'             => 'held',
                 'reason'            => $cleanReason,
                 'reference_code'    => $cleanRef !== '' ? $cleanRef : null,
                 'placed_by_user_id' => (int) $actor['id'],
@@ -196,8 +200,9 @@ final class LegalHoldService
                 (string) $actor['role']
             );
 
-            return $this->db->table('archive_legal_holds')
-                ->where('tenant_id', $tenantId)
+            return $this->db->table('archive_records')
+                ->where('branch_id', $tenantId)
+                ->where('record_kind', 'legal_hold')
                 ->where('id', $holdId)
                 ->get()
                 ->getRowArray();
@@ -207,12 +212,13 @@ final class LegalHoldService
     public function liftHold(int $holdId, string $liftReason): array
     {
         $actor = $this->policy->requireActor('archive.legal_hold.manage');
-        $tenantId = (int) $actor['tenant_id'];
+        $tenantId = (int) $actor['branch_id'];
         $cleanReason = $this->cleanText($liftReason, 5, 500, 'Lift hold reason');
 
         return $this->inTransaction($tenantId, function () use ($tenantId, $actor, $holdId, $cleanReason): array {
-            $hold = $this->db->table('archive_legal_holds')
-                ->where('tenant_id', $tenantId)
+            $hold = $this->db->table('archive_records')
+                ->where('branch_id', $tenantId)
+                ->where('record_kind', 'legal_hold')
                 ->where('id', $holdId)
                 ->get()
                 ->getRowArray();
@@ -223,7 +229,7 @@ final class LegalHoldService
             $unit = null;
             if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, ArchiveEntityRegistry::ENTITIES[$hold['entity_type']]['table'] ?? '')) {
                 $target = $this->db->table(ArchiveEntityRegistry::ENTITIES[$hold['entity_type']]['table'])
-                    ->where('tenant_id', $tenantId)
+                    ->where('branch_id', $tenantId)
                     ->where('id', (int) $hold['entity_id'])
                     ->get()
                     ->getRowArray();
@@ -238,10 +244,12 @@ final class LegalHoldService
             }
 
             $now = gmdate('Y-m-d H:i:s');
-            $this->db->table('archive_legal_holds')
-                ->where('tenant_id', $tenantId)
+            $this->db->table('archive_records')
+                ->where('branch_id', $tenantId)
+                ->where('record_kind', 'legal_hold')
                 ->where('id', $holdId)
                 ->update([
+                    'state'             => 'lifted',
                     'is_active'         => 0,
                     'lifted_by_user_id' => (int) $actor['id'],
                     'lifted_at'         => $now,
@@ -264,8 +272,9 @@ final class LegalHoldService
                 (string) $actor['role']
             );
 
-            return $this->db->table('archive_legal_holds')
-                ->where('tenant_id', $tenantId)
+            return $this->db->table('archive_records')
+                ->where('branch_id', $tenantId)
+                ->where('record_kind', 'legal_hold')
                 ->where('id', $holdId)
                 ->get()
                 ->getRowArray();
@@ -275,11 +284,11 @@ final class LegalHoldService
     public function listHolds(array $actor, array $filters = []): array
     {
         $page = TablePage::forList($filters, 'holds_page', 'per_page', 25);
-        if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'archive_legal_holds')) {
+        if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'archive_records')) {
             return ['items' => [], 'pagination' => $page->metadata(0, 0), 'filters' => []];
         }
 
-        $tenantId = (int) $actor['tenant_id'];
+        $tenantId = (int) $actor['branch_id'];
         $status = (string) ($filters['status'] ?? 'active');
         if (!in_array($status, ['active', 'lifted', 'all'], true)) {
             $status = 'active';
@@ -287,8 +296,9 @@ final class LegalHoldService
         $module = (string) ($filters['module'] ?? '');
         $q = mb_substr(trim(preg_replace('/[\x00-\x1F\x7F]+/', ' ', (string) ($filters['q'] ?? '')) ?? ''), 0, 120);
 
-        $base = $this->db->table('archive_legal_holds h')
-            ->where('h.tenant_id', $tenantId);
+        $base = $this->db->table('archive_records h')
+            ->where('h.branch_id', $tenantId)
+            ->where('h.record_kind', 'legal_hold');
         // Reuse scope filter over archive_legal_holds: map allowed modules directly.
         $scope = $this->policy->allowedScope($actor);
         if ($scope['modules'] === []) {
@@ -327,8 +337,8 @@ final class LegalHoldService
 
         $items = $base
             ->select('h.*, pu.username as placed_by_username, lu.username as lifted_by_username')
-            ->join('users pu', 'pu.id = h.placed_by_user_id AND pu.tenant_id = h.tenant_id', 'left')
-            ->join('users lu', 'lu.id = h.lifted_by_user_id AND lu.tenant_id = h.tenant_id', 'left')
+            ->join('user_accounts pu', 'pu.id = h.placed_by_user_id AND pu.branch_id = h.branch_id', 'left')
+            ->join('user_accounts lu', 'lu.id = h.lifted_by_user_id AND lu.branch_id = h.branch_id', 'left')
             ->orderBy('h.is_active', 'DESC')
             ->orderBy('h.placed_at', 'DESC')
             ->orderBy('h.id', 'DESC')

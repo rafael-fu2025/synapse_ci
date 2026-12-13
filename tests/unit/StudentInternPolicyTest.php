@@ -8,7 +8,7 @@ use App\Database\Migrations\CreateStudentInternGovernance;
 use App\Database\Seeds\PermissionsAndRolesSeeder;
 use App\Models\UserModel;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\PortalContext;
 use App\Services\Scheduling\SchedulingClock;
 use App\Services\StudentInternService;
@@ -45,36 +45,36 @@ final class StudentInternPolicyTest extends CIUnitTestCase
         $prop->setValue(null, ['tests' => $this->sqliteDb]);
 
         foreach ([
-            'tenants' => 'id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT',
-            'people' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, kind TEXT, first_name TEXT, last_name TEXT, mis_id TEXT, email TEXT, deleted_at TEXT',
-            'employee_profiles' => 'person_id INTEGER, tenant_id INTEGER, department TEXT, employment_status TEXT, is_teaching INTEGER',
-            'student_profiles' => 'person_id INTEGER, tenant_id INTEGER, program TEXT, year_level TEXT, department TEXT',
-            'users' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, username TEXT, email TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, password_hash TEXT, last_login_at TEXT, updated_at TEXT, deleted_at TEXT',
+            'branches' => 'id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT',
+            'university_users' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, kind TEXT, first_name TEXT, last_name TEXT, mis_id TEXT, email TEXT, deleted_at TEXT, program TEXT, year_level INTEGER, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, position TEXT, employment_status TEXT, is_teaching INTEGER, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, medical_history_notes TEXT, surgical_history TEXT, immunization_notes TEXT, family_history TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT',
+            'employee_profiles' => 'person_id INTEGER, branch_id INTEGER, department TEXT, employment_status TEXT, is_teaching INTEGER',
+            'student_profiles' => 'person_id INTEGER, branch_id INTEGER, program TEXT, year_level TEXT, department TEXT',
+            'user_accounts' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, username TEXT, email TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, password_hash TEXT, last_login_at TEXT, updated_at TEXT, deleted_at TEXT',
             'permissions' => 'id INTEGER PRIMARY KEY, code TEXT, name TEXT, module TEXT',
             'role_permissions' => 'role TEXT, permission_id INTEGER',
-            'audit_events' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, event_type TEXT, entity_type TEXT, entity_id TEXT, actor_user_id INTEGER, actor_role TEXT, actor_ip TEXT, action TEXT, payload_json TEXT, prev_hash TEXT, curr_hash TEXT, hash_version INTEGER, occurred_at TEXT',
-            'student_intern_placements' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, user_id INTEGER, person_id INTEGER, unit TEXT, intern_role TEXT, supervisor_user_id INTEGER, status TEXT, starts_at TEXT, ends_at TEXT, academic_term TEXT, assignment_reason TEXT, activated_at TEXT, ended_at TEXT, revoked_by_user_id INTEGER, revoke_reason TEXT, created_by_user_id INTEGER, updated_by_user_id INTEGER, version INTEGER DEFAULT 1, created_at TEXT, updated_at TEXT',
+            'audit_logs' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, event_type TEXT, entity_type TEXT, entity_id TEXT, actor_user_id INTEGER, actor_role TEXT, actor_ip TEXT, action TEXT, payload_json TEXT, prev_hash TEXT, curr_hash TEXT, hash_version INTEGER, occurred_at TEXT',
+            'student_intern_placements' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, user_id INTEGER, person_id INTEGER, unit TEXT, intern_role TEXT, supervisor_user_id INTEGER, status TEXT, starts_at TEXT, ends_at TEXT, academic_term TEXT, assignment_reason TEXT, activated_at TEXT, ended_at TEXT, revoked_by_user_id INTEGER, revoke_reason TEXT, created_by_user_id INTEGER, updated_by_user_id INTEGER, version INTEGER DEFAULT 1, created_at TEXT, updated_at TEXT',
         ] as $table => $cols) {
             $this->sqliteDb->query('CREATE TABLE sipu_' . $table . ' (' . $cols . ')');
         }
 
-        $this->sqliteDb->table('tenants')->insert(['id' => 1, 'is_active' => 1]);
-        $this->sqliteDb->table('people')->insertBatch([
-            ['id' => 1, 'tenant_id' => 1, 'kind' => 'employee', 'first_name' => 'Clinic', 'last_name' => 'Admin', 'mis_id' => 'EMP-CA'],
-            ['id' => 2, 'tenant_id' => 1, 'kind' => 'employee', 'first_name' => 'Clinic', 'last_name' => 'Nurse', 'mis_id' => 'EMP-CN'],
-            ['id' => 3, 'tenant_id' => 1, 'kind' => 'employee', 'first_name' => 'Guidance', 'last_name' => 'Counselor', 'mis_id' => 'EMP-GC'],
-            ['id' => 4, 'tenant_id' => 1, 'kind' => 'student', 'first_name' => 'Juan', 'last_name' => 'Intern', 'mis_id' => 'STU-1001'],
+        $this->sqliteDb->table('branches')->insert(['id' => 1, 'is_active' => 1]);
+        $this->sqliteDb->table('university_users')->insertBatch([
+            ['id' => 1, 'branch_id' => 1, 'kind' => 'employee', 'first_name' => 'Clinic', 'last_name' => 'Admin', 'mis_id' => 'EMP-CA'],
+            ['id' => 2, 'branch_id' => 1, 'kind' => 'employee', 'first_name' => 'Clinic', 'last_name' => 'Nurse', 'mis_id' => 'EMP-CN'],
+            ['id' => 3, 'branch_id' => 1, 'kind' => 'employee', 'first_name' => 'Guidance', 'last_name' => 'Counselor', 'mis_id' => 'EMP-GC'],
+            ['id' => 4, 'branch_id' => 1, 'kind' => 'student', 'first_name' => 'Juan', 'last_name' => 'Intern', 'mis_id' => 'STU-1001'],
         ]);
         $this->sqliteDb->table('employee_profiles')->insertBatch([
-            ['person_id' => 1, 'tenant_id' => 1, 'department' => 'Health Services', 'employment_status' => 'active'],
-            ['person_id' => 2, 'tenant_id' => 1, 'department' => 'Health Services', 'employment_status' => 'active'],
-            ['person_id' => 3, 'tenant_id' => 1, 'department' => 'Guidance', 'employment_status' => 'active'],
+            ['person_id' => 1, 'branch_id' => 1, 'department' => 'Health Services', 'employment_status' => 'active'],
+            ['person_id' => 2, 'branch_id' => 1, 'department' => 'Health Services', 'employment_status' => 'active'],
+            ['person_id' => 3, 'branch_id' => 1, 'department' => 'Guidance', 'employment_status' => 'active'],
         ]);
-        $this->sqliteDb->table('users')->insertBatch([
-            ['id' => 1, 'tenant_id' => 1, 'person_id' => 1, 'username' => 'clinic.admin', 'role' => 'clinic_admin', 'status' => 'active'],
-            ['id' => 2, 'tenant_id' => 1, 'person_id' => 2, 'username' => 'clinic.nurse', 'role' => 'clinic_staff', 'status' => 'active'],
-            ['id' => 3, 'tenant_id' => 1, 'person_id' => 3, 'username' => 'guidance.counsellor', 'role' => 'counsellor', 'status' => 'active'],
-            ['id' => 4, 'tenant_id' => 1, 'person_id' => 4, 'username' => 'juan.intern', 'role' => 'student', 'status' => 'active'],
+        $this->sqliteDb->table('user_accounts')->insertBatch([
+            ['id' => 1, 'branch_id' => 1, 'person_id' => 1, 'username' => 'clinic.admin', 'role' => 'clinic_admin', 'status' => 'active'],
+            ['id' => 2, 'branch_id' => 1, 'person_id' => 2, 'username' => 'clinic.nurse', 'role' => 'clinic_staff', 'status' => 'active'],
+            ['id' => 3, 'branch_id' => 1, 'person_id' => 3, 'username' => 'guidance.counsellor', 'role' => 'counsellor', 'status' => 'active'],
+            ['id' => 4, 'branch_id' => 1, 'person_id' => 4, 'username' => 'juan.intern', 'role' => 'student', 'status' => 'active'],
         ]);
 
         (new PermissionsAndRolesSeeder(config('Database')))->run();
@@ -92,10 +92,10 @@ final class StudentInternPolicyTest extends CIUnitTestCase
 
     private function signInUser(int $userId): void
     {
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         session()->set([
-            'tenant_id' => 1,
-            'user'      => ['id' => $userId, 'tenant_id' => 1, 'logged_in' => true, 'role' => 'student', 'permissions' => []],
+            'branch_id' => 1,
+            'user'      => ['id' => $userId, 'branch_id' => 1, 'logged_in' => true, 'role' => 'student', 'permissions' => []],
             '_auth'     => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()],
         ]);
     }

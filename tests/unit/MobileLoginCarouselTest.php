@@ -6,7 +6,7 @@ namespace Tests\Unit;
 
 use App\Controllers\Api\V1\LoginCarouselController;
 use App\Services\Carousel\CarouselService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\FeatureTestTrait;
 use CodeIgniter\Test\TestResponse;
@@ -30,7 +30,7 @@ final class MobileLoginCarouselTest extends CIUnitTestCase
         parent::setUp();
         $this->tenantEnv = getenv('SYNAPSE_TENANT_ID');
         putenv('SYNAPSE_TENANT_ID=1');
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         $this->savedSession = $_SESSION ?? [];
         $_SESSION = [];
 
@@ -41,7 +41,7 @@ final class MobileLoginCarouselTest extends CIUnitTestCase
         $this->connections = $instances->getValue();
         $instances->setValue(null, ['tests' => $this->db]);
         $this->db->query('CREATE TABLE carousel_slides (
-            id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, title TEXT, subtitle TEXT,
+            id INTEGER PRIMARY KEY, branch_id INTEGER NOT NULL, title TEXT, subtitle TEXT,
             light_image TEXT, dark_image TEXT, fit_mode TEXT, sort_order INTEGER NOT NULL,
             is_active INTEGER NOT NULL, created_at TEXT, updated_at TEXT
         )');
@@ -53,7 +53,7 @@ final class MobileLoginCarouselTest extends CIUnitTestCase
         $this->db->close();
         $_SESSION = $this->savedSession;
         putenv($this->tenantEnv === false ? 'SYNAPSE_TENANT_ID' : 'SYNAPSE_TENANT_ID=' . $this->tenantEnv);
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         parent::tearDown();
     }
 
@@ -61,7 +61,7 @@ final class MobileLoginCarouselTest extends CIUnitTestCase
     {
         $this->db->table('carousel_slides')->insert(array_replace([
             'id' => $id,
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'title' => 'Slide ' . $id,
             'subtitle' => null,
             'light_image' => 'assets/img/brand/fuel-bg.jpg',
@@ -106,7 +106,7 @@ final class MobileLoginCarouselTest extends CIUnitTestCase
             'dark_image' => 'assets/img/brand/FoundationU-Dark.png']);
         $this->slide(10);
         $this->slide(1, ['is_active' => 0, 'sort_order' => 0]);
-        $this->slide(2, ['tenant_id' => 2, 'sort_order' => 0]);
+        $this->slide(2, ['branch_id' => 2, 'sort_order' => 0]);
         $source = (new CarouselService())->getSlidesForLogin();
         self::assertSame([10, 20, 30], array_map('intval', array_column($source, 'id')));
 
@@ -129,10 +129,10 @@ final class MobileLoginCarouselTest extends CIUnitTestCase
     public function testCallerCannotSelectTenantOrInactiveSlides(): void
     {
         $this->slide(10);
-        $this->slide(20, ['tenant_id' => 2]);
+        $this->slide(20, ['branch_id' => 2]);
         $this->slide(30, ['is_active' => 0]);
         $payload = $this->payload($this->withHeaders(['X-Tenant-ID' => '2'])->get(
-            'api/v1/auth/carousel?tenant_id=2&tenant=2&is_active=0&include_inactive=1&sort_order=desc'
+            'api/v1/auth/carousel?branch_id=2&tenant=2&is_active=0&include_inactive=1&sort_order=desc'
         ));
         self::assertSame([10], array_column($payload['data']['slides'], 'id'));
     }
@@ -141,15 +141,15 @@ final class MobileLoginCarouselTest extends CIUnitTestCase
     {
         putenv('SYNAPSE_TENANT_ID=2');
         $this->slide(10);
-        $this->slide(20, ['tenant_id' => 2]);
-        $payload = $this->payload($this->get('api/v1/auth/carousel?tenant_id=1'));
+        $this->slide(20, ['branch_id' => 2]);
+        $payload = $this->payload($this->get('api/v1/auth/carousel?branch_id=1'));
         self::assertSame([20], array_column($payload['data']['slides'], 'id'));
     }
 
     public function testEmptyActiveSourceUsesExactWebLoginFallback(): void
     {
         $this->slide(10, ['is_active' => 0]);
-        $this->slide(20, ['tenant_id' => 2]);
+        $this->slide(20, ['branch_id' => 2]);
         $payload = $this->payload($this->get('api/v1/auth/carousel'));
         self::assertSame(['data' => ['slides' => (new CarouselService())->getSlidesForLogin()]], $payload);
     }

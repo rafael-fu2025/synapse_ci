@@ -13,7 +13,7 @@ use App\Database\Migrations\CreateUsersAndRbacTables;
 use App\Models\AppointmentModel;
 use App\Models\AvailabilityExceptionModel;
 use App\Models\ProviderAvailabilityModel;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\Test\CIUnitTestCase;
 use Config\Database;
@@ -54,7 +54,7 @@ final class DepartmentStaffMigrationTest extends CIUnitTestCase
             (new $class($forge))->up();
         }
         $this->migration = new AddDepartmentStaffAssignments($forge);
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
     }
 
     protected function tearDown(): void
@@ -65,13 +65,13 @@ final class DepartmentStaffMigrationTest extends CIUnitTestCase
                 $forge = Database::forge($this->scratch);
                 foreach (['queue_entries', 'daily_ticket_counters', 'appointments', 'availability_exceptions',
                     'provider_availability', 'department_staff', 'health_profiles', 'employee_profiles',
-                    'student_profiles', 'role_permissions', 'permissions', 'users', 'people', 'tenants'] as $table) {
+                    'student_profiles', 'role_permissions', 'permissions', 'users', 'people', 'branches'] as $table) {
                     $forge->dropTable($table, true);
                 }
                 $this->scratch->close();
             }
         } finally {
-            CurrentTenant::reset();
+            CurrentBranch::reset();
             parent::tearDown();
         }
     }
@@ -84,28 +84,28 @@ final class DepartmentStaffMigrationTest extends CIUnitTestCase
 
     private function person(array $overrides = []): int
     {
-        return $this->insert('people', $overrides + ['tenant_id' => 1, 'kind' => 'employee',
+        return $this->insert('people', $overrides + ['branch_id' => 1, 'kind' => 'employee',
             'mis_id' => bin2hex(random_bytes(5)), 'first_name' => 'Avery', 'last_name' => 'Staff',
             'created_at' => self::NOW, 'updated_at' => self::NOW]);
     }
 
     private function user(?int $person, array $overrides = []): int
     {
-        return $this->insert('users', $overrides + ['tenant_id' => 1, 'person_id' => $person,
+        return $this->insert('users', $overrides + ['branch_id' => 1, 'person_id' => $person,
             'username' => bin2hex(random_bytes(5)), 'role' => 'clinic_staff', 'status' => 'active',
             'created_at' => self::NOW, 'updated_at' => self::NOW]);
     }
 
     private function window(int $user, string $unit): int
     {
-        return $this->insert('provider_availability', ['tenant_id' => 1, 'provider_user_id' => $user,
+        return $this->insert('provider_availability', ['branch_id' => 1, 'provider_user_id' => $user,
             'unit' => $unit, 'day_of_week' => 5, 'start_time' => '09:00:00', 'end_time' => '12:00:00',
             'slot_duration_minutes' => 20, 'is_active' => 1, 'created_at' => self::NOW, 'updated_at' => self::NOW]);
     }
 
     private function exception(int $user): int
     {
-        return $this->insert('availability_exceptions', ['tenant_id' => 1, 'provider_user_id' => $user,
+        return $this->insert('availability_exceptions', ['branch_id' => 1, 'provider_user_id' => $user,
             'exception_date' => '2026-10-16', 'is_unavailable' => 0, 'custom_start_time' => '10:00:00',
             'custom_end_time' => '11:00:00', 'reason' => 'Preserve original custom hours',
             'created_at' => self::NOW, 'updated_at' => self::NOW]);
@@ -139,7 +139,7 @@ final class DepartmentStaffMigrationTest extends CIUnitTestCase
         $this->window($user, 'guidance');
         $this->window($user, 'clinic');
         $exception = $this->exception($user);
-        $this->insert('appointments', ['tenant_id' => 1, 'person_id' => $person, 'unit' => 'clinic',
+        $this->insert('appointments', ['branch_id' => 1, 'person_id' => $person, 'unit' => 'clinic',
             'provider_user_id' => $user, 'starts_at' => '2026-10-16 09:00:00', 'ends_at' => '2026-10-16 09:20:00',
             'local_date' => '2026-10-16', 'status' => 'confirmed', 'reason' => 'Historical reason',
             'version' => 7, 'deleted_at' => '2026-10-16 12:00:00',
@@ -150,14 +150,14 @@ final class DepartmentStaffMigrationTest extends CIUnitTestCase
         }
         $this->migration->up();
         // Regression: the removed unique key was also the tenant FK's leading index.
-        foreach (['ds_exception_tenant' => 'tenant_id', 'ds_exception_legacy_provider' => 'provider_user_id'] as $index => $column) {
+        foreach (['ds_exception_tenant' => 'branch_id', 'ds_exception_legacy_provider' => 'provider_user_id'] as $index => $column) {
             $support = $this->scratch->query('SELECT COLUMN_NAME,NON_UNIQUE FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND INDEX_NAME=? ORDER BY SEQ_IN_INDEX',
                 [$this->scratch->prefixTable('availability_exceptions'), $index])->getResultArray();
             $this->assertCount(1, $support);
             $this->assertSame($column, $support[0]['COLUMN_NAME']);
             $this->assertSame(1, (int) $support[0]['NON_UNIQUE']);
         }
-        foreach (['tenant_id' => 'tenants', 'provider_user_id' => 'users'] as $column => $parent) {
+        foreach (['branch_id' => 'branches', 'provider_user_id' => 'users'] as $column => $parent) {
             $legacyFk = $this->scratch->query('SELECT 1 FROM information_schema.KEY_COLUMN_USAGE WHERE CONSTRAINT_SCHEMA=DATABASE() AND TABLE_NAME=? AND COLUMN_NAME=? AND REFERENCED_TABLE_NAME=?',
                 [$this->scratch->prefixTable('availability_exceptions'), $column, $this->scratch->prefixTable($parent)])->getRowArray();
             $this->assertNotNull($legacyFk, 'Both legacy foreign keys must survive replacing the unique index.');
@@ -239,17 +239,17 @@ final class DepartmentStaffMigrationTest extends CIUnitTestCase
 
     public function testCrossTenantPersonLinkAbortsBeforeDdl(): void
     {
-        $tenant = $this->insert('tenants', ['slug' => 'other', 'name' => 'Other',
+        $tenant = $this->insert('branches', ['slug' => 'other', 'name' => 'Other',
             'created_at' => self::NOW, 'updated_at' => self::NOW]);
-        $this->window($this->user($this->person(['tenant_id' => $tenant])), 'clinic');
+        $this->window($this->user($this->person(['branch_id' => $tenant])), 'clinic');
         $this->assertPreflightRefuses('same-tenant employee person link');
     }
 
     public function testCrossTenantProviderReferenceAbortsBeforeDdl(): void
     {
-        $tenant = $this->insert('tenants', ['slug' => 'other', 'name' => 'Other',
+        $tenant = $this->insert('branches', ['slug' => 'other', 'name' => 'Other',
             'created_at' => self::NOW, 'updated_at' => self::NOW]);
-        $user = $this->user($this->person(['tenant_id' => $tenant]), ['tenant_id' => $tenant]);
+        $user = $this->user($this->person(['branch_id' => $tenant]), ['branch_id' => $tenant]);
         $this->window($user, 'clinic');
         $this->assertPreflightRefuses('same-tenant employee person link');
     }
@@ -262,8 +262,8 @@ final class DepartmentStaffMigrationTest extends CIUnitTestCase
         $this->exception($user);
         $this->migration->up();
         // Simulate the durable DDL state left after a rolled-back/failed DML phase.
-        $this->scratch->table('availability_exceptions')->where('id >', 1)->delete();
-        $this->scratch->table('availability_exceptions')->update(['staff_assignment_id' => null]);
+        $this->scratch->table('provider_availability')->where('id >', 1)->delete();
+        $this->scratch->table('provider_availability')->update(['staff_assignment_id' => null]);
         $this->scratch->table('provider_availability')->update(['staff_assignment_id' => null]);
         $this->scratch->table('department_staff')->emptyTable();
         $this->migration->up();
@@ -286,7 +286,7 @@ final class DepartmentStaffMigrationTest extends CIUnitTestCase
         $this->exception($user);
         $this->migration->up();
         [$clinic, $guidance] = $this->rows('department_staff');
-        $appointment = $this->insert('appointments', ['tenant_id' => 1, 'person_id' => $person,
+        $appointment = $this->insert('appointments', ['branch_id' => 1, 'person_id' => $person,
             'unit' => 'guidance', 'provider_user_id' => null, 'staff_assignment_id' => $guidance['id'],
             'starts_at' => '2026-10-16 09:00:00', 'ends_at' => '2026-10-16 09:20:00',
             'local_date' => '2026-10-16', 'status' => 'confirmed', 'created_at' => self::NOW, 'updated_at' => self::NOW]);
@@ -305,12 +305,12 @@ final class DepartmentStaffMigrationTest extends CIUnitTestCase
         $this->scratch->table('appointments')->where('id', $appointment)
             ->update(['staff_assignment_id' => null, 'provider_user_id' => $user]);
         $this->assertTrue($model->hasConflict((int) $clinic['id'], '2026-10-16 09:10:00', '2026-10-16 09:30:00'));
-        $legacyUser = $this->scratch->table('users')->where('id', $user)->get()->getRowArray();
+        $legacyUser = $this->scratch->table('user_accounts')->where('id', $user)->get()->getRowArray();
         $this->assertSame($legacyUser['username'], $model->getForDay('guidance', '2026-10-16')[0]['provider_name']);
         $this->scratch->table('appointments')->where('id', $appointment)
             ->update(['staff_assignment_id' => $guidance['id'], 'provider_user_id' => null]);
         $this->scratch->table('provider_availability')->update(['provider_user_id' => null]);
-        $this->scratch->table('availability_exceptions')->update(['provider_user_id' => null]);
+        $this->scratch->table('provider_availability')->update(['provider_user_id' => null]);
         $this->migration->up();
         $this->assertCount(2, $this->rows('availability_exceptions'));
         try {

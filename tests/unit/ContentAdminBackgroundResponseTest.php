@@ -12,7 +12,7 @@ use App\Controllers\QuestionBankController;
 use App\Controllers\SurveyController;
 use App\Models\AuditEventModel;
 use App\Services\Audit\AuditService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Config\Factories;
 use CodeIgniter\HTTP\IncomingRequest;
 use CodeIgniter\HTTP\RedirectResponse;
@@ -53,7 +53,7 @@ final class ContentAdminBackgroundResponseTest extends CIUnitTestCase
     protected function tearDown(): void
     {
         session()->remove(['success', 'error']);
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         $_ENV = $this->refreshEnv;
         $_SERVER = $this->refreshServer;
         putenv('refreshRegions.enabled');
@@ -216,15 +216,15 @@ final class ContentAdminBackgroundResponseTest extends CIUnitTestCase
     public function testAuditVerificationJsonAndNativeContracts(string $outcome, string $transport, string $feedback): void
     {
         $controller = $this->controller(AuditController::class, $transport, $feedback);
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         // Isolated minimal read fixture: never connect to the application database or run migrations.
         $db = Database::connect(['DBDriver' => 'SQLite3', 'database' => ':memory:', 'DBPrefix' => '', 'DBDebug' => true], false);
         try {
-            $db->query('CREATE TABLE audit_events (id TEXT, tenant_id INTEGER, prev_hash TEXT)');
+            $db->query('CREATE TABLE audit_logs (id TEXT, branch_id INTEGER, prev_hash TEXT)');
             if ($outcome !== 'valid') {
-                $db->table('audit_events')->insert([
+                $db->table('audit_logs')->insert([
                     'id' => $outcome === 'invalid-id' ? 'bad-id' : '42',
-                    'tenant_id' => 1, 'prev_hash' => 'broken-link',
+                    'branch_id' => 1, 'prev_hash' => 'broken-link',
                 ]);
             }
             (new ReflectionClass($controller))->getProperty('auditService')->setValue(

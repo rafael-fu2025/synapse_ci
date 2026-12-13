@@ -52,14 +52,14 @@ abstract class BmgIsolatedRouteCase extends CIUnitTestCase
         AuthenticatedUser::clear();
         Services::resetSingle('renderer');
         service('superglobals')->setCookieArray([]);
-        $this->tenant = $this->insert('tenants', ['slug' => uniqid('bmg_'), 'name' => 'BMG route tenant', 'is_active' => 1]);
-        $this->foreignTenant = $this->insert('tenants', ['slug' => uniqid('bmg_other_'), 'name' => 'Other tenant', 'is_active' => 1]);
-        $user = $this->insert('users', ['tenant_id' => $this->tenant, 'username' => uniqid('bmg_admin_'), 'role' => 'superadmin', 'status' => 'active']);
-        $this->admin = ['tenant_id' => $this->tenant, 'user' => ['id' => $user, 'tenant_id' => $this->tenant,
+        $this->tenant = $this->insert('branches', ['slug' => uniqid('bmg_'), 'name' => 'BMG route tenant', 'is_active' => 1]);
+        $this->foreignTenant = $this->insert('branches', ['slug' => uniqid('bmg_other_'), 'name' => 'Other tenant', 'is_active' => 1]);
+        $user = $this->insert('users', ['branch_id' => $this->tenant, 'username' => uniqid('bmg_admin_'), 'role' => 'superadmin', 'status' => 'active']);
+        $this->admin = ['branch_id' => $this->tenant, 'user' => ['id' => $user, 'branch_id' => $this->tenant,
             'role' => 'superadmin', 'logged_in' => true, 'permissions' => ['facilities.read', 'facilities.manage', 'facilities.configure', 'facilities.hardware.manage']]];
-        $this->unit = $this->insert('bmg_units', ['tenant_id' => $this->tenant, 'unit_code' => 'isolated-drum', 'name' => 'Isolated drum', 'status' => 'active']);
+        $this->unit = $this->insert('bmg_units', ['branch_id' => $this->tenant, 'unit_code' => 'isolated-drum', 'name' => 'Isolated drum', 'status' => 'active']);
         $this->token = bin2hex(random_bytes(32));
-        $this->device = $this->insert('bmg_devices', ['tenant_id' => $this->tenant, 'unit_id' => $this->unit,
+        $this->device = $this->insert('bmg_devices', ['branch_id' => $this->tenant, 'unit_id' => $this->unit,
             'chip_mac' => 'aa:bb:cc:dd:ee:01', 'device_token_hash' => hash('sha256', $this->token), 'status' => 'active',
             'rotation_bound_at' => '2020-01-01 00:00:00']);
     }
@@ -161,7 +161,7 @@ final class BmgDeviceApiTest extends BmgIsolatedRouteCase
             $this->assertSame($before[$field], $after[$field]);
         }
         $this->json($this->api('post', 'heartbeat', ['motor_ok' => true]), 400);
-        $this->json($this->api('post', 'heartbeat', ['tenant_id' => $this->foreignTenant]), 400);
+        $this->json($this->api('post', 'heartbeat', ['branch_id' => $this->foreignTenant]), 400);
     }
 
     public function testRunFactsAreIdempotentAndDoNotCreateSensorLogs(): void
@@ -182,10 +182,10 @@ final class BmgDeviceApiTest extends BmgIsolatedRouteCase
 
     public function testRevocationAndForeignCommandAcknowledgementFailClosed(): void
     {
-        $foreignUnit = $this->insert('bmg_units', ['tenant_id' => $this->foreignTenant, 'unit_code' => 'foreign', 'name' => 'Foreign drum', 'status' => 'active']);
-        $foreignDevice = $this->insert('bmg_devices', ['tenant_id' => $this->foreignTenant, 'unit_id' => $foreignUnit,
+        $foreignUnit = $this->insert('bmg_units', ['branch_id' => $this->foreignTenant, 'unit_code' => 'foreign', 'name' => 'Foreign drum', 'status' => 'active']);
+        $foreignDevice = $this->insert('bmg_devices', ['branch_id' => $this->foreignTenant, 'unit_id' => $foreignUnit,
             'chip_mac' => 'aa:bb:cc:dd:ee:99', 'device_token_hash' => hash('sha256', random_bytes(32)), 'status' => 'active']);
-        $this->bmgDb->table('bmg_rotation_commands')->insert(['tenant_id' => $this->foreignTenant, 'unit_id' => $foreignUnit,
+        $this->bmgDb->table('bmg_rotation_commands')->insert(['branch_id' => $this->foreignTenant, 'unit_id' => $foreignUnit,
             'device_id' => $foreignDevice, 'command' => 'stop', 'created_by_user_id' => $this->admin['user']['id'],
             'status' => 'pending', 'created_at' => date('Y-m-d H:i:s'), 'expires_at' => '2099-01-01 00:00:00']);
         $command = (int) $this->bmgDb->insertID();

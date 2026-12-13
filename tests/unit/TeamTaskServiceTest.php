@@ -20,20 +20,20 @@ final class TeamTaskServiceTest extends TestCase
     public function testEditPermissionIsTenantAndDepartmentScoped(): void
     {
         $service = $this->service();
-        $task = ['tenant_id' => 1, 'unit' => 'clinic', 'created_by_user_id' => 10, 'assignee_user_id' => 11];
+        $task = ['branch_id' => 1, 'unit' => 'clinic', 'created_by_user_id' => 10, 'assignee_user_id' => 11];
         foreach (['clinic_staff' => [10, 11], 'clinic_admin' => [12], 'superadmin' => [13]] as $role => $ids) {
             foreach ($ids as $id) {
-                $this->assertTrue($service->canEdit($task, ['id' => $id, 'tenant_id' => 1, 'role' => $role]));
+                $this->assertTrue($service->canEdit($task, ['id' => $id, 'branch_id' => 1, 'role' => $role]));
             }
         }
-        foreach ([['id' => 12, 'tenant_id' => 1, 'role' => 'clinic_staff'],
-            ['id' => 10, 'tenant_id' => 2, 'role' => 'superadmin'],
-            ['id' => 10, 'tenant_id' => 1, 'role' => 'guidance_admin'], []] as $actor) {
+        foreach ([['id' => 12, 'branch_id' => 1, 'role' => 'clinic_staff'],
+            ['id' => 10, 'branch_id' => 2, 'role' => 'superadmin'],
+            ['id' => 10, 'branch_id' => 1, 'role' => 'guidance_admin'], []] as $actor) {
             $this->assertFalse($service->canEdit($task, $actor));
         }
         foreach (['guidance' => 'guidance_supervisor', 'facilities' => 'bmg_admin'] as $unit => $role) {
             $task['unit'] = $unit;
-            $this->assertTrue($service->canEdit($task, ['id' => 12, 'tenant_id' => 1, 'role' => $role]));
+            $this->assertTrue($service->canEdit($task, ['id' => 12, 'branch_id' => 1, 'role' => $role]));
         }
     }
 

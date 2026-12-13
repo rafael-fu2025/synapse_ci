@@ -67,7 +67,7 @@ final class WorkflowNotificationScanner
         }
         $this->utc = ($this->now ?? new DateTimeImmutable('now', new DateTimeZone('UTC')))->setTimezone(new DateTimeZone('UTC'));
         $this->local = $this->utc->setTimezone(new DateTimeZone('Asia/Manila'));
-        $this->tenant = CurrentTenant::id();
+        $this->tenant = CurrentBranch::id();
         if (!$this->eligible()) return $this->counts;
 
         $sources = [
@@ -76,22 +76,21 @@ final class WorkflowNotificationScanner
             'clinic_medicines' => ['inventory_low_stock'],
             'clinic_medicine_batches' => ['inventory_near_expiry', 'inventory_expired'],
             'bmg_devices' => ['bmg_device_offline', 'bmg_device_recovered', 'bmg_rtc_invalid', 'bmg_rtc_recovered'],
-            'bmg_rotation_commands' => ['bmg_command_expired'],
-            'referrals' => ['referral_overdue'],
-            'guidance_intake_referrals' => ['guidance_intake_overdue'],
-            'guidance_safety_escalations' => ['guidance_safety_escalation_overdue'],
+            'bmg_device_records' => ['bmg_command_expired'],
+            'referrals' => ['referral_overdue', 'guidance_intake_overdue'],
+            'guidance_safety_assessments' => ['guidance_safety_escalation_overdue'],
         ];
         foreach ($sources as $table => $kinds) {
             if (array_filter($kinds, fn ($kind) => $this->enabled($kind)) === []) continue;
-            if (in_array($table, ['referrals', 'guidance_intake_referrals', 'guidance_safety_escalations'], true)
+            if (in_array($table, ['referrals', 'guidance_safety_assessments'], true)
                 && !\App\Services\Database\SchemaCapabilities::tableExists($this->db, $table)) {
                 continue;
             }
             // Capture a ceiling so concurrent inserts cannot turn this invocation into an endless loop.
-            $ceiling = (int) ($this->db->table($table)->selectMax('id')->where('tenant_id', $this->tenant)->get()->getRow('id') ?? 0);
+            $ceiling = (int) ($this->db->table($table)->selectMax('id')->where('branch_id', $this->tenant)->get()->getRow('id') ?? 0);
             $cursor = 0;
             do {
-                $rows = $this->db->table($table)->select('id')->where('tenant_id', $this->tenant)
+                $rows = $this->db->table($table)->select('id')->where('branch_id', $this->tenant)
                     ->where('id >', $cursor)->where('id <=', $ceiling)->orderBy('id')->limit($this->config->batchLimit)->get()->getResultArray();
                 foreach ($rows as $row) {
                     $cursor = (int) $row['id'];
@@ -109,7 +108,7 @@ final class WorkflowNotificationScanner
 
     private function eligible(bool $lock = false): bool
     {
-        $sql = 'SELECT id FROM ' . $this->table('tenants') . ' WHERE id=? AND is_active=1 AND deleted_at IS NULL';
+        $sql = 'SELECT id FROM ' . $this->table('branches') . ' WHERE id=? AND is_active=1 AND deleted_at IS NULL';
         return $this->db->query($sql . $this->lock($lock), [$this->tenant])->getRowArray() !== null;
     }
 
@@ -130,7 +129,7 @@ final class WorkflowNotificationScanner
         try {
             // Same tenant lock order as domain writers; serializes episode creation across scanners.
             if ($this->eligible(true)) {
-                $row = $this->db->query('SELECT * FROM ' . $this->table($table) . ' WHERE tenant_id=? AND id=?' . $this->lock(), [$this->tenant, $id])->getRowArray();
+                $row = $this->db->query('SELECT * FROM ' . $this->table($table) . ' WHERE branch_id=? AND id=?' . $this->lock(), [$this->tenant, $id])->getRowArray();
                 if ($row !== null) {
                     $this->counts['scanned']++;
                     match ($table) {
@@ -139,10 +138,11 @@ final class WorkflowNotificationScanner
                         'clinic_medicines' => $this->medicine($row),
                         'clinic_medicine_batches' => $this->batch($row),
                         'bmg_devices' => $this->device($row),
-                        'bmg_rotation_commands' => $this->command($row),
-                        'referrals' => $this->referral($row),
-                        'guidance_intake_referrals' => $this->intakeReferral($row),
-                        'guidance_safety_escalations' => $this->safetyEscalation($row),
+                        'bmg_device_records' => (($row['record_type'] ?? 'command') === 'command') ? $this->command($row) : null,
+                        'referrals' => (($row['referral_scope'] ?? 'cross_unit') === 'guidance_intake')
+                            ? $this->intakeReferral($row)
+                            : $this->referral($row),
+                        'guidance_safety_assessments' => $this->safetyEscalation($row),
                     };
                 }
             }
@@ -176,7 +176,7 @@ final class WorkflowNotificationScanner
     private function followup(array $row): void
     {
         if ($row['status'] !== 'pending' || $row['due_date'] > $this->local->format('Y-m-d')) return;
-        $case = $this->db->table('counselling_cases')->select('person_id')->where('tenant_id', $this->tenant)
+        $case = $this->db->table('counselling_cases')->select('person_id')->where('branch_id', $this->tenant)
             ->where('id', $row['case_id'])->where('deleted_at', null)->where('status !=', 'closed')->get()->getRowArray();
         if ($case === null || !$this->patientExists((int) $case['person_id'])) return;
         $kind = $row['due_date'] === $this->local->format('Y-m-d') ? 'guidance_followup_due' : 'guidance_followup_overdue';
@@ -185,14 +185,14 @@ final class WorkflowNotificationScanner
 
     private function patientExists(int $id): bool
     {
-        return $this->db->table('people')->where('tenant_id', $this->tenant)->where('id', $id)
+        return $this->db->table('university_users')->where('branch_id', $this->tenant)->where('id', $id)
             ->where('deleted_at', null)->countAllResults() === 1;
     }
 
     private function medicine(array $row): void
     {
         $stock = $this->db->table('clinic_medicine_batches')->selectSum('remaining_quantity', 'stock')
-            ->where('tenant_id', $this->tenant)->where('medicine_id', $row['id'])->where('status', 'active')
+            ->where('branch_id', $this->tenant)->where('medicine_id', $row['id'])->where('status', 'active')
             ->where('expiration_date >=', $this->local->format('Y-m-d'))->get()->getRow('stock');
         $this->episode('inventory_low_stock', 'clinic', (int) $row['id'], (int) $row['is_active'] === 1
             && (int) $stock <= (int) $row['minimum_stock_level']);
@@ -200,7 +200,7 @@ final class WorkflowNotificationScanner
 
     private function batch(array $row): void
     {
-        $medicine = $this->db->table('clinic_medicines')->where('tenant_id', $this->tenant)->where('id', $row['medicine_id'])->get()->getRowArray();
+        $medicine = $this->db->table('clinic_medicines')->where('branch_id', $this->tenant)->where('id', $row['medicine_id'])->get()->getRowArray();
         if ((int) ($medicine['is_active'] ?? 0) !== 1 || $row['status'] !== 'active' || (int) $row['remaining_quantity'] <= 0) return;
         $date = $row['expiration_date'];
         if ($date < $this->local->format('Y-m-d')) {
@@ -212,8 +212,8 @@ final class WorkflowNotificationScanner
 
     private function device(array $row): void
     {
-        $unit = $this->db->table('bmg_units')->where('tenant_id', $this->tenant)->where('id', $row['unit_id'])->get()->getRowArray();
-        $boundCount = $this->db->table('bmg_devices')->where('tenant_id', $this->tenant)->where('unit_id', $row['unit_id'])
+        $unit = $this->db->table('bmg_units')->where('branch_id', $this->tenant)->where('id', $row['unit_id'])->get()->getRowArray();
+        $boundCount = $this->db->table('bmg_devices')->where('branch_id', $this->tenant)->where('unit_id', $row['unit_id'])
             ->where('status', 'active')->where('revoked_at', null)->where('rotation_bound_at !=', null)->countAllResults();
         $eligible = $row['status'] === 'active' && $row['revoked_at'] === null && $row['rotation_bound_at'] !== null
             && ($unit['status'] ?? null) === 'active' && ($unit['deleted_at'] ?? null) === null && $boundCount === 1;
@@ -277,8 +277,8 @@ final class WorkflowNotificationScanner
 
     private function safetyEscalation(array $row): void
     {
-        if (($row['acknowledged_at'] ?? null) !== null) return;
-        $occurredAt = (string) ($row['occurred_at'] ?? '');
+        if (($row['escalation_acknowledged_at'] ?? $row['acknowledged_at'] ?? null) !== null) return;
+        $occurredAt = (string) ($row['escalated_at'] ?? $row['occurred_at'] ?? '');
         if ($occurredAt === '') return;
         $cutoff = $this->appNow()->modify('-' . $this->config->safetyEscalationAckMinutes . ' minutes')->format('Y-m-d H:i:s');
         if ($occurredAt <= $cutoff) {
@@ -310,7 +310,7 @@ final class WorkflowNotificationScanner
     {
         // Do not silently open an episode when its opening event is disabled.
         if (!$this->enabled($kind)) return;
-        $key = ['tenant_id' => $this->tenant, 'event_kind' => $kind, 'subject_id' => $id];
+        $key = ['branch_id' => $this->tenant, 'event_kind' => $kind, 'subject_id' => $id];
         $state = $this->db->table('workflow_alert_states')->where($key)->get()->getRowArray();
         $timestamp = $this->utc->format('Y-m-d H:i:s');
         $wasActive = (bool) ($state['active'] ?? false);

@@ -12,7 +12,7 @@ require dirname(__DIR__) . '/prepare_defense_env.php';
 ob_end_clean();
 
 $usersByName = [];
-foreach ($pdo->query('SELECT id, person_id, username FROM users WHERE deleted_at IS NULL') as $u) {
+foreach ($pdo->query('SELECT id, person_id, username FROM user_accounts WHERE deleted_at IS NULL') as $u) {
     $usersByName[$u['username']] = $u;
 }
 
@@ -22,7 +22,7 @@ $studentPersonId = (int) ($usersByName['test.student']['person_id'] ?? 0);
 $medicineId      = (int) $pdo->query('SELECT id FROM clinic_medicines WHERE is_active = 1 ORDER BY id ASC LIMIT 1')->fetchColumn();
 
 $info = [
-    'tenant_id' => $tenantId,
+    'branch_id' => $tenantId,
     'student_person_id' => $studentPersonId,
     'counsellor_id' => $counsellorId,
     'counsellor2_id' => $counsellor2Id,

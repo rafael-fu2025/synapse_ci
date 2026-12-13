@@ -64,10 +64,10 @@ final class EmployeeAccessService
 
     private function employees(array $actor)
     {
-        $query = Database::connect()->table('users u')
-            ->join('people p', 'p.id = u.person_id AND p.tenant_id = u.tenant_id')
-            ->join('employee_profiles ep', 'ep.person_id = p.id AND ep.tenant_id = p.tenant_id')
-            ->where('u.tenant_id', $actor['tenant_id'])->where('u.deleted_at', null)
+        $query = Database::connect()->table('user_accounts u')
+            ->join('university_users p', 'p.id = u.person_id AND p.branch_id = u.branch_id')
+            ->join('university_users ep', 'ep.id = p.id AND ep.branch_id = p.branch_id')
+            ->where('u.branch_id', $actor['branch_id'])->where('u.deleted_at', null)
             ->where('p.deleted_at', null)->where('p.kind', 'employee');
         if ($actor['role'] !== 'superadmin') {
             $department = $actor['role'] === 'clinic_admin' ? 'health services' : 'guidance';
@@ -153,7 +153,7 @@ final class EmployeeAccessService
         if (!$db->transBegin()) throw new RuntimeException('Unable to start access change.', 503);
         try {
             // The same tenant mutex protects last-admin checks and the audit append.
-            $audit->lockTenant($actor['tenant_id']);
+            $audit->lockTenant($actor['branch_id']);
             $fresh = (new AuthenticatedUser())->current();
             if ($fresh === null || $fresh['id'] !== $actor['id'] || $fresh['role'] !== $actor['role']
                 || ($fresh['role'] !== 'superadmin' && !in_array('rbac.manage', $fresh['permissions'], true))) {
@@ -166,11 +166,11 @@ final class EmployeeAccessService
                 throw new RuntimeException('Only active employee accounts can receive workstation or administrative roles.', 422);
             }
             if ($employee['role'] === 'superadmin' && $employee['status'] === 'active') {
-                $others = $db->table('users')->where('tenant_id', $actor['tenant_id'])->where('role', 'superadmin')
+                $others = $db->table('user_accounts')->where('branch_id', $actor['branch_id'])->where('role', 'superadmin')
                     ->where('status', 'active')->where('deleted_at', null)->where('id !=', $id)->countAllResults();
                 if ($others < 1) throw new RuntimeException('The last active superadmin cannot be removed.', 409);
             }
-            $db->table('users')->where('id', $id)->where('tenant_id', $actor['tenant_id'])->where('auth_version', $version)
+            $db->table('user_accounts')->where('id', $id)->where('branch_id', $actor['branch_id'])->where('auth_version', $version)
                 ->set('role', $role)->set('auth_version', 'auth_version + 1', false)->set('updated_at', date('Y-m-d H:i:s'))->update();
             if ($db->affectedRows() !== 1) throw new RuntimeException('This account changed. Reload before trying again.', 409);
             $audit->log('access.role_changed', 'user', (string) $id, 'assign_role', [

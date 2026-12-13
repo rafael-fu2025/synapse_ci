@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-final class ReferralModel extends TenantModel
+final class ReferralModel extends BranchModel
 {
     protected $table = 'referrals';
     protected $primaryKey = 'id';
@@ -13,7 +13,8 @@ final class ReferralModel extends TenantModel
     protected $useSoftDeletes = false;
 
     protected $allowedFields = [
-        'tenant_id',
+        'branch_id',
+        'referral_scope',
         'referral_code',
         'patient_person_id',
         'source_module',
@@ -36,6 +37,33 @@ final class ReferralModel extends TenantModel
     protected $createdField = 'created_at';
     protected $updatedField = 'updated_at';
 
+    protected $beforeInsert = ['injectBranchId', 'injectReferralScope'];
+
+    /**
+     * @param array<string, mixed> $data
+     * @return array<string, mixed>
+     */
+    protected function injectReferralScope(array $data): array
+    {
+        if (isset($data['data']) && is_array($data['data']) && ! isset($data['data']['referral_scope'])) {
+            if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'referral_scope', $this->table)) {
+                $data['data']['referral_scope'] = 'cross_unit';
+            }
+        }
+
+        return $data;
+    }
+
+    public function scoped(?int $branchId = null): static
+    {
+        parent::scoped($branchId);
+        if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'referral_scope', $this->table)) {
+            $this->where($this->table . '.referral_scope', 'cross_unit');
+        }
+
+        return $this;
+    }
+
     /**
      * Get inbox for a module (e.g. Guidance receiving referrals from Clinic).
      *
@@ -45,8 +73,8 @@ final class ReferralModel extends TenantModel
     {
         $builder = $this->scoped()
             ->select('referrals.*, p.first_name, p.last_name, p.mis_id, p.kind, u.username as issuer_name')
-            ->join('people p', 'p.id = referrals.patient_person_id AND p.tenant_id = referrals.tenant_id AND p.deleted_at IS NULL')
-            ->join('users u', 'u.id = referrals.issuer_user_id AND u.tenant_id = referrals.tenant_id')
+            ->join('university_users p', 'p.id = referrals.patient_person_id AND p.branch_id = referrals.branch_id AND p.deleted_at IS NULL')
+            ->join('user_accounts u', 'u.id = referrals.issuer_user_id AND u.branch_id = referrals.branch_id')
             ->where('referrals.target_module', $targetModule)
             ->orderBy("FIELD(referrals.priority, 'crisis', 'urgent', 'routine')", '', false)
             ->orderBy('referrals.created_at', 'DESC');
@@ -64,8 +92,8 @@ final class ReferralModel extends TenantModel
         if ($db->transDepth < 1) {
             throw new \RuntimeException('Referral mutex requires a transaction.', 409);
         }
-        $table = $db->protectIdentifiers($db->prefixTable('tenants'));
-        if ($db->query("SELECT id FROM {$table} WHERE id = ? FOR UPDATE", [\App\Services\CurrentTenant::id()])->getRowArray() === null) {
+        $table = $db->protectIdentifiers($db->prefixTable('branches'));
+        if ($db->query("SELECT id FROM {$table} WHERE id = ? FOR UPDATE", [\App\Services\CurrentBranch::id()])->getRowArray() === null) {
             throw new \RuntimeException('Referral tenant not found.', 403);
         }
     }
@@ -86,8 +114,8 @@ final class ReferralModel extends TenantModel
 
         $table = $db->protectIdentifiers($db->prefixTable('referrals'));
         // A current read is required even if an earlier authorization read opened a snapshot.
-        $last = $db->query("SELECT referral_code FROM {$table} WHERE tenant_id = ? AND referral_code LIKE ? ORDER BY id DESC LIMIT 1 FOR UPDATE",
-            [\App\Services\CurrentTenant::id(), $prefix . '%'])->getRowArray();
+        $last = $db->query("SELECT referral_code FROM {$table} WHERE branch_id = ? AND referral_code LIKE ? ORDER BY id DESC LIMIT 1 FOR UPDATE",
+            [\App\Services\CurrentBranch::id(), $prefix . '%'])->getRowArray();
 
         $nextSeq = 1;
         if ($last !== null) {

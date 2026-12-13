@@ -17,7 +17,7 @@ use App\Models\UserModel;
 use App\Services\Audit\AuditService;
 use App\Services\AuthenticatedUser;
 use App\Services\Crypto\EncryptionService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
 use DomainException;
@@ -128,7 +128,7 @@ class GuidanceEpisodeService
         $this->encryptionService ??= new EncryptionService();
         $actor = $data['actor'] ?? null;
         $authority = $this->resolveActor($actor);
-        $tenantId = $tenantId !== null ? $tenantId : (int) ($authority['tenant_id'] ?? CurrentTenant::id());
+        $tenantId = $tenantId !== null ? $tenantId : (int) ($authority['branch_id'] ?? CurrentBranch::id());
 
         // Enforce permissions: guidance.cases.create or guidance.intake.manage (or guidance.intake.process)
         $permissions = $authority['permissions'] ?? [];
@@ -186,7 +186,7 @@ class GuidanceEpisodeService
 
         return $this->transaction(function () use ($tenantId, $personId, $intakeReferralId, $caseId, $status, $openedAt, $counselorUserId, $authority): array {
             $record = [
-                'tenant_id' => $tenantId,
+                'branch_id' => $tenantId,
                 'person_id' => $personId,
                 'intake_referral_id' => $intakeReferralId,
                 'case_id' => $caseId,
@@ -222,18 +222,18 @@ class GuidanceEpisodeService
      * A linked case must also be readable; invalid or restricted links are omitted.
      *
      * @param array<string, mixed>|null $actor Optional caller identity hint
-     * @return list<array{id: mixed, tenant_id: mixed, person_id: mixed, case_id: mixed,
+     * @return list<array{id: mixed, branch_id: mixed, person_id: mixed, case_id: mixed,
      *     intake_referral_id: mixed, status: string, opened_at: string, closed_at: ?string,
      *     primary_counselor_user_id: mixed}>
      */
     public function getPersonEpisodeSummaries(int $personId, ?array $actor = null): array
     {
         $authority = $this->accessPolicy->resolve($actor, 'guidance.cases.read');
-        $tenantId = (int) $authority['tenant_id'];
+        $tenantId = (int) $authority['branch_id'];
 
-        $person = $this->db->table('people')
+        $person = $this->db->table('university_users')
             ->select('id')
-            ->where('tenant_id', $tenantId)
+            ->where('branch_id', $tenantId)
             ->where('id', $personId)
             ->where('deleted_at', null)
             ->whereIn('kind', ['student', 'employee'])
@@ -247,8 +247,8 @@ class GuidanceEpisodeService
         }
 
         $episodes = $this->db->table('guidance_episodes')
-            ->select('id, tenant_id, person_id, case_id, intake_referral_id, status, opened_at, closed_at, primary_counselor_user_id')
-            ->where('tenant_id', $tenantId)
+            ->select('id, branch_id, person_id, case_id, intake_referral_id, status, opened_at, closed_at, primary_counselor_user_id')
+            ->where('branch_id', $tenantId)
             ->where('person_id', $personId)
             ->where('deleted_at', null)
             ->orderBy('opened_at', 'DESC')
@@ -272,8 +272,8 @@ class GuidanceEpisodeService
         $readableCases = [];
         if ($caseIds !== []) {
             $cases = $this->db->table('counselling_cases')
-                ->select('id, tenant_id, person_id, counsellor_user_id')
-                ->where('tenant_id', $tenantId)
+                ->select('id, branch_id, person_id, counsellor_user_id')
+                ->where('branch_id', $tenantId)
                 ->where('person_id', $personId)
                 ->where('deleted_at', null)
                 ->whereIn('id', $caseIds)
@@ -308,7 +308,7 @@ class GuidanceEpisodeService
     {
         $this->encryptionService ??= new EncryptionService();
         $authority = $this->resolveActor($actor, 'guidance.cases.read');
-        $resolvedTenantId = (int) $authority['tenant_id'];
+        $resolvedTenantId = (int) $authority['branch_id'];
         if ($tenantId !== null && $tenantId !== $resolvedTenantId) {
             throw new DomainException('Guidance tenant forbidden.', 403);
         }
@@ -347,7 +347,7 @@ class GuidanceEpisodeService
         $sessions = [];
         if (!empty($episode['case_id'])) {
             $linkedCase = $this->caseModel->scoped($tenantId)
-                ->select('id, tenant_id, person_id, counsellor_user_id')->find((int) $episode['case_id']);
+                ->select('id, branch_id, person_id, counsellor_user_id')->find((int) $episode['case_id']);
             if ($linkedCase === null) {
                 throw new InvalidArgumentException('Linked counseling case not found.', 404);
             }
@@ -364,7 +364,7 @@ class GuidanceEpisodeService
             $sessions = $package['sessions'];
         } elseif (!empty($linkedIntake['linked_case_id'])) {
             $intakeCase = $this->caseModel->scoped($tenantId)
-                ->select('id, tenant_id, person_id, counsellor_user_id')->find((int) $linkedIntake['linked_case_id']);
+                ->select('id, branch_id, person_id, counsellor_user_id')->find((int) $linkedIntake['linked_case_id']);
             if ($intakeCase === null || (int) $intakeCase['person_id'] !== $personId) {
                 throw new InvalidArgumentException('Linked intake case not found.', 404);
             }
@@ -389,7 +389,7 @@ class GuidanceEpisodeService
         $callSlips = $this->filterEpisodeDocuments($callSlips, $authority, $formContext);
         $evaluations = [];
         $formFields = array_intersect([
-            'id', 'tenant_id', 'person_id', 'created_by_user_id', 'form_definition_id', 'definition_revision_id',
+            'id', 'branch_id', 'person_id', 'created_by_user_id', 'form_definition_id', 'definition_revision_id',
             'case_id', 'session_id', 'episode_id', 'appointment_id', 'referral_id', 'intake_id',
             'instance_number', 'status', 'created_at', 'finalized_at',
         ], \App\Services\Database\SchemaCapabilities::fieldNames($this->db, 'guidance_form_instances'));
@@ -446,10 +446,10 @@ class GuidanceEpisodeService
         foreach ($records as $record) {
             if (!empty($record['form_instance_id'])) {
                 $fields = array_intersect([
-                    'id', 'tenant_id', 'person_id', 'created_by_user_id', 'form_definition_id', 'definition_revision_id',
+                    'id', 'branch_id', 'person_id', 'created_by_user_id', 'form_definition_id', 'definition_revision_id',
                     'case_id', 'session_id', 'episode_id', 'appointment_id', 'referral_id', 'intake_id',
                 ], \App\Services\Database\SchemaCapabilities::fieldNames($this->db, 'guidance_form_instances'));
-                $instance = $this->formInstanceModel->scoped((int) $authority['tenant_id'])->select($fields)
+                $instance = $this->formInstanceModel->scoped((int) $authority['branch_id'])->select($fields)
                     ->find((int) $record['form_instance_id']);
                 if ($instance === null || (int) $instance['person_id'] !== (int) $record['person_id']
                     || (!empty($instance['episode_id']) && (int) $instance['episode_id'] !== (int) $record['episode_id'])) {
@@ -489,7 +489,7 @@ class GuidanceEpisodeService
     ): array {
         $this->encryptionService ??= new EncryptionService();
         $authority = $this->resolveActor($actor);
-        $tenantId = $tenantId !== null ? $tenantId : (int) ($authority['tenant_id'] ?? CurrentTenant::id());
+        $tenantId = $tenantId !== null ? $tenantId : (int) ($authority['branch_id'] ?? CurrentBranch::id());
 
         $episode = $this->episodeModel->scoped($tenantId)->find($episodeId);
         if ($episode === null) {
@@ -563,7 +563,7 @@ class GuidanceEpisodeService
     ): array {
         $this->encryptionService ??= new EncryptionService();
         $authority = $this->resolveActor($actor);
-        $tenantId = $tenantId !== null ? $tenantId : (int) ($authority['tenant_id'] ?? CurrentTenant::id());
+        $tenantId = $tenantId !== null ? $tenantId : (int) ($authority['branch_id'] ?? CurrentBranch::id());
 
         $episode = $this->episodeModel->scoped($tenantId)->find($episodeId);
         if ($episode === null) {
@@ -725,10 +725,11 @@ class GuidanceEpisodeService
             return;
         }
 
-        if ($primaryCounselorId > 0 && \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_supervision_assignments')) {
-            $supAssignment = $this->db->table('guidance_supervision_assignments')
-                ->where('tenant_id', $tenantId)
-                ->where('associate_user_id', $primaryCounselorId)
+        if ($primaryCounselorId > 0 && \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_case_assignments')) {
+            $supAssignment = $this->db->table('guidance_case_assignments')
+                ->where('branch_id', $tenantId)
+                ->where('assignment_scope', 'supervision')
+                ->where('counsellor_user_id', $primaryCounselorId)
                 ->where('supervisor_user_id', $actorId)
                 ->where('status', 'active')
                 ->get()->getRowArray();
@@ -763,9 +764,10 @@ class GuidanceEpisodeService
         }
 
         if ($primaryCounselorId > 0) {
-            $supAssignment = $this->db->table('guidance_supervision_assignments')
-                ->where('tenant_id', $tenantId)
-                ->where('associate_user_id', $primaryCounselorId)
+            $supAssignment = $this->db->table('guidance_case_assignments')
+                ->where('branch_id', $tenantId)
+                ->where('assignment_scope', 'supervision')
+                ->where('counsellor_user_id', $primaryCounselorId)
                 ->where('supervisor_user_id', $actorId)
                 ->where('status', 'active')
                 ->get()->getRowArray();
@@ -800,9 +802,10 @@ class GuidanceEpisodeService
         }
 
         if ($primaryCounselorId > 0) {
-            $supAssignment = $this->db->table('guidance_supervision_assignments')
-                ->where('tenant_id', $tenantId)
-                ->where('associate_user_id', $primaryCounselorId)
+            $supAssignment = $this->db->table('guidance_case_assignments')
+                ->where('branch_id', $tenantId)
+                ->where('assignment_scope', 'supervision')
+                ->where('counsellor_user_id', $primaryCounselorId)
                 ->where('supervisor_user_id', $actorId)
                 ->where('status', 'active')
                 ->get()->getRowArray();
@@ -839,19 +842,19 @@ class GuidanceEpisodeService
             throw $e;
         } catch (RuntimeException $e) {
             if ($actor !== null && isset($actor['id'])) {
-                $tenantId = (int) ($actor['tenant_id'] ?? CurrentTenant::id());
+                $tenantId = (int) ($actor['branch_id'] ?? CurrentBranch::id());
                 return $this->accessPolicy->authorize([
                     'id' => (int) $actor['id'],
-                    'tenant_id' => $tenantId,
+                    'branch_id' => $tenantId,
                 ], $permission, $expectedActorId, $lock);
             }
 
             $current = (new AuthenticatedUser())->current();
             if ($current !== null && isset($current['id'])) {
-                $tenantId = (int) ($current['tenant_id'] ?? CurrentTenant::id());
+                $tenantId = (int) ($current['branch_id'] ?? CurrentBranch::id());
                 return $this->accessPolicy->authorize([
                     'id' => (int) $current['id'],
-                    'tenant_id' => $tenantId,
+                    'branch_id' => $tenantId,
                 ], $permission, $expectedActorId, $lock);
             }
 

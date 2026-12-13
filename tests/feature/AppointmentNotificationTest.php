@@ -12,7 +12,7 @@ use App\Models\PersonModel;
 use App\Models\ProviderAvailabilityModel;
 use App\Models\UserModel;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\NotificationService;
 use App\Services\Scheduling\AppointmentService;
 use CodeIgniter\Test\CIUnitTestCase;
@@ -51,16 +51,16 @@ final class AppointmentNotificationTest extends CIUnitTestCase
         }
         Services::injectMock('misClient', $mis);
         $this->tenant = $this->tenant();
-        CurrentTenant::set($this->tenant);
+        CurrentBranch::set($this->tenant);
         $this->patient = $this->person($this->tenant);
         $provider = $this->person($this->tenant);
-        (new EmployeeProfileModel())->insert(['tenant_id' => $this->tenant, 'person_id' => $provider,
+        (new EmployeeProfileModel())->insert(['branch_id' => $this->tenant, 'person_id' => $provider,
             'department' => 'Health Services', 'position' => 'Nurse', 'employment_status' => 'active']);
         $this->staff = $this->account($provider, 'clinic_staff');
-        $this->assignment = (int) (new DepartmentStaffModel())->insert(['tenant_id' => $this->tenant,
+        $this->assignment = (int) (new DepartmentStaffModel())->insert(['branch_id' => $this->tenant,
             'person_id' => $provider, 'unit' => 'clinic', 'status' => 'active']);
         $this->date = date('Y-m-d', strtotime('+7 days'));
-        (new ProviderAvailabilityModel())->insert(['tenant_id' => $this->tenant, 'unit' => 'clinic',
+        (new ProviderAvailabilityModel())->insert(['branch_id' => $this->tenant, 'unit' => 'clinic',
             'staff_assignment_id' => $this->assignment, 'day_of_week' => (int) date('w', strtotime($this->date)),
             'start_time' => '09:00:00', 'end_time' => '17:00:00', 'slot_duration_minutes' => 30, 'is_active' => 1]);
     }
@@ -75,20 +75,20 @@ final class AppointmentNotificationTest extends CIUnitTestCase
         Services::resetSingle('security');
         service('superglobals')->setCookieArray([]);
         foreach ($this->appointmentFixtureTenants as $tenant) {
-            $this->db->table('notifications')->where('tenant_id', $tenant)->delete();
-            $this->db->table('provider_availability')->where('tenant_id', $tenant)->delete();
-            $this->db->table('appointments')->where('tenant_id', $tenant)->delete();
-            $this->db->table('department_staff')->where('tenant_id', $tenant)->delete();
+            $this->db->table('notifications')->where('branch_id', $tenant)->delete();
+            $this->db->table('provider_availability')->where('branch_id', $tenant)->delete();
+            $this->db->table('appointments')->where('branch_id', $tenant)->delete();
+            $this->db->table('department_staff')->where('branch_id', $tenant)->delete();
         }
         $this->cleanupAppointmentFixtures();
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         parent::tearDown();
     }
 
     private function tenant(): int
     {
         $now = date('Y-m-d H:i:s');
-        $this->db->table('tenants')->insert(['slug' => uniqid('notification_'), 'name' => 'Notification fixtures',
+        $this->db->table('branches')->insert(['slug' => uniqid('notification_'), 'name' => 'Notification fixtures',
             'is_active' => 1, 'created_at' => $now, 'updated_at' => $now]);
         $id = (int) $this->db->insertID();
         $this->appointmentFixtureTenants[] = $id;
@@ -97,7 +97,7 @@ final class AppointmentNotificationTest extends CIUnitTestCase
 
     private function person(int $tenant): int
     {
-        $id = (int) (new PersonModel())->insert(['tenant_id' => $tenant, 'kind' => 'employee',
+        $id = (int) (new PersonModel())->insert(['branch_id' => $tenant, 'kind' => 'employee',
             'mis_id' => uniqid('notification_mis_'), 'first_name' => 'Private', 'last_name' => 'Patient']);
         $this->appointmentFixturePeople[] = $id;
         return $id;
@@ -106,16 +106,16 @@ final class AppointmentNotificationTest extends CIUnitTestCase
     private function account(?int $person, string $role = 'employee', ?int $tenant = null): array
     {
         $tenant ??= $this->tenant;
-        $id = (int) (new UserModel())->insert(['tenant_id' => $tenant, 'person_id' => $person,
+        $id = (int) (new UserModel())->insert(['branch_id' => $tenant, 'person_id' => $person,
             'username' => uniqid('notification_user_'), 'role' => $role, 'status' => 'active']);
         $this->appointmentFixtureUsers[] = $id;
-        return $this->db->table('users')->where('id', $id)->get()->getRowArray() + ['logged_in' => true];
+        return $this->db->table('user_accounts')->where('id', $id)->get()->getRowArray() + ['logged_in' => true];
     }
 
     private function requestAppointment(?int $person = null): array
     {
-        CurrentTenant::set($this->tenant);
-        $id = (new AppointmentModel())->insert(['tenant_id' => $this->tenant, 'unit' => 'clinic',
+        CurrentBranch::set($this->tenant);
+        $id = (new AppointmentModel())->insert(['branch_id' => $this->tenant, 'unit' => 'clinic',
             'person_id' => $person ?? $this->patient, 'starts_at' => $this->date . ' 09:00:00',
             'ends_at' => $this->date . ' 09:30:00', 'local_date' => $this->date, 'status' => 'requested',
             'type' => 'routine', 'reason' => 'SECRET diagnosis reason notes rawMIS',
@@ -125,7 +125,7 @@ final class AppointmentNotificationTest extends CIUnitTestCase
 
     private function confirm(array $appointment, array $overrides = []): array
     {
-        CurrentTenant::set($this->tenant);
+        CurrentBranch::set($this->tenant);
         return (new AppointmentService())->confirmAppointment('clinic', (int) $appointment['id'], $overrides + [
             'staff_assignment_id' => $this->assignment, 'starts_at' => $this->date . 'T09:00',
             'ends_at' => $this->date . 'T09:30', 'version' => $appointment['version'],
@@ -134,7 +134,7 @@ final class AppointmentNotificationTest extends CIUnitTestCase
 
     private function login(array $actor): void
     {
-        session()->set(['tenant_id' => (int) $actor['tenant_id'], 'user' => $actor]);
+        session()->set(['branch_id' => (int) $actor['branch_id'], 'user' => $actor]);
     }
 
     private function postAs(array $actor, string $url, bool $csrf = true)
@@ -142,7 +142,7 @@ final class AppointmentNotificationTest extends CIUnitTestCase
         $token = service('security')->generateHash();
         service('superglobals')->setCookie(config('Cookie')->prefix . config('Security')->cookieName, $token);
         Services::resetSingle('security');
-        return $this->withSession(['tenant_id' => (int) $actor['tenant_id'], 'user' => $actor])
+        return $this->withSession(['branch_id' => (int) $actor['branch_id'], 'user' => $actor])
             ->withHeaders(['Accept' => 'application/json', 'X-Requested-With' => 'XMLHttpRequest'])
             ->post($url, $csrf ? [config('Security')->tokenName => $token] : []);
     }
@@ -160,7 +160,7 @@ final class AppointmentNotificationTest extends CIUnitTestCase
             $this->db->transRollback();
             throw $e;
         }
-        $rows = $this->db->table('notifications')->where('tenant_id', $this->tenant)->get()->getResultArray();
+        $rows = $this->db->table('notifications')->where('branch_id', $this->tenant)->get()->getResultArray();
         $this->assertCount(1, $rows);
         $this->assertSame($this->patient, (int) $rows[0]['recipient_person_id']);
         $this->assertSame(2, (int) $rows[0]['appointment_version']);
@@ -183,7 +183,7 @@ final class AppointmentNotificationTest extends CIUnitTestCase
         } catch (\RuntimeException $e) {
             $this->assertSame(409, $e->getCode());
         }
-        $this->assertSame(1, $this->db->table('notifications')->where('tenant_id', $this->tenant)->countAllResults());
+        $this->assertSame(1, $this->db->table('notifications')->where('branch_id', $this->tenant)->countAllResults());
     }
 
     public function testInsertFailureRollsBackConfirmation(): void
@@ -192,7 +192,7 @@ final class AppointmentNotificationTest extends CIUnitTestCase
         $this->trigger = $this->db->prefixTable(uniqid('notification_fail_'));
         $trigger = $this->db->protectIdentifiers($this->trigger);
         $table = $this->db->protectIdentifiers($this->db->prefixTable('notifications'));
-        $this->assertNotFalse($this->db->query("CREATE TRIGGER {$trigger} BEFORE INSERT ON {$table} FOR EACH ROW BEGIN IF NEW.tenant_id = {$this->tenant} THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Fixture notification failure'; END IF; END"));
+        $this->assertNotFalse($this->db->query("CREATE TRIGGER {$trigger} BEFORE INSERT ON {$table} FOR EACH ROW BEGIN IF NEW.branch_id = {$this->tenant} THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Fixture notification failure'; END IF; END"));
         $failed = false;
         try {
             $this->confirm($appointment);
@@ -204,7 +204,7 @@ final class AppointmentNotificationTest extends CIUnitTestCase
         $this->assertSame('requested', $stored['status']);
         $this->assertSame(1, (int) $stored['version']);
         $this->assertNull($stored['confirmed_at']);
-        $this->assertSame(0, $this->db->table('notifications')->where('tenant_id', $this->tenant)->countAllResults());
+        $this->assertSame(0, $this->db->table('notifications')->where('branch_id', $this->tenant)->countAllResults());
     }
 
     public function testRequestedCancelledFailedAndForgedRowsCannotFabricateConfirmation(): void
@@ -228,7 +228,7 @@ final class AppointmentNotificationTest extends CIUnitTestCase
                 $this->db->transRollback();
             }
         }
-        $this->assertSame(0, $this->db->table('notifications')->where('tenant_id', $this->tenant)->countAllResults());
+        $this->assertSame(0, $this->db->table('notifications')->where('branch_id', $this->tenant)->countAllResults());
     }
 
     public function testNotificationRejectsForgedTenantRecipientVersionAndMissingTransaction(): void
@@ -241,8 +241,8 @@ final class AppointmentNotificationTest extends CIUnitTestCase
         } catch (\RuntimeException $e) {
             $this->assertSame('Confirmation notifications require an active transaction.', $e->getMessage());
         }
-        foreach ([['tenant_id' => $this->tenant()], ['person_id' => $this->staff['person_id']], ['version' => 999]] as $forgery) {
-            CurrentTenant::set($this->tenant);
+        foreach ([['branch_id' => $this->tenant()], ['person_id' => $this->staff['person_id']], ['version' => 999]] as $forgery) {
+            CurrentBranch::set($this->tenant);
             $this->db->transBegin();
             try {
                 $service->notifyConfirmation(array_replace($confirmed, $forgery));
@@ -253,13 +253,13 @@ final class AppointmentNotificationTest extends CIUnitTestCase
                 $this->db->transRollback();
             }
         }
-        $this->assertSame(1, $this->db->table('notifications')->where('tenant_id', $this->tenant)->countAllResults());
+        $this->assertSame(1, $this->db->table('notifications')->where('branch_id', $this->tenant)->countAllResults());
     }
 
     public function testHttpOwnershipCsrfPostOnlyAndIdempotentReads(): void
     {
         $this->confirm($this->requestAppointment());
-        $row = $this->db->table('notifications')->where('tenant_id', $this->tenant)->get()->getRowArray();
+        $row = $this->db->table('notifications')->where('branch_id', $this->tenant)->get()->getRowArray();
         $id = (int) $row['id'];
         $owner = $this->account($this->patient);
         $foreignTenant = $this->tenant();
@@ -271,12 +271,12 @@ final class AppointmentNotificationTest extends CIUnitTestCase
         }
         $this->postAs($owner, 'notifications/' . $id . '/read', false)->assertStatus(403);
         $this->postAs($owner, 'notifications/read-all', false)->assertStatus(403);
-        $this->withSession(['tenant_id' => $this->tenant, 'user' => $owner])->withHeaders(['Accept' => 'application/json'])
+        $this->withSession(['branch_id' => $this->tenant, 'user' => $owner])->withHeaders(['Accept' => 'application/json'])
             ->get('notifications/read-all')->assertStatus(405);
-        $this->withSession(['tenant_id' => $this->tenant, 'user' => $owner])->withHeaders(['Accept' => 'application/json'])
+        $this->withSession(['branch_id' => $this->tenant, 'user' => $owner])->withHeaders(['Accept' => 'application/json'])
             ->get('notifications/' . $id . '/read')->assertStatus(405);
         $this->assertNull($this->db->table('notifications')->where('id', $id)->get()->getRowArray()['read_at']);
-        $response = $this->withSession(['tenant_id' => $this->tenant, 'user' => $owner])->get('notifications');
+        $response = $this->withSession(['branch_id' => $this->tenant, 'user' => $owner])->get('notifications');
         $response->assertStatus(200);
         $this->assertStringContainsString('private', $response->response()->getHeaderLine('Cache-Control'));
         $this->assertStringContainsString('no-store', $response->response()->getHeaderLine('Cache-Control'));
@@ -292,7 +292,7 @@ final class AppointmentNotificationTest extends CIUnitTestCase
             $this->assertSame($readAt, $json['items'][0]['read_at']);
         }
         $this->postAs($owner, 'notifications/read-all')->assertStatus(200);
-        $this->db->table('users')->where('id', $owner['id'])->update(['status' => 'suspended']);
+        $this->db->table('user_accounts')->where('id', $owner['id'])->update(['status' => 'suspended']);
         $response = $this->postAs($owner, 'notifications/' . $id . '/read');
         $this->assertContains($response->response()->getStatusCode(), [401, 403]);
         AuthenticatedUser::clear();
@@ -301,14 +301,14 @@ final class AppointmentNotificationTest extends CIUnitTestCase
 
     public function testPersonalPortalShowsConfirmedTimeAndAssignedStaffForItsOwner(): void
     {
-        $this->db->table('people')->where('id', $this->staff['person_id'])->update(['first_name' => 'Assigned', 'last_name' => 'Clinician']);
+        $this->db->table('university_users')->where('id', $this->staff['person_id'])->update(['first_name' => 'Assigned', 'last_name' => 'Clinician']);
         $confirmed = $this->confirm($this->requestAppointment());
         $other = $this->person($this->tenant);
-        (new AppointmentModel())->insert(['tenant_id' => $this->tenant, 'unit' => 'guidance', 'person_id' => $other,
+        (new AppointmentModel())->insert(['branch_id' => $this->tenant, 'unit' => 'guidance', 'person_id' => $other,
             'starts_at' => $this->date . ' 12:00:00', 'ends_at' => $this->date . ' 12:30:00',
             'local_date' => $this->date, 'status' => 'requested', 'type' => 'initial', 'version' => 1]);
         $owner = $this->account($this->patient);
-        $response = $this->withSession(['tenant_id' => $this->tenant, 'user' => $owner])->withHeaders([])->get('portal');
+        $response = $this->withSession(['branch_id' => $this->tenant, 'user' => $owner])->withHeaders([])->get('portal');
         $response->assertStatus(200);
         $body = $response->response()->getBody();
         $this->assertStringContainsString('id="my-appointments"', $body);
@@ -327,7 +327,7 @@ final class AppointmentNotificationTest extends CIUnitTestCase
         $owner = $this->account($this->patient, 'clinic_staff');
         $this->login($owner);
         for ($version = 3; $version <= 105; ++$version) {
-            $this->db->table('notifications')->insert(['tenant_id' => $this->tenant, 'recipient_person_id' => $this->patient,
+            $this->db->table('notifications')->insert(['branch_id' => $this->tenant, 'recipient_person_id' => $this->patient,
                 'appointment_id' => $confirmed['id'], 'appointment_version' => $version,
                 'type' => 'appointment_confirmed', 'created_at' => date('Y-m-d H:i:s')]);
         }
@@ -343,7 +343,7 @@ final class AppointmentNotificationTest extends CIUnitTestCase
         $this->assertSame(['items' => [], 'unread_count' => 0], $service->ownInbox());
         $this->login($owner);
         // A cached person/role cannot override the current database identity.
-        $this->db->table('users')->where('id', $owner['id'])->update(['person_id' => $this->person($this->tenant)]);
+        $this->db->table('user_accounts')->where('id', $owner['id'])->update(['person_id' => $this->person($this->tenant)]);
         $this->assertSame(['items' => [], 'unread_count' => 0], $service->ownInbox());
     }
 }

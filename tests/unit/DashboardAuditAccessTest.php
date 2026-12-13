@@ -50,13 +50,13 @@ final class DashboardAuditAccessTest extends CIUnitTestCase
         $events = [['id' => 42, 'event_type' => 'audit-event-sentinel']];
 
         $db->expects($this->exactly(2))->method('table')->willReturnMap([
-            ['audit_events', $count], ['audit_events a', $recent],
+            ['audit_logs', $count], ['audit_logs a', $recent],
         ]);
-        $count->expects($this->once())->method('where')->with('tenant_id', 37)->willReturnSelf();
+        $count->expects($this->once())->method('where')->with('branch_id', 37)->willReturnSelf();
         $count->expects($this->once())->method('countAllResults')->willReturn(123456);
         $recent->expects($this->once())->method('join')
-            ->with('users u', 'u.id = a.actor_user_id AND u.tenant_id = a.tenant_id', 'left')->willReturnSelf();
-        $recent->expects($this->once())->method('where')->with('a.tenant_id', 37)->willReturnSelf();
+            ->with('user_accounts u', 'u.id = a.actor_user_id AND u.branch_id = a.branch_id', 'left')->willReturnSelf();
+        $recent->expects($this->once())->method('where')->with('a.branch_id', 37)->willReturnSelf();
         $recent->expects($this->once())->method('select')->with(
             'a.id, a.event_type, a.entity_type, a.entity_id, a.action, a.occurred_at, u.username as actor_name'
         )->willReturnSelf();
@@ -158,8 +158,8 @@ final class DashboardAuditAccessTest extends CIUnitTestCase
         }
         $this->assertStringContainsString("if (!\$this->canRead(\$user, 'audit.read'))", $admin);
         $this->assertStringContainsString("!\$this->canRead(\$user, 'reports.read') && !\$this->canRead(\$user, 'audit.read')", $index);
-        $this->assertSame(2, substr_count($source, "->table('audit_events"));
-        $this->assertStringNotContainsString("->table('audit_events",
+        $this->assertSame(2, substr_count($source, "->table('audit_logs"));
+        $this->assertStringNotContainsString("->table('audit_logs",
             substr($source, 0, strpos($source, 'private function auditSummary(')));
         $this->assertStringContainsString('$audit = $this->auditSummary($db, $user, $tenantId);', $source);
         $this->assertStringContainsString('$canReadAudit = $this->canRead($user, \'audit.read\');', $source);

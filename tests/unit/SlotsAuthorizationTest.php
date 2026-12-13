@@ -35,39 +35,37 @@ final class SlotsAuthorizationTest extends CIUnitTestCase
         $instances->setValue(null, ['tests' => $this->fixture, 'default' => $this->fixture]);
         self::assertSame($this->fixture, Database::connect());
         foreach ([
-            'tenants' => 'id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT',
-            'people' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, kind TEXT, mis_id TEXT, first_name TEXT, last_name TEXT, email TEXT, deleted_at TEXT',
-            'users' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, username TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT',
-            'employee_profiles' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, is_teaching INTEGER, department TEXT, employment_status TEXT',
+            'branches' => 'id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT',
+            'university_users' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, kind TEXT, mis_id TEXT, first_name TEXT, last_name TEXT, email TEXT, deleted_at TEXT, program TEXT, year_level INTEGER, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, position TEXT, employment_status TEXT, is_teaching INTEGER, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, medical_history_notes TEXT, surgical_history TEXT, immunization_notes TEXT, family_history TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT',
+            'user_accounts' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, username TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT',
+            'employee_profiles' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, is_teaching INTEGER, department TEXT, employment_status TEXT',
             'permissions' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, name TEXT, module TEXT',
             'role_permissions' => 'role TEXT, permission_id INTEGER',
-            'department_staff' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, unit TEXT, status TEXT',
-            'provider_availability' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, staff_assignment_id INTEGER, unit TEXT, day_of_week INTEGER, start_time TEXT, end_time TEXT, slot_duration_minutes INTEGER, is_active INTEGER',
-            'availability_exceptions' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, staff_assignment_id INTEGER, exception_date TEXT, is_unavailable INTEGER, custom_start_time TEXT, custom_end_time TEXT',
-            'appointments' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, staff_assignment_id INTEGER, provider_user_id INTEGER, status TEXT, starts_at TEXT, ends_at TEXT, deleted_at TEXT',
+            'unit_staff' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, staff_kind TEXT DEFAULT "staff", person_id INTEGER, unit TEXT, status TEXT',
+            'provider_availability' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, staff_assignment_id INTEGER, unit TEXT, day_of_week INTEGER, start_time TEXT, end_time TEXT, slot_duration_minutes INTEGER, is_active INTEGER, entry_type TEXT DEFAULT "weekly", exception_date TEXT, is_unavailable INTEGER DEFAULT 0, custom_start_time TEXT, custom_end_time TEXT, reason TEXT',
+            'appointments' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, staff_assignment_id INTEGER, provider_user_id INTEGER, status TEXT, starts_at TEXT, ends_at TEXT, deleted_at TEXT',
         ] as $table => $columns) {
             $this->fixture->query('CREATE TABLE ' . $table . ' (' . $columns . ')');
         }
         (new PermissionsAndRolesSeeder(config('Database'), $this->fixture))->run();
         $this->date = SchedulingClock::now()->modify('+7 days')->format('Y-m-d');
         foreach ([1, 2] as $tenant) {
-            $this->fixture->table('tenants')->insert(['id' => $tenant, 'is_active' => 1]);
+            $this->fixture->table('branches')->insert(['id' => $tenant, 'is_active' => 1]);
             foreach (['clinic', 'guidance'] as $index => $unit) {
                 $id = $tenant * 10 + $index + 1;
-                $this->fixture->table('people')->insert(['id' => $id, 'tenant_id' => $tenant,
-                    'kind' => 'employee', 'mis_id' => 'SLOTS-' . $id, 'first_name' => 'Synthetic', 'last_name' => 'Provider']);
-                $this->fixture->table('employee_profiles')->insert(['id' => $id, 'tenant_id' => $tenant,
-                    'person_id' => $id, 'is_teaching' => 0, 'department' => $unit === 'clinic' ? 'Health Services' : 'Guidance',
+                $this->fixture->table('university_users')->insert(['id' => $id, 'branch_id' => $tenant,
+                    'kind' => 'employee', 'mis_id' => 'SLOTS-' . $id, 'first_name' => 'Synthetic', 'last_name' => 'Provider',
+                    'is_teaching' => 0, 'department' => $unit === 'clinic' ? 'Health Services' : 'Guidance',
                     'employment_status' => 'active']);
-                $this->fixture->table('department_staff')->insert(['id' => $id, 'tenant_id' => $tenant,
-                    'person_id' => $id, 'unit' => $unit, 'status' => 'active']);
-                $this->fixture->table('provider_availability')->insert(['id' => $id, 'tenant_id' => $tenant,
+                $this->fixture->table('unit_staff')->insert(['id' => $id, 'branch_id' => $tenant,
+                    'staff_kind' => 'staff', 'person_id' => $id, 'unit' => $unit, 'status' => 'active']);
+                $this->fixture->table('provider_availability')->insert(['id' => $id, 'branch_id' => $tenant,
                     'staff_assignment_id' => $id, 'unit' => $unit,
                     'day_of_week' => (int) (new \DateTimeImmutable($this->date))->format('w'),
                     'start_time' => '09:00:00', 'end_time' => '10:00:00', 'slot_duration_minutes' => 30, 'is_active' => 1]);
             }
         }
-        $this->fixture->table('users')->insert(['id' => 1, 'tenant_id' => 1, 'person_id' => 11,
+        $this->fixture->table('user_accounts')->insert(['id' => 1, 'branch_id' => 1, 'person_id' => 11,
             'username' => 'synthetic-slots', 'role' => 'clinic_staff', 'status' => 'active']);
         AuthenticatedUser::clear();
     }
@@ -91,8 +89,8 @@ final class SlotsAuthorizationTest extends CIUnitTestCase
 
     private function signIn(string $role): void
     {
-        $this->fixture->table('users')->where('id', 1)->update(['role' => $role]);
-        session()->set(['tenant_id' => 1, 'user' => ['id' => 1, 'tenant_id' => 1, 'logged_in' => true],
+        $this->fixture->table('user_accounts')->where('id', 1)->update(['role' => $role]);
+        session()->set(['branch_id' => 1, 'user' => ['id' => 1, 'branch_id' => 1, 'logged_in' => true],
             '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()]]);
     }
 
@@ -176,10 +174,10 @@ final class SlotsAuthorizationTest extends CIUnitTestCase
     public function testNoActorInactiveAndForeignIdentitiesCannotReadSlots(): void
     {
         self::assertSame([401, []], $this->deniedSlots());
-        foreach ([['status' => 'inactive'], ['tenant_id' => 2, 'person_id' => 21]] as $changes) {
+        foreach ([['status' => 'inactive'], ['branch_id' => 2, 'person_id' => 21]] as $changes) {
             $this->signIn('clinic_staff');
-            $this->fixture->table('users')->where('id', 1)->update(array_replace(
-                            ['status' => 'active', 'tenant_id' => 1, 'person_id' => 11], $changes));
+            $this->fixture->table('user_accounts')->where('id', 1)->update(array_replace(
+                            ['status' => 'active', 'branch_id' => 1, 'person_id' => 11], $changes));
             self::assertSame([401, []], $this->deniedSlots());
         }
     }
@@ -193,7 +191,7 @@ final class SlotsAuthorizationTest extends CIUnitTestCase
     public function testInactiveTenantCannotReadSlots(): void
     {
         $this->signIn('clinic_staff');
-        $this->fixture->table('tenants')->where('id', 1)->update(['is_active' => 0]);
+        $this->fixture->table('branches')->where('id', 1)->update(['is_active' => 0]);
         self::assertSame([401, []], $this->deniedSlots());
     }
 
@@ -215,7 +213,7 @@ final class SlotsAuthorizationTest extends CIUnitTestCase
     {
         $this->signIn('clinic_staff');
         self::assertSame(422, $this->slots('clinic', 21)[0]);
-        $this->fixture->table('department_staff')->where('id', 11)->update(['status' => 'inactive']);
+        $this->fixture->table('unit_staff')->where('id', 11)->update(['status' => 'inactive']);
         [$status, $body] = $this->slots();
         self::assertSame(422, $status);
         self::assertSame([], $body['slots']);

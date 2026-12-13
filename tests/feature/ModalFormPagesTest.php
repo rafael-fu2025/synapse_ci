@@ -28,11 +28,11 @@ final class ModalFormPagesTest extends CIUnitTestCase
 
     private function user(string $role = 'superadmin'): array
     {
-        $id = (int) (new UserModel())->insert(['tenant_id' => 1, 'username' => uniqid('modal_tester_'),
+        $id = (int) (new UserModel())->insert(['branch_id' => 1, 'username' => uniqid('modal_tester_'),
             'role' => $role, 'status' => 'active']);
         $this->appointmentFixtureUsers[] = $id;
         return ['user' => ['id' => $id, 'name' => 'Modal Tester', 'role' => $role,
-            'permissions' => [], 'logged_in' => true], 'tenant_id' => 1];
+            'permissions' => [], 'logged_in' => true], 'branch_id' => 1];
     }
 
     private function checkDialog(string $html, string $title, string $cancel, string $action): void

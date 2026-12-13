@@ -129,7 +129,7 @@ final class ClinicAuditValidationTest extends TestCase
         $draft = (new \ReflectionMethod(EncounterService::class, 'normalizeDraft'))->invoke(null, [
             'diagnosis' => '', 'chief_complaint' => '  Headache  ', 'spo2_pct' => '0',
             'follow_up_date' => '', 'disposition' => '', 'status' => 'completed',
-            'tenant_id' => 999, 'recorded_by_user_id' => 999,
+            'branch_id' => 999, 'recorded_by_user_id' => 999,
         ]);
         $this->assertSame(['diagnosis' => null, 'chief_complaint' => 'Headache', 'spo2_pct' => 0,
             'follow_up_date' => null, 'disposition' => null], $draft);
@@ -210,8 +210,8 @@ final class ClinicAuditValidationTest extends TestCase
         $row->method('getRowArray')->willReturn(['id' => 42, 'status' => $status]);
         $db->expects($this->exactly(2))->method('query')->willReturnCallback(function ($sql, $params = []) use ($row) {
             if (str_starts_with($sql, 'SET TRANSACTION')) { return true; }
-            $this->assertStringContainsString('tenant_id=? AND id=? AND deleted_at IS NULL FOR UPDATE', $sql);
-            $this->assertSame([\App\Services\CurrentTenant::id(), 42], $params);
+            $this->assertStringContainsString('branch_id=? AND id=? AND deleted_at IS NULL FOR UPDATE', $sql);
+            $this->assertSame([\App\Services\CurrentBranch::id(), 42], $params);
             return $row;
         });
         $service = $this->service();
@@ -246,13 +246,13 @@ final class ClinicAuditValidationTest extends TestCase
             if ($sequence === 1) { return true; }
             if ($sequence === 2) {
                 $this->assertStringContainsString('FOR UPDATE', $sql);
-                $this->assertStringContainsString('FROM people', $sql);
-                $this->assertSame([\App\Services\CurrentTenant::id(), 42], $params);
+                $this->assertStringContainsString('FROM university_users', $sql);
+                $this->assertSame([\App\Services\CurrentBranch::id(), 42], $params);
                 return $patient;
             }
             $this->assertStringContainsString('FROM queue_entries', $sql);
             $this->assertStringNotContainsString('FOR UPDATE', $sql);
-            $this->assertSame([\App\Services\CurrentTenant::id(), 7, 'clinic'], $params);
+            $this->assertSame([\App\Services\CurrentBranch::id(), 7, 'clinic'], $params);
             return $ticket;
         });
         $service = $this->service();

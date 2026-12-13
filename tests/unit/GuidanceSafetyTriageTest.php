@@ -15,7 +15,7 @@ use App\Models\StudentProfileModel;
 use App\Models\UserModel;
 use App\Services\AuthenticatedUser;
 use App\Services\Crypto\EncryptionService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Guidance\GuidanceAccessPolicy;
 use App\Services\Guidance\GuidanceCaseService;
 use App\Services\Guidance\GuidanceIntakeService;
@@ -58,7 +58,7 @@ final class GuidanceSafetyTriageTest extends FreshDatabaseTestCase
     {
         parent::setUp();
         AuthenticatedUser::clear();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
 
         (new PermissionsAndRolesSeeder(config('Database'), $this->db))->run();
 
@@ -110,7 +110,7 @@ final class GuidanceSafetyTriageTest extends FreshDatabaseTestCase
 
         // 1. Student person
         $this->studentPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'student',
             'mis_id'     => 'STU_SAFE_' . $unique,
             'first_name' => 'Bea',
@@ -119,7 +119,7 @@ final class GuidanceSafetyTriageTest extends FreshDatabaseTestCase
 
         // 2. Qualified Licensed Counselor (active profile, valid PRC license)
         $counsPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'LIC_COUNS_' . $unique,
             'first_name' => 'Elena',
@@ -127,7 +127,7 @@ final class GuidanceSafetyTriageTest extends FreshDatabaseTestCase
         ]);
 
         $this->qualifiedCounselorUserId = (int) $this->userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $counsPersonId,
             'username'  => 'elena_couns_' . $unique,
             'role'      => 'counsellor',
@@ -135,7 +135,7 @@ final class GuidanceSafetyTriageTest extends FreshDatabaseTestCase
         ]);
 
         $this->profileModel->insert([
-            'tenant_id'             => 1,
+            'branch_id'             => 1,
             'person_id'             => $counsPersonId,
             'user_id'               => $this->qualifiedCounselorUserId,
             'credential_tier'       => 'licensed_counselor',
@@ -150,7 +150,7 @@ final class GuidanceSafetyTriageTest extends FreshDatabaseTestCase
 
         // 3. Guidance Supervisor
         $supPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'SUP_SAFE_' . $unique,
             'first_name' => 'Rolando',
@@ -158,7 +158,7 @@ final class GuidanceSafetyTriageTest extends FreshDatabaseTestCase
         ]);
 
         $this->guidanceSupervisorUserId = (int) $this->userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $supPersonId,
             'username'  => 'rolando_sup_' . $unique,
             'role'      => 'guidance_supervisor',
@@ -166,7 +166,7 @@ final class GuidanceSafetyTriageTest extends FreshDatabaseTestCase
         ]);
 
         $this->profileModel->insert([
-            'tenant_id'             => 1,
+            'branch_id'             => 1,
             'person_id'             => $supPersonId,
             'user_id'               => $this->guidanceSupervisorUserId,
             'credential_tier'       => 'guidance_supervisor',
@@ -181,7 +181,7 @@ final class GuidanceSafetyTriageTest extends FreshDatabaseTestCase
 
         // 4. Practitioner with Expired Credentials
         $expPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'EXP_COUNS_' . $unique,
             'first_name' => 'Oscar',
@@ -189,7 +189,7 @@ final class GuidanceSafetyTriageTest extends FreshDatabaseTestCase
         ]);
 
         $this->expiredPractitionerUserId = (int) $this->userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $expPersonId,
             'username'  => 'oscar_exp_' . $unique,
             'role'      => 'counsellor',
@@ -197,7 +197,7 @@ final class GuidanceSafetyTriageTest extends FreshDatabaseTestCase
         ]);
 
         $this->profileModel->insert([
-            'tenant_id'             => 1,
+            'branch_id'             => 1,
             'person_id'             => $expPersonId,
             'user_id'               => $this->expiredPractitionerUserId,
             'credential_tier'       => 'licensed_counselor',
@@ -212,7 +212,7 @@ final class GuidanceSafetyTriageTest extends FreshDatabaseTestCase
 
         // 5. Practitioner with Inactive Professional Standing
         $inactPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'INACT_COUNS_' . $unique,
             'first_name' => 'Irene',
@@ -220,7 +220,7 @@ final class GuidanceSafetyTriageTest extends FreshDatabaseTestCase
         ]);
 
         $this->inactivePractitionerUserId = (int) $this->userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $inactPersonId,
             'username'  => 'irene_inact_' . $unique,
             'role'      => 'counsellor',
@@ -228,7 +228,7 @@ final class GuidanceSafetyTriageTest extends FreshDatabaseTestCase
         ]);
 
         $this->profileModel->insert([
-            'tenant_id'             => 1,
+            'branch_id'             => 1,
             'person_id'             => $inactPersonId,
             'user_id'               => $this->inactivePractitionerUserId,
             'credential_tier'       => 'licensed_counselor',
@@ -243,7 +243,7 @@ final class GuidanceSafetyTriageTest extends FreshDatabaseTestCase
 
         // 6. Superadmin (administrative role, but no clinical practitioner profile)
         $this->superadminUserId = (int) $this->userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => null,
             'username'  => 'superadmin_' . $unique,
             'role'      => 'superadmin',
@@ -252,7 +252,7 @@ final class GuidanceSafetyTriageTest extends FreshDatabaseTestCase
 
         // 7. General Employee (faculty / staff, no clinical credentials)
         $empPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'GEN_EMP_' . $unique,
             'first_name' => 'Fiona',
@@ -260,7 +260,7 @@ final class GuidanceSafetyTriageTest extends FreshDatabaseTestCase
         ]);
 
         $this->generalEmployeeUserId = (int) $this->userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $empPersonId,
             'username'  => 'fiona_gen_' . $unique,
             'role'      => 'employee',
@@ -276,7 +276,7 @@ final class GuidanceSafetyTriageTest extends FreshDatabaseTestCase
 
     private function signInUser(int $userId, int $tenantId = 1): array
     {
-        CurrentTenant::set($tenantId);
+        CurrentBranch::set($tenantId);
         $authority = new AuthenticatedUser();
         $identity = $authority->forIdentity($userId, $tenantId);
         $this->assertNotNull($identity, 'User identity must exist.');
@@ -284,7 +284,7 @@ final class GuidanceSafetyTriageTest extends FreshDatabaseTestCase
         $now = time();
         session()->set([
             'user' => $identity,
-            'tenant_id' => $identity['tenant_id'],
+            'branch_id' => $identity['branch_id'],
             '_auth' => [
                 'started_at' => $now,
                 'last_seen_at' => $now,

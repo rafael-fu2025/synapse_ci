@@ -27,7 +27,7 @@ helper(['url', 'form']);
 $profile = $fixture['profile'] ?? 'manager';
 if (!in_array($profile, ['manager', 'staff', 'reader'], true)) throw new \InvalidArgumentException('Unknown profile');
 session()->set(['user' => ['id' => 1, 'name' => 'Live Table Fixture', 'username' => 'live-table-fixture',
-    'role' => $profile === 'manager' ? 'superadmin' : 'clinic_staff', 'logged_in' => true], 'tenant_id' => 1]);
+    'role' => $profile === 'manager' ? 'superadmin' : 'clinic_staff', 'logged_in' => true], 'branch_id' => 1]);
 $literal = '\"><img src=x onerror="window.liveTableXss=1"><script>window.liveTableXss=1</script>&';
 $rows = [];
 for ($id = 1; $id <= 63; $id++) {

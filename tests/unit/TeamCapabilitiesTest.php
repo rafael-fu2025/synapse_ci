@@ -148,7 +148,7 @@ final class TeamCapabilitiesTest extends TestCase
 
     public function testUnknownFieldIsNeverEditable(): void
     {
-        $this->assertFalse(TeamCapabilities::canEditField('clinic', 'clinic_admin', 'tenant_id', true, true));
+        $this->assertFalse(TeamCapabilities::canEditField('clinic', 'clinic_admin', 'branch_id', true, true));
     }
 
     public function testCanEditFieldsRequiresEveryField(): void

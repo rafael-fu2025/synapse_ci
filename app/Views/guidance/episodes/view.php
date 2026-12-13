@@ -75,7 +75,7 @@ $kindMeta = [
     <div class="ce-patient-top">
       <div class="ce-patient-identity">
         <?php
-          $epTenantId = (int) (session()->get('user')['tenant_id'] ?? 0);
+          $epTenantId = (int) (session()->get('user')['branch_id'] ?? 0);
           $epPhotoUrl = synapse_person_photo_url($epTenantId, (int) ($person['id'] ?? $personId ?? 0));
           $epInitials = $initials !== '' ? $initials : 'EP';
         ?>

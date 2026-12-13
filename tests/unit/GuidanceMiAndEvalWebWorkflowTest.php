@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit;
 
 use App\Database\Seeds\PermissionsAndRolesSeeder;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Guidance\GuidanceCallSlipService;
 use App\Services\Guidance\GuidanceEpisodeService;
 use App\Services\Guidance\GuidanceFormDefinitionService;
@@ -31,7 +31,7 @@ final class GuidanceMiAndEvalWebWorkflowTest extends FreshDatabaseTestCase
         $this->suffix = bin2hex(random_bytes(4));
         (new PermissionsAndRolesSeeder(new Database()))->run();
         (new GuidanceFormDefinitionService())->syncManifestToDatabase(1);
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
 
         $this->studentUser    = $this->createUserFixture('mistudent', 'student');
         $this->counselorUser  = $this->createUserFixture('micounselor', 'counsellor', 'licensed_counselor');
@@ -41,7 +41,7 @@ final class GuidanceMiAndEvalWebWorkflowTest extends FreshDatabaseTestCase
     protected function tearDown(): void
     {
         $_SESSION = [];
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         parent::tearDown();
     }
 
@@ -195,7 +195,7 @@ final class GuidanceMiAndEvalWebWorkflowTest extends FreshDatabaseTestCase
 
         // Confirm BSA Year 4 student was not assigned yet
         $bsa4Existing = $this->db->table('guidance_mi_assignments')
-            ->where('tenant_id', 1)
+            ->where('branch_id', 1)
             ->where('person_id', $stuBsa4['person_id'])
             ->countAllResults();
         $this->assertSame(0, $bsa4Existing);
@@ -211,7 +211,7 @@ final class GuidanceMiAndEvalWebWorkflowTest extends FreshDatabaseTestCase
         $this->assertGreaterThanOrEqual(4, (int) ($allJson['skipped_active_count'] ?? 0));
 
         $bsa4After = $this->db->table('guidance_mi_assignments')
-            ->where('tenant_id', 1)
+            ->where('branch_id', 1)
             ->where('person_id', $stuBsa4['person_id'])
             ->whereIn('status', ['assigned', 'in_progress'])
             ->countAllResults();
@@ -534,7 +534,7 @@ final class GuidanceMiAndEvalWebWorkflowTest extends FreshDatabaseTestCase
         $zoe = $this->createUserFixture('zoe', 'student');
         $zeke = $this->createUserFixture('zeke', 'student');
 
-        $this->db->table('people')->where('id', (int) $zoe['person_id'])->update([
+        $this->db->table('university_users')->where('id', (int) $zoe['person_id'])->update([
             'last_name' => 'Zebra_' . $this->suffix,
         ]);
         $this->db->table('student_profiles')->where('person_id', (int) $zoe['person_id'])->update([
@@ -542,7 +542,7 @@ final class GuidanceMiAndEvalWebWorkflowTest extends FreshDatabaseTestCase
             'year_level' => '2',
         ]);
 
-        $this->db->table('people')->where('id', (int) $zeke['person_id'])->update([
+        $this->db->table('university_users')->where('id', (int) $zeke['person_id'])->update([
             'last_name' => 'Zulu_' . $this->suffix,
         ]);
         $this->db->table('student_profiles')->where('person_id', (int) $zeke['person_id'])->update([
@@ -585,7 +585,7 @@ final class GuidanceMiAndEvalWebWorkflowTest extends FreshDatabaseTestCase
         $this->assertFalse((bool) ($byProgramJson['results'][0]['has_active'] ?? true));
 
         // 4. Counselor searches by exact MIS ID
-        $zekeRow = $this->db->table('people')->select('mis_id')->where('id', (int) $zeke['person_id'])->get()->getRowArray();
+        $zekeRow = $this->db->table('university_users')->select('mis_id')->where('id', (int) $zeke['person_id'])->get()->getRowArray();
         $byMisId = $this->withSession($this->sessionFor($this->counselorUser))
             ->withHeaders(['Accept' => 'application/json'])
             ->get('guidance/assessments/mi/students/search?q=' . urlencode((string) ($zekeRow['mis_id'] ?? '')));
@@ -645,14 +645,14 @@ final class GuidanceMiAndEvalWebWorkflowTest extends FreshDatabaseTestCase
         return [
             'user' => [
                 'id'          => $user['id'],
-                'tenant_id'   => 1,
+                'branch_id'   => 1,
                 'person_id'   => $user['person_id'],
                 'username'    => $user['username'],
                 'role'        => $user['role'],
                 'permissions' => $perms,
                 'logged_in'   => true,
             ],
-            'tenant_id' => 1,
+            'branch_id' => 1,
             '_auth'     => [
                 'started_at'   => time(),
                 'last_seen_at' => time(),
@@ -667,8 +667,8 @@ final class GuidanceMiAndEvalWebWorkflowTest extends FreshDatabaseTestCase
         $tag = $prefix . '_' . $this->suffix;
         $now = date('Y-m-d H:i:s');
 
-        $this->db->table('people')->insert([
-            'tenant_id'  => 1,
+        $this->db->table('university_users')->insert([
+            'branch_id'  => 1,
             'kind'       => $role === 'student' ? 'student' : 'employee',
             'mis_id'     => 'MIS-' . strtoupper($tag),
             'first_name' => ucfirst($prefix),
@@ -681,7 +681,7 @@ final class GuidanceMiAndEvalWebWorkflowTest extends FreshDatabaseTestCase
 
         if ($role === 'student') {
             $this->db->table('student_profiles')->insert([
-                'tenant_id'  => 1,
+                'branch_id'  => 1,
                 'person_id'  => $personId,
                 'program'    => 'BSIT',
                 'year_level' => '3',
@@ -690,8 +690,8 @@ final class GuidanceMiAndEvalWebWorkflowTest extends FreshDatabaseTestCase
             ]);
         }
 
-        $this->db->table('users')->insert([
-            'tenant_id'     => 1,
+        $this->db->table('user_accounts')->insert([
+            'branch_id'     => 1,
             'person_id'     => $personId,
             'username'      => $tag,
             'email'         => $tag . '@test.local',
@@ -706,7 +706,7 @@ final class GuidanceMiAndEvalWebWorkflowTest extends FreshDatabaseTestCase
 
         if ($tier !== null) {
             $this->db->table('guidance_practitioner_profiles')->insert([
-                'tenant_id'             => 1,
+                'branch_id'             => 1,
                 'person_id'             => $personId,
                 'user_id'               => $userId,
                 'credential_tier'       => $tier,
@@ -722,7 +722,7 @@ final class GuidanceMiAndEvalWebWorkflowTest extends FreshDatabaseTestCase
 
         return [
             'id'           => $userId,
-            'tenant_id'    => 1,
+            'branch_id'    => 1,
             'person_id'    => $personId,
             'username'     => $tag,
             'role'         => $role,

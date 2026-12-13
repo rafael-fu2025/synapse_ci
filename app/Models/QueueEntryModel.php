@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 
-final class QueueEntryModel extends TenantModel
+final class QueueEntryModel extends BranchModel
 {
     protected $table = 'queue_entries';
     protected $primaryKey = 'id';
@@ -15,7 +15,7 @@ final class QueueEntryModel extends TenantModel
     protected $useSoftDeletes = false;
 
     protected $allowedFields = [
-        'tenant_id',
+        'branch_id',
         'unit',
         'queue_date',
         'ticket_no',
@@ -44,10 +44,10 @@ final class QueueEntryModel extends TenantModel
     public function issueNextTicket(string $unit, string $queueDate, ?int $tenantId = null): array
     {
         $db = \Config\Database::connect();
-        $tid = $tenantId ?? CurrentTenant::id();
+        $tid = $tenantId ?? CurrentBranch::id();
 
         // Atomic upsert with LAST_INSERT_ID to lock and get the sequence number
-        $sql = "INSERT INTO daily_ticket_counters (tenant_id, unit, queue_date, last_ticket_no)
+        $sql = "INSERT INTO daily_ticket_counters (branch_id, unit, queue_date, last_ticket_no)
                 VALUES (?, ?, ?, 1)
                 ON DUPLICATE KEY UPDATE last_ticket_no = LAST_INSERT_ID(last_ticket_no + 1)";
 
@@ -77,9 +77,9 @@ final class QueueEntryModel extends TenantModel
     {
         return $this->scoped()
             ->select('queue_entries.*, p.first_name, p.middle_name, p.last_name, p.mis_id, p.kind, p.gender, sp.program, sp.year_level, ep.department as employee_dept')
-            ->join('people p', 'p.id = queue_entries.person_id')
-            ->join('student_profiles sp', 'sp.person_id = p.id', 'left')
-            ->join('employee_profiles ep', 'ep.person_id = p.id', 'left')
+            ->join('university_users p', 'p.id = queue_entries.person_id')
+            ->join('university_users sp', 'sp.id = p.id', 'left')
+            ->join('university_users ep', 'ep.id = p.id', 'left')
             ->where('queue_entries.unit', $unit)
             ->where('queue_entries.queue_date', $queueDate)
             ->orderBy("FIELD(queue_entries.priority, 'emergency', 'urgent', 'routine')", '', false)

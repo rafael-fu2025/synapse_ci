@@ -42,7 +42,7 @@
         $roleLabel = ucwords(str_replace('_', ' ', $role));
         $profileDefaultAvatar = \App\Services\ProfileAvatar::dataUri($currentUser ?? []);
         $profilePhotoUrl = $profileDefaultAvatar;
-        $profileTenantId = (int) ($currentUser['tenant_id'] ?? 0);
+        $profileTenantId = (int) ($currentUser['branch_id'] ?? 0);
         $profilePersonId = (int) ($currentUser['person_id'] ?? 0);
         if (synapse_person_photo_exists($profileTenantId, $profilePersonId)) {
             $profilePhotoUrl = site_url('account/photo');
