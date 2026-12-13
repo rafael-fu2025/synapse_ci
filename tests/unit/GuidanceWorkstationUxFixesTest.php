@@ -240,9 +240,10 @@ final class GuidanceWorkstationUxFixesTest extends FreshDatabaseTestCase
         ]);
 
         // Active intern placement
-        if ($this->db->tableExists('student_intern_placements')) {
-            $this->db->table('student_intern_placements')->insert([
+        if ($this->db->tableExists('unit_staff')) {
+            $this->db->table('unit_staff')->insert([
                 'branch_id'          => $this->tenantId,
+                'staff_kind'         => 'intern',
                 'user_id'            => $this->internUserId,
                 'person_id'          => $this->internPersonId,
                 'unit'               => 'guidance',
@@ -394,7 +395,7 @@ final class GuidanceWorkstationUxFixesTest extends FreshDatabaseTestCase
             'actor'                     => $counselor,
         ], $this->tenantId);
         $episodeService->closeEpisode((int) $ep['id'], 'goals_met', 'Confidential closure note', $this->tenantId, $counselor);
-        $this->db->table('guidance_episodes')
+        $this->db->table('counselling_cases')
             ->where('branch_id', $this->tenantId)
             ->where('id', (int) $ep['id'])
             ->update(['closure_notes_cipher' => json_encode(['cipher' => 'eA==', 'nonce' => 'eA==', 'tag' => 'eA==', 'key_version' => 1])]);
@@ -411,8 +412,9 @@ final class GuidanceWorkstationUxFixesTest extends FreshDatabaseTestCase
         $session = $caseService->openSession((int) $pkg['case']['id'], $this->counselorUserId, 'regular', null, null, $counselor);
 
         // Deactivate practitioner profile (is_active = 0)
-        $this->db->table('guidance_practitioner_profiles')
+        $this->db->table('unit_staff')
             ->where('branch_id', $this->tenantId)
+            ->where('staff_kind', 'practitioner')
             ->where('user_id', $this->counselorUserId)
             ->update(['is_active' => 0]);
 
@@ -630,11 +632,10 @@ final class GuidanceWorkstationUxFixesTest extends FreshDatabaseTestCase
 
         // Verify raw DB rows do not contain plaintext narratives
         $rawAssessment = $this->db->table('guidance_safety_assessments')->where('id', (int) $assessment['id'])->get()->getRowArray();
-        $rawEscalation = $this->db->table('guidance_safety_escalations')->where('id', (int) $escalation['id'])->get()->getRowArray();
         self::assertStringStartsWith(SafetyNarrativeCodec::PREFIX, (string) $rawAssessment['immediate_actions_taken']);
         self::assertStringNotContainsString($actionsSecret, (string) $rawAssessment['immediate_actions_taken']);
-        self::assertStringStartsWith(SafetyNarrativeCodec::PREFIX, (string) $rawEscalation['summary_notes']);
-        self::assertStringNotContainsString($summarySecret, (string) $rawEscalation['summary_notes']);
+        self::assertStringStartsWith(SafetyNarrativeCodec::PREFIX, (string) $rawAssessment['escalation_summary_notes']);
+        self::assertStringNotContainsString($summarySecret, (string) $rawAssessment['escalation_summary_notes']);
 
         // Unacknowledged escalation blocks closing the case
         try {

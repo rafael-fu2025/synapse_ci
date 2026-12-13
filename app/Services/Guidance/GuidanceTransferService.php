@@ -206,7 +206,9 @@ final class GuidanceTransferService
             $newAssignmentId = null;
 
             $forUpdate = $this->db->DBDriver === 'MySQLi' ? ' FOR UPDATE' : '';
-            $tTable = $this->db->protectIdentifiers($this->db->prefixTable('guidance_case_transfers'));
+            $transferTableName = \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_case_transfers')
+                ? 'guidance_case_transfers' : 'guidance_case_assignments';
+            $tTable = $this->db->protectIdentifiers($this->db->prefixTable($transferTableName));
             $transfer = $this->db->query(
                 "SELECT * FROM {$tTable} WHERE branch_id = ? AND id = ?{$forUpdate}",
                 [$tenantId, $transferId]
@@ -217,7 +219,8 @@ final class GuidanceTransferService
             if (($transfer['status'] ?? '') !== 'pending') {
                 throw new DomainException('Transfer request has already been processed.', 409);
             }
-            if ((int) ($transfer['to_counsellor_user_id'] ?? 0) !== (int) $authority['id']) {
+            $receiverId = (int) ($transfer['to_counsellor_user_id'] ?? $transfer['counsellor_user_id'] ?? 0);
+            if ($receiverId !== (int) $authority['id']) {
                 throw new DomainException('Only the designated receiver counselor can respond to this transfer request.', 403);
             }
 

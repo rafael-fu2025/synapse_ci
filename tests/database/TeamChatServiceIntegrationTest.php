@@ -33,7 +33,7 @@ final class TeamChatServiceIntegrationTest extends CIUnitTestCase
         ];
         $this->db = Database::connect();
         config(\Config\Realtime::class)->enabled = false;
-        $this->db->query('CREATE TABLE isolated_tenants (id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT)');
+        $this->db->query('CREATE TABLE isolated_branches (id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT)');
         $this->db->query('CREATE TABLE isolated_university_users (id INTEGER PRIMARY KEY, branch_id INTEGER, first_name TEXT,
             last_name TEXT, mis_id TEXT, email TEXT, deleted_at TEXT, program TEXT, year_level INTEGER, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, position TEXT, employment_status TEXT, is_teaching INTEGER, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, medical_history_notes TEXT, surgical_history TEXT, immunization_notes TEXT, family_history TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT)');
         $this->db->query('CREATE TABLE isolated_employee_profiles (person_id INTEGER, branch_id INTEGER, is_teaching INTEGER)');
@@ -551,7 +551,7 @@ final class TeamChatServiceIntegrationTest extends CIUnitTestCase
     {
         $other = Database::connect(config('Database')->tests, false);
         try {
-            $other->query('CREATE TABLE isolated_tenants (id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT)');
+            $other->query('CREATE TABLE isolated_branches (id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT)');
             $other->query('CREATE TABLE isolated_user_accounts (id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER,
                 role TEXT, status TEXT, deleted_at TEXT)');
             $other->query('CREATE TABLE isolated_university_users (id INTEGER PRIMARY KEY, branch_id INTEGER, deleted_at TEXT, program TEXT, year_level INTEGER, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, position TEXT, employment_status TEXT, is_teaching INTEGER, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, medical_history_notes TEXT, surgical_history TEXT, immunization_notes TEXT, family_history TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT)');
@@ -608,7 +608,7 @@ final class TeamChatServiceIntegrationTest extends CIUnitTestCase
                     'deleted' => "UPDATE isolated_user_accounts SET deleted_at='2026-10-26' WHERE id=2",
                     'tenant' => 'UPDATE isolated_user_accounts SET branch_id=2 WHERE id=2',
                     'person' => "UPDATE isolated_university_users SET deleted_at='2026-10-26' WHERE id=2",
-                    'inactive_tenant' => 'UPDATE isolated_tenants SET is_active=0 WHERE id=1',
+                    'inactive_tenant' => 'UPDATE isolated_branches SET is_active=0 WHERE id=1',
                 };
                 $this->db->connID->exec($sql);
                 return 1;
@@ -916,8 +916,8 @@ final class TeamChatServiceIntegrationTest extends CIUnitTestCase
         $taskTitleQueries = array_values(array_filter($queries, static fn (string $sql): bool => str_contains($sql, 'isolated_team_tasks')));
         $replyQueries = array_values(array_filter($queries, static fn (string $sql): bool => str_contains($sql, 'isolated_team_chat_messages') && str_contains($sql, 'IN (')));
 
-        $this->assertCount(1, $childTaskQueries, 'Expected 1 batched child-task query, got: ' . implode(' | ', $childTaskQueries));
-        $this->assertCount(1, $childMentionQueries, 'Expected 1 batched child-mention query, got: ' . implode(' | ', $childMentionQueries));
+        $this->assertCount(0, $childTaskQueries, 'Consolidated schema reads inline task_ids JSON rather than retired child table: ' . implode(' | ', $childTaskQueries));
+        $this->assertCount(0, $childMentionQueries, 'Consolidated schema reads inline mentions JSON rather than retired child table: ' . implode(' | ', $childMentionQueries));
         $this->assertCount(1, $taskTitleQueries, 'Expected 1 batched task-title query, got: ' . implode(' | ', $taskTitleQueries));
         $this->assertCount(1, $replyQueries, 'Expected 1 batched reply_to query, got: ' . implode(' | ', $replyQueries));
         // 8 chat queries (main + child tasks IN + child mentions IN + task titles IN + reply IN + 3 summary) + auth/context; was ~140+.

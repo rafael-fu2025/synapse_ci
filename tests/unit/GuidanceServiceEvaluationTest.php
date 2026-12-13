@@ -130,9 +130,18 @@ final class GuidanceServiceEvaluationTest extends FreshDatabaseTestCase
 
     private function insertUser(int $personId, string $username, string $role, string $now): int
     {
+        $roleRow = $this->db->table('roles')->where('role_name', $role)->get()->getRowArray();
+        if ($roleRow === null) {
+            $this->db->table('roles')->insert(['role_name' => $role, 'description' => $role]);
+            $roleId = (int) $this->db->insertID();
+        } else {
+            $roleId = (int) $roleRow['id'];
+        }
+
         $this->db->table('user_accounts')->insert([
             'branch_id'     => 1,
             'person_id'     => $personId,
+            'role_id'       => $roleId,
             'username'      => $username,
             'email'         => "{$username}@example.com",
             'password_hash' => password_hash('Secret123!', PASSWORD_BCRYPT),
@@ -188,45 +197,31 @@ final class GuidanceServiceEvaluationTest extends FreshDatabaseTestCase
     {
         $this->db->resetDataCache();
         $tables = $this->db->listTables();
-        self::assertContains('guidance_evaluation_tokens', $tables);
         self::assertContains('guidance_service_evaluations', $tables);
-
-        $tokenFields = $this->db->getFieldNames('guidance_evaluation_tokens');
-        self::assertContains('id', $tokenFields);
-        self::assertContains('branch_id', $tokenFields);
-        self::assertContains('episode_id', $tokenFields);
-        self::assertContains('session_id', $tokenFields);
-        self::assertContains('appointment_id', $tokenFields);
-        self::assertContains('person_id', $tokenFields);
-        self::assertContains('encrypted_token', $tokenFields);
-        self::assertContains('email_sent_at', $tokenFields);
-        self::assertContains('evaluation_type', $tokenFields);
-        self::assertContains('provider_user_id', $tokenFields);
-        self::assertContains('eligibility_hmac', $tokenFields);
-        self::assertContains('token_hash', $tokenFields);
-        self::assertContains('status', $tokenFields);
-        self::assertNotContains('student_id', $tokenFields);
 
         $evalFields = $this->db->getFieldNames('guidance_service_evaluations');
         self::assertContains('id', $evalFields);
         self::assertContains('branch_id', $evalFields);
+        self::assertContains('record_kind', $evalFields);
+        self::assertContains('episode_id', $evalFields);
+        self::assertContains('session_id', $evalFields);
+        self::assertContains('appointment_id', $evalFields);
+        self::assertContains('person_id', $evalFields);
+        self::assertContains('encrypted_token', $evalFields);
+        self::assertContains('email_sent_at', $evalFields);
         self::assertContains('evaluation_type', $evalFields);
         self::assertContains('form_code', $evalFields);
         self::assertContains('provider_user_id', $evalFields);
+        self::assertContains('eligibility_hmac', $evalFields);
+        self::assertContains('token_hash', $evalFields);
+        self::assertContains('token_status', $evalFields);
         self::assertContains('ratings_json', $evalFields);
         self::assertContains('boolean_response', $evalFields);
         self::assertContains('comments_cipher', $evalFields);
         self::assertContains('comment_moderation_status', $evalFields);
         self::assertContains('submitted_date', $evalFields);
-
-        // Strictly verify NO linking columns exist on guidance_service_evaluations
-        self::assertNotContains('person_id', $evalFields);
         self::assertNotContains('student_id', $evalFields);
-        self::assertNotContains('session_id', $evalFields);
-        self::assertNotContains('episode_id', $evalFields);
         self::assertNotContains('token_id', $evalFields);
-        self::assertNotContains('token_hash', $evalFields);
-        self::assertNotContains('eligibility_hmac', $evalFields);
 
         // Verify permissions are seeded
         $expectedPerms = [
@@ -808,13 +803,16 @@ final class GuidanceServiceEvaluationTest extends FreshDatabaseTestCase
     private function createEpisode(int $personId): int
     {
         $now = date('Y-m-d H:i:s');
-        $this->db->table('guidance_episodes')->insert([
-            'branch_id' => 1,
-            'person_id' => $personId,
-            'status'    => 'active',
-            'opened_at' => $now,
-            'created_at' => $now,
-            'updated_at' => $now,
+        $this->db->table('counselling_cases')->insert([
+            'branch_id'          => 1,
+            'person_id'          => $personId,
+            'counsellor_user_id' => $this->counselorAUserId,
+            'case_number'        => 'EP-' . strtoupper(bin2hex(random_bytes(5))),
+            'title'              => 'Episode fixture case',
+            'status'             => 'open',
+            'opened_at'          => $now,
+            'created_at'         => $now,
+            'updated_at'         => $now,
         ]);
 
         return (int) $this->db->insertID();
@@ -837,6 +835,8 @@ final class GuidanceServiceEvaluationTest extends FreshDatabaseTestCase
 
         $this->db->table('patient_charts')->insert([
             'branch_id'          => 1,
+            'chart_type'         => 'counselling_session',
+            'person_id'          => $personId,
             'case_id'            => $caseId,
             'counsellor_user_id' => $counsellorUserId,
             'session_number'     => 1,

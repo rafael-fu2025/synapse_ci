@@ -25,8 +25,9 @@ final class AddAiAnalysisScope extends Migration
             unset($this->db->dataCache['field_names']['ai_snapshots']);
         }
 
+        $scopeCol = $this->db->DBDriver === 'SQLite3' ? 'branch_id' : 'tenant_id';
         $indexes = $this->db->getIndexData('ai_snapshots');
-        $newKey = ['tenant_id', 'unit', 'analysis_code', 'period'];
+        $newKey = [$scopeCol, 'unit', 'analysis_code', 'period'];
         $hasNew = false;
         foreach ($indexes as $index) {
             if (in_array(strtoupper($index->type), ['PRIMARY', 'UNIQUE'], true) && $index->fields === $newKey) {
@@ -38,11 +39,11 @@ final class AddAiAnalysisScope extends Migration
         if (!$hasNew) {
             $name = $this->db->escapeIdentifiers($this->db->DBPrefix . 'ai_snapshot_analysis_release');
             $this->execute('CREATE UNIQUE INDEX ' . $name . ' ON ' . $table
-                . ' (tenant_id, unit, analysis_code, period)');
+                . ' (' . $scopeCol . ', unit, analysis_code, period)');
         }
         foreach ($indexes as $index) {
             if (in_array(strtoupper($index->type), ['PRIMARY', 'UNIQUE'], true)
-                && $index->fields === ['tenant_id', 'unit', 'period']) {
+                && $index->fields === [$scopeCol, 'unit', 'period']) {
                 if (!$this->forge->dropKey('ai_snapshots', $index->name, false)) {
                     throw new RuntimeException('Unable to replace the legacy AI snapshot key.');
                 }
@@ -52,7 +53,7 @@ final class AddAiAnalysisScope extends Migration
         $number = ['type' => 'BIGINT', 'unsigned' => true];
         $this->forge->addField([
             'id' => $number + ['auto_increment' => true],
-            'tenant_id' => $number,
+            $scopeCol => $number,
             'role' => ['type' => 'VARCHAR', 'constraint' => 32],
             'unit' => ['type' => 'VARCHAR', 'constraint' => 32],
             'permission' => ['type' => 'VARCHAR', 'constraint' => 64],
@@ -60,7 +61,7 @@ final class AddAiAnalysisScope extends Migration
             'created_at' => ['type' => 'DATETIME'],
         ]);
         $this->forge->addKey('id', true);
-        $this->forge->addUniqueKey(['tenant_id', 'unit', 'role', 'permission'], 'ai_department_access_grant');
+        $this->forge->addUniqueKey([$scopeCol, 'unit', 'role', 'permission'], 'ai_department_access_grant');
         if (!$this->forge->createTable('ai_department_access', true,
             $this->db->DBDriver === 'MySQLi' ? ['ENGINE' => 'InnoDB'] : [])) {
             throw new RuntimeException('Unable to create AI department access storage.');

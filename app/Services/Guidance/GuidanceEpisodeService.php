@@ -373,11 +373,21 @@ class GuidanceEpisodeService
         $permissions = $authority['permissions'] ?? [];
         $intakeReferral = in_array('guidance.intake.process', $permissions, true) ? $linkedIntake : null;
 
-        $appointments = in_array('guidance.schedule.read', $permissions, true)
-            ? $this->appointmentModel->scoped($tenantId)
-                ->select('id, episode_id, person_id, counselor_user_id, appointment_number, scheduled_date, scheduled_time, purpose, status, form_instance_id')
-                ->where('episode_id', $episodeId)->where('person_id', $personId)
-                ->orderBy('scheduled_date', 'ASC')->orderBy('scheduled_time', 'ASC')->findAll() : [];
+        $appointments = [];
+        if (in_array('guidance.schedule.read', $permissions, true)) {
+            if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_appointments')) {
+                $appointments = $this->appointmentModel->scoped($tenantId)
+                    ->select('id, episode_id, person_id, counselor_user_id, appointment_number, scheduled_date, scheduled_time, purpose, status, form_instance_id')
+                    ->where('episode_id', $episodeId)->where('person_id', $personId)
+                    ->orderBy('scheduled_date', 'ASC')->orderBy('scheduled_time', 'ASC')->findAll();
+            } elseif (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'appointments')) {
+                $appointments = $this->db->table('appointments')
+                    ->select('id, episode_id, person_id, provider_user_id AS counselor_user_id, appointment_number, local_date AS scheduled_date, TIME(starts_at) AS scheduled_time, purpose, status, form_instance_id')
+                    ->where('branch_id', $tenantId)->where('unit', 'guidance')
+                    ->where('episode_id', $episodeId)->where('person_id', $personId)->where('deleted_at', null)
+                    ->orderBy('starts_at', 'ASC')->get()->getResultArray();
+            }
+        }
         $callSlips = in_array('guidance.call_slips.issue', $permissions, true)
             ? $this->callSlipModel->scoped($tenantId)
                 ->select('id, episode_id, person_id, issuing_counselor_user_id, call_slip_number, call_date, call_time, purpose, attendance_status, parent_guardian_delivery, form_instance_id')

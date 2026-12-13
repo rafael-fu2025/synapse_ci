@@ -207,6 +207,9 @@ final class QueueCallerTransactionTest extends CIUnitTestCase
         $builder->method('where')->willReturnSelf();
         $builder->method('set')->willReturnSelf();
         $builder->method('whereIn')->willReturnSelf();
+        $builder->method('limit')->willReturnSelf();
+        $builder->method('select')->willReturnSelf();
+        $builder->method('orderBy')->willReturnSelf();
         $builder->method('getCompiledQBWhere')->willReturn(['fixture constraint']);
         $builder->method('get')->willReturn($row);
         $builder->method('update')->willReturn(true);

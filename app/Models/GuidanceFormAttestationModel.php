@@ -33,6 +33,28 @@ final class GuidanceFormAttestationModel extends BranchModel
 
     protected $afterFind = ['hydrateAttestationAliases'];
 
+    public function where($key, $value = null, ?bool $escape = null)
+    {
+        $mapKey = function (string $col): string {
+            return match ($col) {
+                'form_revision_id' => 'id',
+                $this->table . '.form_revision_id' => $this->table . '.id',
+                default => $col,
+            };
+        };
+        if (is_string($key)) {
+            $key = $mapKey($key);
+        } elseif (is_array($key)) {
+            $mapped = [];
+            foreach ($key as $k => $v) {
+                $mapped[is_string($k) ? $mapKey($k) : $k] = $v;
+            }
+            $key = $mapped;
+        }
+
+        return parent::where($key, $value, $escape);
+    }
+
     /**
      * Store an attestation onto its owning guidance_form_revisions row (and append to attestations_json).
      *

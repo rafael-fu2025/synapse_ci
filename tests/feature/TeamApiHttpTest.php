@@ -38,7 +38,7 @@ final class TeamApiHttpTest extends CIUnitTestCase
         $this->db = Database::connect();
         require_once ROOTPATH . 'tests/_support/TeamsNotificationFixture.php';
         \Tests\Support\TeamsNotificationFixture::install($this->db);
-        $this->db->query('CREATE TABLE teamapi_tenants (id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT)');
+        $this->db->query('CREATE TABLE teamapi_branches (id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT)');
         $this->db->query('CREATE TABLE teamapi_university_users (id INTEGER PRIMARY KEY, branch_id INTEGER, kind TEXT, first_name TEXT,
             last_name TEXT, mis_id TEXT, email TEXT, deleted_at TEXT, program TEXT, year_level INTEGER, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, position TEXT, employment_status TEXT, is_teaching INTEGER, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, medical_history_notes TEXT, surgical_history TEXT, immunization_notes TEXT, family_history TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT)');
         $this->db->query('CREATE TABLE teamapi_employee_profiles (person_id INTEGER, branch_id INTEGER, is_teaching INTEGER)');

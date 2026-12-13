@@ -138,7 +138,8 @@ final class PatientHealthProfileSubjectAccessTest extends FreshDatabaseTestCase
             self::assertSame(404, $e->getCode());
         }
 
-        $rows = $this->db->table('health_profiles')->where('person_id', $foreign)->get()->getResultArray();
-        self::assertSame([], $rows, 'A rejected subject must not leave a health_profiles row behind.');
+        $row = $this->db->table('university_users')->where('id', $foreign)->get()->getRowArray();
+        self::assertNotNull($row);
+        self::assertNull($row['blood_type'] ?? null, 'A rejected subject must not have health profile fields written.');
     }
 }

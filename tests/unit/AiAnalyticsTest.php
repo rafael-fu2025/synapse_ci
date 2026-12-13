@@ -46,9 +46,9 @@ final class AiAnalyticsTest extends CIUnitTestCase
                 'DBDriver' => 'SQLite3', 'database' => ':memory:', 'DBPrefix' => 'ai_private_',
                 'DBDebug' => true, 'foreignKeys' => true, 'busyTimeout' => 1000,
             ], false);
-            $this->fixture->query('CREATE TABLE ai_private_people (id INTEGER PRIMARY KEY, branch_id INTEGER, deleted_at TEXT, first_name TEXT)');
+            $this->fixture->query('CREATE TABLE ai_private_university_users (id INTEGER PRIMARY KEY, branch_id INTEGER, deleted_at TEXT, first_name TEXT)');
             // Deliberately permit broken links here so coverage failures can be tested.
-            $this->fixture->query('CREATE TABLE ai_private_clinic_encounters (id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER,
+            $this->fixture->query('CREATE TABLE ai_private_patient_charts (id INTEGER PRIMARY KEY, branch_id INTEGER, chart_type TEXT DEFAULT "clinic_encounter", person_id INTEGER,
                 status TEXT, started_at TEXT, completed_at TEXT, deleted_at TEXT, chief_complaint TEXT, assessment_notes TEXT)');
             for ($id = 1; $id <= 12; $id++) {
                 $this->fixture->table('university_users')->insert(['id' => $id, 'branch_id' => 1, 'first_name' => 'PRIVATE PERSON SENTINEL']);
@@ -348,8 +348,8 @@ final class AiAnalyticsTest extends CIUnitTestCase
         $query = (string) $this->db()->getLastQuery();
         self::assertSame(2, substr_count($query, 'COUNT(DISTINCT CASE'));
         self::assertSame(6, substr_count($query, 'COUNT('));
-        self::assertStringContainsString('ai_private_clinic_encounters', $query);
-        self::assertStringContainsString('ai_private_people', $query);
+        self::assertStringContainsString('ai_private_patient_charts', $query);
+        self::assertStringContainsString('ai_private_university_users', $query);
         self::assertStringNotContainsString('GROUP BY', $query);
         foreach (['chief_complaint', 'assessment_notes', 'first_name', 'gender', 'completed_at', 'deleted_at', 'SELECT *'] as $blocked) {
             self::assertStringNotContainsString($blocked, $query);

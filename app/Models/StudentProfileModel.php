@@ -30,6 +30,30 @@ final class StudentProfileModel extends BranchModel
     protected $updatedField = 'updated_at';
     protected $deletedField = 'deleted_at';
 
+    public function where($key, $value = null, ?bool $escape = null)
+    {
+        if (is_string($key)) {
+            if ($key === 'person_id') {
+                $key = 'id';
+            } elseif ($key === $this->table . '.person_id') {
+                $key = $this->table . '.id';
+            }
+        } elseif (is_array($key)) {
+            $mapped = [];
+            foreach ($key as $k => $v) {
+                if ($k === 'person_id') {
+                    $k = 'id';
+                } elseif ($k === $this->table . '.person_id') {
+                    $k = $this->table . '.id';
+                }
+                $mapped[$k] = $v;
+            }
+            $key = $mapped;
+        }
+
+        return parent::where($key, $value, $escape);
+    }
+
     public function findByPersonId(int $personId): ?array
     {
         $row = $this->scoped()->where('id', $personId)->first();

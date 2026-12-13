@@ -308,7 +308,16 @@ final class GuidanceFormContextPolicy
     private function row(string $table, int $id, int $tenantId, array $fields, bool $active = true): array
     {
         if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, $table)) {
-            throw new InvalidArgumentException('Linked form context not found.', 404);
+            $fallback = match ($table) {
+                'guidance_episodes'     => 'counselling_cases',
+                'guidance_appointments' => 'appointments',
+                default                 => null,
+            };
+            if ($fallback !== null && \App\Services\Database\SchemaCapabilities::tableExists($this->db, $fallback)) {
+                $table = $fallback;
+            } else {
+                throw new InvalidArgumentException('Linked form context not found.', 404);
+            }
         }
         $row = $this->db->table($table)->select($this->columns($table, $fields))
             ->where('id', $id)->where('branch_id', $tenantId)->get()->getRowArray();

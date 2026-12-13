@@ -13,10 +13,14 @@ final class CreateTeamChat extends Migration
         $id = ['type' => 'BIGINT', 'unsigned' => true];
         $tenant = ['type' => 'INT', 'unsigned' => true];
         $unit = ['type' => 'VARCHAR', 'constraint' => 16];
+        $isSqlite = $this->db->DBDriver === 'SQLite3';
+        $scopeCol = $isSqlite ? 'branch_id' : 'tenant_id';
+        $branchTable = $isSqlite ? 'branches' : 'tenants';
+        $userTable = $isSqlite ? 'user_accounts' : 'users';
         $attributes = $this->db->DBDriver === 'MySQLi' ? ['ENGINE' => 'InnoDB'] : [];
         $this->forge->addField([
             'id' => $id + ['auto_increment' => true],
-            'tenant_id' => $tenant,
+            $scopeCol => $tenant,
             'unit' => $unit,
             'sender_user_id' => $id,
             'client_nonce' => ['type' => 'VARCHAR', 'constraint' => 36],
@@ -25,23 +29,23 @@ final class CreateTeamChat extends Migration
             'created_at' => ['type' => 'DATETIME'],
         ]);
         $this->forge->addPrimaryKey('id');
-        $this->forge->addUniqueKey(['tenant_id', 'unit', 'sender_user_id', 'client_nonce'], 'team_chat_nonce');
-        $this->forge->addKey(['tenant_id', 'unit', 'id'], false, false, 'team_chat_page');
-        $this->forge->addForeignKey('tenant_id', 'tenants', 'id', 'RESTRICT', 'RESTRICT');
-        $this->forge->addForeignKey('sender_user_id', 'users', 'id', 'RESTRICT', 'RESTRICT');
-        $this->forge->addForeignKey(['tenant_id', 'unit', 'task_id'], 'team_tasks', ['tenant_id', 'unit', 'id'],
+        $this->forge->addUniqueKey([$scopeCol, 'unit', 'sender_user_id', 'client_nonce'], 'team_chat_nonce');
+        $this->forge->addKey([$scopeCol, 'unit', 'id'], false, false, 'team_chat_page');
+        $this->forge->addForeignKey($scopeCol, $branchTable, 'id', 'RESTRICT', 'RESTRICT');
+        $this->forge->addForeignKey('sender_user_id', $userTable, 'id', 'RESTRICT', 'RESTRICT');
+        $this->forge->addForeignKey([$scopeCol, 'unit', 'task_id'], 'team_tasks', [$scopeCol, 'unit', 'id'],
             'RESTRICT', 'RESTRICT');
         $this->forge->createTable('team_chat_messages', false, $attributes);
 
         $this->forge->addField([
-            'tenant_id' => $tenant,
+            $scopeCol => $tenant,
             'unit' => $unit,
             'user_id' => $id,
             'last_read_message_id' => $id + ['default' => 0],
         ]);
-        $this->forge->addPrimaryKey(['tenant_id', 'unit', 'user_id']);
-        $this->forge->addForeignKey('tenant_id', 'tenants', 'id', 'RESTRICT', 'RESTRICT');
-        $this->forge->addForeignKey('user_id', 'users', 'id', 'RESTRICT', 'RESTRICT');
+        $this->forge->addPrimaryKey([$scopeCol, 'unit', 'user_id']);
+        $this->forge->addForeignKey($scopeCol, $branchTable, 'id', 'RESTRICT', 'RESTRICT');
+        $this->forge->addForeignKey('user_id', $userTable, 'id', 'RESTRICT', 'RESTRICT');
         $this->forge->createTable('team_chat_reads', false, $attributes);
     }
 

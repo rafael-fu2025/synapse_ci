@@ -60,7 +60,7 @@ final class TeamsWorkstationReviewFixesTest extends CIUnitTestCase
 
     private function createSchema(): void
     {
-        $this->db->query('CREATE TABLE rev_tenants (id INTEGER PRIMARY KEY, slug TEXT, name TEXT, is_active INTEGER, deleted_at TEXT)');
+        $this->db->query('CREATE TABLE rev_branches (id INTEGER PRIMARY KEY, slug TEXT, name TEXT, is_active INTEGER, deleted_at TEXT)');
         $this->db->query('CREATE TABLE rev_university_users (id INTEGER PRIMARY KEY, branch_id INTEGER, kind TEXT, first_name TEXT, last_name TEXT, mis_id TEXT, email TEXT, deleted_at TEXT, program TEXT, year_level INTEGER, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, position TEXT, employment_status TEXT, is_teaching INTEGER, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, medical_history_notes TEXT, surgical_history TEXT, immunization_notes TEXT, family_history TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT)');
         $this->db->query('CREATE TABLE rev_employee_profiles (person_id INTEGER, branch_id INTEGER, is_teaching INTEGER)');
         $this->db->query('CREATE TABLE rev_user_accounts (id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, username TEXT, email TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT)');

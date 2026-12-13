@@ -82,7 +82,21 @@ final class WorkflowNotifications
         }
         if ($db->transDepth < 1 || !$db->transStatus()) throw new RuntimeException('Workflow events require the owning transaction.', 503);
         $table = self::EVENTS[$kind][0];
-        $source = $db->table($table)->where('id', $subjectId)->get()->getRowArray();
+        $physicalTable = match ($table) {
+            'guidance_intake_referrals'   => 'referrals',
+            'guidance_safety_escalations' => 'guidance_safety_assessments',
+            'guidance_followups'          => 'patient_charts',
+            'guidance_case_transfers'     => 'guidance_case_assignments',
+            'bmg_rotation_commands', 'bmg_rotation_runs' => 'bmg_device_records',
+            default => $table,
+        };
+        if (!\App\Services\Database\SchemaCapabilities::tableExists($db, $table)
+            && \App\Services\Database\SchemaCapabilities::tableExists($db, $physicalTable)) {
+            $queryTable = $physicalTable;
+        } else {
+            $queryTable = $table;
+        }
+        $source = $db->table($queryTable)->where('id', $subjectId)->get()->getRowArray();
         $tenant = (int) ($source['branch_id'] ?? 0);
         $sourceUnit = match ($table) {
             'appointments' => $source['unit'] ?? null,
@@ -222,11 +236,23 @@ final class WorkflowNotifications
             ->where('status', 'active')->where('deleted_at', null)
             ->whereIn('role', $roles);
         if (in_array($audience, ['issuer', 'counsellor', 'requester', 'transfer_recipient', 'transfer_requester'], true)) {
-            $source = $this->db->table($event['subject_kind'])->where('branch_id', $event['branch_id'])->where('id', $event['subject_id'])->get()->getRowArray();
+            $kindTable = (string) $event['subject_kind'];
+            $physicalTable = match ($kindTable) {
+                'guidance_intake_referrals'   => 'referrals',
+                'guidance_safety_escalations' => 'guidance_safety_assessments',
+                'guidance_followups'          => 'patient_charts',
+                'guidance_case_transfers'     => 'guidance_case_assignments',
+                'bmg_rotation_commands', 'bmg_rotation_runs' => 'bmg_device_records',
+                default => $kindTable,
+            };
+            $queryTable = (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, $kindTable)
+                && \App\Services\Database\SchemaCapabilities::tableExists($this->db, $physicalTable))
+                ? $physicalTable : $kindTable;
+            $source = $this->db->table($queryTable)->where('branch_id', $event['branch_id'])->where('id', $event['subject_id'])->get()->getRowArray();
             $owner = match ($audience) {
                 'issuer' => $source['issuer_user_id'] ?? null,
                 'requester' => $source['created_by_user_id'] ?? null,
-                'transfer_recipient' => $source['to_counsellor_user_id'] ?? null,
+                'transfer_recipient' => $source['to_counsellor_user_id'] ?? $source['counsellor_user_id'] ?? null,
                 'transfer_requester' => $source['from_counsellor_user_id'] ?? null,
                 default => $source === null ? null : $this->db->table('counselling_cases')->where('branch_id', $event['branch_id'])
                     ->where('id', $source['case_id'])->get()->getRow('counsellor_user_id'),
@@ -307,6 +333,7 @@ final class WorkflowNotifications
                 'guidance_intake_referrals'   => 'referrals',
                 'guidance_safety_escalations' => 'guidance_safety_assessments',
                 'guidance_followups'          => 'patient_charts',
+                'guidance_case_transfers'     => 'guidance_case_assignments',
                 'bmg_rotation_commands', 'bmg_rotation_runs' => 'bmg_device_records',
                 default                       => $table,
             };

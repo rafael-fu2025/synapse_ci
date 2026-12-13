@@ -285,7 +285,8 @@ final class InsightStore
             $now = $this->now();
             $this->freezeMonths($tenantId, $unit, $payload);
             $scoped = $this->supportsAnalysisScope();
-            $this->write($this->insertLogical('ai_snapshots', ($scoped ? ['analysis_code' => $analysis] : []) + [
+            $this->write($this->insertLogical('ai_snapshots', ($scoped ? ['analysis_code' => $analysis] : [])
+                + ($this->supportsRecovery() ? ['materialization_generation' => 1] : []) + [
                 'branch_id' => $tenantId, 'unit' => $unit, 'period' => $period,
                 'schema_version' => $schema, 'disclosure_version' => $disclosure, 'fingerprint' => $fingerprint,
                 'payload' => $this->cipher->encrypt($tenantId, $unit, 'snapshot:' . $fingerprint, $payload),

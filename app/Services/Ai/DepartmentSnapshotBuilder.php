@@ -68,9 +68,11 @@ final class DepartmentSnapshotBuilder
         $categorical = $analysis !== 'guidance.activity';
         $query = $clinic ? $db->table('patient_charts e')
             ->join('university_users p', 'p.id = e.person_id AND p.branch_id = e.branch_id', 'left')
+            ->where('e.chart_type', 'clinic_encounter')
             : $db->table('patient_charts e')
                 ->join('counselling_cases c', 'c.id = e.case_id AND c.branch_id = e.branch_id', 'left')
-                ->join('university_users p', 'p.id = c.person_id AND p.branch_id = c.branch_id', 'left');
+                ->join('university_users p', 'p.id = c.person_id AND p.branch_id = c.branch_id', 'left')
+                ->where('e.chart_type', 'counselling_session');
         // No deleted_at predicate on any source: retained completed records and people count.
         $query->where('e.branch_id', $tenant)->where('e.status', 'completed')
             ->where('e.started_at >=', $from)->where('e.started_at <', $until);

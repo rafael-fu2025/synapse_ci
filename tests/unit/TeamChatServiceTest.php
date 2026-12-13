@@ -100,7 +100,7 @@ final class TeamChatServiceTest extends TestCase
             return true;
         });
         $forge->expects($this->once())->method('addUniqueKey')
-            ->with(['branch_id', 'unit', 'sender_user_id', 'client_nonce'], 'team_chat_nonce');
+            ->with(['tenant_id', 'unit', 'sender_user_id', 'client_nonce'], 'team_chat_nonce');
         (new \App\Database\Migrations\CreateTeamChat($forge))->up();
         [$messages, $reads] = $definitions;
         foreach (['id', 'sender_user_id', 'task_id'] as $field) {
@@ -108,7 +108,7 @@ final class TeamChatServiceTest extends TestCase
             $this->assertTrue($messages[$field]['unsigned']);
         }
         foreach ([$messages, $reads] as $fields) {
-            $this->assertSame(['type' => 'INT', 'unsigned' => true], $fields['branch_id']);
+            $this->assertSame(['type' => 'INT', 'unsigned' => true], $fields['tenant_id']);
             $this->assertSame(['type' => 'VARCHAR', 'constraint' => 16], $fields['unit']);
         }
         $this->assertSame(['type' => 'VARCHAR', 'constraint' => 36], $messages['client_nonce']);

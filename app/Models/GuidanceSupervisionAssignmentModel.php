@@ -80,6 +80,28 @@ final class GuidanceSupervisionAssignmentModel extends BranchModel
         return $data;
     }
 
+    public function where($key, $value = null, ?bool $escape = null)
+    {
+        $mapKey = function (string $col): string {
+            return match ($col) {
+                'associate_user_id' => 'counsellor_user_id',
+                $this->table . '.associate_user_id' => $this->table . '.counsellor_user_id',
+                default => $col,
+            };
+        };
+        if (is_string($key)) {
+            $key = $mapKey($key);
+        } elseif (is_array($key)) {
+            $mapped = [];
+            foreach ($key as $k => $v) {
+                $mapped[is_string($k) ? $mapKey($k) : $k] = $v;
+            }
+            $key = $mapped;
+        }
+
+        return parent::where($key, $value, $escape);
+    }
+
     public function scoped(?int $branchId = null): static
     {
         parent::scoped($branchId);

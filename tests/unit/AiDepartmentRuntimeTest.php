@@ -74,11 +74,10 @@ final class AiDepartmentRuntimeTest extends TestCase
     private function seedDepartments(): void
     {
         $this->seedSource();
-        $this->fixtureDb->query("UPDATE ai_focused_clinic_encounters SET chief_complaint = CASE WHEN id % 20 < 10 THEN 'cough' ELSE 'fever' END");
+        $this->fixtureDb->query("UPDATE ai_focused_patient_charts SET chief_complaint = CASE WHEN id % 20 < 10 THEN 'cough' ELSE 'fever' END WHERE chart_type = 'clinic_encounter'");
         $this->fixtureDb->query('CREATE TABLE ai_focused_counselling_cases (id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, category TEXT)');
-        $this->fixtureDb->query('CREATE TABLE ai_focused_counselling_sessions (id INTEGER PRIMARY KEY, branch_id INTEGER, case_id INTEGER, status TEXT, started_at TEXT)');
         $this->fixtureDb->query('CREATE TABLE ai_focused_bmg_batches (id INTEGER PRIMARY KEY, branch_id INTEGER, status TEXT, started_at TEXT, completed_at TEXT)');
-        $this->fixtureDb->query('CREATE TABLE ai_focused_bmg_rotation_runs (id INTEGER PRIMARY KEY, branch_id INTEGER, motor_state TEXT, occurred_at TEXT)');
+        $this->fixtureDb->query('CREATE TABLE ai_focused_bmg_device_records (id INTEGER PRIMARY KEY, branch_id INTEGER, record_type TEXT DEFAULT "run", motor_state TEXT, occurred_at TEXT)');
         for ($id = 1; $id <= 20; ++$id) {
             $this->fixtureDb->table('counselling_cases')->insert(['id' => $id, 'branch_id' => 1,
                 'person_id' => ($id - 1) % 10 + 1, 'category' => $id <= 10 ? 'academic' : 'career']);
@@ -86,12 +85,12 @@ final class AiDepartmentRuntimeTest extends TestCase
         foreach ([-2 => 1, -1 => 2] as $offset => $repeats) {
             $date = $this->month->modify($offset . ' months')->modify('+10 days')->format('Y-m-d H:i:s');
             for ($i = 0; $i < 20 * $repeats; ++$i) {
-                $this->fixtureDb->table('patient_charts')->insert(['branch_id' => 1, 'case_id' => $i % 20 + 1,
+                $this->fixtureDb->table('patient_charts')->insert(['branch_id' => 1, 'chart_type' => 'counselling_session', 'case_id' => $i % 20 + 1,
                     'status' => 'completed', 'started_at' => $date]);
             }
             for ($i = 0; $i <= $repeats; ++$i) {
                 $this->fixtureDb->table('bmg_batches')->insert(['branch_id' => 1, 'status' => 'released', 'started_at' => $date, 'completed_at' => $date]);
-                $this->fixtureDb->table('bmg_rotation_runs')->insert(['branch_id' => 1, 'motor_state' => $i === 0 ? 'failed' : 'stopped', 'occurred_at' => $date]);
+                $this->fixtureDb->table('bmg_device_records')->insert(['branch_id' => 1, 'record_type' => 'run', 'motor_state' => $i === 0 ? 'failed' : 'stopped', 'occurred_at' => $date]);
             }
         }
     }

@@ -71,14 +71,27 @@ final class AiRecoveryMariaDbTest extends FreshDatabaseTestCase
         return $this->store->enqueue($this->tenantId, 'clinic', $snapshot['id'], 10, $revision, 'synthetic-model', 10);
     }
 
+    private function tableBuilder(string $logical): \CodeIgniter\Database\BaseBuilder
+    {
+        return match ($logical) {
+            'ai_snapshots'         => $this->db->table('ai_jobs')->where('branch_id', $this->tenantId)->where('record_kind', 'snapshot'),
+            'ai_jobs'              => $this->db->table('ai_jobs')->where('branch_id', $this->tenantId)->where('record_kind', 'job'),
+            'ai_dispatch_attempts' => $this->db->table('ai_jobs')->where('branch_id', $this->tenantId)->where('record_kind', 'dispatch_attempt'),
+            'ai_insights'          => $this->db->table('ai_insights')->where('branch_id', $this->tenantId)->where('record_kind', 'insight'),
+            'ai_releases'          => $this->db->table('ai_insights')->where('branch_id', $this->tenantId)->where('record_kind', 'release'),
+            'ai_storage_audit'     => $this->db->table('audit_logs')->where('branch_id', $this->tenantId)->like('event_type', 'ai.storage.', 'after'),
+            default                => $this->db->table($logical)->where('branch_id', $this->tenantId),
+        };
+    }
+
     private function row(string $table, int $id): array
     {
-        return $this->db->table($table)->where('branch_id', $this->tenantId)->where('id', $id)->get()->getRowArray();
+        return $this->tableBuilder($table)->where('id', $id)->get()->getRowArray();
     }
 
     private function scopedCount(string $table): int
     {
-        return $this->db->table($table)->where('branch_id', $this->tenantId)->countAllResults();
+        return $this->tableBuilder($table)->countAllResults();
     }
 
     private function denied(callable $operation, string $reason = 'invalid_job'): void
@@ -91,7 +104,7 @@ final class AiRecoveryMariaDbTest extends FreshDatabaseTestCase
 
     public function testFullMigrationHasInnoDbRecoverySchemaAndNullableUniqueSuccessor(): void
     {
-        foreach (['ai_snapshots', 'ai_jobs', 'ai_storage_audit'] as $table) {
+        foreach (['ai_jobs', 'ai_insights', 'audit_logs'] as $table) {
             $row = $this->db->query('SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=?', [$table])->getRowArray();
             self::assertSame('InnoDB', $row['ENGINE']);
         }
@@ -117,7 +130,7 @@ final class AiRecoveryMariaDbTest extends FreshDatabaseTestCase
         self::assertStringStartsWith('v1.', $before['payload']);
         self::assertStringNotContainsString('"metrics"', $before['payload']);
         self::assertEquals($this->payload(), $this->cipher->decrypt($this->tenantId, 'clinic', 'snapshot:' . $before['fingerprint'], $before['payload']));
-        $releases = $this->db->table('ai_releases')->where('branch_id', $this->tenantId)->orderBy('id')->get()->getResultArray();
+        $releases = $this->tableBuilder('ai_releases')->orderBy('id')->get()->getResultArray();
         $this->now += 86400;
         self::assertSame(1, $this->store->purgeExpired($this->tenantId, 'clinic')['ai_snapshots']);
         self::assertNull($this->row('ai_snapshots', $job['snapshot_id'])['payload']);
@@ -130,7 +143,7 @@ final class AiRecoveryMariaDbTest extends FreshDatabaseTestCase
         self::assertSame($before['created_at'], $after['created_at']);
         self::assertNotSame($before['payload'], $after['payload']);
         self::assertEquals($this->payload(), $this->cipher->decrypt($this->tenantId, 'clinic', 'snapshot:' . $after['fingerprint'], $after['payload']));
-        self::assertSame($releases, $this->db->table('ai_releases')->where('branch_id', $this->tenantId)->orderBy('id')->get()->getResultArray());
+        self::assertSame($releases, $this->tableBuilder('ai_releases')->orderBy('id')->get()->getResultArray());
         self::assertSame('expired', $this->store->job($this->tenantId, 'clinic', $job['id'])['status']);
         self::assertNull($this->store->claim($this->tenantId, 'clinic', 'synthetic-r1'));
         $next = $this->store->retry($this->tenantId, 'clinic', $job['id'], 11, 'synthetic-r1', 'synthetic-model', 10);
@@ -139,7 +152,7 @@ final class AiRecoveryMariaDbTest extends FreshDatabaseTestCase
         self::assertSame($next['id'], $claim['id']);
         self::assertEquals($this->payload(), $claim['payload']);
         self::assertSame([], $this->store->listRecoverableSnapshots($this->tenantId, 'clinic'));
-        self::assertSame(['snapshot_recovered', 'job_retried'], array_column($this->db->table('ai_storage_audit')->where('branch_id', $this->tenantId)->orderBy('id')->get()->getResultArray(), 'action'));
+        self::assertSame(['snapshot_recovered', 'job_retried'], array_column($this->tableBuilder('ai_storage_audit')->orderBy('id')->get()->getResultArray(), 'action'));
     }
 
     public function testCancelledRetryDedupesAndMariaDbRejectsSecondSuccessor(): void
@@ -189,7 +202,7 @@ final class AiRecoveryMariaDbTest extends FreshDatabaseTestCase
     {
         $job = $this->job();
         $claim = $this->store->claim($this->tenantId, 'clinic', 'synthetic-r1');
-        self::assertTrue($this->db->table('ai_snapshots')->where('branch_id', $this->tenantId)->where('id', $job['snapshot_id'])->update(['materialization_generation' => 2]));
+        self::assertTrue($this->tableBuilder('ai_snapshots')->where('id', $job['snapshot_id'])->update(['materialization_generation' => 2]));
         $this->denied(fn () => $this->store->reserveDispatch($this->tenantId, 'clinic', $job['id'], $claim['lease_token'], 10, 1));
         $this->denied(fn () => $this->store->complete($this->tenantId, 'clinic', $job['id'], ['synthetic' => true], $claim['lease_token']));
         self::assertSame(0, $this->scopedCount('ai_dispatch_attempts'));

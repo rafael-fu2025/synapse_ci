@@ -16,7 +16,8 @@ final class CreateAiInsights extends Migration
         $time = ['type' => 'DATETIME'];
         $nullableTime = $time + ['null' => true];
         $hash = ['type' => 'VARCHAR', 'constraint' => 64];
-        $scope = ['id' => $id, 'tenant_id' => $number, 'unit' => ['type' => 'VARCHAR', 'constraint' => 32]];
+        $scopeCol = $this->db->DBDriver === 'SQLite3' ? 'branch_id' : 'tenant_id';
+        $scope = ['id' => $id, $scopeCol => $number, 'unit' => ['type' => 'VARCHAR', 'constraint' => 32]];
         $attributes = $this->db->DBDriver === 'MySQLi' ? ['ENGINE' => 'InnoDB'] : [];
 
         // Durable disclosure tombstones: no counts, payloads, or expiry. Adjacent
@@ -27,7 +28,7 @@ final class CreateAiInsights extends Migration
             'fingerprint' => $hash, 'created_at' => $time,
         ]);
         $this->forge->addKey('id', true);
-        $this->forge->addUniqueKey(['tenant_id', 'unit', 'metric_code', 'month'], 'ai_monthly_release');
+        $this->forge->addUniqueKey([$scopeCol, 'unit', 'metric_code', 'month'], 'ai_monthly_release');
         $this->forge->createTable('ai_releases', true, $attributes);
 
         $this->forge->addField($scope + [
@@ -40,8 +41,8 @@ final class CreateAiInsights extends Migration
         $this->forge->addKey('id', true);
         // Deliberately stronger than version-scoped uniqueness: a new policy version
         // cannot silently release a corrected copy of the same month's aggregates.
-        $this->forge->addUniqueKey(['tenant_id', 'unit', 'period'], 'ai_snapshot_release');
-        $this->forge->addKey(['tenant_id', 'unit', 'expires_at']);
+        $this->forge->addUniqueKey([$scopeCol, 'unit', 'period'], 'ai_snapshot_release');
+        $this->forge->addKey([$scopeCol, 'unit', 'expires_at']);
         $this->forge->createTable('ai_snapshots', true, $attributes);
 
         $this->forge->addField($scope + [
@@ -61,8 +62,8 @@ final class CreateAiInsights extends Migration
         $this->forge->addUniqueKey('dedupe_key', 'ai_job_dedupe');
         $this->forge->addUniqueKey('budget_key', 'ai_job_budget');
         $this->forge->addUniqueKey('active_key', 'ai_job_active');
-        $this->forge->addKey(['tenant_id', 'unit', 'profile_revision', 'status', 'id']);
-        $this->forge->addKey(['tenant_id', 'unit', 'lease_expires_at']);
+        $this->forge->addKey([$scopeCol, 'unit', 'profile_revision', 'status', 'id']);
+        $this->forge->addKey([$scopeCol, 'unit', 'lease_expires_at']);
         $this->forge->createTable('ai_jobs', true, $attributes);
 
         // Outbound-day spend reservations survive errors, crashes and payload purge.
@@ -71,8 +72,8 @@ final class CreateAiInsights extends Migration
             'slot' => ['type' => 'INT', 'unsigned' => true], 'reserved_at' => $time,
         ]);
         $this->forge->addKey('id', true);
-        $this->forge->addUniqueKey(['tenant_id', 'day', 'slot'], 'ai_dispatch_day_slot');
-        $this->forge->addUniqueKey(['tenant_id', 'unit', 'job_id'], 'ai_dispatch_job');
+        $this->forge->addUniqueKey([$scopeCol, 'day', 'slot'], 'ai_dispatch_day_slot');
+        $this->forge->addUniqueKey([$scopeCol, 'unit', 'job_id'], 'ai_dispatch_job');
         $this->forge->createTable('ai_dispatch_attempts', true, $attributes);
 
         $this->forge->addField($scope + [
@@ -83,9 +84,9 @@ final class CreateAiInsights extends Migration
             'created_at' => $time, 'updated_at' => $time, 'expires_at' => $time,
         ]);
         $this->forge->addKey('id', true);
-        $this->forge->addUniqueKey(['tenant_id', 'unit', 'job_id'], 'ai_insight_job');
-        $this->forge->addKey(['tenant_id', 'unit', 'id']);
-        $this->forge->addKey(['tenant_id', 'unit', 'expires_at']);
+        $this->forge->addUniqueKey([$scopeCol, 'unit', 'job_id'], 'ai_insight_job');
+        $this->forge->addKey([$scopeCol, 'unit', 'id']);
+        $this->forge->addKey([$scopeCol, 'unit', 'expires_at']);
         $this->forge->createTable('ai_insights', true, $attributes);
 
         $this->forge->addField($scope + [
@@ -96,7 +97,7 @@ final class CreateAiInsights extends Migration
             'created_at' => $time,
         ]);
         $this->forge->addKey('id', true);
-        $this->forge->addUniqueKey(['tenant_id', 'unit', 'insight_id', 'version'], 'ai_review_version');
+        $this->forge->addUniqueKey([$scopeCol, 'unit', 'insight_id', 'version'], 'ai_review_version');
         $this->forge->createTable('ai_reviews', true, $attributes);
     }
 

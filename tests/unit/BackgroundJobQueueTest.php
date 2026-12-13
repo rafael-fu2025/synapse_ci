@@ -157,18 +157,20 @@ final class BackgroundJobQueueTest extends FreshDatabaseTestCase
         self::assertNotNull($second);
         self::assertSame('dlq', $second['outcome']);
 
-        $stillInMain = $this->db->table('background_jobs')
+        $stillActive = $this->db->table('background_jobs')
             ->where('branch_id', 1)
             ->where('id', $jobId)
+            ->whereIn('status', ['queued', 'processing'])
             ->countAllResults();
-        self::assertSame(0, $stillInMain, 'Exhausted job must be removed from background_jobs.');
+        self::assertSame(0, $stillActive, 'Exhausted job must no longer be queued or processing in background_jobs.');
 
-        $dlqRow = $this->db->table('background_jobs_failed')
+        $dlqRow = $this->db->table('background_jobs')
             ->where('branch_id', 1)
-            ->where('source_job_id', $jobId)
+            ->where('id', $jobId)
+            ->where('status', 'failed_dlq')
             ->get()
             ->getRowArray();
-        self::assertNotNull($dlqRow, 'Exhausted job must land in background_jobs_failed DLQ.');
+        self::assertNotNull($dlqRow, 'Exhausted job must transition to failed_dlq status in background_jobs.');
         self::assertSame(2, (int) $dlqRow['attempts']);
         self::assertSame(RuntimeException::class, $dlqRow['error_class']);
         // Error summary stores class + file:line only (never raw exception messages that could carry PII).

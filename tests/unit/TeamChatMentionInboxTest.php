@@ -204,14 +204,14 @@ final class TeamChatMentionInboxTest extends CIUnitTestCase
     public static function revokedIdentities(): array
     {
         return [
-            'out of department' => ['users', ['role' => 'facilities_op'], false],
-            'disabled user' => ['users', ['status' => 'inactive'], true],
-            'deleted user' => ['users', ['deleted_at' => '2026-10-26'], true],
-            'changed tenant' => ['users', ['branch_id' => 2], true],
-            'lost person link' => ['users', ['person_id' => null], true],
-            'missing person link' => ['users', ['person_id' => 999], true],
-            'deleted person' => ['people', ['deleted_at' => '2026-10-26'], true],
-            'cross tenant person' => ['people', ['branch_id' => 2], true],
+            'out of department' => ['user_accounts', ['role' => 'facilities_op'], false],
+            'disabled user' => ['user_accounts', ['status' => 'inactive'], true],
+            'deleted user' => ['user_accounts', ['deleted_at' => '2026-10-26'], true],
+            'changed tenant' => ['user_accounts', ['branch_id' => 2], true],
+            'lost person link' => ['user_accounts', ['person_id' => null], true],
+            'missing person link' => ['user_accounts', ['person_id' => 999], true],
+            'deleted person' => ['university_users', ['deleted_at' => '2026-10-26'], true],
+            'cross tenant person' => ['university_users', ['branch_id' => 2], true],
             'disabled tenant' => ['branches', ['is_active' => 0], true],
             'deleted tenant' => ['branches', ['deleted_at' => '2026-10-26'], true],
         ];

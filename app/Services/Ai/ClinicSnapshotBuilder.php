@@ -69,7 +69,7 @@ final class ClinicSnapshotBuilder
         // Like OperationalExportService, include soft-deleted completed encounters and linked people.
         $row = $db->table('patient_charts e')->select(implode(', ', $select), false)
             ->join('university_users p', 'p.id = e.person_id AND p.branch_id = e.branch_id', 'left')
-            ->where('e.branch_id', $tenantId)->where('e.status', 'completed')
+            ->where('e.branch_id', $tenantId)->where('e.chart_type', 'clinic_encounter')->where('e.status', 'completed')
             ->where('e.started_at >=', $from)->where('e.started_at <', $until)
             ->get()->getRowArray();
         if (!is_array($row) || count($row) !== 6) {
