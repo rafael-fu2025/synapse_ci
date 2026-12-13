@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit;
 
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Realtime\CarouselTicketIssuer;
 use App\Services\Realtime\Channel;
 use App\Services\Realtime\Hub;
@@ -53,7 +53,7 @@ final class CarouselRealtimeGrantTest extends CIUnitTestCase
         parent::setUp();
         $this->savedSession = $_SESSION ?? [];
         $_SESSION = [];
-        CurrentTenant::set(7);
+        CurrentBranch::set(7);
         $this->settings = new Realtime();
         $this->settings->enabled = true;
         $this->settings->signingKey = str_repeat('s', 32);
@@ -72,7 +72,7 @@ final class CarouselRealtimeGrantTest extends CIUnitTestCase
 
     protected function tearDown(): void
     {
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         $_SESSION = $this->savedSession;
         Factories::reset('config');
         Services::resetSingle('throttler');
@@ -117,7 +117,7 @@ final class CarouselRealtimeGrantTest extends CIUnitTestCase
         $before = time();
         $body = $this->body($this->withHeaders([
             'Origin' => self::ORIGIN, 'X-Tenant-ID' => '99', 'X-Channel' => 'private.tenant.99.user.1',
-        ])->get(self::PATH . '?tenant=99&tenant_id=99&user_id=1&channel=private.tenant.99.user.1'
+        ])->get(self::PATH . '?tenant=99&branch_id=99&user_id=1&channel=private.tenant.99.user.1'
             . '&channels[]=private.user.1&channels[]=public.tenant.99.login-carousel&origin=https://attacker.test'));
         self::assertSame(['data'], array_keys($body));
         $grant = $body['data'];
@@ -136,8 +136,8 @@ final class CarouselRealtimeGrantTest extends CIUnitTestCase
 
     public function testTrustedTenantChangesGrantWithoutAcceptingRequestTenant(): void
     {
-        CurrentTenant::set(12);
-        $grant = $this->body($this->withHeaders(['Origin' => self::ORIGIN])->get(self::PATH . '?tenant_id=7'))['data'];
+        CurrentBranch::set(12);
+        $grant = $this->body($this->withHeaders(['Origin' => self::ORIGIN])->get(self::PATH . '?branch_id=7'))['data'];
         self::assertSame([Channel::loginCarousel(12)], $this->signer()->verify($grant['ticket'], self::ORIGIN)['channels']);
     }
 
@@ -195,7 +195,7 @@ final class CarouselRealtimeGrantTest extends CIUnitTestCase
     public function testInvalidTrustedTenantFailsClosed(): void
     {
         foreach ([0, -1] as $tenantId) {
-            CurrentTenant::set($tenantId);
+            CurrentBranch::set($tenantId);
             self::assertSame(['error' => ['code' => 'service_unavailable', 'message' => 'Realtime is unavailable.']],
                 $this->body($this->withHeaders(['Origin' => self::ORIGIN])->get(self::PATH), 503));
         }
@@ -264,7 +264,7 @@ final class CarouselRealtimeGrantTest extends CIUnitTestCase
         $grant = $this->body($this->withHeaders(['Origin' => self::ORIGIN])->get(self::PATH))['data'];
         $otherGrant = (new CarouselTicketIssuer($this->settings))->issue(8, self::ORIGIN);
         $privateGrant = (new TicketIssuer($this->settings))->issue([
-            'id' => 2, 'tenant_id' => 7, 'logged_in' => true,
+            'id' => 2, 'branch_id' => 7, 'logged_in' => true,
         ], self::ORIGIN);
         // All grants must exist before choosing the verification clock: issuance can cross a second boundary.
         $now = time();

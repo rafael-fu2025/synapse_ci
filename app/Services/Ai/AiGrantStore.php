@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Ai;
 
 use App\Services\Audit\AuditService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Database\SchemaCapabilities;
 use CodeIgniter\Database\BaseConnection;
 use Throwable;
@@ -29,10 +29,10 @@ final class AiGrantStore
         try {
             $this->db ??= db_connect();
             if (!in_array($this->db->DBDriver, ['MySQLi', 'SQLite3'], true)
-                || !SchemaCapabilities::hasColumns($this->db, self::TABLE, ['tenant_id', 'unit', 'role', 'permission', 'created_by', 'created_at'])) {
+                || !SchemaCapabilities::hasColumns($this->db, self::TABLE, ['branch_id', 'unit', 'role', 'permission', 'created_by', 'created_at'])) {
                 return false;
             }
-            return SchemaCapabilities::hasIndex($this->db, self::TABLE, ['tenant_id', 'unit', 'role', 'permission']);
+            return SchemaCapabilities::hasIndex($this->db, self::TABLE, ['branch_id', 'unit', 'role', 'permission']);
         } catch (Throwable $error) {
             // A capability probe: an absent table or an unsupported driver is a legitimate "not
             // ready" answer, so this stays at debug to avoid a per-request log flood while keeping
@@ -58,16 +58,16 @@ final class AiGrantStore
         $permissions = array_values(array_diff($permissions, $previous));
         unset($actor[self::MERGED]);
         $actor['permissions'] = $permissions;
-        $tenant = filter_var($actor['tenant_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $tenant = filter_var($actor['branch_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         $id = filter_var($actor['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         if (($actor['logged_in'] ?? null) !== true || $tenant === false || $id === false
-            || (!is_int($actor['tenant_id']) && !is_string($actor['tenant_id']))
+            || (!is_int($actor['branch_id']) && !is_string($actor['branch_id']))
             || (!is_int($actor['id']) && !is_string($actor['id']))
             || !in_array($actor['role'] ?? null, self::ROLES[$unit] ?? [], true)) { return $actor; }
         try {
             $this->assertReady();
             $result = $this->db->table(self::TABLE)->select('permission')->where([
-                'tenant_id' => $tenant, 'unit' => $unit, 'role' => $actor['role'],
+                'branch_id' => $tenant, 'unit' => $unit, 'role' => $actor['role'],
             ])->get();
             if ($result === false) { return $actor; }
             $grants = array_values(array_intersect(self::PERMISSIONS, array_column($result->getResultArray(), 'permission')));
@@ -77,7 +77,7 @@ final class AiGrantStore
         } catch (Throwable $error) {
             // Unavailable or missing schema supplies no additional authority.
             \App\Services\Logging\SafeExceptionLogger::log($error, 'ai.grant_store.merge', [
-                'tenant_id' => $tenant,
+                'branch_id' => $tenant,
                 'unit'      => $unit,
                 'role'      => $actor['role'] ?? '',
             ], 'warning');
@@ -91,14 +91,14 @@ final class AiGrantStore
             if ($tenantId < 1) { throw new AiFailure('access_denied', 403); }
             $this->assertReady();
             $result = $this->db->table(self::TABLE)->select('unit, role, permission')
-                ->where('tenant_id', $tenantId)->orderBy('unit')->orderBy('role')->orderBy('permission')->get();
+                ->where('branch_id', $tenantId)->orderBy('unit')->orderBy('role')->orderBy('permission')->get();
             if ($result === false) { throw new AiFailure('store_unavailable'); }
             $grants = array_values(array_filter($result->getResultArray(), static fn (array $row): bool =>
                 in_array($row['role'], self::ROLES[$row['unit']] ?? [], true) && in_array($row['permission'], self::PERMISSIONS, true)));
             return ['ready' => $this->auditReady(), 'grants' => $grants];
         } catch (Throwable $error) {
             \App\Services\Logging\SafeExceptionLogger::log($error, 'ai.grant_store.summary', [
-                'tenant_id' => $tenantId,
+                'branch_id' => $tenantId,
             ], 'warning');
             return ['ready' => false, 'grants' => []];
         }
@@ -116,13 +116,13 @@ final class AiGrantStore
 
     private function change(array $actor, string $unit, string $role, string $permission, bool $grant): void
     {
-        AiAccess::assertActor($actor, (int) ($actor['tenant_id'] ?? 0), 'ai.configuration.write', 'main');
+        AiAccess::assertActor($actor, (int) ($actor['branch_id'] ?? 0), 'ai.configuration.write', 'main');
         if (!in_array($role, self::ROLES[$unit] ?? [], true) || !in_array($permission, self::PERMISSIONS, true)) {
             throw new AiFailure('invalid_request', 422);
         }
-        $tenantId = (int) $actor['tenant_id'];
+        $tenantId = (int) $actor['branch_id'];
         // AuditService resolves its ledger tenant from this context; never silently audit another tenant.
-        if (CurrentTenant::id() !== $tenantId) { throw new AiFailure('access_denied', 403); }
+        if (CurrentBranch::id() !== $tenantId) { throw new AiFailure('access_denied', 403); }
         $started = false;
         try {
             $this->assertReady();
@@ -135,7 +135,7 @@ final class AiGrantStore
             $audit = new AuditService(null, $this->db);
             // Match the ledger's lock order before any grant write or foreign-key check.
             $audit->lockTenant($tenantId);
-            $scope = ['tenant_id' => $tenantId, 'unit' => $unit, 'role' => $role, 'permission' => $permission];
+            $scope = ['branch_id' => $tenantId, 'unit' => $unit, 'role' => $role, 'permission' => $permission];
             $result = $this->db->table(self::TABLE)->where($scope)->get();
             if ($result === false) { throw new AiFailure('store_unavailable'); }
             $existed = $result->getRowArray() !== null;
@@ -150,7 +150,7 @@ final class AiGrantStore
             $event = $audit->log('ai.access.' . $action, self::TABLE, $unit . ':' . $role . ':' . $permission, $action,
                 ['unit' => $unit, 'role' => $role, 'permission' => $permission, 'changed' => $changed],
                 (int) $actor['id'], $actor['role']);
-            if (empty($event['id']) || (int) $event['tenant_id'] !== $tenantId
+            if (empty($event['id']) || (int) $event['branch_id'] !== $tenantId
                 || !$this->db->transStatus() || !$this->db->transCommit()) { throw new AiFailure('store_unavailable'); }
             $started = false;
         } catch (Throwable $error) {
@@ -174,13 +174,13 @@ final class AiGrantStore
     private function auditReady(): bool
     {
         try {
-            foreach (['tenants' => ['id'], 'audit_events' => ['id', 'tenant_id', 'event_type', 'entity_type', 'entity_id',
+            foreach (['branches' => ['id'], 'audit_logs' => ['id', 'branch_id', 'event_type', 'entity_type', 'entity_id',
                 'actor_user_id', 'actor_role', 'actor_ip', 'action', 'payload_json', 'prev_hash', 'curr_hash', 'hash_version', 'occurred_at']] as $table => $columns) {
                 if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, $table) || array_diff($columns, \App\Services\Database\SchemaCapabilities::fieldNames($this->db, $table)) !== []) { return false; }
             }
             if ($this->db->DBDriver === 'MySQLi') {
                 // Rollback cannot protect mixed/nontransactional storage or views.
-                foreach ([self::TABLE, 'audit_events', 'tenants'] as $table) {
+                foreach ([self::TABLE, 'audit_logs', 'branches'] as $table) {
                     $result = $this->db->query('SELECT ENGINE, TABLE_TYPE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?',
                         [$this->db->prefixTable($table)]);
                     $rows = $result === false ? [] : $result->getResultArray();

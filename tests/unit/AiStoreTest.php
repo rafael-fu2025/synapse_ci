@@ -97,7 +97,7 @@ final class AiStoreTest extends TestCase
             }
             return array_map(static fn (mixed $item): mixed => is_array($item) ? $canonical($item) : $item, $value);
         };
-        $tenant = (int) $row['tenant_id'];
+        $tenant = (int) $row['branch_id'];
         $row['unit'] = 'guidance';
         $row['fingerprint'] = $this->cipher->fingerprint($tenant, 'guidance', 'snapshot', json_encode($canonical([
             'schema_version' => '1', 'disclosure_version' => '1', 'payload' => $payload,
@@ -109,7 +109,7 @@ final class AiStoreTest extends TestCase
             $month = $payload[$period]['label'];
             $metric = $payload['metrics'][0];
             $this->assertTrue($this->db->table('ai_releases')->insert([
-                'tenant_id' => $tenant, 'unit' => 'guidance', 'metric_code' => $metric['metric_code'], 'month' => $month,
+                'branch_id' => $tenant, 'unit' => 'guidance', 'metric_code' => $metric['metric_code'], 'month' => $month,
                 'fingerprint' => $this->cipher->fingerprint($tenant, 'guidance', 'monthly_release',
                     json_encode([$metric['metric_code'], $month, $metric[$side . '_value']], JSON_THROW_ON_ERROR)),
                 'created_at' => $row['created_at'],
@@ -320,7 +320,7 @@ final class AiStoreTest extends TestCase
     public function testReadinessRequiresDurableMonthlyReleaseUniqueness(): void
     {
         foreach ($this->db->getIndexData('ai_releases') as $index) {
-            if ($index->fields === ['tenant_id', 'unit', 'metric_code', 'month']) {
+            if ($index->fields === ['branch_id', 'unit', 'metric_code', 'month']) {
                 $this->db->query('DROP INDEX ' . $this->db->escapeIdentifiers($index->name));
                 $this->assertFalse($this->store->ready());
                 $this->failure('store_unavailable', fn () => $this->store->saveSnapshot(1, 'clinic', $this->payload()), 503);
@@ -416,7 +416,7 @@ final class AiStoreTest extends TestCase
         $snapshot = $store->saveSnapshot(1, 'clinic', $this->payload());
         $releases = $this->db->table('ai_releases')->orderBy('month')->get()->getResultArray();
         $this->assertSame(['2026-08', '2026-09'], array_column($releases, 'month'));
-        $this->assertSame(['id', 'tenant_id', 'unit', 'metric_code', 'month', 'fingerprint', 'created_at'], array_keys($releases[0]));
+        $this->assertSame(['id', 'branch_id', 'unit', 'metric_code', 'month', 'fingerprint', 'created_at'], array_keys($releases[0]));
         foreach ($releases as $index => $release) {
             $value = $index === 0 ? 200 : 240;
             $this->assertSame($this->cipher->fingerprint(1, 'clinic', 'monthly_release',
@@ -734,8 +734,8 @@ final class AiStoreTest extends TestCase
         $this->failure('snapshot_expired', fn () => $this->store->saveSnapshot(1, 'clinic', $this->payload()));
         $counts = $this->store->purgeExpired(1, 'clinic');
         $this->assertSame(['ai_snapshots' => 1, 'ai_insights' => 0], $counts);
-        $this->assertNull($this->db->table('ai_snapshots')->where('tenant_id', 1)->get()->getRowArray()['payload']);
-        $this->assertNotNull($this->db->table('ai_snapshots')->where('tenant_id', 2)->get()->getRowArray()['payload']);
+        $this->assertNull($this->db->table('ai_snapshots')->where('branch_id', 1)->get()->getRowArray()['payload']);
+        $this->assertNotNull($this->db->table('ai_snapshots')->where('branch_id', 2)->get()->getRowArray()['payload']);
         $corrected = $this->payload(current: 241);
         $this->failure('snapshot_changed_requires_review', fn () => $this->store->saveSnapshot(1, 'clinic', $corrected));
         $this->now += 60 * 86400;
@@ -1048,12 +1048,12 @@ PHP;
         $this->failure('daily_budget_exceeded', fn () => $this->store->reserveDispatch(1, 'clinic', $today['id'], $todayClaim['lease_token'], 2, 60), 429);
         $this->failure('daily_budget_exceeded', fn () => $this->store->reserveDispatch(1, 'guidance', $otherUnit['id'], $unitClaim['lease_token'], 2, 60), 429);
         $this->store->reserveDispatch(2, 'clinic', $otherTenant['id'], $tenantClaim['lease_token'], 1, 60);
-        $rows = $this->db->table('ai_dispatch_attempts')->where('tenant_id', 1)->orderBy('slot')->get()->getResultArray();
+        $rows = $this->db->table('ai_dispatch_attempts')->where('branch_id', 1)->orderBy('slot')->get()->getResultArray();
         $this->assertSame(['2026-10-29', '2026-10-29'], array_column($rows, 'day'));
         $this->assertSame([1, 2], array_map('intval', array_column($rows, 'slot')));
         $this->assertSame([$old['id'], $oldChangedProfile['id']], array_map('intval', array_column($rows, 'job_id')));
         $this->assertSame(['2026-10-29 00:00:10', '2026-10-29 00:00:10'], array_column($rows, 'reserved_at'));
-        $this->assertSame(['id', 'tenant_id', 'unit', 'job_id', 'day', 'slot', 'reserved_at'], array_keys($rows[0]));
+        $this->assertSame(['id', 'branch_id', 'unit', 'job_id', 'day', 'slot', 'reserved_at'], array_keys($rows[0]));
         $this->assertSame('2026-10-28', substr($old['created_at'], 0, 10));
         $this->assertSame('2026-10-29', substr($today['created_at'], 0, 10));
         $this->assertSame(3, $this->db->table('ai_dispatch_attempts')->countAllResults());
@@ -1200,7 +1200,7 @@ PHP;
 
     public function testReadinessRequiresDispatchTableAndBothUniqueConstraints(): void
     {
-        foreach ([['tenant_id', 'day', 'slot'], ['tenant_id', 'unit', 'job_id']] as $fields) {
+        foreach ([['branch_id', 'day', 'slot'], ['branch_id', 'unit', 'job_id']] as $fields) {
             $db = $this->connection();
             try {
                 (new CreateAiInsights(Database::forge($db)))->up();

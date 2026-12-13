@@ -39,7 +39,7 @@ final class BmgUnitCrudTest extends CIUnitTestCase
         service('request')->removeHeader('X-Device-Token');
         AuthenticatedUser::clear();
         session()->set('_auth', ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()]);
-        session()->set(['tenant_id' => 1, 'user' => ['id' => 1, 'tenant_id' => 1, 'logged_in' => true,
+        session()->set(['branch_id' => 1, 'user' => ['id' => 1, 'branch_id' => 1, 'logged_in' => true,
             'role' => 'superadmin', 'permissions' => ['facilities.read', 'facilities.manage', 'facilities.configure']]]);
         $this->units = new BmgRotationService($this->unitDb);
     }
@@ -77,7 +77,7 @@ final class BmgUnitCrudTest extends CIUnitTestCase
         $this->history($id, (int) $device['device_id']);
         $history = $this->historySnapshot();
         // Include an anomalous second binding: archive must revoke all, not just boundDevice().
-        $this->unitDb->table('bmg_devices')->insert(['tenant_id' => 1, 'unit_id' => $id, 'status' => 'inactive',
+        $this->unitDb->table('bmg_devices')->insert(['branch_id' => 1, 'unit_id' => $id, 'status' => 'inactive',
             'device_token_hash' => hash('sha256', 'other-private-token')]);
         $this->unitDb->table('bmg_rotation_schedules')->where('unit_id', $id)->update(['enabled' => 1, 'pwm' => 100]);
         $flags = [env('BMG_HARDWARE_ENABLED'), env('BMG_USB_FLASH_ENABLED')];
@@ -115,7 +115,7 @@ final class BmgUnitCrudTest extends CIUnitTestCase
         $this->reject(fn () => $this->units->deviceSchedule($device['token']), 401);
         $this->reject(fn () => $this->units->restoreUnit($id, ['expected_version' => 5]), 404);
         $this->assertSame($flags, [env('BMG_HARDWARE_ENABLED'), env('BMG_USB_FLASH_ENABLED')]);
-        $events = $this->unitDb->table('audit_events')->whereIn('action', ['archive', 'restore'])->orderBy('id')->get()->getResultArray();
+        $events = $this->unitDb->table('audit_logs')->whereIn('action', ['archive', 'restore'])->orderBy('id')->get()->getResultArray();
         $this->assertSame(['archive', 'restore'], array_column($events, 'action'));
         foreach ($events as $event) {
             $this->assertSame('bmg_unit', $event['entity_type']);
@@ -143,7 +143,7 @@ final class BmgUnitCrudTest extends CIUnitTestCase
         $this->unchanged(fn () => $this->units->restoreUnit($id, ['expected_version' => 1]), 409);
         $this->unchanged(fn () => $this->units->restoreUnit($id, ['expected_version' => 2, 'enabled' => true]), 0);
         // Simulate legacy duplicate data without weakening the restore safeguard.
-        $this->unitDb->table('bmg_units')->insert(['tenant_id' => 1, 'unit_code' => 'DRUM-1', 'status' => 'offline']);
+        $this->unitDb->table('bmg_units')->insert(['branch_id' => 1, 'unit_code' => 'DRUM-1', 'status' => 'offline']);
         $this->unchanged(fn () => $this->units->restoreUnit($id, ['expected_version' => 2]), 409);
     }
 
@@ -151,18 +151,18 @@ final class BmgUnitCrudTest extends CIUnitTestCase
     {
         $id = (int) $this->units->saveUnit(null, $this->input())['unit']['id'];
         foreach (['processing', 'awaiting_output', 'curing'] as $status) {
-            $this->unitDb->table('bmg_batches')->insert(['tenant_id' => 1, 'unit_id' => $id, 'status' => $status]);
+            $this->unitDb->table('bmg_batches')->insert(['branch_id' => 1, 'unit_id' => $id, 'status' => $status]);
             $this->unchanged(fn () => $this->units->archiveUnit($id, ['expected_version' => 1, 'retirement_confirmed' => true]), 409);
-            $this->unitDb->table('bmg_batches')->where('tenant_id', 1)->update(['status' => 'completed']);
+            $this->unitDb->table('bmg_batches')->where('branch_id', 1)->update(['status' => 'completed']);
         }
-        $this->unitDb->table('bmg_batches')->insert(['tenant_id' => 2, 'unit_id' => $id, 'status' => 'processing']);
+        $this->unitDb->table('bmg_batches')->insert(['branch_id' => 2, 'unit_id' => $id, 'status' => 'processing']);
         $this->assertSame(2, $this->units->archiveUnit($id, ['expected_version' => 1, 'retirement_confirmed' => true])['schedule_version']);
     }
 
     public function testFreshPermissionsTenantAndHumanSessionBarriers(): void
     {
         $id = (int) $this->units->saveUnit(null, $this->input())['unit']['id'];
-        $this->unitDb->table('bmg_units')->insert(['id' => 20, 'tenant_id' => 2, 'unit_code' => 'OTHER', 'status' => 'offline']);
+        $this->unitDb->table('bmg_units')->insert(['id' => 20, 'branch_id' => 2, 'unit_code' => 'OTHER', 'status' => 'offline']);
         $this->unchanged(fn () => $this->units->archiveUnit(20, ['expected_version' => 0, 'retirement_confirmed' => true]), 404);
         $this->unitDb->table('bmg_units')->where('id', 20)->update(['deleted_at' => '2026-01-01 00:00:00']);
         $this->unchanged(fn () => $this->units->restoreUnit(20, ['expected_version' => 0]), 404);
@@ -183,7 +183,7 @@ final class BmgUnitCrudTest extends CIUnitTestCase
             $this->reject(fn () => $this->units->overview(true), 403);
             service('request')->removeHeader($header);
         }
-        $this->unitDb->table('users')->where('id', 1)->update(['status' => 'inactive']);
+        $this->unitDb->table('user_accounts')->where('id', 1)->update(['status' => 'inactive']);
         $this->unchanged(fn () => $this->units->archiveUnit($id, ['expected_version' => 1, 'retirement_confirmed' => true]), 401);
     }
 
@@ -192,7 +192,7 @@ final class BmgUnitCrudTest extends CIUnitTestCase
         $id = (int) $this->units->saveUnit(null, $this->input())['unit']['id'];
         $device = $this->units->registerDevice($id, ['chip_mac' => 'aa:bb:cc:dd:ee:01', 'expected_version' => 1]);
         $this->history($id, (int) $device['device_id']);
-        $this->unitDb->query("CREATE TRIGGER fail_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT, 'test audit failure'); END");
+        $this->unitDb->query("CREATE TRIGGER fail_audit BEFORE INSERT ON audit_logs BEGIN SELECT RAISE(ABORT, 'test audit failure'); END");
         $this->unchanged(fn () => $this->units->archiveUnit($id, ['expected_version' => 2, 'retirement_confirmed' => true]), 503);
         $this->unitDb->query('DROP TRIGGER fail_audit');
         $this->unitDb->resetTransStatus();
@@ -200,7 +200,7 @@ final class BmgUnitCrudTest extends CIUnitTestCase
         // Unexpected legacy bindings and pending commands must also be retired on restore.
         $this->unitDb->table('bmg_devices')->where('id', $device['device_id'])->update(['unit_id' => $id, 'status' => 'active', 'revoked_at' => null]);
         $this->unitDb->table('bmg_rotation_commands')->where('id', 1)->update(['status' => 'pending']);
-        $this->unitDb->query("CREATE TRIGGER fail_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT, 'test audit failure'); END");
+        $this->unitDb->query("CREATE TRIGGER fail_audit BEFORE INSERT ON audit_logs BEGIN SELECT RAISE(ABORT, 'test audit failure'); END");
         $this->unchanged(fn () => $this->units->restoreUnit($id, ['expected_version' => 3]), 503);
         $this->unitDb->query('DROP TRIGGER fail_audit');
         $this->unitDb->resetTransStatus();
@@ -211,7 +211,7 @@ final class BmgUnitCrudTest extends CIUnitTestCase
 
     public function testHistoricalUnitsWithoutScheduleUseVersionZero(): void
     {
-        $this->unitDb->table('bmg_units')->insert(['id' => 1, 'tenant_id' => 1, 'unit_code' => 'OLD', 'status' => 'offline']);
+        $this->unitDb->table('bmg_units')->insert(['id' => 1, 'branch_id' => 1, 'unit_code' => 'OLD', 'status' => 'offline']);
         $this->unchanged(fn () => $this->units->archiveUnit(1, ['expected_version' => 1, 'retirement_confirmed' => true]), 409);
         $this->assertSame(1, $this->units->archiveUnit(1, ['expected_version' => 0, 'retirement_confirmed' => true])['schedule_version']);
         $this->unitDb->table('bmg_rotation_schedules')->where('unit_id', 1)->delete();
@@ -277,7 +277,7 @@ final class BmgUnitCrudTest extends CIUnitTestCase
     private function snapshot(): array
     {
         $result = [];
-        foreach (['bmg_units', 'bmg_devices', 'bmg_rotation_schedules', 'bmg_rotation_commands', 'audit_events', 'workflow_events',
+        foreach (['bmg_units', 'bmg_devices', 'bmg_rotation_schedules', 'bmg_rotation_commands', 'audit_logs', 'workflow_events',
             'bmg_batches', 'bmg_batch_inputs', 'bmg_batch_outputs', 'bmg_rotation_runs'] as $table) {
             $result[$table] = $this->unitDb->table($table)->orderBy('id')->get()->getResultArray();
         }
@@ -308,12 +308,12 @@ final class BmgUnitCrudTest extends CIUnitTestCase
 
     private function history(int $unit, int $device): void
     {
-        $this->unitDb->table('bmg_batches')->insert(['id' => 1, 'tenant_id' => 1, 'unit_id' => $unit, 'status' => 'completed', 'total_input_weight_kg' => '20.00']);
+        $this->unitDb->table('bmg_batches')->insert(['id' => 1, 'branch_id' => 1, 'unit_id' => $unit, 'status' => 'completed', 'total_input_weight_kg' => '20.00']);
         $this->unitDb->table('bmg_batch_inputs')->insert(['id' => 1, 'batch_id' => 1, 'weight_kg' => '20.00']);
         $this->unitDb->table('bmg_batch_outputs')->insert(['id' => 1, 'batch_id' => 1, 'weight_kg' => '10.00']);
-        $this->unitDb->table('bmg_rotation_runs')->insert(['id' => 1, 'tenant_id' => 1, 'unit_id' => $unit, 'device_id' => $device, 'run_uid' => 'historical-run']);
+        $this->unitDb->table('bmg_rotation_runs')->insert(['id' => 1, 'branch_id' => 1, 'unit_id' => $unit, 'device_id' => $device, 'run_uid' => 'historical-run']);
         foreach (['pending', 'completed'] as $status) {
-            $this->unitDb->table('bmg_rotation_commands')->insert(['tenant_id' => 1, 'unit_id' => $unit, 'device_id' => $device,
+            $this->unitDb->table('bmg_rotation_commands')->insert(['branch_id' => 1, 'unit_id' => $unit, 'device_id' => $device,
                 'command' => 'run_now', 'status' => $status, 'created_by_user_id' => 1, 'expires_at' => '2099-01-01 00:00:00']);
         }
     }
@@ -322,23 +322,23 @@ final class BmgUnitCrudTest extends CIUnitTestCase
     {
         // Expanded from the build/firmware private SQLite fixtures to cover unit writes and history.
         foreach ([
-            'CREATE TABLE tenants (id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT)',
-            'CREATE TABLE users (auth_version INTEGER NOT NULL DEFAULT 1, id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, role TEXT, username TEXT, email TEXT, status TEXT, deleted_at TEXT)',
+            'CREATE TABLE branches (id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT)',
+            'CREATE TABLE user_accounts (auth_version INTEGER NOT NULL DEFAULT 1, id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, role TEXT, username TEXT, email TEXT, status TEXT, deleted_at TEXT)',
             'CREATE TABLE permissions (id INTEGER PRIMARY KEY, code TEXT)',
             'CREATE TABLE role_permissions (role TEXT, permission_id INTEGER)',
-            'CREATE TABLE bmg_units (id INTEGER PRIMARY KEY, tenant_id INTEGER, unit_code TEXT, name TEXT, status TEXT, drum_capacity_kg TEXT, deleted_at TEXT, created_at TEXT, updated_at TEXT)',
-            'CREATE TABLE bmg_devices (id INTEGER PRIMARY KEY, tenant_id INTEGER, unit_id INTEGER, chip_mac TEXT, device_token_hash TEXT, status TEXT, revoked_at TEXT, rotation_bound_at TEXT, reported_firmware_version TEXT, rtc_valid INTEGER, applied_schedule_version INTEGER, last_seen_at TEXT, firmware_reported_at TEXT, rtc_reported_at TEXT, schedule_reported_at TEXT, created_at TEXT, updated_at TEXT)',
-            'CREATE TABLE bmg_rotation_schedules (id INTEGER PRIMARY KEY, tenant_id INTEGER, unit_id INTEGER, enabled INTEGER, version INTEGER, times_json TEXT, duration_seconds INTEGER, pwm INTEGER, updated_by_user_id INTEGER, created_at TEXT, updated_at TEXT)',
-            'CREATE TABLE bmg_rotation_runs (id INTEGER PRIMARY KEY, tenant_id INTEGER, unit_id INTEGER REFERENCES bmg_units(id), device_id INTEGER REFERENCES bmg_devices(id), run_uid TEXT)',
-            'CREATE TABLE bmg_rotation_commands (id INTEGER PRIMARY KEY, tenant_id INTEGER, unit_id INTEGER REFERENCES bmg_units(id), device_id INTEGER REFERENCES bmg_devices(id), command TEXT, status TEXT, created_by_user_id INTEGER, expires_at TEXT)',
-            'CREATE TABLE bmg_batches (id INTEGER PRIMARY KEY, tenant_id INTEGER, unit_id INTEGER REFERENCES bmg_units(id), status TEXT, total_input_weight_kg TEXT)',
+            'CREATE TABLE bmg_units (id INTEGER PRIMARY KEY, branch_id INTEGER, unit_code TEXT, name TEXT, status TEXT, drum_capacity_kg TEXT, deleted_at TEXT, created_at TEXT, updated_at TEXT)',
+            'CREATE TABLE bmg_devices (id INTEGER PRIMARY KEY, branch_id INTEGER, unit_id INTEGER, chip_mac TEXT, device_token_hash TEXT, status TEXT, revoked_at TEXT, rotation_bound_at TEXT, reported_firmware_version TEXT, rtc_valid INTEGER, applied_schedule_version INTEGER, last_seen_at TEXT, firmware_reported_at TEXT, rtc_reported_at TEXT, schedule_reported_at TEXT, created_at TEXT, updated_at TEXT)',
+            'CREATE TABLE bmg_rotation_schedules (id INTEGER PRIMARY KEY, branch_id INTEGER, unit_id INTEGER, enabled INTEGER, version INTEGER, times_json TEXT, duration_seconds INTEGER, pwm INTEGER, updated_by_user_id INTEGER, created_at TEXT, updated_at TEXT)',
+            'CREATE TABLE bmg_rotation_runs (id INTEGER PRIMARY KEY, branch_id INTEGER, unit_id INTEGER REFERENCES bmg_units(id), device_id INTEGER REFERENCES bmg_devices(id), run_uid TEXT)',
+            'CREATE TABLE bmg_rotation_commands (id INTEGER PRIMARY KEY, branch_id INTEGER, unit_id INTEGER REFERENCES bmg_units(id), device_id INTEGER REFERENCES bmg_devices(id), command TEXT, status TEXT, created_by_user_id INTEGER, expires_at TEXT)',
+            'CREATE TABLE bmg_batches (id INTEGER PRIMARY KEY, branch_id INTEGER, unit_id INTEGER REFERENCES bmg_units(id), status TEXT, total_input_weight_kg TEXT)',
             'CREATE TABLE bmg_batch_inputs (id INTEGER PRIMARY KEY, batch_id INTEGER REFERENCES bmg_batches(id), weight_kg TEXT)',
             'CREATE TABLE bmg_batch_outputs (id INTEGER PRIMARY KEY, batch_id INTEGER REFERENCES bmg_batches(id), weight_kg TEXT)',
-            'CREATE TABLE audit_events (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, event_type TEXT NOT NULL, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, actor_user_id INTEGER, actor_role TEXT, actor_ip TEXT, action TEXT NOT NULL, payload_json TEXT, prev_hash TEXT NOT NULL, curr_hash TEXT NOT NULL, hash_version INTEGER NOT NULL DEFAULT 1, occurred_at TEXT NOT NULL)',
-            'CREATE UNIQUE INDEX unit_crud_user_tenant ON users(tenant_id, id)',
+            'CREATE TABLE audit_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER NOT NULL, event_type TEXT NOT NULL, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, actor_user_id INTEGER, actor_role TEXT, actor_ip TEXT, action TEXT NOT NULL, payload_json TEXT, prev_hash TEXT NOT NULL, curr_hash TEXT NOT NULL, hash_version INTEGER NOT NULL DEFAULT 1, occurred_at TEXT NOT NULL)',
+            'CREATE UNIQUE INDEX unit_crud_user_tenant ON user_accounts(branch_id, id)',
             "CREATE TABLE workflow_events (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                tenant_id INTEGER NOT NULL,
+                branch_id INTEGER NOT NULL,
                 unit VARCHAR(16) NOT NULL CHECK (unit IN ('clinic','guidance','facilities')),
                 event_key CHAR(64) NOT NULL COLLATE BINARY,
                 event_kind VARCHAR(64) NOT NULL,
@@ -352,12 +352,12 @@ final class BmgUnitCrudTest extends CIUnitTestCase
                 attempts INTEGER NOT NULL DEFAULT 0,
                 processed_at DATETIME DEFAULT NULL,
                 last_error VARCHAR(64) DEFAULT NULL CHECK (last_error IS NULL OR (length(last_error)>0 AND substr(last_error,1,1) GLOB '[A-Z]' AND last_error NOT GLOB '*[^A-Z0-9_]*')),
-                UNIQUE(tenant_id,id), UNIQUE(tenant_id,event_key),
-                FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-                FOREIGN KEY (tenant_id,actor_user_id) REFERENCES users(tenant_id,id) ON DELETE RESTRICT ON UPDATE RESTRICT
+                UNIQUE(branch_id,id), UNIQUE(branch_id,event_key),
+                FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+                FOREIGN KEY (branch_id,actor_user_id) REFERENCES user_accounts(branch_id,id) ON DELETE RESTRICT ON UPDATE RESTRICT
             )",
-            'INSERT INTO tenants (id, is_active) VALUES (1, 1), (2, 1)',
-            "INSERT INTO users (id, tenant_id, role, username, status) VALUES (1, 1, 'superadmin', 'configurator', 'active')",
+            'INSERT INTO branches (id, is_active) VALUES (1, 1), (2, 1)',
+            "INSERT INTO user_accounts (id, branch_id, role, username, status) VALUES (1, 1, 'superadmin', 'configurator', 'active')",
             "INSERT INTO permissions VALUES (1, 'facilities.read'), (2, 'facilities.manage'), (3, 'facilities.configure')",
             "INSERT INTO role_permissions VALUES ('superadmin', 1), ('superadmin', 2), ('superadmin', 3)",
         ] as $sql) { $this->unitDb->query($sql); }

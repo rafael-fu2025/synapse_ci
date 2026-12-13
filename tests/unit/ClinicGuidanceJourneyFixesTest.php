@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit;
 
 use App\Filters\AuditMaintenanceFilter;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Email\TransactionalEmailService;
 use App\Services\NotificationService;
 use App\Services\PortalQueueService;
@@ -32,56 +32,56 @@ final class ClinicGuidanceJourneyFixesTest extends CIUnitTestCase
         $db = Database::connect(['DBDriver' => 'SQLite3', 'database' => ':memory:', 'DBPrefix' => '', 'DBDebug' => true], false);
         try {
             $tables = [
-                'tenants' => 'id INTEGER PRIMARY KEY, is_active INTEGER DEFAULT 1, deleted_at TEXT',
-                'people' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, deleted_at TEXT',
-                'counselling_cases' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER DEFAULT 1, status TEXT DEFAULT "open", deleted_at TEXT',
-                'appointments' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER DEFAULT 1, unit TEXT DEFAULT "clinic", status TEXT DEFAULT "confirmed", starts_at TEXT, version INTEGER DEFAULT 1, deleted_at TEXT',
-                'guidance_followups' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, case_id INTEGER DEFAULT 1, due_date TEXT, status TEXT DEFAULT "pending"',
-                'clinic_medicines' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, minimum_stock_level INTEGER DEFAULT 5, is_active INTEGER DEFAULT 1',
-                'clinic_medicine_batches' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, medicine_id INTEGER, remaining_quantity INTEGER DEFAULT 1, status TEXT DEFAULT "active", expiration_date TEXT',
-                'bmg_units' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, status TEXT DEFAULT "active", deleted_at TEXT',
-                'bmg_devices' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, unit_id INTEGER, status TEXT DEFAULT "active", revoked_at TEXT, rotation_bound_at TEXT, created_at TEXT, last_seen_at TEXT, rtc_valid INTEGER, rtc_reported_at TEXT',
-                'bmg_rotation_commands' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, status TEXT DEFAULT "pending", expires_at TEXT',
-                'referrals' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, patient_person_id INTEGER, source_module TEXT, target_module TEXT, priority TEXT, status TEXT, created_at TEXT',
-                'guidance_intake_referrals' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, subject_person_id INTEGER, priority_hint TEXT, status TEXT, submitted_at TEXT, created_at TEXT, deleted_at TEXT',
-                'guidance_safety_escalations' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, safety_assessment_id INTEGER, acknowledged_at TEXT, occurred_at TEXT',
-                'workflow_alert_states' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, event_kind TEXT, subject_id INTEGER, active INTEGER, episode_number INTEGER, started_at TEXT, resolved_at TEXT',
-                'workflow_events' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, event_kind TEXT, unit TEXT, subject_id INTEGER, occurrence_key TEXT, event_key TEXT UNIQUE',
+                'branches' => 'id INTEGER PRIMARY KEY, is_active INTEGER DEFAULT 1, deleted_at TEXT',
+                'university_users' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, deleted_at TEXT, program TEXT, year_level INTEGER, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, position TEXT, employment_status TEXT, is_teaching INTEGER, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, medical_history_notes TEXT, surgical_history TEXT, immunization_notes TEXT, family_history TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT',
+                'counselling_cases' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER DEFAULT 1, status TEXT DEFAULT "open", deleted_at TEXT',
+                'appointments' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER DEFAULT 1, unit TEXT DEFAULT "clinic", status TEXT DEFAULT "confirmed", starts_at TEXT, version INTEGER DEFAULT 1, deleted_at TEXT',
+                'guidance_followups' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, case_id INTEGER DEFAULT 1, due_date TEXT, status TEXT DEFAULT "pending"',
+                'clinic_medicines' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, minimum_stock_level INTEGER DEFAULT 5, is_active INTEGER DEFAULT 1',
+                'clinic_medicine_batches' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, medicine_id INTEGER, remaining_quantity INTEGER DEFAULT 1, status TEXT DEFAULT "active", expiration_date TEXT',
+                'bmg_units' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, status TEXT DEFAULT "active", deleted_at TEXT',
+                'bmg_devices' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, unit_id INTEGER, status TEXT DEFAULT "active", revoked_at TEXT, rotation_bound_at TEXT, created_at TEXT, last_seen_at TEXT, rtc_valid INTEGER, rtc_reported_at TEXT',
+                'bmg_rotation_commands' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, status TEXT DEFAULT "pending", expires_at TEXT',
+                'referrals' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, patient_person_id INTEGER, source_module TEXT, target_module TEXT, priority TEXT, status TEXT, created_at TEXT',
+                'guidance_intake_referrals' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, subject_person_id INTEGER, priority_hint TEXT, status TEXT, submitted_at TEXT, created_at TEXT, deleted_at TEXT',
+                'guidance_safety_escalations' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, safety_assessment_id INTEGER, acknowledged_at TEXT, occurred_at TEXT',
+                'workflow_alert_states' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, event_kind TEXT, subject_id INTEGER, active INTEGER, episode_number INTEGER, started_at TEXT, resolved_at TEXT',
+                'workflow_events' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, event_kind TEXT, unit TEXT, subject_id INTEGER, occurrence_key TEXT, event_key TEXT UNIQUE',
             ];
             foreach ($tables as $name => $cols) {
                 $db->query("CREATE TABLE {$name} ({$cols})");
             }
-            $db->table('tenants')->insert(['id' => 1, 'is_active' => 1]);
-            $db->table('people')->insert(['id' => 10, 'tenant_id' => 1]);
-            CurrentTenant::set(1);
+            $db->table('branches')->insert(['id' => 1, 'is_active' => 1]);
+            $db->table('university_users')->insert(['id' => 10, 'branch_id' => 1]);
+            CurrentBranch::set(1);
 
             $now = new DateTimeImmutable('2026-12-07 10:00:00', new \DateTimeZone('UTC'));
             $appNow = $now->setTimezone(new \DateTimeZone(date_default_timezone_get() ?: 'UTC'));
 
             // Overdue crisis referral (>2h) + fresh routine referral (1h old, should NOT trigger)
             $db->table('referrals')->insert([
-                'id' => 1, 'tenant_id' => 1, 'patient_person_id' => 10, 'source_module' => 'clinic',
+                'id' => 1, 'branch_id' => 1, 'patient_person_id' => 10, 'source_module' => 'clinic',
                 'target_module' => 'guidance', 'priority' => 'crisis', 'status' => 'submitted',
                 'created_at' => $appNow->modify('-3 hours')->format('Y-m-d H:i:s'),
             ]);
             $db->table('referrals')->insert([
-                'id' => 2, 'tenant_id' => 1, 'patient_person_id' => 10, 'source_module' => 'clinic',
+                'id' => 2, 'branch_id' => 1, 'patient_person_id' => 10, 'source_module' => 'clinic',
                 'target_module' => 'guidance', 'priority' => 'routine', 'status' => 'submitted',
                 'created_at' => $appNow->modify('-1 hour')->format('Y-m-d H:i:s'),
             ]);
             // Overdue urgent intake referral (>24h)
             $db->table('guidance_intake_referrals')->insert([
-                'id' => 5, 'tenant_id' => 1, 'subject_person_id' => 10, 'priority_hint' => 'urgent',
+                'id' => 5, 'branch_id' => 1, 'subject_person_id' => 10, 'priority_hint' => 'urgent',
                 'status' => 'submitted', 'submitted_at' => $appNow->modify('-25 hours')->format('Y-m-d H:i:s'),
                 'created_at' => $appNow->modify('-25 hours')->format('Y-m-d H:i:s'),
             ]);
             // Unacknowledged safety escalation (>30m) + acknowledged one (should NOT trigger)
             $db->table('guidance_safety_escalations')->insert([
-                'id' => 9, 'tenant_id' => 1, 'safety_assessment_id' => 1, 'acknowledged_at' => null,
+                'id' => 9, 'branch_id' => 1, 'safety_assessment_id' => 1, 'acknowledged_at' => null,
                 'occurred_at' => $appNow->modify('-45 minutes')->format('Y-m-d H:i:s'),
             ]);
             $db->table('guidance_safety_escalations')->insert([
-                'id' => 10, 'tenant_id' => 1, 'safety_assessment_id' => 1,
+                'id' => 10, 'branch_id' => 1, 'safety_assessment_id' => 1,
                 'acknowledged_at' => $appNow->modify('-10 minutes')->format('Y-m-d H:i:s'),
                 'occurred_at' => $appNow->modify('-45 minutes')->format('Y-m-d H:i:s'),
             ]);
@@ -108,7 +108,7 @@ final class ClinicGuidanceJourneyFixesTest extends CIUnitTestCase
             self::assertSame('guidance_safety_escalation_overdue', $recorded[2][0]);
             self::assertSame(9, $recorded[2][2]);
         } finally {
-            CurrentTenant::reset();
+            CurrentBranch::reset();
             $db->close();
         }
     }
@@ -163,22 +163,22 @@ final class ClinicGuidanceJourneyFixesTest extends CIUnitTestCase
     {
         $db = Database::connect(['DBDriver' => 'SQLite3', 'database' => ':memory:', 'DBPrefix' => '', 'DBDebug' => true], false);
         try {
-            $db->query('CREATE TABLE queue_entries (id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, unit TEXT, queue_date TEXT, ticket_no INTEGER, ticket_code TEXT, status TEXT, priority TEXT, skip_until TEXT, started_at TEXT, completed_at TEXT)');
+            $db->query('CREATE TABLE queue_entries (id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, unit TEXT, queue_date TEXT, ticket_no INTEGER, ticket_code TEXT, status TEXT, priority TEXT, skip_until TEXT, started_at TEXT, completed_at TEXT)');
             $today = SchedulingClock::today();
             $deadline = $today . ' 10:45:00';
             $db->table('queue_entries')->insert([
-                'id' => 1, 'tenant_id' => 1, 'person_id' => 55, 'unit' => 'clinic', 'queue_date' => $today,
+                'id' => 1, 'branch_id' => 1, 'person_id' => 55, 'unit' => 'clinic', 'queue_date' => $today,
                 'ticket_no' => 1, 'ticket_code' => 'C-001', 'status' => 'skipped', 'priority' => 'routine',
                 'skip_until' => $deadline,
             ]);
             $db->table('queue_entries')->insert([
-                'id' => 2, 'tenant_id' => 1, 'person_id' => 55, 'unit' => 'guidance', 'queue_date' => $today,
+                'id' => 2, 'branch_id' => 1, 'person_id' => 55, 'unit' => 'guidance', 'queue_date' => $today,
                 'ticket_no' => 1, 'ticket_code' => 'G-001', 'status' => 'waiting', 'priority' => 'routine',
                 'skip_until' => null,
             ]);
 
             $actor = [
-                'id' => 9, 'tenant_id' => 1, 'person_id' => 55, 'role' => 'student', 'logged_in' => true,
+                'id' => 9, 'branch_id' => 1, 'person_id' => 55, 'role' => 'student', 'logged_in' => true,
                 'permissions' => ['portal.records.read', 'portal.appointments.read'],
             ];
             $snapshot = (new PortalQueueService($db, static fn () => $actor, static fn () => 1))->snapshot();

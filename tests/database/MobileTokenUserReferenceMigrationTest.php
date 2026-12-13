@@ -26,22 +26,22 @@ final class MobileTokenUserReferenceMigrationTest extends FreshDatabaseTestCase
         $config['DBPrefix'] = $this->prefix;
         $this->db = Database::connect($config, false);
         $this->migration = new AlignMobileTokenUserReferences(Database::forge($this->db));
-        $this->db->query('CREATE TABLE ' . $this->table('users') . ' (
+        $this->db->query('CREATE TABLE ' . $this->table('user_accounts') . ' (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-            tenant_id INT UNSIGNED NOT NULL,
-            UNIQUE KEY existing_user_scope (tenant_id,id)
+            branch_id INT UNSIGNED NOT NULL,
+            UNIQUE KEY existing_user_scope (branch_id,id)
         ) ENGINE=InnoDB');
         $this->db->query('CREATE TABLE ' . $this->table('api_tokens') . ' (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-            tenant_id INT UNSIGNED NOT NULL, user_id INT UNSIGNED NOT NULL,
-            KEY api_tokens_user (tenant_id,user_id)
+            branch_id INT UNSIGNED NOT NULL, user_id INT UNSIGNED NOT NULL,
+            KEY api_tokens_user (branch_id,user_id)
         ) ENGINE=InnoDB');
         $this->db->query('CREATE TABLE ' . $this->table('push_tokens') . ' (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-            tenant_id INT UNSIGNED NOT NULL, user_id INT UNSIGNED NOT NULL,
-            KEY push_tokens_user (tenant_id,user_id)
+            branch_id INT UNSIGNED NOT NULL, user_id INT UNSIGNED NOT NULL,
+            KEY push_tokens_user (branch_id,user_id)
         ) ENGINE=InnoDB');
-        $this->db->table('users')->insert(['tenant_id' => 7]);
+        $this->db->table('user_accounts')->insert(['branch_id' => 7]);
         $this->userId = (int) $this->db->insertID();
     }
 
@@ -65,7 +65,7 @@ final class MobileTokenUserReferenceMigrationTest extends FreshDatabaseTestCase
     {
         $user = $this->userId;
         foreach (['api_tokens', 'push_tokens'] as $table) {
-            self::assertTrue($this->db->table($table)->insert(['tenant_id' => 7, 'user_id' => $user]));
+            self::assertTrue($this->db->table($table)->insert(['branch_id' => 7, 'user_id' => $user]));
         }
         $before = [
             $this->db->table('api_tokens')->get()->getResultArray(),
@@ -86,8 +86,8 @@ final class MobileTokenUserReferenceMigrationTest extends FreshDatabaseTestCase
             $fk = $this->db->query('SELECT COLUMN_NAME,REFERENCED_COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE
                 WHERE CONSTRAINT_SCHEMA=DATABASE() AND TABLE_NAME=? AND CONSTRAINT_NAME=? ORDER BY ORDINAL_POSITION',
                 [$this->db->prefixTable($table), $constraint])->getResultArray();
-            self::assertSame(['tenant_id', 'user_id'], array_column($fk, 'COLUMN_NAME'));
-            self::assertSame(['tenant_id', 'id'], array_column($fk, 'REFERENCED_COLUMN_NAME'));
+            self::assertSame(['branch_id', 'user_id'], array_column($fk, 'COLUMN_NAME'));
+            self::assertSame(['branch_id', 'id'], array_column($fk, 'REFERENCED_COLUMN_NAME'));
         }
 
         try {
@@ -101,7 +101,7 @@ final class MobileTokenUserReferenceMigrationTest extends FreshDatabaseTestCase
     public function testResumesFromPartialAutocommittedDdl(): void
     {
         foreach (['api_tokens', 'push_tokens'] as $table) {
-            self::assertTrue($this->db->table($table)->insert(['tenant_id' => 7, 'user_id' => $this->userId]));
+            self::assertTrue($this->db->table($table)->insert(['branch_id' => 7, 'user_id' => $this->userId]));
         }
         // MySQL DDL auto-commits. Simulate a stopped deployment after the first table widened.
         $this->db->query('ALTER TABLE ' . $this->table('api_tokens') . ' MODIFY user_id BIGINT UNSIGNED NOT NULL');
@@ -117,7 +117,7 @@ final class MobileTokenUserReferenceMigrationTest extends FreshDatabaseTestCase
 
     public function testOrphanPreflightStopsBeforeAnyColumnChange(): void
     {
-        self::assertTrue($this->db->table('api_tokens')->insert(['tenant_id' => 7, 'user_id' => 999]));
+        self::assertTrue($this->db->table('api_tokens')->insert(['branch_id' => 7, 'user_id' => 999]));
         try {
             $this->migration->up();
             self::fail('An orphan owner must stop before DDL.');

@@ -39,7 +39,7 @@ try {
     $db = \Config\Database::connect();
     $connection = QueueIsolatedSafety::connection($db);
     $db->query('SET SESSION innodb_lock_wait_timeout=5');
-    \App\Services\CurrentTenant::set(1);
+    \App\Services\CurrentBranch::set(1);
     // Synthetic, public fixture key: deliberately independent of application secrets.
     $service = new \App\Services\Guidance\GuidanceCaseService(
         encryptionService: new \App\Services\Crypto\EncryptionService(str_repeat('ab', 32)), db: $db

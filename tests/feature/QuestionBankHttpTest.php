@@ -31,22 +31,22 @@ final class QuestionBankHttpTest extends CIUnitTestCase
         $this->db = Database::connect();
         $this->assertSame(':memory:', $this->db->database);
         foreach ([
-            'tenants' => 'id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT',
-            'people' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, first_name TEXT, last_name TEXT, mis_id TEXT, email TEXT, deleted_at TEXT',
-            'employee_profiles' => 'person_id INTEGER, tenant_id INTEGER, is_teaching INTEGER',
-            'users' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, username TEXT, email TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT',
+            'branches' => 'id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT',
+            'university_users' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, first_name TEXT, last_name TEXT, mis_id TEXT, email TEXT, deleted_at TEXT, program TEXT, year_level INTEGER, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, position TEXT, employment_status TEXT, is_teaching INTEGER, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, medical_history_notes TEXT, surgical_history TEXT, immunization_notes TEXT, family_history TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT',
+            'employee_profiles' => 'person_id INTEGER, branch_id INTEGER, is_teaching INTEGER',
+            'user_accounts' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, username TEXT, email TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT',
             'permissions' => 'id INTEGER PRIMARY KEY, code TEXT, name TEXT, module TEXT',
             'role_permissions' => 'role TEXT, permission_id INTEGER',
-            'audit_events' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, event_type TEXT, entity_type TEXT, entity_id TEXT, actor_user_id INTEGER, actor_role TEXT, actor_ip TEXT, action TEXT, payload_json TEXT, prev_hash TEXT, curr_hash TEXT, hash_version INTEGER, occurred_at TEXT',
-            'surveys' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, title TEXT, description TEXT, audience TEXT, status TEXT, version INTEGER DEFAULT 1, questions_json TEXT, target_year_levels TEXT, target_student_categories TEXT, starts_at TEXT, ends_at TEXT, published_at TEXT, closed_at TEXT, created_by INTEGER, created_at TEXT, updated_at TEXT',
+            'audit_logs' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, event_type TEXT, entity_type TEXT, entity_id TEXT, actor_user_id INTEGER, actor_role TEXT, actor_ip TEXT, action TEXT, payload_json TEXT, prev_hash TEXT, curr_hash TEXT, hash_version INTEGER, occurred_at TEXT',
+            'surveys' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, title TEXT, description TEXT, audience TEXT, status TEXT, version INTEGER DEFAULT 1, questions_json TEXT, target_year_levels TEXT, target_student_categories TEXT, starts_at TEXT, ends_at TEXT, published_at TEXT, closed_at TEXT, created_by INTEGER, created_at TEXT, updated_at TEXT',
             'survey_responses' => 'id INTEGER PRIMARY KEY, survey_id INTEGER, payload_cipher TEXT',
         ] as $table => $columns) $this->db->query('CREATE TABLE qb_' . $table . ' (' . $columns . ')');
-        $this->db->table('tenants')->insertBatch([['id' => 1, 'is_active' => 1], ['id' => 2, 'is_active' => 1]]);
+        $this->db->table('branches')->insertBatch([['id' => 1, 'is_active' => 1], ['id' => 2, 'is_active' => 1]]);
         foreach ([1 => 'superadmin', 2 => 'guidance_admin', 3 => 'guidance_supervisor', 4 => 'counsellor', 5 => 'clinic_admin',
             6 => 'student', 7 => 'employee', 8 => 'bmg_admin', 9 => 'guidance_admin', 10 => 'guidance_admin'] as $id => $role) {
             $tenant = $id === 9 ? 2 : 1;
-            $this->db->table('people')->insert(['id' => $id, 'tenant_id' => $tenant, 'first_name' => 'Person', 'last_name' => (string) $id]);
-            $this->db->table('users')->insert(['id' => $id, 'tenant_id' => $tenant, 'person_id' => $id, 'username' => 'user' . $id,
+            $this->db->table('university_users')->insert(['id' => $id, 'branch_id' => $tenant, 'first_name' => 'Person', 'last_name' => (string) $id]);
+            $this->db->table('user_accounts')->insert(['id' => $id, 'branch_id' => $tenant, 'person_id' => $id, 'username' => 'user' . $id,
                 'role' => $role, 'status' => $id === 10 ? 'suspended' : 'active']);
         }
         (new PermissionsAndRolesSeeder(config('Database')))->run();
@@ -65,7 +65,7 @@ final class QuestionBankHttpTest extends CIUnitTestCase
     private function identity(int $id): array
     {
         $tenant = $id === 9 ? 2 : 1;
-        return ['tenant_id' => $tenant, 'user' => ['id' => $id, 'tenant_id' => $tenant, 'logged_in' => true, 'role' => 'superadmin', 'permissions' => ['*']],
+        return ['branch_id' => $tenant, 'user' => ['id' => $id, 'branch_id' => $tenant, 'logged_in' => true, 'role' => 'superadmin', 'permissions' => ['*']],
             '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()]];
     }
 
@@ -215,7 +215,7 @@ final class QuestionBankHttpTest extends CIUnitTestCase
 
     public function testValidationCsrfAndAuditFailureAreAtomic(): void
     {
-        $invalid = ['category' => '', 'audience' => 'unknown', 'question' => ['type' => 'invented'], 'review_note' => str_repeat('x', 1001), 'tenant_id' => 2];
+        $invalid = ['category' => '', 'audience' => 'unknown', 'question' => ['type' => 'invented'], 'review_note' => str_repeat('x', 1001), 'branch_id' => 2];
         foreach ($invalid as $key => $value) $this->requestAs(2, 'POST', 'guidance/question-bank/store', array_replace($this->payload(), [$key => $value]))->assertStatus(422);
         $this->requestAs(2, 'POST', 'guidance/question-bank/store', $this->payload(), false)->assertStatus(403);
         $this->db->query("CREATE TRIGGER qb_audit_failure BEFORE INSERT ON qb_audit_events BEGIN SELECT RAISE(ABORT, 'Simulated audit outage'); END");

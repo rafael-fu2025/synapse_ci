@@ -66,7 +66,7 @@ final class GuidanceFormCipherTest extends CIUnitTestCase
         $payload = 'Confidential psychological evaluation details';
         $encrypted = $this->cipher->encrypt($payload, 1, 100, 2, 1, '1.0.0');
 
-        // Mismatched tenant_id
+        // Mismatched branch_id
         $this->expectException(SecurityException::class);
         $this->expectExceptionMessage('Decryption failed: authenticity tag or AAD verification rejected.');
         $this->cipher->decrypt(

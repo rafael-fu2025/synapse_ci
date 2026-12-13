@@ -37,7 +37,7 @@ final class ReferralServiceTest extends CIUnitTestCase
         \Tests\Support\InventoryTestDatabase::verify();
         parent::setUp();
 
-        \App\Services\CurrentTenant::set(1);
+        \App\Services\CurrentBranch::set(1);
         $this->referralModel = new ReferralModel();
         $this->personModel = new PersonModel();
         $this->referralService = new ReferralService(
@@ -50,31 +50,31 @@ final class ReferralServiceTest extends CIUnitTestCase
         $userModel = new UserModel();
 
         $staffPersonId = (int) $this->personModel->insert([
-            'tenant_id' => 1, 'kind' => 'employee', 'mis_id' => 'REF_STAFF_' . $unique,
+            'branch_id' => 1, 'kind' => 'employee', 'mis_id' => 'REF_STAFF_' . $unique,
             'first_name' => 'Referral', 'last_name' => 'Staff',
         ]);
         $this->nurseUserId = (int) $userModel->insert([
             'person_id' => $staffPersonId,
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'username'  => 'nurse_ref_' . $unique,
             'role'      => 'clinic_staff',
             'status'    => 'active',
         ]);
 
         $counsellorPersonId = (int) $this->personModel->insert([
-            'tenant_id' => 1, 'kind' => 'employee', 'mis_id' => 'REF_COUNSELLOR_' . $unique,
+            'branch_id' => 1, 'kind' => 'employee', 'mis_id' => 'REF_COUNSELLOR_' . $unique,
             'first_name' => 'Referral', 'last_name' => 'Counsellor',
         ]);
         $this->counsellorUserId = (int) $userModel->insert([
             'person_id' => $counsellorPersonId,
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'username'  => 'counsellor_ref_' . $unique,
             'role'      => 'counsellor',
             'status'    => 'active',
         ]);
 
         $this->patientId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'student',
             'mis_id'     => 'REF_STU_' . $unique,
             'first_name' => 'Michael',
@@ -84,7 +84,7 @@ final class ReferralServiceTest extends CIUnitTestCase
 
     protected function tearDown(): void
     {
-        \App\Services\CurrentTenant::reset();
+        \App\Services\CurrentBranch::reset();
         parent::tearDown();
     }
 
@@ -151,13 +151,13 @@ final class ReferralServiceTest extends CIUnitTestCase
 
     public function testZeroCrossModuleSqlJoinEnforcement(): void
     {
-        // Enforces House Rule: referrals table must NEVER JOIN clinic_encounters with counselling_*
+        // Enforces House Rule: referrals table must NEVER JOIN patient_charts with counselling_*
         $db = \Config\Database::connect();
         $schema = $db->query("SHOW CREATE TABLE referrals")->getRowArray();
         $createSql = strtolower((string) array_values($schema)[1]);
 
-        $this->assertStringNotContainsString('clinic_encounters', $createSql, 'Referrals must not have a foreign key to clinic_encounters.');
-        $this->assertStringNotContainsString('counselling_sessions', $createSql, 'Referrals must not have a foreign key to counselling_sessions.');
+        $this->assertStringNotContainsString('patient_charts', $createSql, 'Referrals must not have a foreign key to patient_charts.');
+        $this->assertStringNotContainsString('patient_charts', $createSql, 'Referrals must not have a foreign key to patient_charts.');
         $this->assertStringNotContainsString('counselling_cases', $createSql, 'Referrals must not have a foreign key to counselling_cases.');
     }
 }

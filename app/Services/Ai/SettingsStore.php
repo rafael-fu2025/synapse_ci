@@ -85,7 +85,7 @@ final class SettingsStore
             }
             $oldKey = $old['api_key'] ?? $this->defaults->apiKey;
             $key = $removeKey ? '' : ($providedKey !== '' ? $providedKey : $oldKey);
-            $record = ['schema' => 1, 'tenant_id' => $tenantId, 'version' => bin2hex(random_bytes(16)),
+            $record = ['schema' => 1, 'branch_id' => $tenantId, 'version' => bin2hex(random_bytes(16)),
                 'base_url' => $baseUrl, 'model' => $this->text($input['model'] ?? '', 191), 'api_key' => $key,
                 'auth_mode' => $this->text($input['auth_mode'] ?? 'bearer', 32),
                 'reasoning_effort' => $this->text($input['reasoning_effort'] ?? '', 32, true),
@@ -225,7 +225,7 @@ final class SettingsStore
         $c->allowLocalHttp = $record['allow_private_network'] && $endpoint['scheme'] === 'http';
         $c->allowPrivateHttpDispatch = $c->allowLocalHttp;
         $c->credentialVersion = $record['version'];
-        $c->approvedTenants = (string) $record['tenant_id'];
+        $c->approvedTenants = (string) $record['branch_id'];
         $c->approvedUnits = implode(',', $this->recordUnits($record));
         $c->capabilityRevision = ProgramLibrary::version() . ':' . InsightGenerator::PROMPT_VERSION;
         $c->enabled = $enabled ?? $record['enabled'];
@@ -268,7 +268,7 @@ final class SettingsStore
 
     private function owner(#[\SensitiveParameter] ?array $record, int $tenantId): void
     {
-        if ($tenantId < 1 || ($record !== null && $record['tenant_id'] !== $tenantId)) { throw new AiFailure('access_denied', 403); }
+        if ($tenantId < 1 || ($record !== null && $record['branch_id'] !== $tenantId)) { throw new AiFailure('access_denied', 403); }
     }
 
     private function version(#[\SensitiveParameter] ?array $record, mixed $expected): void
@@ -347,7 +347,7 @@ final class SettingsStore
                 $encrypted = @file_get_contents($file);
                 if (!is_string($encrypted)) { throw new AiFailure('settings_unavailable'); }
                 $record = $cipher->decrypt(1, 'configuration', 'provider-settings', $encrypted);
-                if (($record['schema'] ?? null) !== 1 || !is_int($record['tenant_id'] ?? null)
+                if (($record['schema'] ?? null) !== 1 || !is_int($record['branch_id'] ?? null)
                     || !is_string($record['version'] ?? null) || !preg_match('/\A[a-f0-9]{32}\z/D', $record['version'])
                     || !is_bool($record['enabled'] ?? null) || !is_bool($record['allow_private_network'] ?? null)
                     || !is_array($record['history'] ?? null)) { throw new AiFailure('settings_unavailable'); }

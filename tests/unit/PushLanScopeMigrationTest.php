@@ -23,18 +23,18 @@ final class PushLanScopeMigrationTest extends TestCase
             'DBDriver' => 'SQLite3', 'database' => ':memory:', 'DBPrefix' => 'lanmigration_',
             'DBDebug' => true, 'foreignKeys' => true,
         ], false);
-        $this->db->query('CREATE TABLE lanmigration_users (id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL,
-            UNIQUE (tenant_id,id))');
-        $this->db->table('users')->insert(['id' => 5, 'tenant_id' => 7]);
+        $this->db->query('CREATE TABLE lanmigration_user_accounts (id INTEGER PRIMARY KEY, branch_id INTEGER NOT NULL,
+            UNIQUE (branch_id,id))');
+        $this->db->table('user_accounts')->insert(['id' => 5, 'branch_id' => 7]);
         $this->db->query('CREATE TABLE lanmigration_push_tokens (
-            id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, user_id INTEGER NOT NULL,
+            id INTEGER PRIMARY KEY, branch_id INTEGER NOT NULL, user_id INTEGER NOT NULL,
             token VARCHAR(512) NOT NULL UNIQUE, platform VARCHAR(16) NOT NULL,
             installation_id CHAR(36) NULL, api_family_id CHAR(32) NULL, team_workspace_capable INTEGER NOT NULL DEFAULT 0,
             device_label TEXT NULL, created_ip TEXT NULL, last_used_at TEXT NULL, revoked_at TEXT NULL,
             created_at TEXT NOT NULL, updated_at TEXT NULL,
-            FOREIGN KEY (tenant_id,user_id) REFERENCES lanmigration_users(tenant_id,id)
+            FOREIGN KEY (branch_id,user_id) REFERENCES lanmigration_user_accounts(branch_id,id)
         )');
-        $this->db->table('push_tokens')->insert(['id' => 1, 'tenant_id' => 7, 'user_id' => 5,
+        $this->db->table('push_tokens')->insert(['id' => 1, 'branch_id' => 7, 'user_id' => 5,
             'token' => str_repeat('a', 40), 'platform' => 'android', 'created_at' => '2026-11-09 12:00:00']);
         $this->db->query('CREATE TABLE lanmigration_history (id INTEGER PRIMARY KEY, class TEXT)');
         $this->db->table('history')->insert(['id' => 1, 'class' => 'existing migration']);
@@ -97,7 +97,7 @@ final class PushLanScopeMigrationTest extends TestCase
     public function testNullableUniqueKeyDoesNotCollapseOrRequireScopeForLegacyDevices(): void
     {
         $this->migration->up();
-        self::assertTrue($this->db->table('push_tokens')->insert(['id' => 2, 'tenant_id' => 7, 'user_id' => 5,
+        self::assertTrue($this->db->table('push_tokens')->insert(['id' => 2, 'branch_id' => 7, 'user_id' => 5,
             'token' => str_repeat('b', 40), 'platform' => 'ios', 'created_at' => '2026-11-09 12:00:00']));
         self::assertCount(2, $this->baselineRows());
     }
@@ -113,7 +113,7 @@ final class PushLanScopeMigrationTest extends TestCase
         }
         self::assertFalse($this->db->fieldExists('registration_id', 'push_tokens'));
         $this->db->query('DROP TABLE lanmigration_push_tokens');
-        $this->db->query('CREATE TABLE lanmigration_push_tokens (id INTEGER PRIMARY KEY,tenant_id INTEGER,user_id INTEGER,revoked_at TEXT)');
+        $this->db->query('CREATE TABLE lanmigration_push_tokens (id INTEGER PRIMARY KEY,branch_id INTEGER,user_id INTEGER,revoked_at TEXT)');
         try {
             $this->migration->up();
             self::fail('Missing installation/family bindings must stop the migration.');

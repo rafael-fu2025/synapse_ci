@@ -44,14 +44,14 @@ final class PortalSeparationTest extends CIUnitTestCase
 
         // 1. Regular Student
         $studentPerson = (int) $personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'student',
             'mis_id'     => 'SEP_STU_' . $unique,
             'first_name' => 'Student',
             'last_name'  => 'Consumer',
         ]);
         $this->studentUserId = (int) $userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $studentPerson,
             'username'  => 'student_' . $unique,
             'role'      => 'student',
@@ -60,14 +60,14 @@ final class PortalSeparationTest extends CIUnitTestCase
 
         // 2. Clinic Staff (Nurse)
         $nursePerson = (int) $personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'SEP_NURSE_' . $unique,
             'first_name' => 'Elena',
             'last_name'  => 'Nurse',
         ]);
         $this->nurseUserId = (int) $userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $nursePerson,
             'username'  => 'nurse_' . $unique,
             'role'      => 'clinic_staff',
@@ -76,14 +76,14 @@ final class PortalSeparationTest extends CIUnitTestCase
 
         // 3. Guidance Counselor
         $counsellorPerson = (int) $personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'SEP_COUNS_' . $unique,
             'first_name' => 'Gabriel',
             'last_name'  => 'Counsellor',
         ]);
         $this->counsellorUserId = (int) $userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $counsellorPerson,
             'username'  => 'counsellor_' . $unique,
             'role'      => 'counsellor',
@@ -102,13 +102,13 @@ final class PortalSeparationTest extends CIUnitTestCase
     {
         $res = $this->withSession([
             'user' => [
-                'tenant_id' => 1,
+                'branch_id' => 1,
                 'id'        => $this->studentUserId,
                 'name'      => 'Student Consumer',
                 'role'      => 'student',
                 'logged_in' => true,
             ],
-            'tenant_id' => 1,
+            'branch_id' => 1,
             '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()],
         ])->get('clinic/queue');
 
@@ -120,13 +120,13 @@ final class PortalSeparationTest extends CIUnitTestCase
     {
         $res = $this->withSession([
             'user' => [
-                'tenant_id' => 1,
+                'branch_id' => 1,
                 'id'        => $this->studentUserId,
                 'name'      => 'Student Consumer',
                 'role'      => 'student',
                 'logged_in' => true,
             ],
-            'tenant_id' => 1,
+            'branch_id' => 1,
             '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()],
         ])->get('guidance/cases');
 
@@ -137,13 +137,13 @@ final class PortalSeparationTest extends CIUnitTestCase
     {
         $res = $this->withSession([
             'user' => [
-                'tenant_id' => 1,
+                'branch_id' => 1,
                 'id'        => $this->studentUserId,
                 'name'      => 'Student Consumer',
                 'role'      => 'student',
                 'logged_in' => true,
             ],
-            'tenant_id' => 1,
+            'branch_id' => 1,
             '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()],
         ])->get('portal');
 
@@ -157,14 +157,14 @@ final class PortalSeparationTest extends CIUnitTestCase
     {
         $res = $this->withSession([
             'user' => [
-                'tenant_id' => 1,
+                'branch_id' => 1,
                 'id'          => $this->nurseUserId,
                 'name'        => 'Elena Nurse',
                 'role'        => 'clinic_staff',
                 'permissions' => ['clinic.queue.read', 'clinic.queue.manage'],
                 'logged_in'   => true,
             ],
-            'tenant_id' => 1,
+            'branch_id' => 1,
             '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()],
         ])->get('clinic/queue');
 
@@ -176,13 +176,13 @@ final class PortalSeparationTest extends CIUnitTestCase
     {
         $res = $this->withSession([
             'user' => [
-                'tenant_id' => 1,
+                'branch_id' => 1,
                 'id'        => $this->nurseUserId,
                 'name'      => 'Elena Nurse',
                 'role'      => 'clinic_staff',
                 'logged_in' => true,
             ],
-            'tenant_id' => 1,
+            'branch_id' => 1,
             '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()],
         ])->get('portal');
 
@@ -196,14 +196,14 @@ final class PortalSeparationTest extends CIUnitTestCase
     {
         $res = $this->withSession([
             'user' => [
-                'tenant_id' => 1,
+                'branch_id' => 1,
                 'id'          => $this->counsellorUserId,
                 'name'        => 'Gabriel Counsellor',
                 'role'        => 'counsellor',
                 'permissions' => ['guidance.cases.read'],
                 'logged_in'   => true,
             ],
-            'tenant_id' => 1,
+            'branch_id' => 1,
             '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()],
         ])->get('guidance/cases');
 
@@ -215,13 +215,13 @@ final class PortalSeparationTest extends CIUnitTestCase
     {
         $res = $this->withSession([
             'user' => [
-                'tenant_id' => 1,
+                'branch_id' => 1,
                 'id'        => $this->counsellorUserId,
                 'name'      => 'Gabriel Counsellor',
                 'role'      => 'counsellor',
                 'logged_in' => true,
             ],
-            'tenant_id' => 1,
+            'branch_id' => 1,
             '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()],
         ])->get('clinic/queue');
 

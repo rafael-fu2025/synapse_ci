@@ -57,7 +57,7 @@ final class GuidanceControllerSafetyTest extends CIUnitTestCase
                 'id' => (int) $user['id'],
                 'auth_version' => 1,
                 'person_id' => 10,
-                'tenant_id' => 1,
+                'branch_id' => 1,
                 'username' => 'counsellor',
                 'email' => 'counsellor@example.com',
                 'name' => 'Guidance Counsellor',

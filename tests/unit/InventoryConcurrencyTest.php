@@ -19,7 +19,7 @@ final class InventoryConcurrencyTest extends InventoryDatabaseTestCase
                 $workers[] = [$process, $pipes];
                 stream_set_timeout($pipes[1], 20);
                 stream_set_timeout($pipes[2], 20);
-                fwrite($pipes[0], json_encode($job + ['database'=>config('Database')->tests, 'tenant_id'=>$this->tenantId, 'medicine_id'=>$this->medicineId, 'encounter_id'=>$this->encounterId, 'actor_id'=>$this->actorId], JSON_THROW_ON_ERROR) . "\n");
+                fwrite($pipes[0], json_encode($job + ['database'=>config('Database')->tests, 'branch_id'=>$this->tenantId, 'medicine_id'=>$this->medicineId, 'encounter_id'=>$this->encounterId, 'actor_id'=>$this->actorId], JSON_THROW_ON_ERROR) . "\n");
                 fflush($pipes[0]);
                 $ready = fgets($pipes[1]);
                 $this->assertSame("READY\n", $ready, 'Worker did not reach its verified-test-database barrier.');
@@ -69,9 +69,9 @@ final class InventoryConcurrencyTest extends InventoryDatabaseTestCase
         }
         $retry = $this->inventory->saveMedicine(null, $data, $this->actorId, 'same-catalog');
         $this->assertSame($id, (int) $retry['id']);
-        $this->assertSame(2, $this->db->table('clinic_medicines')->where('tenant_id', $this->tenantId)->countAllResults());
-        $this->assertSame(1, $this->db->table('inventory_operations')->where('tenant_id', $this->tenantId)->where('type', 'catalog')->countAllResults());
-        $this->assertSame(0, $this->db->table('stock_movements')->where('tenant_id', $this->tenantId)->countAllResults());
+        $this->assertSame(2, $this->db->table('clinic_medicines')->where('branch_id', $this->tenantId)->countAllResults());
+        $this->assertSame(1, $this->db->table('clinic_stock_ledger')->where('branch_id', $this->tenantId)->where('type', 'catalog')->countAllResults());
+        $this->assertSame(0, $this->db->table('clinic_stock_ledger')->where('branch_id', $this->tenantId)->countAllResults());
     }
 
     public function testSimultaneousIdenticalReceiptCreatesExactlyOneOperation(): void
@@ -111,7 +111,7 @@ final class InventoryConcurrencyTest extends InventoryDatabaseTestCase
         $this->assertSame(200, $results[0]['code']);
         $this->assertContains($results[1]['code'], [200,409]);
         $this->assertBalanced($results[1]['code'] === 200 ? 7 : 10);
-        $this->assertSame('completed', $this->db->table('clinic_encounters')->where('id', $this->encounterId)->get()->getRow()->status);
+        $this->assertSame('completed', $this->db->table('patient_charts')->where('id', $this->encounterId)->get()->getRow()->status);
     }
 
     public function testCompetingReversalsRestoreOnlyOnce(): void

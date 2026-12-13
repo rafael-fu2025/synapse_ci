@@ -7,7 +7,7 @@ namespace Tests\Unit;
 use App\Controllers\TeamCalendarController;
 use App\Controllers\TeamsController;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\TeamAccess;
 use App\Services\TeamTaskService;
 use CodeIgniter\HTTP\IncomingRequest;
@@ -39,7 +39,7 @@ final class TeamsWorkstationReviewFixesTest extends CIUnitTestCase
     {
         parent::setUp();
         AuthenticatedUser::clear();
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         config('TeamWorkspace')->enabled = true;
         config('Database')->tests = [
             'DBDriver' => 'SQLite3', 'database' => ':memory:', 'DBPrefix' => 'rev_',
@@ -53,7 +53,7 @@ final class TeamsWorkstationReviewFixesTest extends CIUnitTestCase
     protected function tearDown(): void
     {
         AuthenticatedUser::clear();
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         $this->db->close();
         parent::tearDown();
     }
@@ -61,33 +61,33 @@ final class TeamsWorkstationReviewFixesTest extends CIUnitTestCase
     private function createSchema(): void
     {
         $this->db->query('CREATE TABLE rev_tenants (id INTEGER PRIMARY KEY, slug TEXT, name TEXT, is_active INTEGER, deleted_at TEXT)');
-        $this->db->query('CREATE TABLE rev_people (id INTEGER PRIMARY KEY, tenant_id INTEGER, kind TEXT, first_name TEXT, last_name TEXT, mis_id TEXT, email TEXT, deleted_at TEXT)');
-        $this->db->query('CREATE TABLE rev_employee_profiles (person_id INTEGER, tenant_id INTEGER, is_teaching INTEGER)');
-        $this->db->query('CREATE TABLE rev_users (id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, username TEXT, email TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT)');
+        $this->db->query('CREATE TABLE rev_university_users (id INTEGER PRIMARY KEY, branch_id INTEGER, kind TEXT, first_name TEXT, last_name TEXT, mis_id TEXT, email TEXT, deleted_at TEXT, program TEXT, year_level INTEGER, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, position TEXT, employment_status TEXT, is_teaching INTEGER, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, medical_history_notes TEXT, surgical_history TEXT, immunization_notes TEXT, family_history TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT)');
+        $this->db->query('CREATE TABLE rev_employee_profiles (person_id INTEGER, branch_id INTEGER, is_teaching INTEGER)');
+        $this->db->query('CREATE TABLE rev_user_accounts (id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, username TEXT, email TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT)');
         $this->db->query('CREATE TABLE rev_permissions (id INTEGER PRIMARY KEY, code TEXT)');
         $this->db->query('CREATE TABLE rev_role_permissions (role TEXT, permission_id INTEGER)');
-        $this->db->query('CREATE TABLE rev_team_tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, unit TEXT, title TEXT, description TEXT, status TEXT, priority TEXT, assignee_user_id INTEGER, due_date TEXT, checklist TEXT, created_by_user_id INTEGER, version INTEGER, created_at TEXT, updated_at TEXT, deleted_at TEXT)');
-        $this->db->query('CREATE TABLE rev_team_task_comments (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, unit TEXT, task_id INTEGER, actor_user_id INTEGER, body TEXT, created_at TEXT)');
-        $this->db->query('CREATE TABLE rev_team_task_activity (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, unit TEXT, task_id INTEGER, actor_user_id INTEGER, event TEXT, old_status TEXT, new_status TEXT, created_at TEXT)');
-        $this->db->query('CREATE TABLE rev_team_events (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, unit TEXT, title TEXT, description TEXT, starts_at TEXT, ends_at TEXT, location TEXT, status TEXT, created_by_user_id INTEGER, version INTEGER, created_at TEXT, updated_at TEXT, deleted_at TEXT)');
-        $this->db->query('CREATE TABLE rev_team_event_participants (tenant_id INTEGER, unit TEXT, event_id INTEGER, user_id INTEGER)');
-        $this->db->query('CREATE TABLE rev_team_chat_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, unit TEXT, sender_user_id INTEGER, body TEXT, created_at TEXT)');
-        $this->db->query('CREATE TABLE rev_team_chat_reads (tenant_id INTEGER, unit TEXT, user_id INTEGER, last_read_message_id INTEGER, updated_at TEXT)');
+        $this->db->query('CREATE TABLE rev_team_tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, unit TEXT, title TEXT, description TEXT, status TEXT, priority TEXT, assignee_user_id INTEGER, due_date TEXT, checklist TEXT, created_by_user_id INTEGER, version INTEGER, created_at TEXT, updated_at TEXT, deleted_at TEXT)');
+        $this->db->query('CREATE TABLE rev_team_task_comments (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, unit TEXT, task_id INTEGER, actor_user_id INTEGER, body TEXT, created_at TEXT)');
+        $this->db->query('CREATE TABLE rev_team_task_activity (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, unit TEXT, task_id INTEGER, actor_user_id INTEGER, event TEXT, old_status TEXT, new_status TEXT, created_at TEXT)');
+        $this->db->query('CREATE TABLE rev_team_events (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, unit TEXT, title TEXT, description TEXT, starts_at TEXT, ends_at TEXT, location TEXT, status TEXT, created_by_user_id INTEGER, version INTEGER, created_at TEXT, updated_at TEXT, deleted_at TEXT)');
+        $this->db->query('CREATE TABLE rev_team_event_participants (branch_id INTEGER, unit TEXT, event_id INTEGER, user_id INTEGER)');
+        $this->db->query('CREATE TABLE rev_team_chat_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, unit TEXT, sender_user_id INTEGER, body TEXT, created_at TEXT)');
+        $this->db->query('CREATE TABLE rev_team_chat_reads (branch_id INTEGER, unit TEXT, user_id INTEGER, last_read_message_id INTEGER, updated_at TEXT)');
     }
 
     private function seedData(): void
     {
         $now = '2026-12-08 01:00:00';
-        $this->db->table('tenants')->insert(['id' => 1, 'slug' => 'fu', 'name' => 'FU', 'is_active' => 1]);
-        $this->db->table('people')->insertBatch([
-            ['id' => 1, 'tenant_id' => 1, 'kind' => 'employee', 'first_name' => 'Clinic', 'last_name' => 'Manager'],
-            ['id' => 2, 'tenant_id' => 1, 'kind' => 'employee', 'first_name' => 'Clinic', 'last_name' => 'Staff'],
-            ['id' => 3, 'tenant_id' => 1, 'kind' => 'student', 'first_name' => 'Clinic', 'last_name' => 'Intern'],
+        $this->db->table('branches')->insert(['id' => 1, 'slug' => 'fu', 'name' => 'FU', 'is_active' => 1]);
+        $this->db->table('university_users')->insertBatch([
+            ['id' => 1, 'branch_id' => 1, 'kind' => 'employee', 'first_name' => 'Clinic', 'last_name' => 'Manager'],
+            ['id' => 2, 'branch_id' => 1, 'kind' => 'employee', 'first_name' => 'Clinic', 'last_name' => 'Staff'],
+            ['id' => 3, 'branch_id' => 1, 'kind' => 'student', 'first_name' => 'Clinic', 'last_name' => 'Intern'],
         ]);
-        $this->db->table('users')->insertBatch([
-            ['id' => 1, 'tenant_id' => 1, 'person_id' => 1, 'username' => 'cadmin', 'role' => 'clinic_admin', 'status' => 'active'],
-            ['id' => 2, 'tenant_id' => 1, 'person_id' => 2, 'username' => 'cstaff', 'role' => 'clinic_staff', 'status' => 'active'],
-            ['id' => 3, 'tenant_id' => 1, 'person_id' => 3, 'username' => 'cintern', 'role' => 'clinic_intern', 'status' => 'active'],
+        $this->db->table('user_accounts')->insertBatch([
+            ['id' => 1, 'branch_id' => 1, 'person_id' => 1, 'username' => 'cadmin', 'role' => 'clinic_admin', 'status' => 'active'],
+            ['id' => 2, 'branch_id' => 1, 'person_id' => 2, 'username' => 'cstaff', 'role' => 'clinic_staff', 'status' => 'active'],
+            ['id' => 3, 'branch_id' => 1, 'person_id' => 3, 'username' => 'cintern', 'role' => 'clinic_intern', 'status' => 'active'],
         ]);
         $this->db->table('permissions')->insertBatch([
             ['id' => 1, 'code' => 'archive.read'],
@@ -99,21 +99,21 @@ final class TeamsWorkstationReviewFixesTest extends CIUnitTestCase
         ]);
         $this->db->table('team_tasks')->insertBatch([
             [
-                'id' => 10, 'tenant_id' => 1, 'unit' => 'clinic',
+                'id' => 10, 'branch_id' => 1, 'unit' => 'clinic',
                 'title' => 'High priority intern assignment', 'description' => 'Assigned by manager',
                 'status' => 'todo', 'priority' => 'high', 'assignee_user_id' => 3,
                 'due_date' => '2026-12-10', 'checklist' => '[]', 'created_by_user_id' => 1,
                 'version' => 1, 'created_at' => $now, 'updated_at' => $now, 'deleted_at' => null,
             ],
             [
-                'id' => 11, 'tenant_id' => 1, 'unit' => 'clinic',
+                'id' => 11, 'branch_id' => 1, 'unit' => 'clinic',
                 'title' => 'Blocked low priority task', 'description' => 'Waiting on stock',
                 'status' => 'blocked', 'priority' => 'low', 'assignee_user_id' => 1,
                 'due_date' => null, 'checklist' => '[]', 'created_by_user_id' => 2,
                 'version' => 1, 'created_at' => $now, 'updated_at' => $now, 'deleted_at' => null,
             ],
             [
-                'id' => 12, 'tenant_id' => 1, 'unit' => 'clinic',
+                'id' => 12, 'branch_id' => 1, 'unit' => 'clinic',
                 'title' => 'Secret archived clinic task', 'description' => 'Soft deleted',
                 'status' => 'done', 'priority' => 'normal', 'assignee_user_id' => 1,
                 'due_date' => null, 'checklist' => '[]', 'created_by_user_id' => 1,
@@ -121,7 +121,7 @@ final class TeamsWorkstationReviewFixesTest extends CIUnitTestCase
             ],
         ]);
         $this->db->table('team_events')->insert([
-            'id' => 20, 'tenant_id' => 1, 'unit' => 'clinic',
+            'id' => 20, 'branch_id' => 1, 'unit' => 'clinic',
             'title' => 'Weekly clinic huddle', 'description' => 'Ops sync',
             'starts_at' => '2026-12-09 01:00:00', 'ends_at' => '2026-12-09 02:00:00',
             'location' => 'Room 1', 'status' => 'scheduled', 'created_by_user_id' => 1,
@@ -132,12 +132,12 @@ final class TeamsWorkstationReviewFixesTest extends CIUnitTestCase
     private function signIn(int $userId): array
     {
         AuthenticatedUser::clear();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         $identity = (new AuthenticatedUser())->forIdentity($userId, 1);
         self::assertNotNull($identity);
         $now = time();
         session()->set([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'user'      => $identity,
             '_auth'     => [
                 'started_at'   => $now,

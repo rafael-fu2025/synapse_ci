@@ -7,7 +7,7 @@ namespace Tests\Unit;
 use App\Models\CarouselSlideModel;
 use App\Services\Carousel\CarouselAssetStore;
 use App\Services\Carousel\CarouselService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
 
@@ -22,20 +22,20 @@ final class CarouselLoginSlidesTest extends CIUnitTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         $this->db->transBegin();
     }
 
     protected function tearDown(): void
     {
         $this->db->transRollback();
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         parent::tearDown();
     }
 
     public function testNoActiveSlidesUsesOnlyFoundationUniversityFallback(): void
     {
-        $this->db->table('carousel_slides')->where('tenant_id', 1)->update(['is_active' => 0]);
+        $this->db->table('carousel_slides')->where('branch_id', 1)->update(['is_active' => 0]);
 
         $slides = (new CarouselService())->getSlidesForLogin();
 
@@ -46,7 +46,7 @@ final class CarouselLoginSlidesTest extends CIUnitTestCase
         $this->assertSame(CarouselAssetStore::DEFAULT_DARK_ASSET, $slides[0]['dark_image']);
         $this->assertSame('cover', $slides[0]['fit_mode']);
 
-        $this->db->table('carousel_slides')->where('tenant_id', 1)->delete();
+        $this->db->table('carousel_slides')->where('branch_id', 1)->delete();
         $this->assertSame($slides, (new CarouselService())->getSlidesForLogin());
     }
 

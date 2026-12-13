@@ -27,7 +27,7 @@ final class TeamChatInvalidation
     {
         $this->enabled = $enabled ?? config(Realtime::class)->enabled;
         $this->candidates = Closure::fromCallable($candidates ?? static fn (int $tenant, array $roles): array => Database::connect()
-            ->table('users')->select('id')->where('tenant_id', $tenant)->where('status', 'active')
+            ->table('user_accounts')->select('id')->where('branch_id', $tenant)->where('status', 'active')
             ->where('deleted_at', null)->whereIn('role', $roles)->get()->getResultArray());
         $this->identity = Closure::fromCallable($identity ?? [new AuthenticatedUser(), 'forIdentity']);
         if ($send === null) {
@@ -59,12 +59,12 @@ final class TeamChatInvalidation
                     $actor = ($this->identity)($id, $tenant);
                     // Match TeamTaskService membership and the chat routes' portal_access policy.
                     if ($actor === null || ($actor['logged_in'] ?? false) !== true
-                        || ($actor['id'] ?? null) !== $id || ($actor['tenant_id'] ?? null) !== $tenant
+                        || ($actor['id'] ?? null) !== $id || ($actor['branch_id'] ?? null) !== $tenant
                         || !PortalContext::isRolePermitted((string) ($actor['role'] ?? ''), $portal)) continue;
                 } catch (Throwable $error) {
                     // An unavailable identity is not a transport failure.
                     \App\Services\Logging\SafeExceptionLogger::log($error, 'team.chat.invalidation.identity', [
-                        'tenant_id' => $tenant,
+                        'branch_id' => $tenant,
                         'unit'      => $unit,
                         'user_id'   => $id,
                     ], 'warning');
@@ -78,7 +78,7 @@ final class TeamChatInvalidation
         } catch (Throwable $error) {
             // Periodic HTTP reconciliation covers missed hints.
             \App\Services\Logging\SafeExceptionLogger::log($error, 'team.chat.invalidation.fanout', [
-                'tenant_id' => $tenant,
+                'branch_id' => $tenant,
                 'unit'      => $unit,
             ], 'warning');
         }

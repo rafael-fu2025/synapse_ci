@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-final class GuidanceCallSlipModel extends TenantModel
+final class GuidanceCallSlipModel extends BranchModel
 {
     protected $table = 'guidance_call_slips';
     protected $primaryKey = 'id';
@@ -13,7 +13,7 @@ final class GuidanceCallSlipModel extends TenantModel
     protected $useSoftDeletes = true;
 
     protected $allowedFields = [
-        'tenant_id',
+        'branch_id',
         'episode_id',
         'person_id',
         'issuing_counselor_user_id',

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-final class GuidanceCaseTransferModel extends TenantModel
+final class GuidanceCaseTransferModel extends BranchModel
 {
     protected $table = 'guidance_case_transfers';
     protected $primaryKey = 'id';
@@ -13,7 +13,7 @@ final class GuidanceCaseTransferModel extends TenantModel
     protected $useSoftDeletes = false;
 
     protected $allowedFields = [
-        'tenant_id',
+        'branch_id',
         'case_id',
         'from_counsellor_user_id',
         'to_counsellor_user_id',

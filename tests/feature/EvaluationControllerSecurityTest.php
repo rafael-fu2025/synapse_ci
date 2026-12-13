@@ -6,7 +6,7 @@ namespace Tests\Feature;
 
 use App\Database\Seeds\PermissionsAndRolesSeeder;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Guidance\GuidanceEvaluationDispatchService;
 use App\Services\Guidance\GuidanceServiceEvaluationService;
 use CodeIgniter\Exceptions\PageNotFoundException;
@@ -66,37 +66,36 @@ final class EvaluationControllerSecurityTest extends CIUnitTestCase
         $this->assertSame(':memory:', $this->db->database);
 
         foreach ([
-            'tenants' => 'id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT',
-            'people' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, kind TEXT, first_name TEXT, middle_name TEXT, last_name TEXT, mis_id TEXT, email TEXT, mis_synced_at TEXT, mis_payload_hash TEXT, created_at TEXT, updated_at TEXT, deleted_at TEXT',
-            'employee_profiles' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, person_id INTEGER, tenant_id INTEGER, department TEXT, position TEXT, employment_status TEXT, is_teaching INTEGER, created_at TEXT, updated_at TEXT',
-            'student_profiles' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, person_id INTEGER, tenant_id INTEGER, program TEXT, year_level TEXT, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, created_at TEXT, updated_at TEXT',
-            'users' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, username TEXT, email TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, password_hash TEXT, last_login_at TEXT, created_at TEXT, updated_at TEXT, deleted_at TEXT',
+            'branches' => 'id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT',
+            'university_users' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, kind TEXT, first_name TEXT, middle_name TEXT, last_name TEXT, mis_id TEXT, email TEXT, mis_synced_at TEXT, mis_payload_hash TEXT, created_at TEXT, updated_at TEXT, deleted_at TEXT, program TEXT, year_level INTEGER, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, position TEXT, employment_status TEXT, is_teaching INTEGER, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, medical_history_notes TEXT, surgical_history TEXT, immunization_notes TEXT, family_history TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT',
+            'employee_profiles' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, person_id INTEGER, branch_id INTEGER, department TEXT, position TEXT, employment_status TEXT, is_teaching INTEGER, created_at TEXT, updated_at TEXT',
+            'student_profiles' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, person_id INTEGER, branch_id INTEGER, program TEXT, year_level TEXT, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, created_at TEXT, updated_at TEXT',
+            'user_accounts' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, username TEXT, email TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, password_hash TEXT, last_login_at TEXT, created_at TEXT, updated_at TEXT, deleted_at TEXT',
             'permissions' => 'id INTEGER PRIMARY KEY, code TEXT, name TEXT, module TEXT',
             'role_permissions' => 'role TEXT, permission_id INTEGER',
-            'student_intern_placements' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, user_id INTEGER, person_id INTEGER, unit TEXT, intern_role TEXT, supervisor_user_id INTEGER, status TEXT, starts_at TEXT, ends_at TEXT, academic_term TEXT, assignment_reason TEXT, activated_at TEXT, ended_at TEXT, revoked_by_user_id INTEGER, revoke_reason TEXT, created_by_user_id INTEGER, updated_by_user_id INTEGER, version INTEGER DEFAULT 1, created_at TEXT, updated_at TEXT',
-            'guidance_evaluation_tokens' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL DEFAULT 1, episode_id INTEGER NULL, session_id INTEGER NULL, appointment_id INTEGER NULL, person_id INTEGER NULL, evaluation_type TEXT NOT NULL, provider_user_id INTEGER NOT NULL, eligibility_hmac TEXT NOT NULL, token_hash TEXT NOT NULL, encrypted_token TEXT NULL, status TEXT NOT NULL DEFAULT "issued", issued_at TEXT NOT NULL, email_sent_at TEXT NULL, redeemed_at TEXT NULL, expires_at TEXT NULL, created_at TEXT NULL, updated_at TEXT NULL',
-            'guidance_service_evaluations' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL DEFAULT 1, evaluation_type TEXT NOT NULL, form_code TEXT NOT NULL, provider_user_id INTEGER NOT NULL, academic_term TEXT NULL, academic_year TEXT NULL, visit_type TEXT NOT NULL, ratings_json TEXT NOT NULL, boolean_response INTEGER NOT NULL, comments_cipher TEXT NULL, comment_moderation_status TEXT NOT NULL DEFAULT "pending_review", moderated_by_user_id INTEGER NULL, moderated_at TEXT NULL, submitted_date TEXT NOT NULL, created_at TEXT NULL, updated_at TEXT NULL',
+            'unit_staff' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, staff_kind TEXT DEFAULT "intern", user_id INTEGER, person_id INTEGER, unit TEXT, intern_role TEXT, supervisor_user_id INTEGER, status TEXT, is_active INTEGER DEFAULT 1, starts_at TEXT, ends_at TEXT, academic_term TEXT, assignment_reason TEXT, activated_at TEXT, ended_at TEXT, revoked_by_user_id INTEGER, revoke_reason TEXT, created_by_user_id INTEGER, updated_by_user_id INTEGER, version INTEGER DEFAULT 1, created_at TEXT, updated_at TEXT',
+            'guidance_service_evaluations' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER NOT NULL DEFAULT 1, record_kind TEXT NOT NULL DEFAULT "response", evaluation_type TEXT NOT NULL, form_code TEXT NULL, provider_user_id INTEGER NOT NULL, academic_term TEXT NULL, academic_year TEXT NULL, visit_type TEXT NULL, ratings_json TEXT NULL, boolean_response INTEGER NULL, comments_cipher TEXT NULL, comment_moderation_status TEXT NOT NULL DEFAULT "pending_review", moderated_by_user_id INTEGER NULL, moderated_at TEXT NULL, submitted_date TEXT NULL, episode_id INTEGER NULL, session_id INTEGER NULL, appointment_id INTEGER NULL, person_id INTEGER NULL, eligibility_hmac TEXT NULL, token_hash TEXT NULL, encrypted_token TEXT NULL, token_status TEXT NULL, issued_at TEXT NULL, email_sent_at TEXT NULL, redeemed_at TEXT NULL, expires_at TEXT NULL, created_at TEXT NULL, updated_at TEXT NULL',
         ] as $table => $cols) {
             $this->db->query('CREATE TABLE ecs_' . $table . ' (' . $cols . ')');
         }
 
-        $this->db->table('tenants')->insert(['id' => 1, 'is_active' => 1]);
-        $this->db->table('people')->insertBatch([
-            ['id' => 1, 'tenant_id' => 1, 'kind' => 'employee', 'first_name' => 'Carl', 'last_name' => 'Counselor', 'mis_id' => 'EMP-1', 'email' => 'carl@example.test'],
-            ['id' => 2, 'tenant_id' => 1, 'kind' => 'student', 'first_name' => 'Alice', 'last_name' => 'Owner', 'mis_id' => '2026-001', 'email' => 'alice@example.test'],
-            ['id' => 3, 'tenant_id' => 1, 'kind' => 'student', 'first_name' => 'Bob', 'last_name' => 'Other', 'mis_id' => '2026-002', 'email' => 'bob@example.test'],
+        $this->db->table('branches')->insert(['id' => 1, 'is_active' => 1]);
+        $this->db->table('university_users')->insertBatch([
+            ['id' => 1, 'branch_id' => 1, 'kind' => 'employee', 'first_name' => 'Carl', 'last_name' => 'Counselor', 'mis_id' => 'EMP-1', 'email' => 'carl@example.test'],
+            ['id' => 2, 'branch_id' => 1, 'kind' => 'student', 'first_name' => 'Alice', 'last_name' => 'Owner', 'mis_id' => '2026-001', 'email' => 'alice@example.test'],
+            ['id' => 3, 'branch_id' => 1, 'kind' => 'student', 'first_name' => 'Bob', 'last_name' => 'Other', 'mis_id' => '2026-002', 'email' => 'bob@example.test'],
         ]);
-        $this->db->table('users')->insertBatch([
-            ['id' => 10, 'tenant_id' => 1, 'person_id' => 1, 'username' => 'counselor.carl', 'email' => 'carl@example.test', 'role' => 'counsellor', 'status' => 'active', 'auth_version' => 1],
-            ['id' => 20, 'tenant_id' => 1, 'person_id' => 2, 'username' => 'student.alice', 'email' => 'alice@example.test', 'role' => 'student', 'status' => 'active', 'auth_version' => 1],
-            ['id' => 30, 'tenant_id' => 1, 'person_id' => 3, 'username' => 'student.bob', 'email' => 'bob@example.test', 'role' => 'student', 'status' => 'active', 'auth_version' => 1],
+        $this->db->table('user_accounts')->insertBatch([
+            ['id' => 10, 'branch_id' => 1, 'person_id' => 1, 'username' => 'counselor.carl', 'email' => 'carl@example.test', 'role' => 'counsellor', 'status' => 'active', 'auth_version' => 1],
+            ['id' => 20, 'branch_id' => 1, 'person_id' => 2, 'username' => 'student.alice', 'email' => 'alice@example.test', 'role' => 'student', 'status' => 'active', 'auth_version' => 1],
+            ['id' => 30, 'branch_id' => 1, 'person_id' => 3, 'username' => 'student.bob', 'email' => 'bob@example.test', 'role' => 'student', 'status' => 'active', 'auth_version' => 1],
         ]);
 
         (new PermissionsAndRolesSeeder(config('Database')))->run();
         config('App')->baseURL = 'http://localhost:8080/';
         config(EmailConfig::class)->SMTPUser = '';
         config(EmailConfig::class)->SMTPPass = '';
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         helper(['form', 'url']);
     }
 
@@ -121,7 +120,7 @@ final class EvaluationControllerSecurityTest extends CIUnitTestCase
         }
         $this->savedEnv = [];
 
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         AuthenticatedUser::clear();
         foreach (['request', 'uri', 'response', 'redirectresponse', 'renderer'] as $name) {
             Services::resetSingle($name);
@@ -151,12 +150,12 @@ final class EvaluationControllerSecurityTest extends CIUnitTestCase
 
     private function identity(int $userId): array
     {
-        $row = $this->db->table('users')->where('id', $userId)->get()->getRowArray();
+        $row = $this->db->table('user_accounts')->where('id', $userId)->get()->getRowArray();
         return [
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'user' => [
                 'id'          => $userId,
-                'tenant_id'   => 1,
+                'branch_id'   => 1,
                 'logged_in'   => true,
                 'role'        => $row['role'],
                 'permissions' => [],

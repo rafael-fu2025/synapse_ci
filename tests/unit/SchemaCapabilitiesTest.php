@@ -108,23 +108,23 @@ final class SchemaCapabilitiesTest extends CIUnitTestCase
         $db1 = $this->connectFileDb($dbPath);
         $db1->query('CREATE TABLE migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, version TEXT, class TEXT, "group" TEXT, namespace TEXT, time INTEGER, batch INTEGER)');
         $db1->query("INSERT INTO migrations (version, class, \"group\", namespace, time, batch) VALUES ('2026-01-01-000001', 'Init', 'default', 'App', 1, 1)");
-        $db1->query('CREATE TABLE sample_items (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, code TEXT NOT NULL)');
-        $db1->query('CREATE UNIQUE INDEX uq_sample_code ON sample_items (tenant_id, code)');
+        $db1->query('CREATE TABLE sample_items (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER NOT NULL, code TEXT NOT NULL)');
+        $db1->query('CREATE UNIQUE INDEX uq_sample_code ON sample_items (branch_id, code)');
 
         self::assertTrue(SchemaCapabilities::isCacheable($db1));
         self::assertTrue(SchemaCapabilities::tableExists($db1, 'sample_items'));
-        self::assertTrue(SchemaCapabilities::hasColumns($db1, 'sample_items', ['id', 'tenant_id', 'code']));
+        self::assertTrue(SchemaCapabilities::hasColumns($db1, 'sample_items', ['id', 'branch_id', 'code']));
         self::assertFalse(SchemaCapabilities::fieldExists($db1, 'v2_col', 'sample_items'));
-        self::assertTrue(SchemaCapabilities::hasIndex($db1, 'sample_items', ['tenant_id', 'code'], ['UNIQUE'], 'uq_sample_code'));
+        self::assertTrue(SchemaCapabilities::hasIndex($db1, 'sample_items', ['branch_id', 'code'], ['UNIQUE'], 'uq_sample_code'));
         self::assertFalse(SchemaCapabilities::hasIndex($db1, 'sample_items', ['code'], ['UNIQUE']));
 
         // A second independent connection simulates a fresh HTTP request with empty BaseConnection::$dataCache.
         $db2 = $this->connectFileDb($dbPath);
         $probes = $this->captureMetadataProbes($db2, static function (BaseConnection $db): void {
             self::assertTrue(SchemaCapabilities::tableExists($db, 'sample_items'));
-            self::assertTrue(SchemaCapabilities::hasColumns($db, 'sample_items', ['id', 'tenant_id', 'code']));
+            self::assertTrue(SchemaCapabilities::hasColumns($db, 'sample_items', ['id', 'branch_id', 'code']));
             self::assertFalse(SchemaCapabilities::fieldExists($db, 'v2_col', 'sample_items'));
-            self::assertTrue(SchemaCapabilities::hasIndex($db, 'sample_items', ['tenant_id', 'code'], ['UNIQUE'], 'uq_sample_code'));
+            self::assertTrue(SchemaCapabilities::hasIndex($db, 'sample_items', ['branch_id', 'code'], ['UNIQUE'], 'uq_sample_code'));
         });
 
         self::assertSame(

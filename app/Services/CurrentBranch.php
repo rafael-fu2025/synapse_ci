@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-final class CurrentTenant
+final class CurrentBranch
 {
     private static ?int $id = null;
 
     /**
-     * Get the active tenant ID for this execution context.
+     * Get the active branch ID for this execution context.
      * Prioritizes session state (authenticated user), then environment variable, defaulting to 1.
      */
     public static function id(): int
@@ -19,22 +19,28 @@ final class CurrentTenant
         }
 
         // 1. Session context (if available)
-        if (session_status() === PHP_SESSION_ACTIVE && isset($_SESSION['tenant_id']) && (int) $_SESSION['tenant_id'] > 0) {
-            return (int) $_SESSION['tenant_id'];
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            $sessionBranch = $_SESSION['branch_id'] ?? $_SESSION['tenant_id'] ?? null;
+            if ($sessionBranch !== null && (int) $sessionBranch > 0) {
+                return (int) $sessionBranch;
+            }
         }
 
         // 2. Environment override (CLI workers, cron, sandbox)
-        $env = getenv('SYNAPSE_TENANT_ID');
+        $env = getenv('SYNAPSE_BRANCH_ID');
+        if ($env === false || $env === '') {
+            $env = getenv('SYNAPSE_TENANT_ID');
+        }
         if ($env !== false && $env !== '') {
             return (int) $env;
         }
 
-        // 3. Default to Foundation University (Tenant 1)
+        // 3. Default to Foundation University Main Branch (Branch 1)
         return 1;
     }
 
     /**
-     * Explicitly set the active tenant ID (for workers or tests).
+     * Explicitly set the active branch ID (for workers or tests).
      */
     public static function set(?int $id): void
     {
@@ -42,7 +48,7 @@ final class CurrentTenant
     }
 
     /**
-     * Reset cached tenant ID.
+     * Reset cached branch ID.
      */
     public static function reset(): void
     {

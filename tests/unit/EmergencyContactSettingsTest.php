@@ -10,7 +10,7 @@ use App\Models\PersonModel;
 use App\Models\UserModel;
 use App\Services\AuthenticatedUser;
 use App\Services\Clinic\PatientHistoryService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\HTTP\IncomingRequest;
 use CodeIgniter\HTTP\Response;
 use CodeIgniter\HTTP\UserAgent;
@@ -41,23 +41,23 @@ final class EmergencyContactSettingsTest extends CIUnitTestCase
         config(\Config\Realtime::class)->enabled = false;
 
         $this->db->query('CREATE TABLE ec_test_tenants (id INTEGER PRIMARY KEY, is_active INTEGER NOT NULL, deleted_at TEXT)');
-        $this->db->query('CREATE TABLE ec_test_people (id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, kind TEXT NOT NULL, first_name TEXT NOT NULL, middle_name TEXT, last_name TEXT NOT NULL, mis_id TEXT, email TEXT, deleted_at TEXT)');
-        $this->db->query('CREATE TABLE ec_test_employee_profiles (person_id INTEGER, tenant_id INTEGER, is_teaching INTEGER)');
-        $this->db->query('CREATE TABLE ec_test_student_profiles (person_id INTEGER, tenant_id INTEGER, program TEXT, year_level INTEGER, section TEXT, department TEXT)');
-        $this->db->query('CREATE TABLE ec_test_users (id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, person_id INTEGER, username TEXT NOT NULL, email TEXT, role TEXT NOT NULL, status TEXT NOT NULL, auth_version INTEGER NOT NULL DEFAULT 1, deleted_at TEXT)');
+        $this->db->query('CREATE TABLE ec_test_people (id INTEGER PRIMARY KEY, branch_id INTEGER NOT NULL, kind TEXT NOT NULL, first_name TEXT NOT NULL, middle_name TEXT, last_name TEXT NOT NULL, mis_id TEXT, email TEXT, deleted_at TEXT)');
+        $this->db->query('CREATE TABLE ec_test_employee_profiles (person_id INTEGER, branch_id INTEGER, is_teaching INTEGER)');
+        $this->db->query('CREATE TABLE ec_test_student_profiles (person_id INTEGER, branch_id INTEGER, program TEXT, year_level INTEGER, section TEXT, department TEXT)');
+        $this->db->query('CREATE TABLE ec_test_users (id INTEGER PRIMARY KEY, branch_id INTEGER NOT NULL, person_id INTEGER, username TEXT NOT NULL, email TEXT, role TEXT NOT NULL, status TEXT NOT NULL, auth_version INTEGER NOT NULL DEFAULT 1, deleted_at TEXT)');
         $this->db->query('CREATE TABLE ec_test_permissions (id INTEGER PRIMARY KEY, code TEXT NOT NULL)');
         $this->db->query('CREATE TABLE ec_test_role_permissions (role TEXT NOT NULL, permission_id INTEGER NOT NULL)');
-        $this->db->query('CREATE TABLE ec_test_health_profiles (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, person_id INTEGER NOT NULL, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)');
+        $this->db->query('CREATE TABLE ec_test_health_profiles (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER NOT NULL, person_id INTEGER NOT NULL, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)');
 
-        $this->db->table('tenants')->insertBatch([['id' => 1, 'is_active' => 1], ['id' => 2, 'is_active' => 1]]);
+        $this->db->table('branches')->insertBatch([['id' => 1, 'is_active' => 1], ['id' => 2, 'is_active' => 1]]);
         helper(['url', 'form']);
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
     }
 
     protected function tearDown(): void
     {
         AuthenticatedUser::clear();
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         $this->db->close();
         foreach (['request', 'response', 'renderer'] as $name) {
             Services::resetSingle($name);
@@ -68,31 +68,31 @@ final class EmergencyContactSettingsTest extends CIUnitTestCase
     private function person(int $id, int $tenant = 1, string $kind = 'student'): array
     {
         $person = [
-            'id' => $id, 'tenant_id' => $tenant, 'kind' => $kind,
+            'id' => $id, 'branch_id' => $tenant, 'kind' => $kind,
             'first_name' => 'First' . $id, 'middle_name' => '', 'last_name' => 'Last' . $id,
             'mis_id' => 'ID-' . $id, 'email' => 'user' . $id . '@example.test',
         ];
-        $this->db->table('people')->insert($person);
+        $this->db->table('university_users')->insert($person);
         return $person;
     }
 
     private function user(int $id, int $personId, int $tenant = 1, string $role = 'student'): array
     {
         $user = [
-            'id' => $id, 'tenant_id' => $tenant, 'person_id' => $personId,
+            'id' => $id, 'branch_id' => $tenant, 'person_id' => $personId,
             'username' => 'user_' . $id, 'email' => 'user' . $id . '@example.test',
             'role' => $role, 'status' => 'active', 'auth_version' => 1,
         ];
-        $this->db->table('users')->insert($user);
+        $this->db->table('user_accounts')->insert($user);
         return $user;
     }
 
     private function login(array $user): void
     {
         AuthenticatedUser::clear();
-        CurrentTenant::set((int) $user['tenant_id']);
+        CurrentBranch::set((int) $user['branch_id']);
         session()->set([
-            'tenant_id' => (int) $user['tenant_id'],
+            'branch_id' => (int) $user['branch_id'],
             'user' => $user + ['logged_in' => true],
             '_auth' => [
                 'started_at' => time(),
@@ -127,7 +127,7 @@ final class EmergencyContactSettingsTest extends CIUnitTestCase
         $this->person(1);
         $now = gmdate('Y-m-d H:i:s');
         $this->db->table('health_profiles')->insert([
-            'tenant_id' => 1, 'person_id' => 1,
+            'branch_id' => 1, 'person_id' => 1,
             'blood_type' => 'O+', 'allergies' => 'Penicillin', 'chronic_conditions' => 'Asthma',
             'emergency_contact_name' => 'Old Name', 'emergency_contact_phone' => '111',
             'emergency_contact_relationship' => 'Parent', 'created_at' => $now, 'updated_at' => $now,
@@ -174,7 +174,7 @@ final class EmergencyContactSettingsTest extends CIUnitTestCase
         $this->person(3);
         $now = gmdate('Y-m-d H:i:s');
         $this->db->table('health_profiles')->insert([
-            'tenant_id' => 1, 'person_id' => 3,
+            'branch_id' => 1, 'person_id' => 3,
             'blood_type' => 'B+',
             'emergency_contact_name' => 'Prior Contact', 'emergency_contact_phone' => '999',
             'emergency_contact_relationship' => 'Sibling', 'created_at' => $now, 'updated_at' => $now,
@@ -199,7 +199,7 @@ final class EmergencyContactSettingsTest extends CIUnitTestCase
         $user = $this->user(4, 4);
         $now = gmdate('Y-m-d H:i:s');
         $this->db->table('health_profiles')->insert([
-            'tenant_id' => 1, 'person_id' => 4,
+            'branch_id' => 1, 'person_id' => 4,
             'emergency_contact_name' => 'Dr. Alberto Santos', 'emergency_contact_phone' => '0918-000-1111',
             'emergency_contact_relationship' => 'Guardian', 'created_at' => $now, 'updated_at' => $now,
         ]);
@@ -314,11 +314,11 @@ final class EmergencyContactSettingsTest extends CIUnitTestCase
 
         // Break-glass superadmin without a linked student/employee person cannot manage emergency contact
         $adminUser = [
-            'id' => 77, 'tenant_id' => 1, 'person_id' => null,
+            'id' => 77, 'branch_id' => 1, 'person_id' => null,
             'username' => 'admin_77', 'email' => 'admin77@example.test',
             'role' => 'superadmin', 'status' => 'active', 'auth_version' => 1,
         ];
-        $this->db->table('users')->insert($adminUser);
+        $this->db->table('user_accounts')->insert($adminUser);
         $this->login($adminUser);
         $controller = $this->controller('POST', ['emergency_contact_name' => 'Name'], true);
         $res = $controller->updateEmergencyContact();
@@ -333,21 +333,21 @@ final class EmergencyContactSettingsTest extends CIUnitTestCase
 
         $victimPerson = $this->person(9, 2);
 
-        // Attempting to inject forged person_id or tenant_id in POST body
+        // Attempting to inject forged person_id or branch_id in POST body
         $controller = $this->controller('POST', [
             'person_id' => 9,
-            'tenant_id' => 2,
+            'branch_id' => 2,
             'emergency_contact_name' => 'Hacker Contact',
         ], true);
         $res = $controller->updateEmergencyContact();
         self::assertSame(200, $res->getStatusCode());
 
         // Victim in tenant 2 MUST NOT be touched
-        CurrentTenant::set(2);
+        CurrentBranch::set(2);
         self::assertNull((new HealthProfileModel())->findByPersonId(9));
 
         // Actor in tenant 1 gets updated
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         $actorHealth = (new HealthProfileModel())->findByPersonId(8);
         self::assertSame('Hacker Contact', $actorHealth['emergency_contact_name']);
     }

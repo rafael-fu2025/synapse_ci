@@ -18,21 +18,21 @@ final class QueueLiveProjectionTest extends CIUnitTestCase
     private function db(): \CodeIgniter\Database\BaseConnection
     {
         $db = Database::connect(['DBDriver' => 'SQLite3', 'database' => ':memory:', 'DBPrefix' => '', 'DBDebug' => true], false);
-        $db->query('CREATE TABLE queue_entries (id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, unit TEXT, queue_date TEXT, ticket_code TEXT, status TEXT, priority TEXT, ticket_no INTEGER DEFAULT 1, started_at TEXT, completed_at TEXT)');
+        $db->query('CREATE TABLE queue_entries (id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, unit TEXT, queue_date TEXT, ticket_code TEXT, status TEXT, priority TEXT, ticket_no INTEGER DEFAULT 1, started_at TEXT, completed_at TEXT)');
         return $db;
     }
 
     private function actor(): array
     {
-        return ['id' => 3, 'tenant_id' => 7, 'person_id' => 88, 'role' => 'student', 'logged_in' => true,
+        return ['id' => 3, 'branch_id' => 7, 'person_id' => 88, 'role' => 'student', 'logged_in' => true,
             'permissions' => ['portal.records.read', 'portal.appointments.read']];
     }
 
     public function testOwnProjectionExcludesOtherPeopleTenantsDatesAndTerminalTickets(): void
     {
         $db = $this->db();
-        $base = ['tenant_id' => 7, 'person_id' => 88, 'unit' => 'clinic', 'queue_date' => SchedulingClock::today(), 'ticket_code' => 'C-001', 'status' => 'waiting', 'priority' => 'routine'];
-        foreach ([[], ['person_id' => 89], ['tenant_id' => 8], ['queue_date' => '2000-01-01'], ['status' => 'done'], ['status' => 'no_show'], ['unit' => 'guidance', 'status' => 'skipped', 'ticket_code' => 'G-001']] as $change) {
+        $base = ['branch_id' => 7, 'person_id' => 88, 'unit' => 'clinic', 'queue_date' => SchedulingClock::today(), 'ticket_code' => 'C-001', 'status' => 'waiting', 'priority' => 'routine'];
+        foreach ([[], ['person_id' => 89], ['branch_id' => 8], ['queue_date' => '2000-01-01'], ['status' => 'done'], ['status' => 'no_show'], ['unit' => 'guidance', 'status' => 'skipped', 'ticket_code' => 'G-001']] as $change) {
             $db->table('queue_entries')->insert(array_replace($base, $change));
         }
         $snapshot = (new PortalQueueService($db, fn () => $this->actor(), static fn () => 7))->snapshot();
@@ -44,7 +44,7 @@ final class QueueLiveProjectionTest extends CIUnitTestCase
 
     public function testPersonalSnapshotRequiresFreshPersonTenantAndBothPortalPermissions(): void
     {
-        foreach ([null, ['person_id' => null], ['tenant_id' => 8], ['logged_in' => false], ['role' => 'outsider'], ['permissions' => ['portal.appointments.read']], ['permissions' => ['portal.records.read']]] as $change) {
+        foreach ([null, ['person_id' => null], ['branch_id' => 8], ['logged_in' => false], ['role' => 'outsider'], ['permissions' => ['portal.appointments.read']], ['permissions' => ['portal.records.read']]] as $change) {
             $actor = $change === null ? null : array_replace($this->actor(), $change);
             try {
                 (new PortalQueueService(null, static fn () => $actor, static fn () => 7))->snapshot();
@@ -58,8 +58,8 @@ final class QueueLiveProjectionTest extends CIUnitTestCase
     public function testDashboardProjectionKeepsExistingTodayAndStatusSemantics(): void
     {
         $db = $this->db();
-        $base = ['tenant_id' => 7, 'person_id' => 88, 'unit' => 'clinic', 'queue_date' => SchedulingClock::today(), 'ticket_code' => 'C-001', 'status' => 'waiting', 'priority' => 'routine'];
-        foreach ([[], ['status' => 'called'], ['status' => 'done'], ['status' => 'in_consultation'], ['status' => 'skipped'], ['tenant_id' => 8], ['queue_date' => '2000-01-01'], ['unit' => 'guidance']] as $change) {
+        $base = ['branch_id' => 7, 'person_id' => 88, 'unit' => 'clinic', 'queue_date' => SchedulingClock::today(), 'ticket_code' => 'C-001', 'status' => 'waiting', 'priority' => 'routine'];
+        foreach ([[], ['status' => 'called'], ['status' => 'done'], ['status' => 'in_consultation'], ['status' => 'skipped'], ['branch_id' => 8], ['queue_date' => '2000-01-01'], ['unit' => 'guidance']] as $change) {
             $db->table('queue_entries')->insert(array_replace($base, $change));
         }
         $actor = array_replace($this->actor(), ['role' => 'superadmin']);
@@ -75,7 +75,7 @@ final class QueueLiveProjectionTest extends CIUnitTestCase
         // (and permits a clinic actor holding 3 of 4 dashboard permissions when queue.read is present).
         $clinicPerms = ['clinic.queue.read', 'clinic.encounters.read', 'clinic.appointments.read', 'clinic.inventory.read'];
         $clinicActor = array_replace($this->actor(), ['role' => 'clinic_staff', 'permissions' => $clinicPerms]);
-        foreach ([null, ['tenant_id' => 8], ['role' => 'student'], ['logged_in' => false], ['permissions' => array_values(array_diff($clinicPerms, ['clinic.queue.read']))]] as $change) {
+        foreach ([null, ['branch_id' => 8], ['role' => 'student'], ['logged_in' => false], ['permissions' => array_values(array_diff($clinicPerms, ['clinic.queue.read']))]] as $change) {
             $identity = $change === null ? null : array_replace($clinicActor, $change);
             try {
                 (new QueueDashboardService(null, static fn () => $identity, static fn () => 7))->snapshot('clinic');
@@ -92,7 +92,7 @@ final class QueueLiveProjectionTest extends CIUnitTestCase
         // Guidance dashboard retains its combined dataset gate.
         $guidancePerms = ['guidance.cases.read', 'guidance.queue.read', 'referrals.read'];
         $guidanceActor = array_replace($this->actor(), ['role' => 'counsellor', 'permissions' => $guidancePerms]);
-        foreach (array_merge([null, ['tenant_id' => 8], ['role' => 'student'], ['logged_in' => false]], array_map(static fn ($permission) => ['permissions' => array_values(array_diff($guidancePerms, [$permission]))], $guidancePerms)) as $change) {
+        foreach (array_merge([null, ['branch_id' => 8], ['role' => 'student'], ['logged_in' => false]], array_map(static fn ($permission) => ['permissions' => array_values(array_diff($guidancePerms, [$permission]))], $guidancePerms)) as $change) {
             $identity = $change === null ? null : array_replace($guidanceActor, $change);
             try {
                 (new QueueDashboardService(null, static fn () => $identity, static fn () => 7))->snapshot('guidance');
@@ -106,7 +106,7 @@ final class QueueLiveProjectionTest extends CIUnitTestCase
     public function testPrivateHintsOnlyReachTheChangedPersonsFreshAuthorizedAccounts(): void
     {
         $valid = $this->actor();
-        $identities = [3 => $valid, 4 => array_replace($valid, ['id' => 4, 'person_id' => 89]), 5 => array_replace($valid, ['id' => 5, 'tenant_id' => 8]), 6 => array_replace($valid, ['id' => 6, 'permissions' => []])];
+        $identities = [3 => $valid, 4 => array_replace($valid, ['id' => 4, 'person_id' => 89]), 5 => array_replace($valid, ['id' => 5, 'branch_id' => 8]), 6 => array_replace($valid, ['id' => 6, 'permissions' => []])];
         $sent = [];
         $service = new PersonalQueueInvalidation(static function ($tenant, $person) {
             self::assertSame([7, 88], [$tenant, $person]);

@@ -32,7 +32,7 @@ final class PatientLookupController extends BaseController
             return $this->response->setStatusCode(422)->setJSON(['message' => 'q must be a string of 2 to 150 characters.']);
         }
 
-        $results = (new PersonModel())->allowCallbacks(false)->scoped((int) $actor['tenant_id'])
+        $results = (new PersonModel())->allowCallbacks(false)->scoped((int) $actor['branch_id'])
             ->select('id, mis_id, kind, first_name, middle_name, last_name');
         if (in_array($role, ['clinic_intern', 'guidance_intern'], true) && !empty($actor['person_id'])) {
             // Interns must never look up or pull themselves into a workstation chart.
@@ -47,7 +47,7 @@ final class PatientLookupController extends BaseController
             LikePattern::applyGroup($results->builder(), ['first_name', 'last_name', 'mis_id'], trim($query));
         }
         $results = $results->orderBy('last_name', 'ASC')->orderBy('first_name', 'ASC')->findAll(10);
-        $tenantId = (int) ($actor['tenant_id'] ?? 0);
+        $tenantId = (int) ($actor['branch_id'] ?? 0);
         $photos = $tenantId > 0 ? new \App\Services\ProfilePhotoService() : null;
         foreach ($results as &$row) {
             $row['photo_url'] = $photos?->personPhotoUrl($tenantId, (int) ($row['id'] ?? 0));

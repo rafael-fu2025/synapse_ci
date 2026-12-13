@@ -18,12 +18,12 @@ final class ReconcileInterns extends BaseCommand
     public function run(array $params)
     {
         $db = Database::connect();
-        if (!$db->tableExists('student_intern_placements')) {
-            CLI::error('student_intern_placements table does not exist. Run migrations first.');
+        if (!$db->tableExists('unit_staff')) {
+            CLI::error('unit_staff table does not exist. Run migrations first.');
             return EXIT_ERROR;
         }
 
-        $tenants = $db->table('tenants')
+        $tenants = $db->table('branches')
             ->select('id')
             ->where('is_active', 1)
             ->where('deleted_at', null)

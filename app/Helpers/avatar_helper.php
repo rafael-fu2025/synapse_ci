@@ -50,7 +50,7 @@ if (! function_exists('synapse_active_intern_placement')) {
 
         $role = (string) ($internUser['role'] ?? '');
         $userId = (int) ($internUser['id'] ?? 0);
-        $tenantId = (int) ($internUser['tenant_id'] ?? 0);
+        $tenantId = (int) ($internUser['branch_id'] ?? 0);
         if (! in_array($role, StudentInternService::INTERN_ROLES, true) || $userId <= 0 || $tenantId <= 0) {
             return null;
         }

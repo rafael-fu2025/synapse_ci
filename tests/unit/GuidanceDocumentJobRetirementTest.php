@@ -106,7 +106,7 @@ final class GuidanceDocumentJobRetirementTest extends CIUnitTestCase
             $body,
             'The issuance model must use the injected connection, otherwise the transaction does not cover the insert.'
         );
-        self::assertStringContainsString('new GuidanceDocumentJobModel($this->db)', $body);
+        self::assertStringNotContainsString('GuidanceDocumentJobModel', $body);
     }
 
     public function testCompileReleasesTheSessionLockBeforeRendering(): void

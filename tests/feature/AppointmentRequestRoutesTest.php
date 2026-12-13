@@ -8,7 +8,7 @@ use App\Models\AppointmentModel;
 use App\Models\PersonModel;
 use App\Models\ProviderAvailabilityModel;
 use App\Models\UserModel;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
 use CodeIgniter\Test\FeatureTestTrait;
@@ -29,10 +29,10 @@ final class AppointmentRequestRoutesTest extends CIUnitTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         $this->student = $this->user('student');
         $this->staff = $this->user('clinic_staff');
-        (new ProviderAvailabilityModel())->insert(['tenant_id' => 1, 'provider_user_id' => $this->staff['id'],
+        (new ProviderAvailabilityModel())->insert(['branch_id' => 1, 'provider_user_id' => $this->staff['id'],
             'unit' => 'clinic', 'day_of_week' => (int) date('w'), 'start_time' => '08:00:00',
             'end_time' => '17:00:00', 'slot_duration_minutes' => 30, 'is_active' => 1]);
     }
@@ -41,16 +41,16 @@ final class AppointmentRequestRoutesTest extends CIUnitTestCase
     {
         \Config\Services::resetSingle('renderer');
         $this->cleanupAppointmentFixtures();
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         parent::tearDown();
     }
 
     private function user(string $role): array
     {
         $unique = uniqid('route_request_', true);
-        $person = (int) (new PersonModel())->insert(['tenant_id' => 1, 'kind' => 'employee', 'mis_id' => $unique,
+        $person = (int) (new PersonModel())->insert(['branch_id' => 1, 'kind' => 'employee', 'mis_id' => $unique,
             'first_name' => 'Route', 'last_name' => 'Patient']);
-        $id = (int) (new UserModel())->insert(['tenant_id' => 1, 'person_id' => $person,
+        $id = (int) (new UserModel())->insert(['branch_id' => 1, 'person_id' => $person,
             'username' => $unique, 'role' => $role, 'status' => 'active']);
         $this->appointmentFixtureUsers[] = $id;
         $this->appointmentFixturePeople[] = $person;
@@ -59,7 +59,7 @@ final class AppointmentRequestRoutesTest extends CIUnitTestCase
 
     private function sessionFor(array $user): array
     {
-        return ['user' => $user, 'tenant_id' => 1];
+        return ['user' => $user, 'branch_id' => 1];
     }
 
     private function payload(string $unit = 'clinic'): array

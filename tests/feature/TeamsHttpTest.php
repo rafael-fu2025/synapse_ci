@@ -34,17 +34,17 @@ final class TeamsHttpTest extends CIUnitTestCase
         \Tests\Support\TeamsNotificationFixture::install($this->db);
         $this->assertSame(':memory:', $this->db->database);
         $this->db->query('CREATE TABLE isolated_tenants (id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT)');
-        $this->db->query('CREATE TABLE isolated_people (id INTEGER PRIMARY KEY, tenant_id INTEGER, first_name TEXT, last_name TEXT, mis_id TEXT, email TEXT, deleted_at TEXT)');
-        $this->db->query('CREATE TABLE isolated_employee_profiles (person_id INTEGER, tenant_id INTEGER, is_teaching INTEGER)');
-        $this->db->query('CREATE TABLE isolated_users (id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, username TEXT, email TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT)');
+        $this->db->query('CREATE TABLE isolated_university_users (id INTEGER PRIMARY KEY, branch_id INTEGER, first_name TEXT, last_name TEXT, mis_id TEXT, email TEXT, deleted_at TEXT, program TEXT, year_level INTEGER, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, position TEXT, employment_status TEXT, is_teaching INTEGER, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, medical_history_notes TEXT, surgical_history TEXT, immunization_notes TEXT, family_history TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT)');
+        $this->db->query('CREATE TABLE isolated_employee_profiles (person_id INTEGER, branch_id INTEGER, is_teaching INTEGER)');
+        $this->db->query('CREATE TABLE isolated_user_accounts (id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, username TEXT, email TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT)');
         $this->db->query('CREATE TABLE isolated_permissions (id INTEGER PRIMARY KEY, code TEXT)');
         $this->db->query('CREATE TABLE isolated_role_permissions (role TEXT, permission_id INTEGER)');
-        $this->db->table('tenants')->insertBatch([['id' => 1, 'is_active' => 1], ['id' => 2, 'is_active' => 1]]);
+        $this->db->table('branches')->insertBatch([['id' => 1, 'is_active' => 1], ['id' => 2, 'is_active' => 1]]);
         foreach ([1 => 'clinic_staff', 2 => 'clinic_staff', 3 => 'clinic_admin', 4 => 'counsellor',
             5 => 'facilities_op', 6 => 'student', 7 => 'superadmin', 8 => 'clinic_staff'] as $id => $role) {
             $tenant = $id === 8 ? 2 : 1;
-            $this->db->table('people')->insert(['id' => $id, 'tenant_id' => $tenant, 'first_name' => 'Person', 'last_name' => (string) $id]);
-            $this->db->table('users')->insert(['id' => $id, 'tenant_id' => $tenant, 'person_id' => $id, 'username' => 'user' . $id, 'role' => $role, 'status' => 'active']);
+            $this->db->table('university_users')->insert(['id' => $id, 'branch_id' => $tenant, 'first_name' => 'Person', 'last_name' => (string) $id]);
+            $this->db->table('user_accounts')->insert(['id' => $id, 'branch_id' => $tenant, 'person_id' => $id, 'username' => 'user' . $id, 'role' => $role, 'status' => 'active']);
         }
         require_once APPPATH . 'Database/Migrations/2026-10-18-000002_CreateTeamTasks.php';
         (new CreateTeamTasks())->up();
@@ -62,7 +62,7 @@ final class TeamsHttpTest extends CIUnitTestCase
     {
         $tenant = $id === 8 ? 2 : 1;
         // Deliberately forge cached privilege: every request must refresh from SQLite.
-        return ['tenant_id' => $tenant, 'user' => ['id' => $id, 'tenant_id' => $tenant, 'logged_in' => true,
+        return ['branch_id' => $tenant, 'user' => ['id' => $id, 'branch_id' => $tenant, 'logged_in' => true,
             'role' => 'superadmin', 'name' => 'Forged admin', 'permissions' => ['*']],
             '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()]];
     }
@@ -302,7 +302,7 @@ final class TeamsHttpTest extends CIUnitTestCase
     public function testRevokedAuthenticationCannotReadOrWriteUsingCachedAdminRole(): void
     {
         $id = $this->task()['id'];
-        $this->db->table('users')->where('id', 1)->update(['auth_version' => 2]);
+        $this->db->table('user_accounts')->where('id', 1)->update(['auth_version' => 2]);
         foreach (['GET' => ['clinic/teams', "clinic/teams/$id?fragment=1"],
             'POST' => ['clinic/teams/store', "clinic/teams/$id/move", "clinic/teams/$id/comments"]] as $method => $paths) {
             foreach ($paths as $path) {

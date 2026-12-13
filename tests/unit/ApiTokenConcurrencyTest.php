@@ -8,7 +8,7 @@ use App\Models\PersonModel;
 use App\Models\UserModel;
 use App\Services\Api\TokenService;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Test\DatabaseTestTrait;
 use Tests\Support\FreshDatabaseTestCase;
 
@@ -30,20 +30,20 @@ final class ApiTokenConcurrencyTest extends FreshDatabaseTestCase
         parent::setUp();
         self::assertSame('MySQLi', $this->db->DBDriver);
         self::assertSame(HUMUS_FRESH_DATABASE_VERIFIED, $this->db->query('SELECT DATABASE() AS name')->getRowArray()['name']);
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         $this->personId = (int) (new PersonModel($this->db))->insert([
-            'tenant_id' => 1, 'kind' => 'student', 'mis_id' => 'refresh-race-' . bin2hex(random_bytes(6)),
+            'branch_id' => 1, 'kind' => 'student', 'mis_id' => 'refresh-race-' . bin2hex(random_bytes(6)),
             'first_name' => 'Refresh', 'last_name' => 'Race',
         ]);
         $this->userId = (int) (new UserModel($this->db))->insert([
-            'tenant_id' => 1, 'person_id' => $this->personId, 'username' => 'refresh-race-' . bin2hex(random_bytes(6)),
+            'branch_id' => 1, 'person_id' => $this->personId, 'username' => 'refresh-race-' . bin2hex(random_bytes(6)),
             'role' => 'student', 'status' => 'active',
         ]);
     }
 
     protected function tearDown(): void
     {
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         parent::tearDown();
     }
 

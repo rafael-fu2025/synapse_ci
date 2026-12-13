@@ -13,7 +13,7 @@ use App\Services\NotificationInvalidation;
 use App\Services\WorkflowNotifications;
 use App\Models\ReferralModel;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Email\TransactionalEmailService;
 use App\Services\Guidance\GuidanceCaseService;
 use App\Services\Logging\SafeExceptionLogger;
@@ -47,7 +47,7 @@ final class ReferralService
     private PersonModel $personModel;
     private GuidanceCaseService $caseService;
     private BaseConnection $db;
-    /** @var list<array{tenant_id: int, referral_id: int, target_module: string, referral_code: string}> */
+    /** @var list<array{branch_id: int, referral_id: int, target_module: string, referral_code: string}> */
     private array $pendingEmails = [];
     private bool $workflowRecorded = false;
 
@@ -93,8 +93,8 @@ final class ReferralService
     public function authorize(array $actor, string $permission, ?string $module = null): array
     {
         $id = self::positiveId($actor['id'] ?? null);
-        $tenant = self::positiveId($actor['tenant_id'] ?? null);
-        if ($tenant !== CurrentTenant::id()) {
+        $tenant = self::positiveId($actor['branch_id'] ?? null);
+        if ($tenant !== CurrentBranch::id()) {
             throw new RuntimeException('Referral tenant forbidden.', 403);
         }
         $fresh = (new AuthenticatedUser())->forIdentity($id, $tenant);
@@ -220,8 +220,8 @@ final class ReferralService
             if ($key !== null) {
                 $db = $this->db;
                 $table = $db->protectIdentifiers($db->prefixTable('referrals'));
-                $existing = $db->query("SELECT * FROM {$table} WHERE tenant_id = ? AND issuer_user_id = ? AND request_key = ? FOR UPDATE",
-                    [CurrentTenant::id(), $issuer, $key])->getRowArray();
+                $existing = $db->query("SELECT * FROM {$table} WHERE branch_id = ? AND issuer_user_id = ? AND request_key = ? FOR UPDATE",
+                    [CurrentBranch::id(), $issuer, $key])->getRowArray();
                 if ($existing !== null) {
                     foreach ($payload as $field => $value) {
                         if (($value === null && $existing[$field] !== null)
@@ -256,7 +256,7 @@ final class ReferralService
      * @param array<string, mixed> $data
      * @param array<string, mixed> $actor
      * @param array<int, list<int>> $notifications
-     * @param list<array{tenant_id: int, referral_id: int, target_module: string, referral_code: string}> $pendingEmails
+     * @param list<array{branch_id: int, referral_id: int, target_module: string, referral_code: string}> $pendingEmails
      * @return array<string, mixed>
      */
     public function createReferralWithinTransaction(array $data, array $actor, array &$notifications, array &$pendingEmails): array
@@ -314,8 +314,8 @@ final class ReferralService
         if ($key !== null) {
             $db = $this->db;
             $table = $db->protectIdentifiers($db->prefixTable('referrals'));
-            $existing = $db->query("SELECT * FROM {$table} WHERE tenant_id = ? AND issuer_user_id = ? AND request_key = ? FOR UPDATE",
-                [CurrentTenant::id(), $issuer, $key])->getRowArray();
+            $existing = $db->query("SELECT * FROM {$table} WHERE branch_id = ? AND issuer_user_id = ? AND request_key = ? FOR UPDATE",
+                [CurrentBranch::id(), $issuer, $key])->getRowArray();
             if ($existing !== null) {
                 foreach ($payload as $field => $value) {
                     if (($value === null && $existing[$field] !== null)
@@ -346,7 +346,7 @@ final class ReferralService
     /**
      * @param array<string, mixed> $fresh
      * @param array<int, list<int>> $notifications
-     * @param list<array{tenant_id: int, referral_id: int, target_module: string, referral_code: string}> $pendingEmails
+     * @param list<array{branch_id: int, referral_id: int, target_module: string, referral_code: string}> $pendingEmails
      * @return array<string, mixed>
      */
     private function persistReferralInActiveTransaction(
@@ -364,13 +364,13 @@ final class ReferralService
         array &$pendingEmails
     ): array {
         $this->patient($patient);
-        if ($encounter !== null && $this->db->table('clinic_encounters')
-            ->where('id', $encounter)->where('tenant_id', CurrentTenant::id())
+        if ($encounter !== null && $this->db->table('patient_charts')
+            ->where('id', $encounter)->where('branch_id', CurrentBranch::id())
             ->where('person_id', $patient)->where('deleted_at', null)->get()->getRowArray() === null) {
             throw new RuntimeException('Source encounter not found for this patient.', 422);
         }
         $id = $this->referralModel->insert([
-            'tenant_id' => CurrentTenant::id(),
+            'branch_id' => CurrentBranch::id(),
             'referral_code' => $this->referralModel->nextReferralCode(),
             'patient_person_id' => $patient,
             'source_module' => $source,
@@ -387,9 +387,9 @@ final class ReferralService
             throw new RuntimeException('Referral could not be created.', 422);
         }
         $referral = $this->record((int) $id);
-        $notifications[(int) $referral['tenant_id']] = (new NotificationService())->notifyReferral($referral);
+        $notifications[(int) $referral['branch_id']] = (new NotificationService())->notifyReferral($referral);
         $pendingEmails[] = [
-            'tenant_id'     => (int) $referral['tenant_id'],
+            'branch_id'     => (int) $referral['branch_id'],
             'referral_id'   => (int) $referral['id'],
             'target_module' => (string) $referral['target_module'],
             'referral_code' => (string) ($referral['referral_code'] ?? ''),
@@ -411,12 +411,12 @@ final class ReferralService
             return false;
         }
 
-        $tenantId = (int) ($actor['tenant_id'] ?? CurrentTenant::id());
+        $tenantId = (int) ($actor['branch_id'] ?? CurrentBranch::id());
         $actorId = (int) ($actor['id'] ?? 0);
         $table = $this->db->protectIdentifiers($this->db->prefixTable('referrals'));
         $lock = $this->db->DBDriver === 'MySQLi' ? ' FOR UPDATE' : '';
         $ref = $this->db->query(
-            "SELECT * FROM {$table} WHERE tenant_id = ? AND id = ?{$lock}",
+            "SELECT * FROM {$table} WHERE branch_id = ? AND id = ?{$lock}",
             [$tenantId, $clinicReferralId]
         )->getRowArray();
 
@@ -470,7 +470,7 @@ final class ReferralService
         $changes['updated_at'] = $now;
 
         $ok = $this->db->table('referrals')
-            ->where('tenant_id', $tenantId)
+            ->where('branch_id', $tenantId)
             ->where('id', $clinicReferralId)
             ->where('status', $current)
             ->update($changes);
@@ -626,8 +626,8 @@ final class ReferralService
             || !in_array($module === 'clinic' ? 'clinic.encounters.read' : 'guidance.cases.read', $actor['permissions'], true))) {
             return false;
         }
-        $builder = $this->db->table($module === 'clinic' ? 'clinic_encounters' : 'counselling_cases')
-            ->select('id')->where('tenant_id', CurrentTenant::id())->where('person_id', $ref['patient_person_id'])
+        $builder = $this->db->table($module === 'clinic' ? 'patient_charts' : 'counselling_cases')
+            ->select('id')->where('branch_id', CurrentBranch::id())->where('person_id', $ref['patient_person_id'])
             ->where('id', $id)->where('deleted_at', null);
         if ($module === 'guidance' && !$superadmin && !in_array('guidance.cases.read_any', $actor['permissions'], true)) {
             $builder->where('counsellor_user_id', $actor['id']);
@@ -637,10 +637,10 @@ final class ReferralService
 
     private function listBuilder(string $unit, string $tab): \CodeIgniter\Database\BaseBuilder
     {
-        $builder = $this->db->table('referrals r')->where('r.tenant_id', CurrentTenant::id())
-            ->join('people p', 'p.id = r.patient_person_id AND p.tenant_id = r.tenant_id AND p.deleted_at IS NULL')
-            ->join('users u', 'u.id = r.issuer_user_id AND u.tenant_id = r.tenant_id')
-            ->join('people ip', 'ip.id = u.person_id AND ip.tenant_id = r.tenant_id AND ip.deleted_at IS NULL', 'left');
+        $builder = $this->db->table('referrals r')->where('r.branch_id', CurrentBranch::id())
+            ->join('university_users p', 'p.id = r.patient_person_id AND p.branch_id = r.branch_id AND p.deleted_at IS NULL')
+            ->join('user_accounts u', 'u.id = r.issuer_user_id AND u.branch_id = r.branch_id')
+            ->join('university_users ip', 'ip.id = u.person_id AND ip.branch_id = r.branch_id AND ip.deleted_at IS NULL', 'left');
         if ($tab === 'history') {
             $builder->whereIn('r.status', ['closed', 'declined'])->groupStart()->where('r.source_module', $unit)
                 ->orWhere('r.target_module', $unit)->groupEnd();
@@ -655,8 +655,8 @@ final class ReferralService
         $ref = $this->record($id);
         $fresh = $this->handoffActor($ref, $actor);
         $this->validateLinks($ref);
-        $patient = $this->db->table('people')->select('id,first_name,last_name,mis_id,kind')
-            ->where('tenant_id', CurrentTenant::id())->where('id', $ref['patient_person_id'])
+        $patient = $this->db->table('university_users')->select('id,first_name,last_name,mis_id,kind')
+            ->where('branch_id', CurrentBranch::id())->where('id', $ref['patient_person_id'])
             ->where('deleted_at', null)->get()->getRowArray();
         $targets = $this->targetBuilder($ref, $fresh)->orderBy('id', 'DESC')->get()->getResultArray();
         return ['referral' => $this->visibleReferral($ref, $fresh), 'patient' => $patient,
@@ -736,9 +736,9 @@ final class ReferralService
     private function targetBuilder(array $ref, array $actor): \CodeIgniter\Database\BaseBuilder
     {
         $clinic = $ref['target_module'] === 'clinic';
-        $builder = $this->db->table($clinic ? 'clinic_encounters' : 'counselling_cases')
+        $builder = $this->db->table($clinic ? 'patient_charts' : 'counselling_cases')
             ->select($clinic ? 'id,person_id,status,started_at,attending_user_id' : 'id,person_id,status,case_number,title,category,counsellor_user_id')
-            ->where('tenant_id', CurrentTenant::id())->where('person_id', $ref['patient_person_id'])
+            ->where('branch_id', CurrentBranch::id())->where('person_id', $ref['patient_person_id'])
             ->where('deleted_at', null)->whereIn('status', $clinic ? ['in_progress'] : ['open', 'active', 'monitoring']);
         if (!$clinic) {
             $builder->where('counsellor_user_id', $actor['id']);
@@ -796,8 +796,8 @@ final class ReferralService
     {
         $this->patient((int) $ref['patient_person_id']);
         if ($ref['source_encounter_id'] !== null) {
-            if ($ref['source_module'] !== 'clinic' || $this->db->table('clinic_encounters')
-                ->where('id', $ref['source_encounter_id'])->where('tenant_id', CurrentTenant::id())
+            if ($ref['source_module'] !== 'clinic' || $this->db->table('patient_charts')
+                ->where('id', $ref['source_encounter_id'])->where('branch_id', CurrentBranch::id())
                 ->where('person_id', $ref['patient_person_id'])->where('deleted_at', null)->get()->getRowArray() === null) {
                 throw new RuntimeException('Invalid source encounter relationship.', 422);
             }
@@ -817,7 +817,7 @@ final class ReferralService
         if ($lock) {
             $db = $this->db;
             $table = $db->protectIdentifiers($db->prefixTable('referrals'));
-            $ref = $db->query("SELECT * FROM {$table} WHERE tenant_id = ? AND id = ? FOR UPDATE", [CurrentTenant::id(), $id])->getRowArray();
+            $ref = $db->query("SELECT * FROM {$table} WHERE branch_id = ? AND id = ? FOR UPDATE", [CurrentBranch::id(), $id])->getRowArray();
         } else {
             $ref = $this->referralModel->scoped()->find($id);
         }
@@ -839,7 +839,7 @@ final class ReferralService
         }
         // Compare-and-swap serializes competing actions without a driver-specific row lock.
         $db = $this->db;
-        $ok = $db->table('referrals')->where('tenant_id', CurrentTenant::id())->where('id', $ref['id'])
+        $ok = $db->table('referrals')->where('branch_id', CurrentBranch::id())->where('id', $ref['id'])
             ->where('status', $ref['status'])->update($changes + ['updated_at' => date('Y-m-d H:i:s')]);
         if (!$ok || $db->affectedRows() !== 1) {
             throw new RuntimeException('Referral changed; reload before retrying.', 409);
@@ -909,7 +909,7 @@ final class ReferralService
     /**
      * Public post-commit email flusher for callers using createReferralWithinTransaction().
      *
-     * @param list<array{tenant_id: int, referral_id: int, target_module: string, referral_code: string}> $pending
+     * @param list<array{branch_id: int, referral_id: int, target_module: string, referral_code: string}> $pending
      */
     public function flushPendingEmailsList(array $pending): void
     {
@@ -923,14 +923,14 @@ final class ReferralService
                     ? ['clinic_admin', 'clinic_staff', 'clinic_physician']
                     : ['guidance_admin', 'guidance_supervisor', 'counsellor'];
 
-                $recipients = $this->db->table('users u')
+                $recipients = $this->db->table('user_accounts u')
                     ->distinct()
                     ->select('u.id')
-                    ->join('tenants t', 't.id = u.tenant_id')
-                    ->join('people p', 'p.tenant_id = u.tenant_id AND p.id = u.person_id')
+                    ->join('branches t', 't.id = u.branch_id')
+                    ->join('university_users p', 'p.branch_id = u.branch_id AND p.id = u.person_id')
                     ->join('role_permissions rp', 'rp.role = u.role')
                     ->join('permissions perm', 'perm.id = rp.permission_id')
-                    ->where('u.tenant_id', $item['tenant_id'])
+                    ->where('u.branch_id', $item['branch_id'])
                     ->where('u.status', 'active')
                     ->where('u.deleted_at', null)
                     ->where('t.is_active', 1)
@@ -948,7 +948,7 @@ final class ReferralService
                     }
                     TransactionalEmailService::enqueue(
                         db: $this->db,
-                        tenantId: $item['tenant_id'],
+                        tenantId: $item['branch_id'],
                         eventKind: TransactionalEmailService::EVENT_REFERRAL_RECEIVED,
                         subjectId: $item['referral_id'],
                         recipientUserId: $userId,
@@ -961,7 +961,7 @@ final class ReferralService
                 }
             } catch (\Throwable $error) {
                 SafeExceptionLogger::log($error, 'referral.post_commit_email', [
-                    'tenant_id'   => $item['tenant_id'],
+                    'branch_id'   => $item['branch_id'],
                     'referral_id' => $item['referral_id'],
                 ], 'warning');
             }

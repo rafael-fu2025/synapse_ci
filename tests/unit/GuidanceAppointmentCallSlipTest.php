@@ -13,7 +13,7 @@ use App\Models\StudentProfileModel;
 use App\Models\UserModel;
 use App\Services\AuthenticatedUser;
 use App\Services\Crypto\EncryptionService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Guidance\GuidanceAccessPolicy;
 use App\Services\Guidance\GuidanceAppointmentService;
 use App\Services\Guidance\GuidanceCallSlipService;
@@ -56,7 +56,7 @@ final class GuidanceAppointmentCallSlipTest extends FreshDatabaseTestCase
     {
         parent::setUp();
         AuthenticatedUser::clear();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
 
         (new PermissionsAndRolesSeeder(config('Database'), $this->db))->run();
 
@@ -101,7 +101,7 @@ final class GuidanceAppointmentCallSlipTest extends FreshDatabaseTestCase
         // 1. Student person + profile
         $this->studentMisId = 'STU_APT_' . $unique;
         $this->studentPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'student',
             'mis_id'     => $this->studentMisId,
             'first_name' => 'Maria',
@@ -110,7 +110,7 @@ final class GuidanceAppointmentCallSlipTest extends FreshDatabaseTestCase
         ]);
 
         $this->studentProfileModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'person_id'  => $this->studentPersonId,
             'program'    => 'BS Psychology',
             'year_level' => 3,
@@ -120,7 +120,7 @@ final class GuidanceAppointmentCallSlipTest extends FreshDatabaseTestCase
 
         // 2. Licensed Counselor User + Practitioner Profile
         $counselorPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'EMP_CNS_' . $unique,
             'first_name' => 'Ana',
@@ -129,7 +129,7 @@ final class GuidanceAppointmentCallSlipTest extends FreshDatabaseTestCase
         ]);
 
         $this->counselorUserId = (int) $this->userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $counselorPersonId,
             'username'  => 'cns_' . $unique,
             'role'      => 'counsellor',
@@ -137,7 +137,7 @@ final class GuidanceAppointmentCallSlipTest extends FreshDatabaseTestCase
         ]);
 
         $this->profileModel->insert([
-            'tenant_id'             => 1,
+            'branch_id'             => 1,
             'person_id'             => $counselorPersonId,
             'user_id'               => $this->counselorUserId,
             'credential_tier'       => 'licensed_counselor',
@@ -150,7 +150,7 @@ final class GuidanceAppointmentCallSlipTest extends FreshDatabaseTestCase
 
         // 3. Supervisor User
         $supPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'EMP_SUP_' . $unique,
             'first_name' => 'Sofia',
@@ -158,7 +158,7 @@ final class GuidanceAppointmentCallSlipTest extends FreshDatabaseTestCase
         ]);
 
         $this->supervisorUserId = (int) $this->userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $supPersonId,
             'username'  => 'sup_' . $unique,
             'role'      => 'guidance_supervisor',
@@ -166,7 +166,7 @@ final class GuidanceAppointmentCallSlipTest extends FreshDatabaseTestCase
         ]);
 
         $this->profileModel->insert([
-            'tenant_id'             => 1,
+            'branch_id'             => 1,
             'person_id'             => $supPersonId,
             'user_id'               => $this->supervisorUserId,
             'credential_tier'       => 'guidance_supervisor',
@@ -179,7 +179,7 @@ final class GuidanceAppointmentCallSlipTest extends FreshDatabaseTestCase
 
         // 4. Admin User (no clinical practitioner profile)
         $adminPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'EMP_ADM_' . $unique,
             'first_name' => 'George',
@@ -187,7 +187,7 @@ final class GuidanceAppointmentCallSlipTest extends FreshDatabaseTestCase
         ]);
 
         $this->adminUserId = (int) $this->userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $adminPersonId,
             'username'  => 'adm_' . $unique,
             'role'      => 'guidance_admin',
@@ -196,7 +196,7 @@ final class GuidanceAppointmentCallSlipTest extends FreshDatabaseTestCase
 
         // 5. Unauthorized User (General faculty/employee)
         $unauthPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'EMP_UNAUTH_' . $unique,
             'first_name' => 'John',
@@ -204,7 +204,7 @@ final class GuidanceAppointmentCallSlipTest extends FreshDatabaseTestCase
         ]);
 
         $this->unauthorizedUserId = (int) $this->userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $unauthPersonId,
             'username'  => 'unauth_' . $unique,
             'role'      => 'employee',
@@ -220,7 +220,7 @@ final class GuidanceAppointmentCallSlipTest extends FreshDatabaseTestCase
 
     private function signInUser(int $userId, int $tenantId = 1): array
     {
-        CurrentTenant::set($tenantId);
+        CurrentBranch::set($tenantId);
         $authority = new AuthenticatedUser();
         $identity = $authority->forIdentity($userId, $tenantId);
         $this->assertNotNull($identity, 'User identity must exist.');
@@ -228,7 +228,7 @@ final class GuidanceAppointmentCallSlipTest extends FreshDatabaseTestCase
         $now = time();
         session()->set([
             'user' => $identity,
-            'tenant_id' => $identity['tenant_id'],
+            'branch_id' => $identity['branch_id'],
             '_auth' => [
                 'started_at' => $now,
                 'last_seen_at' => $now,
@@ -541,7 +541,7 @@ final class GuidanceAppointmentCallSlipTest extends FreshDatabaseTestCase
 
         $episodeModel = new \App\Models\GuidanceEpisodeModel($this->db);
         $episodeId = (int) $episodeModel->insert([
-            'tenant_id'                 => 1,
+            'branch_id'                 => 1,
             'person_id'                 => $this->studentPersonId,
             'status'                    => 'open',
             'opened_at'                 => date('Y-m-d H:i:s'),

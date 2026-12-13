@@ -7,7 +7,7 @@ namespace Tests\Unit;
 use App\Models\ClinicDispensationModel;
 use App\Models\ClinicMedicineModel;
 use App\Services\Clinic\EncounterService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use Tests\Support\InventoryDatabaseTestCase;
 
 final class InventoryServiceTest extends InventoryDatabaseTestCase
@@ -24,17 +24,17 @@ final class InventoryServiceTest extends InventoryDatabaseTestCase
         $first = $this->inventory->saveMedicine(null, array_replace($data, [
             'name'=>' Keyed catalog ', 'generic_name'=>'', 'strength'=>' ', 'minimum_stock_level'=>'0',
         ]), $this->actorId, 'catalog-create');
-        $before = $this->db->table('clinic_medicines')->where('tenant_id', $this->tenantId)->countAllResults();
+        $before = $this->db->table('clinic_medicines')->where('branch_id', $this->tenantId)->countAllResults();
         $retry = $this->inventory->saveMedicine(null, array_reverse($data, true) + ['is_active'=>'1'], $this->actorId, 'catalog-create');
         $this->assertSame($first, $retry);
-        $this->assertSame($before, $this->db->table('clinic_medicines')->where('tenant_id', $this->tenantId)->countAllResults());
-        $operation = $this->db->table('inventory_operations')->where('tenant_id', $this->tenantId)->where('idempotency_key', 'catalog-create')->get()->getRowArray();
+        $this->assertSame($before, $this->db->table('clinic_medicines')->where('branch_id', $this->tenantId)->countAllResults());
+        $operation = $this->db->table('clinic_stock_ledger')->where('branch_id', $this->tenantId)->where('idempotency_key', 'catalog-create')->get()->getRowArray();
         $this->assertSame('catalog', $operation['type']);
         $this->assertSame((int) $first['id'], (int) $operation['medicine_id']);
         $this->assertNull($operation['encounter_id']);
-        $this->assertSame(1, $this->db->table('inventory_operations')->where('tenant_id', $this->tenantId)->countAllResults());
-        $this->assertSame(0, $this->db->table('stock_movements')->where('tenant_id', $this->tenantId)->countAllResults());
-        $this->assertSame(0, $this->db->table('clinic_medicine_batches')->where('tenant_id', $this->tenantId)->countAllResults());
+        $this->assertSame(1, $this->db->table('clinic_stock_ledger')->where('branch_id', $this->tenantId)->countAllResults());
+        $this->assertSame(0, $this->db->table('clinic_stock_ledger')->where('branch_id', $this->tenantId)->countAllResults());
+        $this->assertSame(0, $this->db->table('clinic_medicine_batches')->where('branch_id', $this->tenantId)->countAllResults());
         $this->assertSame(0, (int) $retry['total_stock']);
     }
 
@@ -42,36 +42,36 @@ final class InventoryServiceTest extends InventoryDatabaseTestCase
     {
         $data = $this->catalogData();
         $this->inventory->saveMedicine(null, $data, $this->actorId, 'catalog-create');
-        $before = $this->db->table('clinic_medicines')->where('tenant_id', $this->tenantId)->countAllResults();
+        $before = $this->db->table('clinic_medicines')->where('branch_id', $this->tenantId)->countAllResults();
         $this->rejected(fn () => $this->inventory->saveMedicine(null, array_replace($data, ['name'=>'Different medicine']), $this->actorId, 'catalog-create'), 409);
         $otherActor = $this->user('superadmin');
         $this->rejected(fn () => $this->inventory->saveMedicine(null, $data, $otherActor, 'catalog-create'), 409);
         $this->rejected(fn () => $this->receipt(1, key: 'catalog-create'), 409);
         $this->receipt(1, key: 'stock-receipt');
         $this->rejected(fn () => $this->inventory->saveMedicine(null, $data, $this->actorId, 'stock-receipt'), 409);
-        $this->assertSame($before, $this->db->table('clinic_medicines')->where('tenant_id', $this->tenantId)->countAllResults());
-        $this->assertSame(2, $this->db->table('inventory_operations')->where('tenant_id', $this->tenantId)->countAllResults());
+        $this->assertSame($before, $this->db->table('clinic_medicines')->where('branch_id', $this->tenantId)->countAllResults());
+        $this->assertSame(2, $this->db->table('clinic_stock_ledger')->where('branch_id', $this->tenantId)->countAllResults());
         $this->assertBalanced(1);
     }
 
     public function testCatalogOperationKeyConflictRollsBackTheNewMedicine(): void
     {
         $this->receipt(1, key: 'occupied');
-        $before = $this->db->table('clinic_medicines')->where('tenant_id', $this->tenantId)->countAllResults();
-        $table = $this->db->protectIdentifiers($this->db->prefixTable('inventory_operations'));
+        $before = $this->db->table('clinic_medicines')->where('branch_id', $this->tenantId)->countAllResults();
+        $table = $this->db->protectIdentifiers($this->db->prefixTable('clinic_stock_ledger'));
         $trigger = $this->db->protectIdentifiers($this->db->prefixTable('inventory_test_catalog_' . $this->tenantId));
         // Simulate a key collision discovered only after the new medicine row has been inserted.
-        $this->db->query("CREATE TRIGGER {$trigger} BEFORE INSERT ON {$table} FOR EACH ROW BEGIN IF NEW.tenant_id=" . $this->tenantId . " AND NEW.type='catalog' THEN SET NEW.idempotency_key='occupied'; END IF; END");
+        $this->db->query("CREATE TRIGGER {$trigger} BEFORE INSERT ON {$table} FOR EACH ROW BEGIN IF NEW.branch_id=" . $this->tenantId . " AND NEW.type='catalog' THEN SET NEW.idempotency_key='occupied'; END IF; END");
         try {
             $this->rejected(fn () => $this->inventory->saveMedicine(null, $this->catalogData(), $this->actorId, 'new-catalog'), 409);
         } finally {
             $this->db->query('DROP TRIGGER ' . $trigger);
         }
-        $this->assertSame($before, $this->db->table('clinic_medicines')->where('tenant_id', $this->tenantId)->countAllResults());
-        $this->assertSame(1, $this->db->table('inventory_operations')->where('tenant_id', $this->tenantId)->countAllResults());
+        $this->assertSame($before, $this->db->table('clinic_medicines')->where('branch_id', $this->tenantId)->countAllResults());
+        $this->assertSame(1, $this->db->table('clinic_stock_ledger')->where('branch_id', $this->tenantId)->countAllResults());
         $this->assertBalanced(1);
         $this->inventory->saveMedicine(null, $this->catalogData(), $this->actorId, 'new-catalog');
-        $this->assertSame($before + 1, $this->db->table('clinic_medicines')->where('tenant_id', $this->tenantId)->countAllResults());
+        $this->assertSame($before + 1, $this->db->table('clinic_medicines')->where('branch_id', $this->tenantId)->countAllResults());
     }
 
     public function testCatalogReplayRechecksCurrentActorStateAndManagerRole(): void
@@ -79,15 +79,15 @@ final class InventoryServiceTest extends InventoryDatabaseTestCase
         $data = $this->catalogData();
         $this->inventory->saveMedicine(null, $data, $this->actorId, 'catalog-create');
         try {
-            $this->db->table('users')->where('id', $this->actorId)->update(['status'=>'suspended']);
+            $this->db->table('user_accounts')->where('id', $this->actorId)->update(['status'=>'suspended']);
             $this->rejected(fn () => $this->inventory->saveMedicine(null, $data, $this->actorId, 'catalog-create'), 403);
-            $this->db->table('users')->where('id', $this->actorId)->update(['status'=>'active', 'role'=>'clinic_staff']);
+            $this->db->table('user_accounts')->where('id', $this->actorId)->update(['status'=>'active', 'role'=>'clinic_staff']);
             $this->rejected(fn () => $this->inventory->saveMedicine(null, $data, $this->actorId, 'catalog-create'), 403);
         } finally {
-            $this->db->table('users')->where('id', $this->actorId)->update(['status'=>'active', 'role'=>'superadmin']);
+            $this->db->table('user_accounts')->where('id', $this->actorId)->update(['status'=>'active', 'role'=>'superadmin']);
         }
-        $this->assertSame(2, $this->db->table('clinic_medicines')->where('tenant_id', $this->tenantId)->countAllResults());
-        $this->assertSame(1, $this->db->table('inventory_operations')->where('tenant_id', $this->tenantId)->countAllResults());
+        $this->assertSame(2, $this->db->table('clinic_medicines')->where('branch_id', $this->tenantId)->countAllResults());
+        $this->assertSame(1, $this->db->table('clinic_stock_ledger')->where('branch_id', $this->tenantId)->countAllResults());
     }
 
     public function testReceiptReplayAndLotArithmetic(): void
@@ -294,14 +294,14 @@ final class InventoryServiceTest extends InventoryDatabaseTestCase
         $this->rejected(fn () => $this->inventory->receive($this->medicineId, ['batch_number'=>'OTHER', 'expiration_date'=>date('Y-m-d'), 'quantity'=>1], $otherActor, 'other-actor'), 403);
         $sameTenantActor = $this->user('superadmin');
         $this->rejected(fn () => $this->inventory->receive($this->medicineId, ['batch_number'=>'LOT-A', 'expiration_date'=>date('Y-m-d', strtotime('+1 year')), 'quantity'=>10], $sameTenantActor, 'receipt'), 409);
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         try {
             $this->rejected(fn () => $this->inventory->details($this->medicineId), 404);
             $this->rejected(fn () => (new EncounterService())->getEncounterDetails($this->encounterId), 0);
         } finally {
-            CurrentTenant::set($this->tenantId);
+            CurrentBranch::set($this->tenantId);
         }
-        $this->db->table('people')->where('id', $this->patientId)->update(['deleted_at'=>date('Y-m-d H:i:s')]);
+        $this->db->table('university_users')->where('id', $this->patientId)->update(['deleted_at'=>date('Y-m-d H:i:s')]);
         $this->rejected(fn () => $this->dispense(), 409);
         $this->assertBalanced(10);
     }
@@ -331,7 +331,7 @@ final class InventoryServiceTest extends InventoryDatabaseTestCase
             $writeId = (int) $this->db->table('permissions')->where('code', 'clinic.inventory.write')->get()->getRow()->id;
             $this->db->table('role_permissions')->where('role', 'clinic_staff')->where('permission_id', $writeId)->delete();
             $this->rejected(fn () => $this->inventory->dispense($this->encounterId, $this->medicineId, 1, null, $staff, 'staff-dispense'), 403);
-            $this->db->table('users')->where('id', $this->actorId)->update(['status'=>'suspended']);
+            $this->db->table('user_accounts')->where('id', $this->actorId)->update(['status'=>'suspended']);
             $this->rejected(fn () => $this->inventory->assertAccess($this->actorId, true), 403);
         } finally {
             foreach ($grants as $id => $existed) {
@@ -347,9 +347,9 @@ final class InventoryServiceTest extends InventoryDatabaseTestCase
     {
         $this->receipt(2, 'A');
         $this->receipt(8, 'B');
-        $table = $this->db->protectIdentifiers($this->db->prefixTable('stock_movements'));
+        $table = $this->db->protectIdentifiers($this->db->prefixTable('clinic_stock_ledger'));
         $trigger = $this->db->protectIdentifiers($this->db->prefixTable('inventory_test_fail_' . $this->tenantId));
-        $this->db->query("CREATE TRIGGER {$trigger} BEFORE INSERT ON {$table} FOR EACH ROW BEGIN IF NEW.tenant_id=" . $this->tenantId . " AND NEW.reason='dispense' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Injected ledger failure'; END IF; END");
+        $this->db->query("CREATE TRIGGER {$trigger} BEFORE INSERT ON {$table} FOR EACH ROW BEGIN IF NEW.branch_id=" . $this->tenantId . " AND NEW.reason='dispense' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Injected ledger failure'; END IF; END");
         try {
             try {
                 $this->dispense(5, 'failing');
@@ -360,7 +360,7 @@ final class InventoryServiceTest extends InventoryDatabaseTestCase
         } finally {
             $this->db->query('DROP TRIGGER ' . $trigger);
         }
-        $this->assertSame(0, $this->db->table('inventory_operations')->where('tenant_id', $this->tenantId)->where('idempotency_key', 'failing')->countAllResults());
+        $this->assertSame(0, $this->db->table('clinic_stock_ledger')->where('branch_id', $this->tenantId)->where('idempotency_key', 'failing')->countAllResults());
         $this->assertSame(0, $this->db->table('clinic_dispensations')->where('encounter_id', $this->encounterId)->countAllResults());
         $this->assertBalanced(10);
         $this->dispense(5, 'failing');
@@ -369,9 +369,9 @@ final class InventoryServiceTest extends InventoryDatabaseTestCase
 
     public function testReceiptPostconditionRollsBackAnIncorrectLedgerDelta(): void
     {
-        $table = $this->db->protectIdentifiers($this->db->prefixTable('stock_movements'));
+        $table = $this->db->protectIdentifiers($this->db->prefixTable('clinic_stock_ledger'));
         $trigger = $this->db->protectIdentifiers($this->db->prefixTable('inventory_test_delta_' . $this->tenantId));
-        $this->db->query("CREATE TRIGGER {$trigger} BEFORE INSERT ON {$table} FOR EACH ROW BEGIN IF NEW.tenant_id=" . $this->tenantId . " AND NEW.reason='receipt' THEN SET NEW.delta=0; END IF; END");
+        $this->db->query("CREATE TRIGGER {$trigger} BEFORE INSERT ON {$table} FOR EACH ROW BEGIN IF NEW.branch_id=" . $this->tenantId . " AND NEW.reason='receipt' THEN SET NEW.delta=0; END IF; END");
         try {
             $before = $this->inventory->details($this->medicineId);
             $this->rejected(fn () => $this->receipt(10, key: 'incorrect-delta'), 409);
@@ -435,7 +435,7 @@ final class InventoryServiceTest extends InventoryDatabaseTestCase
     {
         $now = date('Y-m-d H:i:s');
         $this->db->table('clinic_medicine_batches')->insert([
-            'tenant_id'=>$this->tenantId, 'medicine_id'=>$this->medicineId, 'batch_number'=>'UNBACKED',
+            'branch_id'=>$this->tenantId, 'medicine_id'=>$this->medicineId, 'batch_number'=>'UNBACKED',
             'expiration_date'=>date('Y-m-d', strtotime('+1 year')), 'initial_quantity'=>4,
             'remaining_quantity'=>4, 'status'=>'active', 'created_at'=>$now, 'updated_at'=>$now,
         ]);
@@ -459,10 +459,10 @@ final class InventoryServiceTest extends InventoryDatabaseTestCase
     {
         $receipt = $this->receipt();
         $this->dispense();
-        foreach (['inventory_operations','stock_movements','clinic_dispensations'] as $table) {
+        foreach (['clinic_stock_ledger','clinic_stock_ledger','clinic_dispensations'] as $table) {
             foreach (['UPDATE','DELETE'] as $verb) {
                 try {
-                    $sql = $verb === 'UPDATE' ? 'UPDATE ' . $this->db->protectIdentifiers($this->db->prefixTable($table)) . ' SET created_at=created_at WHERE tenant_id=?' : 'DELETE FROM ' . $this->db->protectIdentifiers($this->db->prefixTable($table)) . ' WHERE tenant_id=?';
+                    $sql = $verb === 'UPDATE' ? 'UPDATE ' . $this->db->protectIdentifiers($this->db->prefixTable($table)) . ' SET created_at=created_at WHERE branch_id=?' : 'DELETE FROM ' . $this->db->protectIdentifiers($this->db->prefixTable($table)) . ' WHERE branch_id=?';
                     $result = $this->db->query($sql, [$this->tenantId]);
                     $this->assertFalse($result);
                 } catch (\CodeIgniter\Database\Exceptions\DatabaseException $e) {
@@ -482,7 +482,7 @@ final class InventoryServiceTest extends InventoryDatabaseTestCase
         $receipt = $this->receipt();
         $this->dispense();
         $batchId = (int) $receipt['movements'][0]['batch_id'];
-        foreach (['clinic_medicines'=>$this->medicineId, 'clinic_medicine_batches'=>$batchId, 'users'=>$this->actorId, 'people'=>$this->patientId, 'clinic_encounters'=>$this->encounterId] as $table => $id) {
+        foreach (['clinic_medicines'=>$this->medicineId, 'clinic_medicine_batches'=>$batchId, 'users'=>$this->actorId, 'people'=>$this->patientId, 'patient_charts'=>$this->encounterId] as $table => $id) {
             try {
                 $result = $this->db->table($table)->where('id', $id)->delete();
                 $this->assertFalse($result, 'Historical parent deletion must be rejected.');
@@ -492,7 +492,7 @@ final class InventoryServiceTest extends InventoryDatabaseTestCase
         }
         try {
             $result = $this->db->table('clinic_dispensations')->insert([
-                'tenant_id'=>1, 'encounter_id'=>$this->encounterId, 'medicine_id'=>$this->medicineId,
+                'branch_id'=>1, 'encounter_id'=>$this->encounterId, 'medicine_id'=>$this->medicineId,
                 'batch_id'=>$batchId, 'quantity'=>1, 'dispensed_by_user_id'=>$this->actorId,
                 'created_at'=>date('Y-m-d H:i:s'),
             ]);

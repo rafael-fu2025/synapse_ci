@@ -26,9 +26,9 @@ final class OperationalExportService
         $units = ExportAccess::selectUnits($actor, $input['unit'] ?? null);
         $range = ExportRange::fromInput($input);
         $db = Database::connect();
-        $rows = $this->aggregate($db, (int) $actor['tenant_id'], $range, config('App')->appTimezone, $units);
+        $rows = $this->aggregate($db, (int) $actor['branch_id'], $range, config('App')->appTimezone, $units);
         $clinicInsights = $format === 'pdf' && in_array('clinic', $units, true)
-            ? ClinicReportInsights::collect($db, (int) $actor['tenant_id'], $range, config('App')->appTimezone)
+            ? ClinicReportInsights::collect($db, (int) $actor['branch_id'], $range, config('App')->appTimezone)
             : null;
         $content = $format === 'pdf'
             ? OperationalReportPdf::encode($rows, $range->start->format('Y-m-d'), $range->end->format('Y-m-d'), $clinicInsights)

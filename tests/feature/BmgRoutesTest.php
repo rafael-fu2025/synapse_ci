@@ -29,16 +29,16 @@ final class BmgRoutesTest extends BmgIsolatedRouteCase
 
     public function testSuspendedDatabaseUserCannotUseCachedSuperadminSession(): void
     {
-        $this->bmgDb->table('users')->where('id', $this->admin['user']['id'])->update(['status' => 'suspended']);
+        $this->bmgDb->table('user_accounts')->where('id', $this->admin['user']['id'])->update(['status' => 'suspended']);
         foreach ($this->mutations() as $path) { $this->submit($path)->assertStatus(401); }
     }
 
     public function testForgedSessionTenantDoesNotAuthorizeAnotherTenant(): void
     {
         $forged = $this->admin;
-        $forged['tenant_id'] = $forged['user']['tenant_id'] = $this->foreignTenant;
+        $forged['branch_id'] = $forged['user']['branch_id'] = $this->foreignTenant;
         $this->submit('facilities/units/store', ['unit_code' => 'forged', 'name' => 'Forged', 'drum_capacity_kg' => '500.00'], true, $forged)->assertStatus(401);
-        $this->assertSame(0, $this->bmgDb->table('bmg_units')->where('tenant_id', $this->foreignTenant)->countAllResults());
+        $this->assertSame(0, $this->bmgDb->table('bmg_units')->where('branch_id', $this->foreignTenant)->countAllResults());
     }
 
     public function testFreshPermissionsOverrideForgedCachedGrants(): void
@@ -46,7 +46,7 @@ final class BmgRoutesTest extends BmgIsolatedRouteCase
         $permission = $this->bmgDb->table('permissions')->where('code', 'facilities.manage')->get()->getRowArray();
         $this->bmgDb->table('role_permissions')->where('role', 'superadmin')->where('permission_id', $permission['id'])->delete();
         $this->submit('facilities/unit/' . $this->unit . '/batch', ['input_weight_kg' => '25'])->assertStatus(403);
-        $this->assertSame(1, $this->bmgDb->table('bmg_units')->where('tenant_id', $this->tenant)->countAllResults());
+        $this->assertSame(1, $this->bmgDb->table('bmg_units')->where('branch_id', $this->tenant)->countAllResults());
     }
 
     public function testFreshConfigurePermissionOverridesCachedSuperadminGrant(): void
@@ -64,7 +64,7 @@ final class BmgRoutesTest extends BmgIsolatedRouteCase
 
     public function testForeignIdentifiersAndPostedTenantCannotMutateRows(): void
     {
-        $foreign = $this->insert('bmg_units', ['tenant_id' => $this->foreignTenant, 'unit_code' => 'foreign', 'name' => 'Private drum', 'status' => 'active']);
+        $foreign = $this->insert('bmg_units', ['branch_id' => $this->foreignTenant, 'unit_code' => 'foreign', 'name' => 'Private drum', 'status' => 'active']);
         $before = $this->state();
         $this->submit('facilities/unit/' . $foreign . '/update', ['unit_code' => 'stolen', 'name' => 'Stolen', 'status' => 'active', 'drum_capacity_kg' => '500.00', 'expected_version' => '0'])->assertStatus(404);
         $this->submit('facilities/unit/' . $foreign . '/schedule', ['enabled' => '0', 'rotations' => 7, 'expected_version' => 0])->assertStatus(404);
@@ -72,10 +72,10 @@ final class BmgRoutesTest extends BmgIsolatedRouteCase
         // The controller allowlists form fields: ignoring forged ownership is safe,
         // provided it never changes the DB-derived tenant or actor.
         $this->submit('facilities/units/store', ['unit_code' => 'forged', 'name' => 'Forged', 'drum_capacity_kg' => '500.00',
-            'tenant_id' => $this->foreignTenant, 'updated_by_user_id' => 2147483647])->assertStatus(200);
+            'branch_id' => $this->foreignTenant, 'updated_by_user_id' => 2147483647])->assertStatus(200);
         $created = $this->bmgDb->table('bmg_units')->where('unit_code', 'forged')->get()->getRowArray();
         $this->assertNotNull($created);
-        $this->assertSame($this->tenant, (int) $created['tenant_id']);
+        $this->assertSame($this->tenant, (int) $created['branch_id']);
         $this->assertSame($before['bmg_units'][array_key_last($before['bmg_units'])],
             $this->bmgDb->table('bmg_units')->where('id', $foreign)->get()->getRowArray());
         $schedule = $this->bmgDb->table('bmg_rotation_schedules')->where('unit_id', $created['id'])->get()->getRowArray();
@@ -116,11 +116,11 @@ final class BmgRoutesTest extends BmgIsolatedRouteCase
         $this->assertSame('', $response->response()->getHeaderLine('Location'));
         $matched = preg_match('/<textarea\b[^>]*\bdata-bmg-token[^>]*>([a-f0-9]{64})<\/textarea>/', $response->response()->getBody(), $credential);
         $this->assertTrue($matched === 1, 'Expected a direct one-time credential response.');
-        $device = $this->bmgDb->table('bmg_devices')->where('tenant_id', $this->tenant)->where('chip_mac', 'aa:bb:cc:dd:ee:02')->get()->getRowArray();
+        $device = $this->bmgDb->table('bmg_devices')->where('branch_id', $this->tenant)->where('chip_mac', 'aa:bb:cc:dd:ee:02')->get()->getRowArray();
         $this->assertNotNull($device);
         $this->assertTrue(hash_equals($device['device_token_hash'], hash('sha256', $credential[1])), 'Only the issued credential hash must be stored.');
         unset($credential);
-        $schedule = $this->bmgDb->table('bmg_rotation_schedules')->where('tenant_id', $this->tenant)->where('unit_id', $this->unit)->get()->getRowArray();
+        $schedule = $this->bmgDb->table('bmg_rotation_schedules')->where('branch_id', $this->tenant)->where('unit_id', $this->unit)->get()->getRowArray();
         $this->assertNotNull($schedule);
         $this->assertSame(0, (int) $schedule['enabled']);
         $this->assertSame($before['bmg_rotation_commands'], $this->state()['bmg_rotation_commands']);
@@ -130,7 +130,7 @@ final class BmgRoutesTest extends BmgIsolatedRouteCase
     {
         $response = $this->submit('facilities/units/store', ['unit_code' => 'new-drum', 'name' => 'New isolated drum', 'status' => 'offline', 'drum_capacity_kg' => '500.00']);
         $this->assertContains($response->response()->getStatusCode(), [200, 201, 302, 303]);
-        $unit = $this->bmgDb->table('bmg_units')->where('tenant_id', $this->tenant)->where('unit_code', 'new-drum')->get()->getRowArray();
+        $unit = $this->bmgDb->table('bmg_units')->where('branch_id', $this->tenant)->where('unit_code', 'new-drum')->get()->getRowArray();
         $this->assertNotNull($unit);
         $schedule = $this->bmgDb->table('bmg_rotation_schedules')->where('unit_id', $unit['id'])->get()->getRowArray();
         $this->assertNotNull($schedule);
@@ -153,7 +153,7 @@ final class BmgRoutesTest extends BmgIsolatedRouteCase
         $admin = $this->roleIdentity('bmg_admin');
         $this->submit('facilities/units/store', ['unit_code' => 'admin-created', 'name' => 'Admin drum', 'status' => 'offline', 'drum_capacity_kg' => '500.00'], true, $admin)->assertStatus(200);
         $unit = $this->bmgDb->table('bmg_units')->where('unit_code', 'admin-created')->get()->getRowArray();
-        $this->assertSame($this->tenant, (int) $unit['tenant_id']);
+        $this->assertSame($this->tenant, (int) $unit['branch_id']);
         $this->submit('facilities/units/store', ['unit_code' => 'op-created', 'name' => 'Denied', 'drum_capacity_kg' => '500.00'], true, $operator)->assertStatus(403);
     }
 
@@ -247,11 +247,11 @@ final class BmgRoutesTest extends BmgIsolatedRouteCase
 
     private function roleIdentity(string $role): array
     {
-        $person = $this->insert('people', ['tenant_id' => $this->tenant, 'kind' => 'employee', 'mis_id' => uniqid('bmg_'),
+        $person = $this->insert('people', ['branch_id' => $this->tenant, 'kind' => 'employee', 'mis_id' => uniqid('bmg_'),
             'first_name' => 'Isolated', 'last_name' => 'Operator']);
-        $user = $this->insert('users', ['tenant_id' => $this->tenant, 'person_id' => $person,
+        $user = $this->insert('users', ['branch_id' => $this->tenant, 'person_id' => $person,
             'username' => uniqid('bmg_'), 'role' => $role, 'status' => 'active']);
-        return ['tenant_id' => $this->tenant, 'user' => ['id' => $user, 'tenant_id' => $this->tenant,
+        return ['branch_id' => $this->tenant, 'user' => ['id' => $user, 'branch_id' => $this->tenant,
             'role' => $role, 'logged_in' => true, 'permissions' => ['facilities.read', 'facilities.manage', 'facilities.configure']]];
     }
 

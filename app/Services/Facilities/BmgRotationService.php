@@ -57,9 +57,9 @@ final class BmgRotationService
     public function overview(bool $archived = false): array
     {
         $actor = $archived ? $this->configurationActor() : $this->actor('facilities.read');
-        $units = $this->db->table('bmg_units')->where('tenant_id', $actor['tenant_id'])
+        $units = $this->db->table('bmg_units')->where('branch_id', $actor['branch_id'])
             ->where($archived ? 'deleted_at !=' : 'deleted_at', null)->orderBy('id')->limit(200)->get()->getResultArray();
-        return $this->summaries((int) $actor['tenant_id'], $units);
+        return $this->summaries((int) $actor['branch_id'], $units);
     }
 
     /** Count before clamping and hydrate only the requested directory page. */
@@ -67,24 +67,24 @@ final class BmgRotationService
     {
         $actor = $archived ? $this->configurationActor() : $this->actor('facilities.read');
         $page = TablePage::forList($query);
-        $stats = $this->directoryStats((int) $actor['tenant_id'], $archived);
+        $stats = $this->directoryStats((int) $actor['branch_id'], $archived);
         $pagination = $page->metadata($stats['total'], $stats['total']);
-        $units = $this->db->table('bmg_units')->where('tenant_id', $actor['tenant_id'])
+        $units = $this->db->table('bmg_units')->where('branch_id', $actor['branch_id'])
             ->where($archived ? 'deleted_at !=' : 'deleted_at', null)->orderBy('id')
             ->limit($page->perPage, ($pagination['page'] - 1) * $page->perPage)->get()->getResultArray();
-        return ['units' => $this->summaries((int) $actor['tenant_id'], $units),
+        return ['units' => $this->summaries((int) $actor['branch_id'], $units),
             'pagination' => $pagination, 'stats' => $stats];
     }
 
     public function statistics(bool $archived = false): array
     {
         $actor = $archived ? $this->configurationActor() : $this->actor('facilities.read');
-        return $this->directoryStats((int) $actor['tenant_id'], $archived);
+        return $this->directoryStats((int) $actor['branch_id'], $archived);
     }
 
     private function directoryStats(int $tenant, bool $archived): array
     {
-        $scope = fn () => $this->db->table('bmg_units')->where('tenant_id', $tenant)
+        $scope = fn () => $this->db->table('bmg_units')->where('branch_id', $tenant)
             ->where($archived ? 'deleted_at !=' : 'deleted_at', null);
         $stats = ['total' => 0, 'active' => 0, 'maintenance' => 0, 'bound' => 0];
         foreach ($scope()->select('status')->selectCount('id', 'unit_count')->groupBy('status')->get()->getResultArray() as $row) {
@@ -93,7 +93,7 @@ final class BmgRotationService
             if (in_array($row['status'], ['active', 'maintenance'], true)) { $stats[$row['status']] = $count; }
         }
         // Match boundDevice(): ambiguous multiple bindings are not a bound controller.
-        $bindings = $this->db->table('bmg_devices')->select('unit_id')->where('tenant_id', $tenant)
+        $bindings = $this->db->table('bmg_devices')->select('unit_id')->where('branch_id', $tenant)
             ->where('status', 'active')->where('revoked_at', null)->where('rotation_bound_at !=', null)
             ->groupBy('unit_id')->having('COUNT(*) = 1', null, false);
         $stats['bound'] = $scope()->whereIn('id', $bindings)->countAllResults();
@@ -103,14 +103,14 @@ final class BmgRotationService
     public function unit(int $id): array
     {
         $actor = $this->actor('facilities.read');
-        return $this->detail($this->findUnit((int) $actor['tenant_id'], $id));
+        return $this->detail($this->findUnit((int) $actor['branch_id'], $id));
     }
 
     /** Web-only histories; unit() and all command/write responses retain their legacy shape. */
     public function unitPage(int $id, array $query = []): array
     {
         $actor = $this->actor('facilities.read');
-        $tenant = (int) $actor['tenant_id'];
+        $tenant = (int) $actor['branch_id'];
         $unit = $this->findUnit($tenant, $id);
         $pages = [
             'commands' => TablePage::forList($query, 'commands_page', 'commands_per_page', 20),
@@ -121,7 +121,7 @@ final class BmgRotationService
             'device' => $device === null ? null : $this->formatDevice($device),
             'hardware_enabled' => $this->hardwareEnabled()];
         foreach ($pages as $kind => $page) {
-            $builder = $this->db->table('bmg_rotation_' . $kind)->where('tenant_id', $tenant)->where('unit_id', $id);
+            $builder = $this->db->table('bmg_rotation_' . $kind)->where('branch_id', $tenant)->where('unit_id', $id);
             $total = (clone $builder)->countAllResults();
             $pagination = $page->metadata($total, $total);
             $detail[$kind . 'Pagination'] = $pagination;
@@ -143,29 +143,29 @@ final class BmgRotationService
         $name = $this->text($data['name'] ?? null, 100, 'name');
         $capacity = $this->capacity($data['drum_capacity_kg'] ?? null);
         $status = $this->choice($data['status'] ?? 'offline', ['active', 'maintenance', 'offline'], 'status');
-        return $this->locked((int) $actor['tenant_id'], function () use ($actor, $id, $code, $name, $status, $capacity, $data): array {
-            $tenant = (int) $actor['tenant_id'];
+        return $this->locked((int) $actor['branch_id'], function () use ($actor, $id, $code, $name, $status, $capacity, $data): array {
+            $tenant = (int) $actor['branch_id'];
             if ($id !== null) {
                 $this->findUnit($tenant, $id);
                 $this->expectVersion($tenant, $id, $data['expected_version'] ?? null);
                 // BmgService takes this same tenant mutex before accepting batch input.
-                if ($this->db->table('bmg_batches')->where('tenant_id', $tenant)->where('unit_id', $id)
+                if ($this->db->table('bmg_batches')->where('branch_id', $tenant)->where('unit_id', $id)
                     ->whereIn('status', ['processing', 'awaiting_output', 'curing'])
                     ->where('total_input_weight_kg >', $capacity)->countAllResults() > 0) {
                     throw new RuntimeException('Capacity cannot be below active batch input weight.', 409);
                 }
             }
-            $duplicate = $this->db->table('bmg_units')->where('tenant_id', $tenant)->where('unit_code', $code);
+            $duplicate = $this->db->table('bmg_units')->where('branch_id', $tenant)->where('unit_code', $code);
             if ($id !== null) { $duplicate->where('id !=', $id); }
             if ($duplicate->countAllResults() > 0) { throw new RuntimeException('Unit code already exists.', 409); }
             $values = ['unit_code' => $code, 'name' => $name, 'status' => $status,
                 'drum_capacity_kg' => $capacity, 'updated_at' => $this->now()];
             if ($id === null) {
-                $this->db->table('bmg_units')->insert($values + ['tenant_id' => $tenant, 'created_at' => $this->now()]);
+                $this->db->table('bmg_units')->insert($values + ['branch_id' => $tenant, 'created_at' => $this->now()]);
                 $id = (int) $this->db->insertID();
                 $this->persistSchedule($tenant, $id, (int) $actor['id'], false, [], 7, null);
             } else {
-                $this->db->table('bmg_units')->where('tenant_id', $tenant)->where('id', $id)->update($values);
+                $this->db->table('bmg_units')->where('branch_id', $tenant)->where('id', $id)->update($values);
                 if ($status !== 'active') {
                     $this->disable($tenant, $id, (int) $actor['id']);
                 } else {
@@ -186,15 +186,15 @@ final class BmgRotationService
         if (!in_array($data['retirement_confirmed'] ?? null, [true, '1'], true)) {
             throw new InvalidArgumentException('retirement_confirmed must be true or "1" to acknowledge checked physical safety.');
         }
-        return $this->locked((int) $actor['tenant_id'], function () use ($actor, $id, $data): array {
+        return $this->locked((int) $actor['branch_id'], function () use ($actor, $id, $data): array {
             $fresh = $this->configurationActor();
-            if ($fresh['id'] !== $actor['id'] || $fresh['tenant_id'] !== $actor['tenant_id']) {
+            if ($fresh['id'] !== $actor['id'] || $fresh['branch_id'] !== $actor['branch_id']) {
                 throw new RuntimeException('Configuration actor changed.', 403);
             }
-            $tenant = (int) $fresh['tenant_id'];
+            $tenant = (int) $fresh['branch_id'];
             $unitRow = $this->findUnit($tenant, $id);
             $this->expectVersion($tenant, $id, $data['expected_version'] ?? null);
-            if ($this->db->table('bmg_batches')->where('tenant_id', $tenant)->where('unit_id', $id)
+            if ($this->db->table('bmg_batches')->where('branch_id', $tenant)->where('unit_id', $id)
                 ->whereIn('status', ['processing', 'awaiting_output', 'curing'])->countAllResults() > 0) {
                 throw new RuntimeException('Units with active batches cannot be archived.', 409);
             }
@@ -202,7 +202,7 @@ final class BmgRotationService
                 ->recordExternalArchive($tenant, 'bmg_unit', $id, $unitRow, (int) $fresh['id'], 'Archived from BMG drum directory');
             $revoked = $this->retireBindings($tenant, $id, (int) $fresh['id']);
             $now = $this->now();
-            $this->db->table('bmg_units')->where('tenant_id', $tenant)->where('id', $id)
+            $this->db->table('bmg_units')->where('branch_id', $tenant)->where('id', $id)
                 ->update(['status' => 'offline', 'deleted_at' => $now, 'updated_at' => $now]);
             $version = $this->scheduleView($tenant, $id)['version'];
             $this->audit($fresh, 'bmg_unit', $id, 'archive', ['schedule_version' => $version, 'revoked_device_count' => $revoked]);
@@ -214,22 +214,22 @@ final class BmgRotationService
     {
         $actor = $this->configurationActor();
         $this->keys($data, ['expected_version']);
-        return $this->locked((int) $actor['tenant_id'], function () use ($actor, $id, $data): array {
+        return $this->locked((int) $actor['branch_id'], function () use ($actor, $id, $data): array {
             $fresh = $this->configurationActor();
-            if ($fresh['id'] !== $actor['id'] || $fresh['tenant_id'] !== $actor['tenant_id']) {
+            if ($fresh['id'] !== $actor['id'] || $fresh['branch_id'] !== $actor['branch_id']) {
                 throw new RuntimeException('Configuration actor changed.', 403);
             }
-            $tenant = (int) $fresh['tenant_id'];
-            $unit = $this->db->table('bmg_units')->where('tenant_id', $tenant)->where('id', $id)
+            $tenant = (int) $fresh['branch_id'];
+            $unit = $this->db->table('bmg_units')->where('branch_id', $tenant)->where('id', $id)
                 ->where('deleted_at !=', null)->get()->getRowArray();
             if ($unit === null) { throw new RuntimeException('Archived unit not found.', 404); }
             $this->expectVersion($tenant, $id, $data['expected_version'] ?? null);
-            if ($this->db->table('bmg_units')->where('tenant_id', $tenant)->where('unit_code', $unit['unit_code'])
+            if ($this->db->table('bmg_units')->where('branch_id', $tenant)->where('unit_code', $unit['unit_code'])
                 ->where('id !=', $id)->countAllResults() > 0) {
                 throw new RuntimeException('Unit code already exists.', 409);
             }
             $revoked = $this->retireBindings($tenant, $id, (int) $fresh['id']);
-            $this->db->table('bmg_units')->where('tenant_id', $tenant)->where('id', $id)
+            $this->db->table('bmg_units')->where('branch_id', $tenant)->where('id', $id)
                 ->update(['deleted_at' => null, 'status' => 'offline', 'updated_at' => $this->now()]);
             (new \App\Services\Archive\ArchiveService($this->db, new AuditService(db: $this->db)))
                 ->recordExternalRestore($tenant, 'bmg_unit', $id, $unit, (int) $fresh['id'], 'Restored from BMG drum archive');
@@ -243,9 +243,9 @@ final class BmgRotationService
     private function retireBindings(int $tenant, int $unit, int $actor): int
     {
         $this->disable($tenant, $unit, $actor);
-        $devices = $this->db->table('bmg_devices')->where('tenant_id', $tenant)->where('unit_id', $unit)->countAllResults();
+        $devices = $this->db->table('bmg_devices')->where('branch_id', $tenant)->where('unit_id', $unit)->countAllResults();
         $now = $this->now();
-        $this->db->table('bmg_devices')->where('tenant_id', $tenant)->where('unit_id', $unit)
+        $this->db->table('bmg_devices')->where('branch_id', $tenant)->where('unit_id', $unit)
             ->update(['status' => 'revoked', 'unit_id' => null, 'revoked_at' => $now, 'updated_at' => $now]);
         return $devices;
     }
@@ -283,8 +283,8 @@ final class BmgRotationService
         }
         $pwm = array_key_exists('pwm', $data) && $data['pwm'] !== null
             ? $this->integer($data['pwm'], 1, 255, 'pwm') : null;
-        return $this->locked((int) $actor['tenant_id'], function () use ($actor, $unitId, $enabled, $times, $rotations, $pwm, $data): array {
-            $tenant = (int) $actor['tenant_id'];
+        return $this->locked((int) $actor['branch_id'], function () use ($actor, $unitId, $enabled, $times, $rotations, $pwm, $data): array {
+            $tenant = (int) $actor['branch_id'];
             $unit = $this->findUnit($tenant, $unitId);
             $this->expectVersion($tenant, $unitId, $data['expected_version'] ?? null);
             if ($enabled && ($unit['status'] !== 'active' || $this->boundDevice($tenant, $unitId) === null)) {
@@ -312,23 +312,23 @@ final class BmgRotationService
             throw new InvalidArgumentException('chip_mac must be a MAC address.');
         }
         $id = isset($data['device_id']) ? $this->integer($data['device_id'], 1, PHP_INT_MAX, 'device_id') : null;
-        return $this->locked((int) $actor['tenant_id'], function () use ($actor, $unitId, $mac, $id, $data): array {
-            $tenant = (int) $actor['tenant_id'];
+        return $this->locked((int) $actor['branch_id'], function () use ($actor, $unitId, $mac, $id, $data): array {
+            $tenant = (int) $actor['branch_id'];
             $this->findUnit($tenant, $unitId);
             $this->expectVersion($tenant, $unitId, $data['expected_version'] ?? null);
             if ($id !== null) {
-                $device = $this->db->table('bmg_devices')->where('tenant_id', $tenant)->where('id', $id)->get()->getRowArray();
+                $device = $this->db->table('bmg_devices')->where('branch_id', $tenant)->where('id', $id)->get()->getRowArray();
                 if ($device === null) { throw new RuntimeException('Device not found.', 404); }
                 if ($device['unit_id'] !== null && (int) $device['unit_id'] !== $unitId) {
                     throw new RuntimeException('Revoke the existing binding before rebinding.', 409);
                 }
             }
-            $duplicate = $this->db->table('bmg_devices')->where('tenant_id', $tenant)->where('chip_mac', $mac);
+            $duplicate = $this->db->table('bmg_devices')->where('branch_id', $tenant)->where('chip_mac', $mac);
             if ($id !== null) { $duplicate->where('id !=', $id); }
             if ($duplicate->countAllResults() > 0) { throw new RuntimeException('MAC already registered; supply its device_id.', 409); }
             // Revoke all other credentials for this unit before issuing a replacement.
             // Keep the rotated device row bound to this unit so historical run/command FKs stay valid.
-            $previous = $this->db->table('bmg_devices')->where('tenant_id', $tenant)->where('unit_id', $unitId);
+            $previous = $this->db->table('bmg_devices')->where('branch_id', $tenant)->where('unit_id', $unitId);
             if ($id !== null) { $previous->where('id !=', $id); }
             $previous->update(['status' => 'revoked', 'unit_id' => null, 'revoked_at' => $this->now(), 'updated_at' => $this->now()]);
             $token = bin2hex(random_bytes(32));
@@ -337,10 +337,10 @@ final class BmgRotationService
                 'rtc_valid' => null, 'applied_schedule_version' => null, 'rotation_bound_at' => $this->now(),
                 'firmware_reported_at' => null, 'rtc_reported_at' => null, 'schedule_reported_at' => null, 'updated_at' => $this->now()];
             if ($id === null) {
-                $this->db->table('bmg_devices')->insert($values + ['tenant_id' => $tenant, 'created_at' => $this->now()]);
+                $this->db->table('bmg_devices')->insert($values + ['branch_id' => $tenant, 'created_at' => $this->now()]);
                 $id = (int) $this->db->insertID();
             } else {
-                $this->db->table('bmg_devices')->where('tenant_id', $tenant)->where('id', $id)->update($values);
+                $this->db->table('bmg_devices')->where('branch_id', $tenant)->where('id', $id)->update($values);
             }
             $this->disable($tenant, $unitId, (int) $actor['id']);
             $this->audit($actor, 'bmg_device', $id, 'register', ['unit_id' => $unitId, 'chip_mac' => $mac]);
@@ -352,15 +352,15 @@ final class BmgRotationService
     public function revokeDevice(int $deviceId, mixed $expectedVersion = null): array
     {
         $actor = $this->configurationActor();
-        return $this->locked((int) $actor['tenant_id'], function () use ($actor, $deviceId, $expectedVersion): array {
-            $tenant = (int) $actor['tenant_id'];
-            $device = $this->db->table('bmg_devices')->where('tenant_id', $tenant)->where('id', $deviceId)->get()->getRowArray();
+        return $this->locked((int) $actor['branch_id'], function () use ($actor, $deviceId, $expectedVersion): array {
+            $tenant = (int) $actor['branch_id'];
+            $device = $this->db->table('bmg_devices')->where('branch_id', $tenant)->where('id', $deviceId)->get()->getRowArray();
             if ($device === null) { throw new RuntimeException('Device not found.', 404); }
             if ($device['unit_id'] !== null) {
                 $this->findUnit($tenant, (int) $device['unit_id']);
                 $this->expectVersion($tenant, (int) $device['unit_id'], $expectedVersion);
             }
-            $this->db->table('bmg_devices')->where('tenant_id', $tenant)->where('id', $deviceId)
+            $this->db->table('bmg_devices')->where('branch_id', $tenant)->where('id', $deviceId)
                 ->update(['status' => 'revoked', 'unit_id' => null, 'revoked_at' => $this->now(), 'updated_at' => $this->now()]);
             if ($device['unit_id'] !== null) { $this->disable($tenant, (int) $device['unit_id'], (int) $actor['id']); }
             $this->audit($actor, 'bmg_device', $deviceId, 'revoke', ['unit_id' => $device['unit_id']]);
@@ -381,8 +381,8 @@ final class BmgRotationService
         if ($kind === 'stop' && (array_key_exists('rotations', $data) || array_key_exists('pwm', $data))) {
             throw new InvalidArgumentException('stop does not accept rotations or pwm.');
         }
-        return $this->locked((int) $actor['tenant_id'], function () use ($actor, $unitId, $kind, $ttl, $rotations, $pwm, $data): array {
-            $tenant = (int) $actor['tenant_id'];
+        return $this->locked((int) $actor['branch_id'], function () use ($actor, $unitId, $kind, $ttl, $rotations, $pwm, $data): array {
+            $tenant = (int) $actor['branch_id'];
             $unit = $this->findUnit($tenant, $unitId);
             $this->expectVersion($tenant, $unitId, $data['expected_version'] ?? null);
             $device = $this->boundDevice($tenant, $unitId);
@@ -393,15 +393,15 @@ final class BmgRotationService
             if ($kind === 'stop') {
                 // A delayed run must never be delivered after a stop request.
                 $this->cancelCommands($tenant, $unitId, (int) $actor['id']);
-            } elseif ($this->db->table('bmg_rotation_commands')->where('tenant_id', $tenant)->where('unit_id', $unitId)
+            } elseif ($this->db->table('bmg_device_records')->where('branch_id', $tenant)->where('record_type', 'command')->where('unit_id', $unitId)
                 ->where('status', 'pending')->countAllResults() > 0) {
                 throw new RuntimeException('A command is already pending.', 409);
             }
-            $values = ['tenant_id' => $tenant, 'unit_id' => $unitId, 'device_id' => (int) $device['id'],
+            $values = ['branch_id' => $tenant, 'record_type' => 'command', 'unit_id' => $unitId, 'device_id' => (int) $device['id'],
                 'command' => $kind, 'rotations' => $rotations, 'pwm' => $pwm, 'status' => 'pending',
                 'created_by_user_id' => (int) $actor['id'], 'created_at' => $this->now(),
                 'expires_at' => $this->clock()->modify('+' . $ttl . ' seconds')->format('Y-m-d H:i:s')];
-            $this->db->table('bmg_rotation_commands')->insert($values);
+            $this->db->table('bmg_device_records')->insert($values);
             $id = (int) $this->db->insertID();
             $this->audit($actor, 'bmg_rotation_command', $id, 'queue', $values);
             return ['command_id' => $id, 'status' => 'pending', 'expires_at' => $values['expires_at']];
@@ -411,7 +411,7 @@ final class BmgRotationService
     public function deviceSchedule(string $token): array
     {
         return $this->deviceOperation($token, function (array $device): array {
-            $tenant = (int) $device['tenant_id'];
+            $tenant = (int) $device['branch_id'];
             if ($device['unit_id'] === null) {
                 return $this->defaultSchedule() + ['published_enabled' => false, 'server_time' => $this->now(), 'hardware_enabled' => $this->hardwareEnabled()];
             }
@@ -441,11 +441,11 @@ final class BmgRotationService
                 'applied_schedule_version' => 'schedule_reported_at'] as $field => $timestamp) {
                 if (array_key_exists($field, $values)) { $values[$timestamp] = $this->now(); }
             }
-            $version = $device['unit_id'] === null ? 0 : $this->scheduleView((int) $device['tenant_id'], (int) $device['unit_id'])['version'];
+            $version = $device['unit_id'] === null ? 0 : $this->scheduleView((int) $device['branch_id'], (int) $device['unit_id'])['version'];
             if (isset($values['applied_schedule_version']) && $values['applied_schedule_version'] > $version) {
                 throw new InvalidArgumentException('applied_schedule_version exceeds the published version.');
             }
-            $this->db->table('bmg_devices')->where('tenant_id', $device['tenant_id'])->where('id', $device['id'])
+            $this->db->table('bmg_devices')->where('branch_id', $device['branch_id'])->where('id', $device['id'])
                 ->update($values + ['last_seen_at' => $this->now(), 'updated_at' => $this->now()]);
             return ['status' => 'ok', 'server_time' => $this->now(), 'published_schedule_version' => $version];
         });
@@ -466,14 +466,15 @@ final class BmgRotationService
         }
         return $this->deviceOperation($token, function (array $device) use ($uid, $state, $rotations, $occurred): array {
             if ($device['unit_id'] === null) { throw new RuntimeException('Device is not bound to a unit.', 409); }
-            $this->findUnit((int) $device['tenant_id'], (int) $device['unit_id']);
+            $this->findUnit((int) $device['branch_id'], (int) $device['unit_id']);
             // Second-resolution clocks cannot disambiguate runs in the binding second.
             // Legacy devices have no proven cutoff and must be explicitly registered first.
             if ($device['rotation_bound_at'] === null || $occurred <= $device['rotation_bound_at']) {
                 throw new RuntimeException('Run predates or overlaps the current binding; attribution rejected.', 409);
             }
             $facts = ['motor_state' => $state, 'rotations' => $rotations, 'occurred_at' => $occurred];
-            $existing = $this->db->table('bmg_rotation_runs')->where('tenant_id', $device['tenant_id'])
+            $existing = $this->db->table('bmg_device_records')->where('branch_id', $device['branch_id'])
+                ->where('record_type', 'run')
                 ->where('device_id', $device['id'])->where('run_uid', $uid)->get()->getRowArray();
             if ($existing !== null) {
                 if ((int) $existing['unit_id'] !== (int) $device['unit_id']) {
@@ -484,7 +485,8 @@ final class BmgRotationService
                 }
                 return ['status' => 'acknowledged', 'run_uid' => $uid];
             }
-            $this->db->table('bmg_rotation_runs')->insert($facts + ['tenant_id' => (int) $device['tenant_id'],
+            $this->db->table('bmg_device_records')->insert($facts + ['branch_id' => (int) $device['branch_id'],
+                'record_type' => 'run', 'status' => $state,
                 'device_id' => (int) $device['id'], 'unit_id' => (int) $device['unit_id'], 'run_uid' => $uid, 'created_at' => $this->now()]);
             if (in_array($state, ['failed', 'interrupted'], true)) {
                 WorkflowNotifications::record($this->db, 'bmg_run_' . $state, 'facilities', (int) $this->db->insertID(), 'reported');
@@ -496,12 +498,12 @@ final class BmgRotationService
     public function pendingCommands(string $token): array
     {
         return $this->deviceOperation($token, function (array $device): array {
-            $tenant = (int) $device['tenant_id'];
+            $tenant = (int) $device['branch_id'];
             $this->revalidateCommands($device);
             $this->expireCommands($tenant, (int) $device['id']);
 
-            $rows = $this->db->table('bmg_rotation_commands')->select('id AS command_id, command, rotations, pwm, expires_at')
-                ->where('tenant_id', $tenant)->where('device_id', $device['id'])->where('unit_id', $device['unit_id'])
+            $rows = $this->db->table('bmg_device_records')->select('id AS command_id, command, rotations, pwm, expires_at')
+                ->where('branch_id', $tenant)->where('record_type', 'command')->where('device_id', $device['id'])->where('unit_id', $device['unit_id'])
                 ->where('status', 'pending')->orderBy('id')->limit(20)->get()->getResultArray();
             return ['commands' => $rows, 'server_time' => $this->now()];
         });
@@ -515,8 +517,9 @@ final class BmgRotationService
         $message = isset($data['message']) ? $this->text($data['message'], 255, 'message') : null;
         return $this->deviceOperation($token, function (array $device) use ($id, $status, $message): array {
             $this->revalidateCommands($device);
-            $this->expireCommands((int) $device['tenant_id'], (int) $device['id']);
-            $row = $this->db->table('bmg_rotation_commands')->where('tenant_id', $device['tenant_id'])
+            $this->expireCommands((int) $device['branch_id'], (int) $device['id']);
+            $row = $this->db->table('bmg_device_records')->where('branch_id', $device['branch_id'])
+                ->where('record_type', 'command')
                 ->where('device_id', $device['id'])->where('id', $id)->get()->getRowArray();
             if ($row === null || $device['unit_id'] === null || (int) $row['unit_id'] !== (int) $device['unit_id']) {
                 throw new RuntimeException('Command not found.', 404);
@@ -526,7 +529,7 @@ final class BmgRotationService
             } elseif ($row['status'] !== 'pending') {
                 throw new RuntimeException('Command is no longer pending.', 409);
             } else {
-                $this->db->table('bmg_rotation_commands')->where('tenant_id', $device['tenant_id'])->where('id', $id)
+                $this->db->table('bmg_device_records')->where('branch_id', $device['branch_id'])->where('record_type', 'command')->where('id', $id)
                     ->update(['status' => 'acknowledged', 'ack_status' => $status, 'ack_message' => $message, 'acknowledged_at' => $this->now()]);
                                     WorkflowNotifications::record($this->db, 'bmg_command_' . $status, 'facilities', $id, 'terminal');
             }
@@ -544,7 +547,7 @@ final class BmgRotationService
             $actor = $this->bearerActor;
             $permissions = is_array($actor['permissions'] ?? null) ? $actor['permissions'] : [];
             $role = (string) ($actor['role'] ?? '');
-            if ((int) ($actor['id'] ?? 0) <= 0 || (int) ($actor['tenant_id'] ?? 0) <= 0) {
+            if ((int) ($actor['id'] ?? 0) <= 0 || (int) ($actor['branch_id'] ?? 0) <= 0) {
                 throw new RuntimeException('Authentication required.', 401);
             }
             if (!PortalContext::isRolePermitted($role, PortalContext::PORTAL_BMG)
@@ -588,28 +591,28 @@ final class BmgRotationService
 
     private function findUnit(int $tenant, int $id): array
     {
-        $unit = $this->db->table('bmg_units')->where('tenant_id', $tenant)->where('id', $id)->where('deleted_at', null)->get()->getRowArray();
+        $unit = $this->db->table('bmg_units')->where('branch_id', $tenant)->where('id', $id)->where('deleted_at', null)->get()->getRowArray();
         if ($unit === null) { throw new RuntimeException('Unit not found.', 404); }
         return $unit;
     }
 
     private function boundDevice(int $tenant, int $unit): ?array
     {
-        $rows = $this->db->table('bmg_devices')->where('tenant_id', $tenant)->where('unit_id', $unit)
+        $rows = $this->db->table('bmg_devices')->where('branch_id', $tenant)->where('unit_id', $unit)
             ->where('status', 'active')->where('revoked_at', null)->where('rotation_bound_at !=', null)->limit(2)->get()->getResultArray();
         return count($rows) === 1 ? $rows[0] : null;
     }
 
     private function detail(array $unit): array
     {
-        $tenant = (int) $unit['tenant_id'];
+        $tenant = (int) $unit['branch_id'];
         $id = (int) $unit['id'];
         $device = $this->boundDevice($tenant, $id);
         return ['unit' => $unit, 'schedule' => $this->scheduleView($tenant, $id),
             'device' => $device === null ? null : $this->formatDevice($device),
             'hardware_enabled' => $this->hardwareEnabled(),
-            'runs' => $this->db->table('bmg_rotation_runs')->where('tenant_id', $tenant)->where('unit_id', $id)->orderBy('id', 'DESC')->limit(20)->get()->getResultArray(),
-            'commands' => $this->db->table('bmg_rotation_commands')->where('tenant_id', $tenant)->where('unit_id', $id)->orderBy('id', 'DESC')->limit(20)->get()->getResultArray()];
+            'runs' => $this->db->table('bmg_device_records')->where('branch_id', $tenant)->where('record_type', 'run')->where('unit_id', $id)->orderBy('id', 'DESC')->limit(20)->get()->getResultArray(),
+            'commands' => $this->db->table('bmg_device_records')->where('branch_id', $tenant)->where('record_type', 'command')->where('unit_id', $id)->orderBy('id', 'DESC')->limit(20)->get()->getResultArray()];
     }
 
     /** Batch-hydrate directory items without per-unit N+1 queries or unused run/command histories. */
@@ -620,11 +623,11 @@ final class BmgRotationService
         }
         $ids = array_map(static fn (array $unit): int => (int) $unit['id'], $units);
         $schedulesByUnit = [];
-        foreach ($this->db->table('bmg_rotation_schedules')->where('tenant_id', $tenant)->whereIn('unit_id', $ids)->get()->getResultArray() as $row) {
+        foreach ($this->db->table('bmg_rotation_schedules')->where('branch_id', $tenant)->whereIn('unit_id', $ids)->get()->getResultArray() as $row) {
             $schedulesByUnit[(int) $row['unit_id']] = $row;
         }
         $devicesByUnit = [];
-        foreach ($this->db->table('bmg_devices')->where('tenant_id', $tenant)->whereIn('unit_id', $ids)
+        foreach ($this->db->table('bmg_devices')->where('branch_id', $tenant)->whereIn('unit_id', $ids)
             ->where('status', 'active')->where('revoked_at', null)->where('rotation_bound_at !=', null)->get()->getResultArray() as $row) {
             $devicesByUnit[(int) $row['unit_id']][] = $row;
         }
@@ -664,7 +667,7 @@ final class BmgRotationService
 
     private function scheduleView(int $tenant, int $unit): array
     {
-        $row = $this->db->table('bmg_rotation_schedules')->where('tenant_id', $tenant)->where('unit_id', $unit)->get()->getRowArray();
+        $row = $this->db->table('bmg_rotation_schedules')->where('branch_id', $tenant)->where('unit_id', $unit)->get()->getRowArray();
         return $this->formatSchedule($row);
     }
 
@@ -682,16 +685,8 @@ final class BmgRotationService
     /** @return list<string> */
     private function scheduleTimes(array $row): array
     {
-        if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'bmg_rotation_schedule_slots') && isset($row['id'], $row['tenant_id'])) {
-            $slots = $this->db->table('bmg_rotation_schedule_slots')
-                ->select('run_time')
-                ->where('tenant_id', (int) $row['tenant_id'])
-                ->where('schedule_id', (int) $row['id'])
-                ->orderBy('slot_order', 'ASC')
-                ->get()->getResultArray();
-            if ($slots !== [] || ! array_key_exists('times_json', $row)) {
-                return array_values(array_map(static fn (array $s): string => (string) $s['run_time'], $slots));
-            }
+        if (array_key_exists('slots_json', $row) && $row['slots_json'] !== null && $row['slots_json'] !== '') {
+            return json_decode((string) $row['slots_json'], true, 16, JSON_THROW_ON_ERROR);
         }
         return json_decode((string) ($row['times_json'] ?? '[]'), true, 16, JSON_THROW_ON_ERROR);
     }
@@ -728,37 +723,20 @@ final class BmgRotationService
 
     private function persistSchedule(int $tenant, int $unit, int $actor, bool $enabled, array $times, int $rotations, ?int $pwm): void
     {
-        $old = $this->db->table('bmg_rotation_schedules')->where('tenant_id', $tenant)->where('unit_id', $unit)->get()->getRowArray();
+        $old = $this->db->table('bmg_rotation_schedules')->where('branch_id', $tenant)->where('unit_id', $unit)->get()->getRowArray();
         $values = ['enabled' => $enabled, 'rotations' => $rotations,
             'pwm' => $pwm, 'version' => $old === null ? 1 : (int) $old['version'] + 1,
             'updated_by_user_id' => $actor, 'updated_at' => $this->now()];
+        if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'slots_json', 'bmg_rotation_schedules')) {
+            $values['slots_json'] = json_encode(array_values($times), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+        }
         if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'times_json', 'bmg_rotation_schedules')) {
             $values['times_json'] = json_encode($times, JSON_THROW_ON_ERROR);
         }
         if ($old === null) {
-            $this->db->table('bmg_rotation_schedules')->insert($values + ['tenant_id' => $tenant, 'unit_id' => $unit, 'created_at' => $this->now()]);
-            $scheduleId = (int) $this->db->insertID();
+            $this->db->table('bmg_rotation_schedules')->insert($values + ['branch_id' => $tenant, 'unit_id' => $unit, 'created_at' => $this->now()]);
         } else {
-            $this->db->table('bmg_rotation_schedules')->where('tenant_id', $tenant)->where('id', $old['id'])->update($values);
-            $scheduleId = (int) $old['id'];
-        }
-        if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'bmg_rotation_schedule_slots')) {
-            $this->db->table('bmg_rotation_schedule_slots')
-                ->where('tenant_id', $tenant)
-                ->where('schedule_id', $scheduleId)
-                ->delete();
-            $batch = [];
-            foreach (array_values($times) as $order => $runTime) {
-                $batch[] = [
-                    'tenant_id'   => $tenant,
-                    'schedule_id' => $scheduleId,
-                    'slot_order'  => $order,
-                    'run_time'    => (string) $runTime,
-                ];
-            }
-            if ($batch !== []) {
-                $this->db->table('bmg_rotation_schedule_slots')->insertBatch($batch);
-            }
+            $this->db->table('bmg_rotation_schedules')->where('branch_id', $tenant)->where('id', $old['id'])->update($values);
         }
     }
 
@@ -771,8 +749,8 @@ final class BmgRotationService
 
     private function cancelCommands(int $tenant, int $unit, ?int $actor = null): void
     {
-        $commands = $this->db->table('bmg_rotation_commands')->select('id, tenant_id, created_by_user_id')
-            ->where('tenant_id', $tenant)->where('unit_id', $unit)->where('status', 'pending')->get()->getResultArray();
+        $commands = $this->db->table('bmg_device_records')->select('id, branch_id, created_by_user_id')
+            ->where('branch_id', $tenant)->where('record_type', 'command')->where('unit_id', $unit)->where('status', 'pending')->get()->getResultArray();
         foreach ($commands as $command) {
             $this->terminalCommand($command, 'cancelled', $actor);
         }
@@ -780,7 +758,7 @@ final class BmgRotationService
 
     private function terminalCommand(array $command, string $status, ?int $actor = null): void
     {
-        $this->db->table('bmg_rotation_commands')->where('tenant_id', $command['tenant_id'])->where('id', $command['id'])
+        $this->db->table('bmg_device_records')->where('branch_id', $command['branch_id'])->where('record_type', 'command')->where('id', $command['id'])
             ->where('status', 'pending')->update(['status' => $status]);
         if ($this->db->affectedRows() === 1) {
             WorkflowNotifications::record($this->db, 'bmg_command_' . $status, 'facilities', (int) $command['id'], 'terminal', $actor);
@@ -790,11 +768,12 @@ final class BmgRotationService
     /** Recheck persisted intent at delivery/ack time, including changes outside this service. */
     private function revalidateCommands(array $device): void
     {
-        $tenant = (int) $device['tenant_id'];
+        $tenant = (int) $device['branch_id'];
         $unit = $device['unit_id'] === null ? null : $this->db->table('bmg_units')
-            ->where('tenant_id', $tenant)->where('id', $device['unit_id'])->where('deleted_at', null)->get()->getRowArray();
+            ->where('branch_id', $tenant)->where('id', $device['unit_id'])->where('deleted_at', null)->get()->getRowArray();
         $bound = $unit === null ? null : $this->boundDevice($tenant, (int) $unit['id']);
-        $pending = $this->db->table('bmg_rotation_commands')->where('tenant_id', $tenant)
+        $pending = $this->db->table('bmg_device_records')->where('branch_id', $tenant)
+            ->where('record_type', 'command')
             ->where('device_id', $device['id'])->where('status', 'pending')->get()->getResultArray();
         foreach ($pending as $command) {
             if (!$this->hardwareEnabled() || $bound === null || (int) $bound['id'] !== (int) $device['id']
@@ -808,8 +787,8 @@ final class BmgRotationService
 
     private function expireCommands(int $tenant, int $device): void
     {
-        $commands = $this->db->table('bmg_rotation_commands')->select('id, tenant_id, created_by_user_id')
-            ->where('tenant_id', $tenant)->where('device_id', $device)
+        $commands = $this->db->table('bmg_device_records')->select('id, branch_id, created_by_user_id')
+            ->where('branch_id', $tenant)->where('record_type', 'command')->where('device_id', $device)
             ->where('status', 'pending')->where('expires_at <=', $this->now())->get()->getResultArray();
         foreach ($commands as $command) {
             $this->terminalCommand($command, 'expired');
@@ -829,7 +808,7 @@ final class BmgRotationService
     private function deviceOperation(string $token, callable $operation): array
     {
         $device = $this->authenticate($token);
-        return $this->locked((int) $device['tenant_id'], fn (): array => $operation($this->authenticate($token)));
+        return $this->locked((int) $device['branch_id'], fn (): array => $operation($this->authenticate($token)));
     }
 
     /** Tenant-row mutex serializes binding, publication, ingestion, and command state changes.
@@ -839,7 +818,7 @@ final class BmgRotationService
     {
         if (!$this->db->transBegin()) { throw new RuntimeException('Rotation transaction unavailable.', 503); }
         try {
-            $table = $this->db->protectIdentifiers($this->db->prefixTable('tenants'));
+            $table = $this->db->protectIdentifiers($this->db->prefixTable('branches'));
             if ($this->db->DBDriver === 'SQLite3') {
                 // SQLite has no row locks: acquire its writer lock before reading rotation state.
                 $this->db->query('UPDATE ' . $table . ' SET id = id WHERE id = ?', [$tenant]);

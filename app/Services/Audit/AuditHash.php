@@ -34,10 +34,12 @@ final class AuditHash
         }
 
         // Fixed-order JSON preserves field boundaries and nulls, unlike delimiter concatenation.
+        // Keep v2 JSON key 'tenant_id' for cryptographic compatibility with existing ledger hashes.
+        $branchScopeId = (int) ($event['branch_id'] ?? $event['tenant_id']);
         $data = [
             'format' => 'humus.audit.v2',
             'hash_version' => 2,
-            'tenant_id' => (int) $event['tenant_id'],
+            'tenant_id' => $branchScopeId,
             'prev_hash' => (string) $event['prev_hash'],
             'event_type' => (string) $event['event_type'],
             'entity_type' => (string) $event['entity_type'],
@@ -75,7 +77,7 @@ final class AuditHash
      * Malformed row IDs fail closed with broken_id null, since no valid ID is available.
      * @return array{valid: bool, verified_count: int, broken_id: int|string|null}
      */
-    public static function verify(iterable $events, int $tenantId): array
+    public static function verify(iterable $events, int $branchId): array
     {
         $expected = self::GENESIS;
         $count = 0;
@@ -85,7 +87,8 @@ final class AuditHash
             $id = null;
             try {
                 $id = self::unsignedId($event['id'] ?? null);
-                $valid = (int) $event['tenant_id'] === $tenantId && self::compareIds($id, $lastId) > 0
+                $rowBranchId = (int) ($event['branch_id'] ?? $event['tenant_id'] ?? -1);
+                $valid = $rowBranchId === $branchId && self::compareIds($id, $lastId) > 0
                     && $event['prev_hash'] === $expected;
                 $version = self::version($event);
                 $valid = $valid && $version >= $lastVersion && hash_equals(self::compute($event), (string) $event['curr_hash']);

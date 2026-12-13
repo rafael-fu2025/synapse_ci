@@ -32,10 +32,10 @@ $permissions = [
     'guidance.assessments.view', 'guidance.responses.read', 'guidance.intake.process', 'guidance.safety.triage',
     'guidance.clinical.author', 'guidance.clinical.cosign', 'guidance.call_slips.issue', 'guidance.documents.print', 'referrals.read',
 ];
-$actor = ['id' => 1, 'person_id' => 101, 'tenant_id' => 1, 'name' => 'Synthetic Guidance Staff',
+$actor = ['id' => 1, 'person_id' => 101, 'branch_id' => 1, 'name' => 'Synthetic Guidance Staff',
     'username' => 'guidance.fixture', 'email' => 'guidance.fixture@example.invalid',
     'role' => 'guidance_supervisor', 'permissions' => $permissions, 'logged_in' => true];
-session()->set(['tenant_id' => 1, 'user' => $actor]);
+session()->set(['branch_id' => 1, 'user' => $actor]);
 config(\Config\RefreshRegions::class)->enabled = true;
 config(\Config\RefreshRegions::class)->owners = ['guidance.clients', 'guidance.client.1'];
 config(\Config\Realtime::class)->enabled = false;
@@ -73,7 +73,7 @@ if (!preg_match('~^/guidance/(?:clients/(\d+)|students/(\d+)/cumulative)$~', (st
 }
 $personId = (int) (($match[1] ?? '') !== '' ? $match[1] : ($match[2] ?? 1));
 $activeTab = $query['tab'] ?? 'overview';
-$person = ['id' => $personId, 'tenant_id' => 1, 'kind' => $personId % 2 ? 'student' : 'employee',
+$person = ['id' => $personId, 'branch_id' => 1, 'kind' => $personId % 2 ? 'student' : 'employee',
     'mis_id' => sprintf('SYNTH-%03d', $personId), 'first_name' => sprintf('Client%02d', $personId), 'last_name' => 'Synthetic', 'middle_name' => '',
     'date_of_birth' => '2004-05-10', 'gender' => 'unspecified', 'email' => 'client' . $personId . '@example.invalid',
     'phone' => 'Synthetic contact', 'address' => 'Synthetic campus address, not a real client'];

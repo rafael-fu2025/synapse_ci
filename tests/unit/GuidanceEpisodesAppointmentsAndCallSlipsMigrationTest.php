@@ -9,7 +9,7 @@ use App\Models\GuidanceAppointmentModel;
 use App\Models\GuidanceCallSlipModel;
 use App\Models\GuidanceEpisodeModel;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Test\DatabaseTestTrait;
 use Tests\Support\FreshDatabaseTestCase;
 
@@ -25,7 +25,7 @@ final class GuidanceEpisodesAppointmentsAndCallSlipsMigrationTest extends FreshD
     {
         parent::setUp();
         AuthenticatedUser::clear();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
 
         $this->db->table('guidance_call_slips')->emptyTable();
         $this->db->table('guidance_appointments')->emptyTable();
@@ -66,7 +66,7 @@ final class GuidanceEpisodesAppointmentsAndCallSlipsMigrationTest extends FreshD
         $model = new GuidanceEpisodeModel();
 
         $data = [
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => 101,
             'intake_referral_id' => null,
             'case_id' => null,
@@ -126,7 +126,7 @@ final class GuidanceEpisodesAppointmentsAndCallSlipsMigrationTest extends FreshD
         self::assertNotNull($raw['deleted_at']);
 
         // Multi-tenant isolation
-        CurrentTenant::set(2);
+        CurrentBranch::set(2);
         self::assertCount(0, $model->getByPersonId(101));
         self::assertNull($model->findActiveByPersonId(101));
     }
@@ -136,7 +136,7 @@ final class GuidanceEpisodesAppointmentsAndCallSlipsMigrationTest extends FreshD
         $model = new GuidanceAppointmentModel();
 
         $data = [
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'episode_id' => 10,
             'person_id' => 102,
             'counselor_user_id' => 202,
@@ -184,7 +184,7 @@ final class GuidanceEpisodesAppointmentsAndCallSlipsMigrationTest extends FreshD
         self::assertNotNull($raw['deleted_at']);
 
         // Multi-tenant scoping
-        CurrentTenant::set(2);
+        CurrentBranch::set(2);
         self::assertNull($model->findByAppointmentNumber('APT-20261113-0001'));
     }
 
@@ -193,7 +193,7 @@ final class GuidanceEpisodesAppointmentsAndCallSlipsMigrationTest extends FreshD
         $model = new GuidanceCallSlipModel();
 
         $data = [
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'episode_id' => 10,
             'person_id' => 103,
             'issuing_counselor_user_id' => 203,
@@ -253,7 +253,7 @@ final class GuidanceEpisodesAppointmentsAndCallSlipsMigrationTest extends FreshD
         self::assertNotNull($raw['deleted_at']);
 
         // Multi-tenant scoping
-        CurrentTenant::set(2);
+        CurrentBranch::set(2);
         self::assertNull($model->findByCallSlipNumber('CS-20261113-0001'));
     }
 

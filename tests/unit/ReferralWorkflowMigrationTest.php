@@ -30,27 +30,27 @@ final class ReferralWorkflowMigrationTest extends CIUnitTestCase
         $this->scratch = Database::connect($config, false);
         $this->assertSame($config['database'], $this->scratch->query('SELECT DATABASE() AS name')->getRowArray()['name']);
         // Minimal legacy contracts: clinical tables intentionally do not exist.
-        $this->sql('CREATE TABLE {tenants} (id INT UNSIGNED PRIMARY KEY) ENGINE=InnoDB');
-        $this->sql('CREATE TABLE {people} (id BIGINT UNSIGNED PRIMARY KEY, tenant_id INT UNSIGNED NOT NULL,
-            UNIQUE KEY person_tenant (tenant_id,id)) ENGINE=InnoDB');
-        $this->sql('CREATE TABLE {users} (id BIGINT UNSIGNED PRIMARY KEY, tenant_id INT UNSIGNED NOT NULL) ENGINE=InnoDB');
-        $this->sql('CREATE TABLE {appointments} (id BIGINT UNSIGNED PRIMARY KEY, tenant_id INT UNSIGNED NOT NULL) ENGINE=InnoDB');
-        $this->sql("CREATE TABLE {referrals} (id BIGINT UNSIGNED PRIMARY KEY, tenant_id INT UNSIGNED NOT NULL,
+        $this->sql('CREATE TABLE {branches} (id INT UNSIGNED PRIMARY KEY) ENGINE=InnoDB');
+        $this->sql('CREATE TABLE {university_users} (id BIGINT UNSIGNED PRIMARY KEY, branch_id INT UNSIGNED NOT NULL,
+            UNIQUE KEY person_tenant (branch_id,id)) ENGINE=InnoDB');
+        $this->sql('CREATE TABLE {user_accounts} (id BIGINT UNSIGNED PRIMARY KEY, branch_id INT UNSIGNED NOT NULL) ENGINE=InnoDB');
+        $this->sql('CREATE TABLE {appointments} (id BIGINT UNSIGNED PRIMARY KEY, branch_id INT UNSIGNED NOT NULL) ENGINE=InnoDB');
+        $this->sql("CREATE TABLE {referrals} (id BIGINT UNSIGNED PRIMARY KEY, branch_id INT UNSIGNED NOT NULL,
             issuer_user_id BIGINT UNSIGNED NOT NULL, source_module ENUM('clinic','guidance') NOT NULL,
             target_module ENUM('clinic','guidance') NOT NULL, status VARCHAR(32) NOT NULL,
-            KEY legacy_referral_inbox (tenant_id,target_module,status)) ENGINE=InnoDB");
+            KEY legacy_referral_inbox (branch_id,target_module,status)) ENGINE=InnoDB");
         $forge = Database::forge($this->scratch);
         (new CreateNotifications($forge))->up();
         $this->migration = new RebuildReferralWorkflow($forge);
         foreach ([1, 2] as $id) {
-            $this->scratch->table('tenants')->insert(['id' => $id]);
+            $this->scratch->table('branches')->insert(['id' => $id]);
             foreach (['users', 'people', 'appointments'] as $table) {
-                $this->scratch->table($table)->insert(['id' => $id, 'tenant_id' => $id]);
+                $this->scratch->table($table)->insert(['id' => $id, 'branch_id' => $id]);
             }
-            $this->scratch->table('referrals')->insert(['id' => $id, 'tenant_id' => $id, 'issuer_user_id' => $id,
+            $this->scratch->table('referrals')->insert(['id' => $id, 'branch_id' => $id, 'issuer_user_id' => $id,
                 'source_module' => 'clinic', 'target_module' => 'guidance', 'status' => 'submitted']);
         }
-        $this->scratch->table('notifications')->insert(['tenant_id' => 1, 'recipient_person_id' => 1,
+        $this->scratch->table('notifications')->insert(['branch_id' => 1, 'recipient_person_id' => 1,
             'appointment_id' => 1, 'appointment_version' => 7, 'type' => 'appointment_confirmed',
             'created_at' => '2026-10-15 09:00:00', 'read_at' => '2026-10-15 10:00:00']);
     }
@@ -60,7 +60,7 @@ final class ReferralWorkflowMigrationTest extends CIUnitTestCase
         try {
             if ($this->scratch !== null) {
                 $forge = Database::forge($this->scratch);
-                foreach (['notifications', 'referrals', 'appointments', 'users', 'people', 'tenants'] as $table) {
+                foreach (['notifications', 'referrals', 'appointments', 'users', 'people', 'branches'] as $table) {
                     $forge->dropTable($table, true);
                 }
                 $this->scratch->close();
@@ -135,7 +135,7 @@ final class ReferralWorkflowMigrationTest extends CIUnitTestCase
     public function testSameTenantEventUniquenessAndNullableRequestKeys(): void
     {
         $this->migration->up();
-        $notice = ['tenant_id' => 1, 'recipient_user_id' => 1, 'referral_id' => 1,
+        $notice = ['branch_id' => 1, 'recipient_user_id' => 1, 'referral_id' => 1,
             'type' => 'referral_received', 'created_at' => '2026-10-16 09:00:00'];
         $this->assertTrue($this->scratch->table('notifications')->insert($notice));
         $this->invalidInsert('notifications', $notice);
@@ -143,7 +143,7 @@ final class ReferralWorkflowMigrationTest extends CIUnitTestCase
         $this->invalidInsert('notifications', array_replace($notice, ['referral_id' => 2]));
         $key = str_repeat('a', 64);
         $this->scratch->table('referrals')->where('id', 1)->update(['request_key' => $key]);
-        $referral = ['tenant_id' => 1, 'issuer_user_id' => 1, 'source_module' => 'clinic',
+        $referral = ['branch_id' => 1, 'issuer_user_id' => 1, 'source_module' => 'clinic',
             'target_module' => 'guidance', 'status' => 'submitted'];
         $this->invalidInsert('referrals', $referral + ['id' => 3, 'request_key' => $key]);
         foreach ([3, 4] as $id) {
@@ -156,7 +156,7 @@ final class ReferralWorkflowMigrationTest extends CIUnitTestCase
     {
         $this->sql('ALTER TABLE {referrals} ADD request_key CHAR(64) NULL');
         $this->scratch->table('referrals')->where('id', 1)->update(['request_key' => str_repeat('a', 64)]);
-        $this->scratch->table('referrals')->insert(['id' => 3, 'tenant_id' => 1, 'issuer_user_id' => 1,
+        $this->scratch->table('referrals')->insert(['id' => 3, 'branch_id' => 1, 'issuer_user_id' => 1,
             'source_module' => 'clinic', 'target_module' => 'guidance', 'status' => 'submitted', 'request_key' => str_repeat('a', 64)]);
         $before = $this->row();
         try {

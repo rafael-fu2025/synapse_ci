@@ -122,7 +122,7 @@ final class GuidanceAuditSafetyTest extends CIUnitTestCase
         self::assertStringNotContainsString('log_message', $source);
         self::assertStringNotContainsString('cache(', $source);
         $authority = $this->method(GuidanceCaseService::class, 'authorizedCase');
-        foreach (['EngagementAccess::actor', "\$case['tenant_id']", "\$case['counsellor_user_id']", 'guidance.cases.read_any', '$this->person('] as $guard) {
+        foreach (['EngagementAccess::actor', "\$case['branch_id']", "\$case['counsellor_user_id']", 'guidance.cases.read_any', '$this->person('] as $guard) {
             self::assertStringContainsString($guard, $authority);
         }
         $audit = $this->method(GuidanceCaseService::class, 'audit');

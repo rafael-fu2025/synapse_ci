@@ -215,15 +215,15 @@ final class AdminCarouselController extends BaseController
 
             $now = gmdate('Y-m-d H:i:s');
             $db = \Config\Database::connect();
-            $tid = (int) ($slide['tenant_id'] ?? \App\Services\CurrentTenant::id());
-            if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'archive_legal_holds')) {
+            $tid = (int) ($slide['branch_id'] ?? \App\Services\CurrentBranch::id());
+            if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'archive_records')) {
                 (new \App\Services\Archive\LegalHoldService($db))->assertNotHeld($tid, 'carousel_slide', $id);
             }
             $update = ['is_active' => 0, 'updated_at' => $now];
             if (\App\Services\Database\SchemaCapabilities::fieldExists($db, 'deleted_at', 'carousel_slides')) {
                 $update['deleted_at'] = $now;
             }
-            $db->table('carousel_slides')->where('tenant_id', $tid)->where('id', $id)->update($update);
+            $db->table('carousel_slides')->where('branch_id', $tid)->where('id', $id)->update($update);
             (new \App\Services\Archive\ArchiveService($db))->recordExternalArchive(
                 $tid,
                 'carousel_slide',
@@ -244,8 +244,8 @@ final class AdminCarouselController extends BaseController
     public function restore(int $id)
     {
         $db = \Config\Database::connect();
-        $tid = \App\Services\CurrentTenant::id();
-        $slide = $db->table('carousel_slides')->where('tenant_id', $tid)->where('id', $id)->get()->getRowArray();
+        $tid = \App\Services\CurrentBranch::id();
+        $slide = $db->table('carousel_slides')->where('branch_id', $tid)->where('id', $id)->get()->getRowArray();
         if (!is_array($slide)) {
             return $this->respond('Slide not found.', false);
         }
@@ -271,7 +271,7 @@ final class AdminCarouselController extends BaseController
             if (\App\Services\Database\SchemaCapabilities::fieldExists($db, 'deleted_at', 'carousel_slides')) {
                 $update['deleted_at'] = null;
             }
-            $db->table('carousel_slides')->where('tenant_id', $tid)->where('id', $id)->update($update);
+            $db->table('carousel_slides')->where('branch_id', $tid)->where('id', $id)->update($update);
             (new \App\Services\Archive\ArchiveService($db))->recordExternalRestore(
                 $tid,
                 'carousel_slide',

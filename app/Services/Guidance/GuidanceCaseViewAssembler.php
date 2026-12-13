@@ -46,7 +46,7 @@ final class GuidanceCaseViewAssembler
             // Keep case workspace accessible even if clinical forms history is unavailable.
             SafeExceptionLogger::log($error, 'guidance.case.clinical_history', [
                 'case_id'   => $caseId,
-                'tenant_id' => $tenantId,
+                'branch_id' => $tenantId,
             ], 'warning');
         }
 
@@ -60,7 +60,7 @@ final class GuidanceCaseViewAssembler
             } catch (\Throwable $error) {
                 SafeExceptionLogger::log($error, 'guidance.case.episode', [
                     'case_id'   => $caseId,
-                    'tenant_id' => $tenantId,
+                    'branch_id' => $tenantId,
                 ], 'warning');
                 $episode = null;
             }
@@ -72,13 +72,14 @@ final class GuidanceCaseViewAssembler
             try {
                 $transferService = new GuidanceTransferService();
                 $assignments = $transferService->getAssignmentHistory($caseId, $tenantId);
-                if (SchemaCapabilities::tableExists($this->db, 'guidance_case_transfers')) {
+                if (SchemaCapabilities::tableExists($this->db, 'guidance_case_transfers')
+                    || SchemaCapabilities::fieldExists($this->db, 'transfer_type', 'guidance_case_assignments')) {
                     $transfers = $transferService->getCaseTransfers($caseId, $tenantId);
                 }
             } catch (\Throwable $error) {
                 SafeExceptionLogger::log($error, 'guidance.case.assignments_transfers', [
                     'case_id'   => $caseId,
-                    'tenant_id' => $tenantId,
+                    'branch_id' => $tenantId,
                 ], 'warning');
                 $assignments = [];
                 $transfers = [];
@@ -95,7 +96,7 @@ final class GuidanceCaseViewAssembler
                 // recorded", which is the opposite of what a failed fetch means (CWE-390).
                 SafeExceptionLogger::log($error, 'guidance.case.safety_history', [
                     'case_id'   => $caseId,
-                    'tenant_id' => $tenantId,
+                    'branch_id' => $tenantId,
                 ]);
                 $safetyHistory = null;
                 $safetyHistoryUnavailable = true;
@@ -105,7 +106,7 @@ final class GuidanceCaseViewAssembler
         $practitionerProfile = null;
         $canFinalizeDirectly = false;
         $hasEligibleClinicalProfile = false;
-        if (SchemaCapabilities::tableExists($this->db, 'guidance_practitioner_profiles')) {
+        if (SchemaCapabilities::tableExists($this->db, 'unit_staff')) {
             try {
                 $practitionerService = new GuidancePractitionerService();
                 $practitionerProfile = $practitionerService->getPractitionerProfile((int) $actor['id'], $tenantId);
@@ -118,7 +119,7 @@ final class GuidanceCaseViewAssembler
             } catch (\Throwable $error) {
                 SafeExceptionLogger::log($error, 'guidance.case.practitioner_profile', [
                     'case_id'   => $caseId,
-                    'tenant_id' => $tenantId,
+                    'branch_id' => $tenantId,
                 ], 'warning');
                 $practitionerProfile = null;
                 $canFinalizeDirectly = false;
@@ -129,10 +130,10 @@ final class GuidanceCaseViewAssembler
         $counselorRows = [];
         $userDirectory = [];
         try {
-            $counselorRows = $this->db->table('users u')
+            $counselorRows = $this->db->table('user_accounts u')
                 ->select('u.id, u.username, u.role, p.first_name, p.last_name')
-                ->join('people p', 'p.id = u.person_id AND p.tenant_id = u.tenant_id AND p.deleted_at IS NULL', 'left')
-                ->where('u.tenant_id', $tenantId)
+                ->join('university_users p', 'p.id = u.person_id AND p.branch_id = u.branch_id AND p.deleted_at IS NULL', 'left')
+                ->where('u.branch_id', $tenantId)
                 ->where('u.deleted_at', null)
                 ->where('u.status', 'active')
                 ->whereIn('u.role', ['counsellor', 'guidance_supervisor', 'guidance_admin'])
@@ -140,10 +141,10 @@ final class GuidanceCaseViewAssembler
                 ->orderBy('u.username', 'ASC')
                 ->get()->getResultArray();
 
-            foreach ($this->db->table('users u')
+            foreach ($this->db->table('user_accounts u')
                 ->select('u.id, u.username, p.first_name, p.last_name')
-                ->join('people p', 'p.id = u.person_id AND p.tenant_id = u.tenant_id', 'left')
-                ->where('u.tenant_id', $tenantId)
+                ->join('university_users p', 'p.id = u.person_id AND p.branch_id = u.branch_id', 'left')
+                ->where('u.branch_id', $tenantId)
                 ->get()->getResultArray() as $uRow) {
                 $full = trim(($uRow['first_name'] ?? '') . ' ' . ($uRow['last_name'] ?? ''));
                 $userDirectory[(int) $uRow['id']] = $full !== '' ? $full : (string) ($uRow['username'] ?? 'Staff #' . $uRow['id']);
@@ -151,7 +152,7 @@ final class GuidanceCaseViewAssembler
         } catch (\Throwable $error) {
             SafeExceptionLogger::log($error, 'guidance.case.counselor_directory', [
                 'case_id'   => $caseId,
-                'tenant_id' => $tenantId,
+                'branch_id' => $tenantId,
             ], 'warning');
             $counselorRows = [];
             $userDirectory = [];
@@ -163,7 +164,7 @@ final class GuidanceCaseViewAssembler
         } catch (\Throwable $error) {
             SafeExceptionLogger::log($error, 'guidance.case.practitioner_directory', [
                 'case_id'   => $caseId,
-                'tenant_id' => $tenantId,
+                'branch_id' => $tenantId,
             ], 'warning');
             $practitionerDirectory = [];
         }
@@ -181,7 +182,7 @@ final class GuidanceCaseViewAssembler
             // distinguishable from "not a consultation partner" (CWE-390).
             SafeExceptionLogger::log($error, 'guidance.case.consultation_partner', [
                 'case_id'   => $caseId,
-                'tenant_id' => $tenantId,
+                'branch_id' => $tenantId,
             ], 'warning');
             $isConsultationPartner = false;
             $canWriteCasePolicy = false;

@@ -6,7 +6,7 @@ namespace Tests\Unit;
 
 use App\Database\Migrations\HardenGuidanceNumbering;
 use App\Services\Crypto\EncryptionService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Guidance\GuidanceCaseService;
 use CodeIgniter\Database\BaseConnection;
 use PHPUnit\Framework\TestCase;
@@ -20,8 +20,8 @@ final class GuidanceIsolationTest extends TestCase
     private ?BaseConnection $db = null;
     private GuidanceCaseService $service;
     private array $savedVersion = [];
-    private const TABLES = ['guidance_followups', 'counselling_notes', 'counselling_sessions',
-        'counselling_cases', 'queue_entries', 'appointments', 'employee_profiles', 'student_profiles', 'users', 'people', 'tenants'];
+    private const TABLES = ['guidance_followups', 'counselling_notes', 'patient_charts',
+        'counselling_cases', 'queue_entries', 'appointments', 'employee_profiles', 'student_profiles', 'users', 'people', 'branches'];
 
     protected function setUp(): void
     {
@@ -42,7 +42,7 @@ final class GuidanceIsolationTest extends TestCase
             $_SERVER['COUNSELLING_KEY_VERSION'] ?? null];
         putenv('COUNSELLING_KEY_VERSION=1');
         $_ENV['COUNSELLING_KEY_VERSION'] = $_SERVER['COUNSELLING_KEY_VERSION'] = '1';
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         $this->schema();
         $this->migration()->up();
         $this->service = new GuidanceCaseService(encryptionService: new EncryptionService(str_repeat('ab', 32)), db: $this->db);
@@ -65,7 +65,7 @@ final class GuidanceIsolationTest extends TestCase
             putenv($env === false ? 'COUNSELLING_KEY_VERSION' : 'COUNSELLING_KEY_VERSION=' . $env);
             if ($local === null) { unset($_ENV['COUNSELLING_KEY_VERSION']); } else { $_ENV['COUNSELLING_KEY_VERSION'] = $local; }
             if ($server === null) { unset($_SERVER['COUNSELLING_KEY_VERSION']); } else { $_SERVER['COUNSELLING_KEY_VERSION'] = $server; }
-            CurrentTenant::reset();
+            CurrentBranch::reset();
         }
         parent::tearDown();
     }
@@ -78,49 +78,49 @@ final class GuidanceIsolationTest extends TestCase
     private function schema(): void
     {
         $definitions = [
-            'tenants' => 'id INT UNSIGNED PRIMARY KEY, name VARCHAR(100) NOT NULL',
-            'people' => "id BIGINT UNSIGNED PRIMARY KEY, tenant_id INT UNSIGNED NOT NULL,
+            'branches' => 'id INT UNSIGNED PRIMARY KEY, name VARCHAR(100) NOT NULL',
+            'people' => "id BIGINT UNSIGNED PRIMARY KEY, branch_id INT UNSIGNED NOT NULL,
                 kind ENUM('student','employee','external') NOT NULL, mis_id VARCHAR(64) NOT NULL,
                 first_name VARCHAR(100) NOT NULL, last_name VARCHAR(100) NOT NULL, deleted_at DATETIME NULL,
-                FOREIGN KEY (tenant_id) REFERENCES tenants(id)",
-            'users' => "id BIGINT UNSIGNED PRIMARY KEY, tenant_id INT UNSIGNED NOT NULL,
+                FOREIGN KEY (branch_id) REFERENCES branches(id)",
+            'users' => "id BIGINT UNSIGNED PRIMARY KEY, branch_id INT UNSIGNED NOT NULL,
                 person_id BIGINT UNSIGNED NULL, username VARCHAR(100) NOT NULL, role VARCHAR(40) NOT NULL,
                 status VARCHAR(20) NOT NULL, deleted_at DATETIME NULL,
-                FOREIGN KEY (tenant_id) REFERENCES tenants(id), FOREIGN KEY (person_id) REFERENCES people(id)",
-            'student_profiles' => 'id BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT, tenant_id INT UNSIGNED NOT NULL,
+                FOREIGN KEY (branch_id) REFERENCES branches(id), FOREIGN KEY (person_id) REFERENCES university_users(id)",
+            'student_profiles' => 'id BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT, branch_id INT UNSIGNED NOT NULL,
                 person_id BIGINT UNSIGNED NOT NULL, program VARCHAR(100), year_level INT, section VARCHAR(50),
                 department VARCHAR(100), enrollment_type VARCHAR(30), is_graduating TINYINT DEFAULT 0,
-                created_at DATETIME, updated_at DATETIME, FOREIGN KEY (tenant_id) REFERENCES tenants(id),
-                FOREIGN KEY (person_id) REFERENCES people(id)',
-            'employee_profiles' => 'id BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT, tenant_id INT UNSIGNED NOT NULL,
+                created_at DATETIME, updated_at DATETIME, FOREIGN KEY (branch_id) REFERENCES branches(id),
+                FOREIGN KEY (person_id) REFERENCES university_users(id)',
+            'employee_profiles' => 'id BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT, branch_id INT UNSIGNED NOT NULL,
                 person_id BIGINT UNSIGNED NOT NULL, department VARCHAR(100), position VARCHAR(100),
-                created_at DATETIME, updated_at DATETIME, FOREIGN KEY (tenant_id) REFERENCES tenants(id),
-                FOREIGN KEY (person_id) REFERENCES people(id)',
-            'appointments' => "id BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT, tenant_id INT UNSIGNED NOT NULL,
+                created_at DATETIME, updated_at DATETIME, FOREIGN KEY (branch_id) REFERENCES branches(id),
+                FOREIGN KEY (person_id) REFERENCES university_users(id)',
+            'appointments' => "id BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT, branch_id INT UNSIGNED NOT NULL,
                 unit VARCHAR(20) NOT NULL, person_id BIGINT UNSIGNED NOT NULL, provider_user_id BIGINT UNSIGNED NULL,
                 staff_assignment_id BIGINT UNSIGNED NULL, starts_at DATETIME, ends_at DATETIME, local_date DATE,
                 status VARCHAR(30) NOT NULL, type VARCHAR(30) DEFAULT 'routine', version INT UNSIGNED NOT NULL DEFAULT 1,
                 created_at DATETIME, updated_at DATETIME, deleted_at DATETIME,
-                FOREIGN KEY (tenant_id) REFERENCES tenants(id), FOREIGN KEY (person_id) REFERENCES people(id)",
-            'queue_entries' => 'id BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT, tenant_id INT UNSIGNED NOT NULL,
+                FOREIGN KEY (branch_id) REFERENCES branches(id), FOREIGN KEY (person_id) REFERENCES university_users(id)",
+            'queue_entries' => 'id BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT, branch_id INT UNSIGNED NOT NULL,
                 unit VARCHAR(20) NOT NULL, person_id BIGINT UNSIGNED NOT NULL, appointment_id BIGINT UNSIGNED NULL,
                 queue_date DATE NOT NULL, ticket_no INT UNSIGNED NOT NULL, ticket_code VARCHAR(30) NOT NULL,
                 status VARCHAR(30) NOT NULL, priority VARCHAR(20) NOT NULL,
                 called_at DATETIME, called_by_user_id BIGINT UNSIGNED NULL, started_at DATETIME,
                 completed_at DATETIME, skip_until DATETIME, created_at DATETIME, updated_at DATETIME,
-                FOREIGN KEY (tenant_id) REFERENCES tenants(id), FOREIGN KEY (person_id) REFERENCES people(id),
+                FOREIGN KEY (branch_id) REFERENCES branches(id), FOREIGN KEY (person_id) REFERENCES university_users(id),
                 FOREIGN KEY (appointment_id) REFERENCES appointments(id)',
-            'counselling_cases' => "id BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT, tenant_id INT UNSIGNED NOT NULL,
+            'counselling_cases' => "id BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT, branch_id INT UNSIGNED NOT NULL,
                 person_id BIGINT UNSIGNED NOT NULL, counsellor_user_id BIGINT UNSIGNED NOT NULL,
                 case_number VARCHAR(32) NOT NULL, title VARCHAR(255) NOT NULL,
                 category ENUM('academic','personal','career','crisis','behavioral','family') NOT NULL DEFAULT 'personal',
                 status ENUM('open','active','monitoring','closed') NOT NULL DEFAULT 'open',
                 opened_at DATETIME NOT NULL, closed_at DATETIME, summary_notes TEXT,
                 created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, deleted_at DATETIME,
-                UNIQUE KEY uniq_tenant_case_num (tenant_id, case_number),
-                FOREIGN KEY (tenant_id) REFERENCES tenants(id), FOREIGN KEY (person_id) REFERENCES people(id),
-                FOREIGN KEY (counsellor_user_id) REFERENCES users(id)",
-            'counselling_sessions' => "id BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT, tenant_id INT UNSIGNED NOT NULL,
+                UNIQUE KEY uniq_tenant_case_num (branch_id, case_number),
+                FOREIGN KEY (branch_id) REFERENCES branches(id), FOREIGN KEY (person_id) REFERENCES university_users(id),
+                FOREIGN KEY (counsellor_user_id) REFERENCES user_accounts(id)",
+            'patient_charts' => "id BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT, branch_id INT UNSIGNED NOT NULL,
                 case_id BIGINT UNSIGNED NOT NULL, appointment_id BIGINT UNSIGNED NULL, queue_entry_id BIGINT UNSIGNED NULL,
                 session_number INT UNSIGNED NOT NULL DEFAULT 1,
                 session_type ENUM('intake','regular','crisis','follow_up','termination') NOT NULL DEFAULT 'regular',
@@ -128,38 +128,38 @@ final class GuidanceIsolationTest extends TestCase
                 status ENUM('scheduled','in_progress','completed','cancelled') NOT NULL DEFAULT 'in_progress',
                 started_at DATETIME NOT NULL, ended_at DATETIME, created_at DATETIME NOT NULL,
                 updated_at DATETIME NOT NULL, deleted_at DATETIME,
-                INDEX idx_session_case (tenant_id, case_id, session_number),
-                FOREIGN KEY (tenant_id) REFERENCES tenants(id), FOREIGN KEY (case_id) REFERENCES counselling_cases(id),
-                FOREIGN KEY (counsellor_user_id) REFERENCES users(id)",
-            'counselling_notes' => 'id BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT, tenant_id INT UNSIGNED NOT NULL,
+                INDEX idx_session_case (branch_id, case_id, session_number),
+                FOREIGN KEY (branch_id) REFERENCES branches(id), FOREIGN KEY (case_id) REFERENCES counselling_cases(id),
+                FOREIGN KEY (counsellor_user_id) REFERENCES user_accounts(id)",
+            'counselling_notes' => 'id BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT, branch_id INT UNSIGNED NOT NULL,
                 session_id BIGINT UNSIGNED NOT NULL, version INT UNSIGNED NOT NULL DEFAULT 1,
                 supersedes_note_id BIGINT UNSIGNED NULL, is_draft TINYINT NOT NULL DEFAULT 0,
                 notes_cipher VARBINARY(8192) NOT NULL, notes_nonce BINARY(12) NOT NULL, notes_tag BINARY(16) NOT NULL,
                 notes_key_version TINYINT UNSIGNED NOT NULL DEFAULT 1, created_by_user_id BIGINT UNSIGNED NOT NULL,
-                created_at DATETIME NOT NULL, INDEX idx_notes_session_ver (tenant_id, session_id, version),
-                FOREIGN KEY (tenant_id) REFERENCES tenants(id), FOREIGN KEY (session_id) REFERENCES counselling_sessions(id),
-                FOREIGN KEY (created_by_user_id) REFERENCES users(id)',
-            'guidance_followups' => "id BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT, tenant_id INT UNSIGNED NOT NULL,
+                created_at DATETIME NOT NULL, INDEX idx_notes_session_ver (branch_id, session_id, version),
+                FOREIGN KEY (branch_id) REFERENCES branches(id), FOREIGN KEY (session_id) REFERENCES patient_charts(id),
+                FOREIGN KEY (created_by_user_id) REFERENCES user_accounts(id)',
+            'guidance_followups' => "id BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT, branch_id INT UNSIGNED NOT NULL,
                 case_id BIGINT UNSIGNED NOT NULL, session_id BIGINT UNSIGNED NULL, due_date DATE NOT NULL,
                 action_plan TEXT NOT NULL, status ENUM('pending','completed','cancelled') NOT NULL DEFAULT 'pending',
                 completed_at DATETIME, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL,
-                FOREIGN KEY (tenant_id) REFERENCES tenants(id), FOREIGN KEY (case_id) REFERENCES counselling_cases(id),
-                FOREIGN KEY (session_id) REFERENCES counselling_sessions(id)",
+                FOREIGN KEY (branch_id) REFERENCES branches(id), FOREIGN KEY (case_id) REFERENCES counselling_cases(id),
+                FOREIGN KEY (session_id) REFERENCES patient_charts(id)",
         ];
         foreach ($definitions as $table => $columns) {
             $this->db->query('CREATE TABLE ' . $table . ' (' . $columns . ') ENGINE=InnoDB');
         }
         foreach ([1, 2] as $tenant) {
-            $this->insert('tenants', ['id' => $tenant, 'name' => 'Synthetic tenant ' . $tenant]);
+            $this->insert('branches', ['id' => $tenant, 'name' => 'Synthetic tenant ' . $tenant]);
         }
         foreach ([[1, 1, 'student'], [2, 1, 'employee'], [3, 2, 'student']] as [$id, $tenant, $kind]) {
-            $this->insert('people', ['id' => $id, 'tenant_id' => $tenant, 'kind' => $kind,
+            $this->insert('people', ['id' => $id, 'branch_id' => $tenant, 'kind' => $kind,
                 'mis_id' => 'SYNTH-' . $id, 'first_name' => 'Fixture', 'last_name' => 'Person ' . $id]);
-            $this->insert($kind . '_profiles', ['tenant_id' => $tenant, 'person_id' => $id]);
+            $this->insert($kind . '_profiles', ['branch_id' => $tenant, 'person_id' => $id]);
         }
         foreach ([[7, 1, 'counsellor', 'active'], [8, 2, 'counsellor', 'active'],
             [9, 1, 'student', 'active'], [10, 1, 'counsellor', 'inactive']] as [$id, $tenant, $role, $status]) {
-            $this->insert('users', ['id' => $id, 'tenant_id' => $tenant, 'username' => 'synthetic-' . $id,
+            $this->insert('users', ['id' => $id, 'branch_id' => $tenant, 'username' => 'synthetic-' . $id,
                 'role' => $role, 'status' => $status]);
         }
     }
@@ -205,14 +205,14 @@ final class GuidanceIsolationTest extends TestCase
 
     private function ticket(array $overrides = []): int
     {
-        return $this->insert('queue_entries', array_replace(['tenant_id' => 1, 'unit' => 'guidance',
+        return $this->insert('queue_entries', array_replace(['branch_id' => 1, 'unit' => 'guidance',
             'person_id' => 1, 'queue_date' => date('Y-m-d'), 'ticket_no' => 1, 'ticket_code' => 'G-001',
             'status' => 'called', 'priority' => 'routine', 'called_by_user_id' => 7], $overrides));
     }
 
     private function appointment(array $overrides = []): int
     {
-        return $this->insert('appointments', array_replace(['tenant_id' => 1, 'unit' => 'guidance',
+        return $this->insert('appointments', array_replace(['branch_id' => 1, 'unit' => 'guidance',
             'person_id' => 1, 'status' => 'checked_in', 'version' => 11], $overrides));
     }
 
@@ -255,11 +255,11 @@ final class GuidanceIsolationTest extends TestCase
     {
         $case = $this->caseId();
         $id = $this->sessionId($case);
-        $this->db->table('counselling_sessions')->where('id', $id)->update(['deleted_at' => '2001-01-01 00:00:00']);
+        $this->db->table('patient_charts')->where('id', $id)->update(['deleted_at' => '2001-01-01 00:00:00']);
         $next = $this->service->openSession($case, 7);
         $this->assertSame(2, (int) $next['session_number']);
-        $this->rejected(fn () => $this->db->table('counselling_sessions')->where('id', $next['id'])->update(['session_number' => 1]));
-        $this->assertSame(2, (int) $this->row('counselling_sessions', (int) $next['id'])['session_number']);
+        $this->rejected(fn () => $this->db->table('patient_charts')->where('id', $next['id'])->update(['session_number' => 1]));
+        $this->assertSame(2, (int) $this->row('patient_charts', (int) $next['id'])['session_number']);
     }
 
     public function testFinalizeDraftDeletionFailureRollsBackInsertedFinal(): void
@@ -283,7 +283,7 @@ final class GuidanceIsolationTest extends TestCase
         $this->service->saveDraftNotes($session, 'Tenant one private', 7);
         $followup = (int) $this->service->addFollowup($case, $session, '2037-04-23', 'Synthetic')['id'];
         $ticket = $this->ticket();
-        CurrentTenant::set(2);
+        CurrentBranch::set(2);
         $before = $this->snapshot();
         foreach ([fn () => $this->service->getCaseDetails($case), fn () => $this->service->getSession($session),
             fn () => $this->service->getDecryptedSessionNote($session),
@@ -328,14 +328,14 @@ final class GuidanceIsolationTest extends TestCase
     {
         $ticket = $this->ticket();
         $before = $this->snapshot();
-        $this->db->query("CREATE TRIGGER guidance_fail_insert BEFORE INSERT ON counselling_sessions FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='synthetic session insert failure'");
+        $this->db->query("CREATE TRIGGER guidance_fail_insert BEFORE INSERT ON patient_charts FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='synthetic session insert failure'");
         $this->rejected(fn () => $this->service->openSessionForTicket($ticket, 7));
         $this->assertSame($before, $this->snapshot());
         $this->db->query('DROP TRIGGER guidance_fail_insert');
         $session = $this->service->openSessionForTicket($ticket, 7);
         $this->assertSame((int) $session['id'], (int) $this->service->openSessionForTicket($ticket, 7)['id']);
         $this->assertSame(1, $this->db->table('counselling_cases')->countAllResults());
-        $this->assertSame(1, $this->db->table('counselling_sessions')->countAllResults());
+        $this->assertSame(1, $this->db->table('patient_charts')->countAllResults());
         $this->assertSame('in_consultation', $this->row('queue_entries', $ticket)['status']);
     }
 
@@ -364,11 +364,11 @@ final class GuidanceIsolationTest extends TestCase
         $this->rejected(fn () => $this->service->closeSession($id), 409);
         $this->assertSame($before, $this->snapshot());
         $this->db->table('queue_entries')->where('id', $ticket)->update(['person_id' => 1]);
-        $this->db->table('counselling_sessions')->where('id', $id)->update(['appointment_id' => null]);
+        $this->db->table('patient_charts')->where('id', $id)->update(['appointment_id' => null]);
         $before = $this->snapshot();
         $this->rejected(fn () => $this->service->closeSession($id), 409);
         $this->assertSame($before, $this->snapshot());
-        $this->assertSame('in_progress', $this->row('counselling_sessions', $id)['status']);
+        $this->assertSame('in_progress', $this->row('patient_charts', $id)['status']);
     }
 
     public function testCallerOwnsTransactionAndCanRollBackEntireChain(): void
@@ -404,10 +404,10 @@ final class GuidanceIsolationTest extends TestCase
         foreach ($scenarios as $scenario) {
             $extra = null;
             if ($scenario === 'session') {
-                $row = $this->row('counselling_sessions', $session);
+                $row = $this->row('patient_charts', $session);
                 unset($row['id']);
                 $row['deleted_at'] = '2001-01-01 00:00:00';
-                $extra = $this->insert('counselling_sessions', $row);
+                $extra = $this->insert('patient_charts', $row);
             } elseif ($scenario === 'note') {
                 $row = $note;
                 unset($row['id']);
@@ -424,14 +424,14 @@ final class GuidanceIsolationTest extends TestCase
             $this->assertSame($before, $this->snapshot(), $scenario . ' rewrote legacy data');
             $this->assertSame(0, (int) $this->db->query("SELECT COUNT(*) AS n FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND INDEX_NAME IN ('uniq_guidance_session_number','uniq_guidance_note_version')")->getRowArray()['n']);
             if ($extra !== null) {
-                $this->db->table($scenario === 'session' ? 'counselling_sessions' : 'counselling_notes')->where('id', $extra)->delete();
+                $this->db->table($scenario === 'session' ? 'patient_charts' : 'counselling_notes')->where('id', $extra)->delete();
             } else {
                 $this->db->table('counselling_notes')->where('id', $note['id'])->update(['version' => 0, 'is_draft' => 1]);
             }
         }
         $before = $this->snapshot();
         // Emulate an interrupted DDL deployment; retry must keep the existing index.
-        $this->db->query('ALTER TABLE counselling_sessions ADD UNIQUE INDEX uniq_guidance_session_number (tenant_id, case_id, session_number)');
+        $this->db->query('ALTER TABLE patient_charts ADD UNIQUE INDEX uniq_guidance_session_number (branch_id, case_id, session_number)');
         $this->migration()->up();
         $this->migration()->up();
         $this->assertSame($before, $this->snapshot());
@@ -455,7 +455,7 @@ final class GuidanceIsolationTest extends TestCase
         $workers = [];
         try {
             $this->db->transBegin();
-            $this->db->query('SELECT id FROM tenants WHERE id = 1 FOR UPDATE');
+            $this->db->query('SELECT id FROM branches WHERE id = 1 FOR UPDATE');
             for ($i = 0; $i < 2; ++$i) {
                 $command = [PHP_BINARY, '-n', '-d', 'extension_dir=' . ini_get('extension_dir')];
                 foreach (['mysqli', 'mbstring', 'intl', 'openssl'] as $extension) {
@@ -480,7 +480,7 @@ final class GuidanceIsolationTest extends TestCase
             do {
                 $rows = $this->db->query('SELECT INFO FROM information_schema.PROCESSLIST WHERE ID IN (?, ?)',
                     [$workers[0]['connection'], $workers[1]['connection']])->getResultArray();
-                $blocked = count(array_filter($rows, static fn ($row) => str_contains((string) $row['INFO'], 'tenants')
+                $blocked = count(array_filter($rows, static fn ($row) => str_contains((string) $row['INFO'], 'branches')
                     && str_contains((string) $row['INFO'], 'FOR UPDATE')));
                 if ($blocked === 2) { break; }
                 usleep(10000);
@@ -515,7 +515,7 @@ final class GuidanceIsolationTest extends TestCase
         $case = $this->caseId();
         $ids = $this->race('open', $case);
         $this->assertCount(2, array_unique($ids));
-        $rows = $this->db->table('counselling_sessions')->where('case_id', $case)->orderBy('session_number')->get()->getResultArray();
+        $rows = $this->db->table('patient_charts')->where('case_id', $case)->orderBy('session_number')->get()->getResultArray();
         $this->assertSame([1, 2], array_map('intval', array_column($rows, 'session_number')));
     }
 

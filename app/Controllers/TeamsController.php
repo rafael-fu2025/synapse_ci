@@ -382,7 +382,7 @@ final class TeamsController extends BaseController
             $this->assertMayArchive($unit, $actor);
             $db = \Config\Database::connect();
             $row = $db->table('team_tasks')
-                ->where('tenant_id', (int) $actor['tenant_id'])
+                ->where('branch_id', (int) $actor['branch_id'])
                 ->where('unit', $unit)
                 ->where('id', $id)
                 ->get()
@@ -410,7 +410,7 @@ final class TeamsController extends BaseController
             $this->assertMayArchive($unit, $actor);
             $db = \Config\Database::connect();
             $row = $db->table('team_tasks')
-                ->where('tenant_id', (int) $actor['tenant_id'])
+                ->where('branch_id', (int) $actor['branch_id'])
                 ->where('unit', $unit)
                 ->where('id', $id)
                 ->get()
@@ -454,7 +454,7 @@ final class TeamsController extends BaseController
             }
             $photos = new \App\Services\ProfilePhotoService();
             $bytes = $target['person_id'] > 0
-                ? @file_get_contents($photos->path($target['tenant_id'], $target['person_id']))
+                ? @file_get_contents($photos->path($target['branch_id'], $target['person_id']))
                 : false;
             $type = 'image/webp';
             if ($bytes === false) {

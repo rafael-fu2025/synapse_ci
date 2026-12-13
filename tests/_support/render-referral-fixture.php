@@ -15,7 +15,7 @@ $request->setGlobal('get', $_GET);
 \Config\Services::injectMock('uri', $request->getUri());
 helper(['url', 'form']);
 $actor = ['id' => 1, 'name' => 'Fixture Admin', 'username' => 'fixture', 'role' => 'superadmin', 'logged_in' => true];
-session()->set(['user' => $actor, 'tenant_id' => 1]);
+session()->set(['user' => $actor, 'branch_id' => 1]);
 $path = parse_url($fixture['path'], PHP_URL_PATH);
 if ($path === '/referrals') { echo view('referrals/workstation', ['title' => 'Choose workstation']); exit; }
 $unit = str_starts_with($path, '/clinic/') ? 'clinic' : 'guidance';

@@ -4,16 +4,19 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-final class ClinicEncounterModel extends TenantModel
+final class ClinicEncounterModel extends BranchModel
 {
-    protected $table = 'clinic_encounters';
+    protected $table = 'patient_charts';
     protected $primaryKey = 'id';
     protected $useAutoIncrement = true;
     protected $returnType = 'array';
     protected $useSoftDeletes = true;
 
     protected $allowedFields = [
-        'tenant_id',
+        'branch_id',
+        'unit_id',
+        'chart_type',
+        'entry_type',
         'person_id',
         'attending_user_id',
         'encoded_by_user_id',
@@ -32,6 +35,20 @@ final class ClinicEncounterModel extends TenantModel
         'completed_at',
         'review_requested_at',
         'review_requested_by_user_id',
+        'bp_systolic',
+        'bp_diastolic',
+        'pulse_bpm',
+        'temp_c',
+        'spo2_pct',
+        'weight_kg',
+        'height_cm',
+        'bmi',
+        'vitals_recorded_by_user_id',
+        'vitals_recorded_at',
+        'diagnosis',
+        'treatment_plan',
+        'services_rendered',
+        'addenda_json',
     ];
 
     protected $useTimestamps = true;
@@ -49,8 +66,8 @@ final class ClinicEncounterModel extends TenantModel
         $filtered = $this->listQuery($status, $date, $filters, $actor)->countAllResults();
         $pagination = $page->metadata($total, $filtered);
         $encounters = $this->listQuery($status, $date, $filters, $actor)
-            ->orderBy('COALESCE(clinic_encounters.visited_at, clinic_encounters.started_at)', 'DESC', false)
-            ->orderBy('clinic_encounters.id', 'DESC')
+            ->orderBy('COALESCE(patient_charts.visited_at, patient_charts.started_at)', 'DESC', false)
+            ->orderBy('patient_charts.id', 'DESC')
             ->findAll($page->perPage, ($pagination['page'] - 1) * $page->perPage);
         return compact('encounters', 'pagination');
     }
@@ -64,8 +81,8 @@ final class ClinicEncounterModel extends TenantModel
     public function getListWithPatients(?string $status = null, ?string $date = null, int $limit = 50, ?array $actor = null): array
     {
         return $this->listQuery($status, $date, [], $actor)
-            ->orderBy('COALESCE(clinic_encounters.visited_at, clinic_encounters.started_at)', 'DESC', false)
-            ->orderBy('clinic_encounters.id', 'DESC')->findAll($limit);
+            ->orderBy('COALESCE(patient_charts.visited_at, patient_charts.started_at)', 'DESC', false)
+            ->orderBy('patient_charts.id', 'DESC')->findAll($limit);
     }
 
     /**
@@ -74,35 +91,38 @@ final class ClinicEncounterModel extends TenantModel
      */
     private function listQuery(?string $status = null, ?string $date = null, array $filters = [], ?array $actor = null): self
     {
-        $hasReviewCols = \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'review_requested_at', 'clinic_encounters')
-            && \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'review_requested_by_user_id', 'clinic_encounters');
-        $select = 'clinic_encounters.*, p.first_name, p.last_name, p.mis_id, p.kind, u.username as attending_name, enc_u.username as encoder_name, enc_u.role as encoder_role';
+        $hasReviewCols = \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'review_requested_at', 'patient_charts')
+            && \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'review_requested_by_user_id', 'patient_charts');
+        $select = 'patient_charts.*, p.first_name, p.last_name, p.mis_id, p.kind, u.username as attending_name, enc_u.username as encoder_name, enc_u.role as encoder_role';
         if ($hasReviewCols) {
             $select .= ', rev_u.username as review_requested_by_name';
         }
         $builder = $this->scoped()
             ->select($select)
-            ->join('people p', 'p.id = clinic_encounters.person_id AND p.tenant_id = clinic_encounters.tenant_id AND p.deleted_at IS NULL')
-            ->join('users u', 'u.id = clinic_encounters.attending_user_id AND u.tenant_id = clinic_encounters.tenant_id', 'left')
-            ->join('users enc_u', 'enc_u.id = clinic_encounters.encoded_by_user_id AND enc_u.tenant_id = clinic_encounters.tenant_id', 'left');
+            ->join('university_users p', 'p.id = patient_charts.person_id AND p.branch_id = patient_charts.branch_id AND p.deleted_at IS NULL')
+            ->join('user_accounts u', 'u.id = patient_charts.attending_user_id AND u.branch_id = patient_charts.branch_id', 'left')
+            ->join('user_accounts enc_u', 'enc_u.id = patient_charts.encoded_by_user_id AND enc_u.branch_id = patient_charts.branch_id', 'left');
+        if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'chart_type', 'patient_charts')) {
+            $builder->where('patient_charts.chart_type', 'clinic_encounter');
+        }
         if ($hasReviewCols) {
-            $builder->join('users rev_u', 'rev_u.id = clinic_encounters.review_requested_by_user_id AND rev_u.tenant_id = clinic_encounters.tenant_id', 'left');
+            $builder->join('user_accounts rev_u', 'rev_u.id = patient_charts.review_requested_by_user_id AND rev_u.branch_id = patient_charts.branch_id', 'left');
         }
         if ($actor !== null) {
-            \App\Services\Access\InternRecordGuard::excludeSelf($builder->builder(), $actor, 'clinic_encounters.person_id');
+            \App\Services\Access\InternRecordGuard::excludeSelf($builder->builder(), $actor, 'patient_charts.person_id');
         }
 
         if ($status === 'archived') {
             $builder->onlyDeleted();
         } elseif ($status === 'awaiting_seal') {
-            $builder->where('clinic_encounters.status', 'in_progress');
+            $builder->where('patient_charts.status', 'in_progress');
             if ($hasReviewCols) {
-                $builder->where('clinic_encounters.review_requested_at IS NOT NULL', null, false);
+                $builder->where('patient_charts.review_requested_at IS NOT NULL', null, false);
             } else {
                 $builder->where('enc_u.role', 'clinic_intern');
             }
         } elseif ($status !== null && $status !== '') {
-            $builder->where('clinic_encounters.status', $status);
+            $builder->where('patient_charts.status', $status);
         }
 
         // Interpret Manila calendar dates cleanly against UTC-stored timestamps.
@@ -117,13 +137,13 @@ final class ClinicEncounterModel extends TenantModel
         if ($fromDate !== '' && preg_match('/\A\d{4}-\d{2}-\d{2}\z/D', $fromDate)) {
             $start = \DateTimeImmutable::createFromFormat('!Y-m-d', $fromDate, $manilaTz);
             if ($start !== false && $start->format('Y-m-d') === $fromDate) {
-                $builder->where('COALESCE(clinic_encounters.visited_at, clinic_encounters.started_at) >=', $start->setTimezone($utcTz)->format('Y-m-d H:i:s'));
+                $builder->where('COALESCE(patient_charts.visited_at, patient_charts.started_at) >=', $start->setTimezone($utcTz)->format('Y-m-d H:i:s'));
             }
         }
         if ($toDate !== '' && preg_match('/\A\d{4}-\d{2}-\d{2}\z/D', $toDate)) {
             $end = \DateTimeImmutable::createFromFormat('!Y-m-d', $toDate, $manilaTz);
             if ($end !== false && $end->format('Y-m-d') === $toDate) {
-                $builder->where('COALESCE(clinic_encounters.visited_at, clinic_encounters.started_at) <', $end->modify('+1 day')->setTimezone($utcTz)->format('Y-m-d H:i:s'));
+                $builder->where('COALESCE(patient_charts.visited_at, patient_charts.started_at) <', $end->modify('+1 day')->setTimezone($utcTz)->format('Y-m-d H:i:s'));
             }
         }
 
@@ -144,12 +164,12 @@ final class ClinicEncounterModel extends TenantModel
 
         $complaint = trim((string) ($filters['complaint'] ?? ''));
         if ($complaint !== '') {
-            $builder->where('clinic_encounters.complaint_category', $complaint);
+            $builder->where('patient_charts.complaint_category', $complaint);
         }
 
         $disposition = trim((string) ($filters['disposition'] ?? ''));
         if ($disposition !== '') {
-            $builder->where('clinic_encounters.disposition', $disposition);
+            $builder->where('patient_charts.disposition', $disposition);
         }
 
         return $builder;

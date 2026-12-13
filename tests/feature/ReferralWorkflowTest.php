@@ -11,7 +11,7 @@ use App\Models\PersonModel;
 use App\Models\ReferralModel;
 use App\Models\UserModel;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Referrals\ReferralService;
 use CodeIgniter\Test\DatabaseTestTrait;
 use Config\Services;
@@ -46,10 +46,10 @@ final class ReferralWorkflowTest extends FreshDatabaseTestCase
         }
         Services::injectMock('misClient', $mis);
         $now = date('Y-m-d H:i:s');
-        $this->db->table('tenants')->insert(['slug' => uniqid('ref_workflow_'), 'name' => 'Referral workflow fixtures',
+        $this->db->table('branches')->insert(['slug' => uniqid('ref_workflow_'), 'name' => 'Referral workflow fixtures',
             'is_active' => 1, 'created_at' => $now, 'updated_at' => $now]);
         $this->tenant = (int) $this->db->insertID();
-        CurrentTenant::set($this->tenant);
+        CurrentBranch::set($this->tenant);
         $this->service = new ReferralService();
         $this->patient = $this->person();
         $this->clinic = $this->account('clinic_staff');
@@ -62,10 +62,10 @@ final class ReferralWorkflowTest extends FreshDatabaseTestCase
         // Only delete this test's tenant fixtures, never shared seed identities.
         if (isset($this->tenant)) {
             foreach ([$this->tenant, ...$this->foreignTenants] as $tenant) {
-                foreach (['notifications', 'workflow_events', 'referrals', 'clinic_encounters', 'counselling_cases', 'users', 'people'] as $table) {
-                    $this->db->table($table)->where('tenant_id', $tenant)->delete();
+                foreach (['notifications', 'workflow_events', 'referrals', 'patient_charts', 'counselling_cases', 'users', 'people'] as $table) {
+                    $this->db->table($table)->where('branch_id', $tenant)->delete();
                 }
-                $this->db->table('tenants')->where('id', $tenant)->delete();
+                $this->db->table('branches')->where('id', $tenant)->delete();
             }
         }
         Services::resetSingle('misClient');
@@ -75,17 +75,17 @@ final class ReferralWorkflowTest extends FreshDatabaseTestCase
 
     private function person(): int
     {
-        return (int) (new PersonModel())->insert(['tenant_id' => $this->tenant, 'kind' => 'student',
+        return (int) (new PersonModel())->insert(['branch_id' => $this->tenant, 'kind' => 'student',
             'mis_id' => uniqid('ref_patient_'), 'first_name' => 'Workflow', 'last_name' => 'Patient',
             'email' => 'private@example.test', 'address' => 'Private address']);
     }
 
     private function account(string $role): array
     {
-        $id = (int) (new UserModel())->insert(['tenant_id' => $this->tenant, 'person_id' => $this->person(),
+        $id = (int) (new UserModel())->insert(['branch_id' => $this->tenant, 'person_id' => $this->person(),
             'username' => uniqid('ref_staff_'), 'role' => $role, 'status' => 'active']);
         // Deliberately forge cached authority; all checks must reload the real account.
-        return ['id' => $id, 'tenant_id' => $this->tenant, 'role' => 'superadmin', 'permissions' => ['*']];
+        return ['id' => $id, 'branch_id' => $this->tenant, 'role' => 'superadmin', 'permissions' => ['*']];
     }
 
     private function data(bool $reverse = false): array
@@ -119,7 +119,7 @@ final class ReferralWorkflowTest extends FreshDatabaseTestCase
 
     private function encounter(int $patient, string $status = 'in_progress'): int
     {
-        return (int) (new ClinicEncounterModel())->insert(['tenant_id' => $this->tenant, 'person_id' => $patient,
+        return (int) (new ClinicEncounterModel())->insert(['branch_id' => $this->tenant, 'person_id' => $patient,
             'attending_user_id' => $this->clinic['id'], 'status' => $status, 'started_at' => date('Y-m-d H:i:s'),
             'chief_complaint' => 'PRIVATE COMPLAINT', 'assessment_notes' => 'PRIVATE ASSESSMENT']);
     }
@@ -127,24 +127,24 @@ final class ReferralWorkflowTest extends FreshDatabaseTestCase
     private function foreignEncounter(): int
     {
         $now = date('Y-m-d H:i:s');
-        $this->db->table('tenants')->insert(['slug' => uniqid('ref_foreign_'), 'name' => 'Foreign referral fixtures',
+        $this->db->table('branches')->insert(['slug' => uniqid('ref_foreign_'), 'name' => 'Foreign referral fixtures',
             'is_active' => 1, 'created_at' => $now, 'updated_at' => $now]);
         $tenant = (int) $this->db->insertID();
         $this->foreignTenants[] = $tenant;
         $people = new PersonModel();
-        $patient = (int) $people->insert(['tenant_id' => $tenant, 'kind' => 'student',
+        $patient = (int) $people->insert(['branch_id' => $tenant, 'kind' => 'student',
             'mis_id' => uniqid('ref_foreign_patient_'), 'first_name' => 'Foreign', 'last_name' => 'Patient']);
-        $staff = (int) $people->insert(['tenant_id' => $tenant, 'kind' => 'employee',
+        $staff = (int) $people->insert(['branch_id' => $tenant, 'kind' => 'employee',
             'mis_id' => uniqid('ref_foreign_staff_'), 'first_name' => 'Foreign', 'last_name' => 'Staff']);
-        $attending = (int) (new UserModel())->insert(['tenant_id' => $tenant, 'person_id' => $staff,
+        $attending = (int) (new UserModel())->insert(['branch_id' => $tenant, 'person_id' => $staff,
             'username' => uniqid('ref_foreign_clinic_'), 'role' => 'clinic_staff', 'status' => 'active']);
-        return (int) (new ClinicEncounterModel())->insert(['tenant_id' => $tenant, 'person_id' => $patient,
+        return (int) (new ClinicEncounterModel())->insert(['branch_id' => $tenant, 'person_id' => $patient,
             'attending_user_id' => $attending, 'status' => 'in_progress', 'started_at' => $now]);
     }
 
     private function caseId(int $patient, int $owner, string $status = 'open'): int
     {
-        return (int) (new CounsellingCaseModel())->insert(['tenant_id' => $this->tenant, 'person_id' => $patient,
+        return (int) (new CounsellingCaseModel())->insert(['branch_id' => $this->tenant, 'person_id' => $patient,
             'counsellor_user_id' => $owner, 'case_number' => uniqid('CASE-'), 'title' => 'Support case',
             'category' => 'personal', 'status' => $status, 'opened_at' => date('Y-m-d H:i:s'),
             'summary_notes' => 'PRIVATE COUNSELLING SUMMARY']);
@@ -187,18 +187,18 @@ final class ReferralWorkflowTest extends FreshDatabaseTestCase
     {
         $data = $this->data();
         $first = $this->service->createReferral($data, $this->clinic);
-        $notices = $this->db->table('notifications')->where('tenant_id', $this->tenant)->countAllResults();
+        $notices = $this->db->table('notifications')->where('branch_id', $this->tenant)->countAllResults();
         $this->assertGreaterThan(0, $notices, 'New referral must invoke the real transactional notification hook.');
         $retry = $this->service->createReferral($data, $this->clinic);
         $this->assertSame($first['id'], $retry['id']);
-        $this->assertSame($notices, $this->db->table('notifications')->where('tenant_id', $this->tenant)->countAllResults());
+        $this->assertSame($notices, $this->db->table('notifications')->where('branch_id', $this->tenant)->countAllResults());
         $this->rejected(409, fn () => $this->service->createReferral(array_replace($data, ['priority' => 'urgent']), $this->clinic));
         foreach (['', 'abc', str_repeat('g', 64), null, []] as $key) {
             $this->rejected(422, fn () => $this->service->createReferral(array_replace($this->data(), ['request_key' => $key]), $this->clinic));
         }
         $second = $this->referral();
         $this->assertNotSame($first['referral_code'], $second['referral_code']);
-        $this->assertSame(2, $this->db->table('referrals')->where('tenant_id', $this->tenant)->countAllResults());
+        $this->assertSame(2, $this->db->table('referrals')->where('branch_id', $this->tenant)->countAllResults());
     }
 
     public function testReferralRejectsCallerTransactionWithoutChangingItsState(): void
@@ -211,7 +211,7 @@ final class ReferralWorkflowTest extends FreshDatabaseTestCase
         } finally {
             $this->db->transRollback();
         }
-        $this->assertSame(0, $this->db->table('referrals')->where('tenant_id', $this->tenant)->countAllResults());
+        $this->assertSame(0, $this->db->table('referrals')->where('branch_id', $this->tenant)->countAllResults());
         $this->assertSame('submitted', $this->referral()['status']);
     }
 
@@ -220,7 +220,7 @@ final class ReferralWorkflowTest extends FreshDatabaseTestCase
         $data = $this->data();
         $name = $this->db->protectIdentifiers(uniqid('ref_failure_'));
         $table = $this->db->protectIdentifiers($this->db->prefixTable('notifications'));
-        $this->assertNotFalse($this->db->query("CREATE TRIGGER {$name} BEFORE INSERT ON {$table} FOR EACH ROW BEGIN IF NEW.tenant_id = {$this->tenant} THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Fixture referral notification failure'; END IF; END"));
+        $this->assertNotFalse($this->db->query("CREATE TRIGGER {$name} BEFORE INSERT ON {$table} FOR EACH ROW BEGIN IF NEW.branch_id = {$this->tenant} THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Fixture referral notification failure'; END IF; END"));
         $failure = null;
         try {
             try {
@@ -234,8 +234,8 @@ final class ReferralWorkflowTest extends FreshDatabaseTestCase
         $this->assertNotNull($failure, 'The notification SQL failure must abort creation.');
         $this->assertSame(0, $this->db->transDepth);
         $this->assertTrue($this->db->transStatus());
-        $this->assertSame(0, $this->db->table('referrals')->where('tenant_id', $this->tenant)->countAllResults());
-        $this->assertSame(0, $this->db->table('notifications')->where('tenant_id', $this->tenant)->countAllResults());
+        $this->assertSame(0, $this->db->table('referrals')->where('branch_id', $this->tenant)->countAllResults());
+        $this->assertSame(0, $this->db->table('notifications')->where('branch_id', $this->tenant)->countAllResults());
         $retry = $this->service->createReferral($data, $this->clinic);
         $this->assertSame('submitted', $retry['status']);
         $again = $this->service->createReferral($data, $this->clinic);
@@ -289,7 +289,7 @@ final class ReferralWorkflowTest extends FreshDatabaseTestCase
         $again = $this->service->handoff($id, ['mode' => 'create'], $this->clinic);
         $this->assertFalse($again['created']);
         $this->assertSame($result['target_id'], $again['target_id']);
-        $this->assertSame(1, $this->db->table('clinic_encounters')->where('tenant_id', $this->tenant)->countAllResults());
+        $this->assertSame(1, $this->db->table('patient_charts')->where('branch_id', $this->tenant)->countAllResults());
         $this->service->close($id, $this->clinic);
         $this->rejected(409, fn () => $this->service->handoff($id, ['mode' => 'create'], $this->clinic));
     }
@@ -317,16 +317,16 @@ final class ReferralWorkflowTest extends FreshDatabaseTestCase
             $this->assertTrue($package['created']);
             $this->assertSame(1, $this->db->transDepth);
             $this->assertTrue($this->db->transStatus());
-            $this->assertSame(0, $observer->table('clinic_encounters')->where('tenant_id', $this->tenant)->countAllResults());
+            $this->assertSame(0, $observer->table('patient_charts')->where('branch_id', $this->tenant)->countAllResults());
             foreach (['queue_entries', 'appointments'] as $table) {
-                $this->assertSame(0, $this->db->table($table)->where('tenant_id', $this->tenant)->countAllResults());
+                $this->assertSame(0, $this->db->table($table)->where('branch_id', $this->tenant)->countAllResults());
             }
         } finally {
             while ($this->db->transDepth > 0) $this->db->transRollback();
             $this->db->resetTransStatus();
             $observer->close();
         }
-        $this->assertSame(0, $this->db->table('clinic_encounters')->where('tenant_id', $this->tenant)->countAllResults());
+        $this->assertSame(0, $this->db->table('patient_charts')->where('branch_id', $this->tenant)->countAllResults());
         $standalone = $intake->startEncounter($this->patient, $this->clinic['id'], null, null, 'Standalone intake');
         $this->assertSame(0, $this->db->transDepth);
         $this->assertNotEmpty($standalone['encounter']['id']);
@@ -340,7 +340,7 @@ final class ReferralWorkflowTest extends FreshDatabaseTestCase
         $this->assertFalse($result['created']);
         $this->assertSame($visit, $result['target_id']);
         $this->assertSame('PRIVATE COMPLAINT', (new ClinicEncounterModel())->find($visit)['chief_complaint']);
-        $this->assertSame(1, $this->db->table('clinic_encounters')->where('tenant_id', $this->tenant)->countAllResults());
+        $this->assertSame(1, $this->db->table('patient_charts')->where('branch_id', $this->tenant)->countAllResults());
     }
 
     public function testMaximumLengthReferralSummaryCanCreateEitherTarget(): void
@@ -373,7 +373,7 @@ final class ReferralWorkflowTest extends FreshDatabaseTestCase
         foreach ([false, true] as $reverse) {
             $ref = $this->ready($reverse);
             $actor = $reverse ? $this->clinic : $this->guidance;
-            $targetTable = $reverse ? 'clinic_encounters' : 'counselling_cases';
+            $targetTable = $reverse ? 'patient_charts' : 'counselling_cases';
             $field = $reverse ? 'target_encounter_id' : 'target_case_id';
             $id = (int) $ref['id'];
             $name = $this->db->protectIdentifiers(uniqid('ref_handoff_failure_'));
@@ -392,7 +392,7 @@ final class ReferralWorkflowTest extends FreshDatabaseTestCase
             $this->assertNotNull($failure);
             $this->assertSame(0, $this->db->transDepth);
             $this->assertTrue($this->db->transStatus());
-            $this->assertSame(0, $this->db->table($targetTable)->where('tenant_id', $this->tenant)->countAllResults());
+            $this->assertSame(0, $this->db->table($targetTable)->where('branch_id', $this->tenant)->countAllResults());
             $stored = (new ReferralModel())->find($id);
             $this->assertSame('acknowledged', $stored['status']);
             $this->assertNull($stored[$field]);
@@ -439,7 +439,7 @@ final class ReferralWorkflowTest extends FreshDatabaseTestCase
         $this->assertSame($caseId, $retry['target_id']);
         (new ReferralModel())->update($id, ['target_case_id' => null]);
         $this->rejected(409, fn () => $this->service->handoff($id, ['mode' => 'create', 'title' => 'Duplicate', 'category' => 'personal'], $this->guidance));
-        $this->assertSame(1, $this->db->table('counselling_cases')->where('tenant_id', $this->tenant)->countAllResults());
+        $this->assertSame(1, $this->db->table('counselling_cases')->where('branch_id', $this->tenant)->countAllResults());
     }
 
     public function testGuidanceLinksAreAssignedOrReadAnyAndOptionsAreNoteFree(): void
@@ -532,8 +532,8 @@ final class ReferralWorkflowTest extends FreshDatabaseTestCase
             $this->assertCount(2, $rows);
             $this->assertSame($rows[0]['id'], $rows[1]['id']);
             $this->assertSame(1, count(array_filter(array_column($rows, 'created'))));
-            $this->assertSame(1, $this->db->table($reverse ? 'clinic_encounters' : 'counselling_cases')
-                ->where('tenant_id', $this->tenant)->countAllResults());
+            $this->assertSame(1, $this->db->table($reverse ? 'patient_charts' : 'counselling_cases')
+                ->where('branch_id', $this->tenant)->countAllResults());
         }
     }
 
@@ -545,7 +545,7 @@ final class ReferralWorkflowTest extends FreshDatabaseTestCase
             ['operation' => 'handoff', 'id' => (int) $first['id']],
             ['operation' => 'handoff', 'id' => (int) $second['id']],
         ]));
-        $refs = $this->db->table('referrals')->where('tenant_id', $this->tenant)->get()->getResultArray();
+        $refs = $this->db->table('referrals')->where('branch_id', $this->tenant)->get()->getResultArray();
         $this->assertCount(2, array_unique(array_column($refs, 'target_case_id')));
     }
 
@@ -577,7 +577,7 @@ final class ReferralWorkflowTest extends FreshDatabaseTestCase
         $this->assertCount(2, $rows);
         $this->assertNotSame($rows[0]['id'], $rows[1]['id']);
         $this->assertNotSame($rows[0]['case_number'], $rows[1]['case_number']);
-        $this->assertSame(2, $this->db->table('counselling_cases')->where('tenant_id', $this->tenant)->countAllResults());
+        $this->assertSame(2, $this->db->table('counselling_cases')->where('branch_id', $this->tenant)->countAllResults());
     }
 
     private function raceCases(array $jobs): array
@@ -595,13 +595,13 @@ if (!preg_match('/^humus_fresh_[0-9a-f]{16}$/D', $schema)
     || \Config\Database::connect()->query('SELECT DATABASE() AS name')->getRowArray()['name'] !== $schema) {
     throw new \RuntimeException('Referral worker requires the disposable parent schema.');
 }
-\App\Services\CurrentTenant::set($job['tenant']);
+\App\Services\CurrentBranch::set($job['tenant']);
 $db = \Config\Database::connect();
 $db->query('SET SESSION innodb_lock_wait_timeout = 10');
 if (!empty($job['snapshot'])) {
     $db->query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
     $db->transBegin();
-    $db->table('counselling_cases')->where('tenant_id', $job['tenant'])->countAllResults();
+    $db->table('counselling_cases')->where('branch_id', $job['tenant'])->countAllResults();
 }
 echo "READY\n";
 flush();
@@ -619,7 +619,7 @@ try {
             if (!$db->transStatus() || !$db->transCommit()) throw new \RuntimeException('Worker commit failed.');
         }
     }
-    $row = $db->table(!empty($job['clinic']) ? 'clinic_encounters' : 'counselling_cases')
+    $row = $db->table(!empty($job['clinic']) ? 'patient_charts' : 'counselling_cases')
         ->select(!empty($job['clinic']) ? 'id' : 'id,case_number')->where('id', $id)->get()->getRowArray();
     if ($job['operation'] === 'handoff') $row['created'] = $result['created'];
     echo json_encode(['result' => $row], JSON_THROW_ON_ERROR) . "\n";
@@ -631,7 +631,7 @@ PHP;
         $workers = [];
         $this->db->transBegin();
         try {
-            $tenants = $this->db->protectIdentifiers($this->db->prefixTable('tenants'));
+            $tenants = $this->db->protectIdentifiers($this->db->prefixTable('branches'));
             $this->db->query("SELECT id FROM {$tenants} WHERE id = ? FOR UPDATE", [$this->tenant]);
             foreach ($jobs as $job) {
                 $process = proc_open([PHP_BINARY, '-r', $code],

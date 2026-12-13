@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Database\SQLite3\Connection;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\FeatureTestTrait;
@@ -36,23 +36,23 @@ final class AppointmentCalendarCountsTest extends CIUnitTestCase
         $this->assertSame(':memory:', Database::connect()->database);
         $this->assertSame($this->db, Database::connect('default'));
         $tables = [
-            'tenants' => 'id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT',
-            'people' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, kind TEXT, first_name TEXT, last_name TEXT, deleted_at TEXT',
-            'users' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, username TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT',
-            'employee_profiles' => 'tenant_id INTEGER, person_id INTEGER, is_teaching INTEGER',
+            'branches' => 'id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT',
+            'university_users' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, kind TEXT, first_name TEXT, last_name TEXT, deleted_at TEXT, program TEXT, year_level INTEGER, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, position TEXT, employment_status TEXT, is_teaching INTEGER, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, medical_history_notes TEXT, surgical_history TEXT, immunization_notes TEXT, family_history TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT',
+            'user_accounts' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, username TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT',
+            'employee_profiles' => 'branch_id INTEGER, person_id INTEGER, is_teaching INTEGER',
             'permissions' => 'id INTEGER PRIMARY KEY, code TEXT',
             'role_permissions' => 'role TEXT, permission_id INTEGER',
-            'appointments' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, person_id INTEGER, unit TEXT, local_date TEXT, status TEXT, deleted_at TEXT',
+            'appointments' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, person_id INTEGER, unit TEXT, local_date TEXT, status TEXT, deleted_at TEXT',
         ];
         foreach ($tables as $table => $columns) {
             $this->db->query('CREATE TABLE ' . $this->db->prefixTable($table) . ' (' . $columns . ')');
         }
-        $this->db->table('tenants')->insertBatch([['id' => 1, 'is_active' => 1], ['id' => 2, 'is_active' => 1]]);
+        $this->db->table('branches')->insertBatch([['id' => 1, 'is_active' => 1], ['id' => 2, 'is_active' => 1]]);
         foreach ([1 => 'clinic_staff', 2 => 'counsellor', 3 => 'student', 4 => 'clinic_staff'] as $id => $role) {
             $tenant = $id === 4 ? 2 : 1;
-            $this->db->table('people')->insert(['id' => $id, 'tenant_id' => $tenant, 'kind' => 'employee',
+            $this->db->table('university_users')->insert(['id' => $id, 'branch_id' => $tenant, 'kind' => 'employee',
                 'first_name' => 'Private', 'last_name' => 'Patient']);
-            $this->db->table('users')->insert(['id' => $id, 'tenant_id' => $tenant, 'person_id' => $id,
+            $this->db->table('user_accounts')->insert(['id' => $id, 'branch_id' => $tenant, 'person_id' => $id,
                 'username' => 'badge_' . $id, 'role' => $role, 'status' => 'active']);
         }
         foreach ([1 => ['clinic.appointments.read', 'clinic_staff'], 2 => ['guidance.schedule.read', 'counsellor']] as $id => [$code, $role]) {
@@ -60,7 +60,7 @@ final class AppointmentCalendarCountsTest extends CIUnitTestCase
             $this->db->table('role_permissions')->insert(['role' => $role, 'permission_id' => $id]);
         }
         AuthenticatedUser::clear();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
     }
 
     protected function tearDown(): void
@@ -72,7 +72,7 @@ final class AppointmentCalendarCountsTest extends CIUnitTestCase
 
     private function booking(string $unit, string $date, string $status = 'confirmed', int $tenant = 1, int $person = 3, ?string $deleted = null): void
     {
-        $this->db->table('appointments')->insert(['tenant_id' => $tenant, 'person_id' => $person,
+        $this->db->table('appointments')->insert(['branch_id' => $tenant, 'person_id' => $person,
             'unit' => $unit, 'local_date' => $date, 'status' => $status, 'deleted_at' => $deleted]);
     }
 
@@ -81,8 +81,8 @@ final class AppointmentCalendarCountsTest extends CIUnitTestCase
         Services::resetSingle('response');
         $session = [];
         if ($actor !== null) {
-            $user = $this->db->table('users')->where('id', $actor)->get()->getRowArray();
-            $session = ['user' => $user + ['logged_in' => true], 'tenant_id' => (int) $user['tenant_id'],
+            $user = $this->db->table('user_accounts')->where('id', $actor)->get()->getRowArray();
+            $session = ['user' => $user + ['logged_in' => true], 'branch_id' => (int) $user['branch_id'],
                 '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()]];
         }
         return $this->withSession($session)->withHeaders(['Accept' => 'application/json'])
@@ -117,8 +117,8 @@ final class AppointmentCalendarCountsTest extends CIUnitTestCase
         $this->booking($unit, '2026-10-01', 'confirmed', 1, 999); // Missing person.
         $this->booking($unit, '2026-10-01', 'confirmed', 1, 3, '2026-10-01 00:00:00');
         $this->booking($unit === 'clinic' ? 'guidance' : 'clinic', '2026-10-01');
-        // Staff lists join people without a people.deleted_at predicate; preserve that scope.
-        $this->db->table('people')->where('id', 3)->update(['deleted_at' => '2026-09-01 00:00:00']);
+        // Staff lists join people without a university_users.deleted_at predicate; preserve that scope.
+        $this->db->table('university_users')->where('id', 3)->update(['deleted_at' => '2026-09-01 00:00:00']);
         $result = $this->fetch($unit, ['from' => '2026-10-01', 'to' => '2026-11-11'], $actor);
         $result->assertStatus(200);
         $this->assertSame(['success' => true, 'data' => ['counts' => ['2026-10-01' => 2, '2026-11-11' => 1]]],

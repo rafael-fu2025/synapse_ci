@@ -10,7 +10,7 @@ use App\Models\UserModel;
 use App\Services\Api\ApiContext;
 use App\Services\Api\TokenService;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Scheduling\SchedulingClock;
 use Tests\Support\FreshDatabaseTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
@@ -40,14 +40,14 @@ final class MobilePortalApiTest extends FreshDatabaseTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
     }
 
     protected function tearDown(): void
     {
         AuthenticatedUser::clear();
         ApiContext::clear();
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         $db = Database::connect();
         if ($this->people !== []) {
             $db->table('queue_entries')->whereIn('person_id', $this->people)->delete();
@@ -67,13 +67,13 @@ final class MobilePortalApiTest extends FreshDatabaseTestCase
                 $db->table('notifications')->whereIn('workflow_event_id', $eventIds)->delete();
             }
             $db->table('workflow_events')->whereIn('actor_user_id', $this->users)->delete();
-            $db->table('users')->whereIn('id', $this->users)->delete();
+            $db->table('user_accounts')->whereIn('id', $this->users)->delete();
         }
         if ($this->people !== []) {
-            $db->table('people')->whereIn('id', $this->people)->delete();
+            $db->table('university_users')->whereIn('id', $this->people)->delete();
         }
         if ($this->tenants !== []) {
-            $db->table('tenants')->whereIn('id', $this->tenants)->delete();
+            $db->table('branches')->whereIn('id', $this->tenants)->delete();
         }
         parent::tearDown();
     }
@@ -83,14 +83,14 @@ final class MobilePortalApiTest extends FreshDatabaseTestCase
     {
         $unique = uniqid('mobile_portal_', true);
         $personId = (int) (new PersonModel())->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'kind' => $role === 'student' ? 'student' : 'employee',
             'mis_id' => $unique,
             'first_name' => 'Portal',
             'last_name' => 'Fixture',
         ]);
         $userId = (int) (new UserModel())->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $personId,
             'username' => $unique,
             'role' => $role,
@@ -131,7 +131,7 @@ final class MobilePortalApiTest extends FreshDatabaseTestCase
     {
         $date = (new \DateTimeImmutable('tomorrow', new \DateTimeZone('Asia/Manila')))->format('Y-m-d');
         $id = (int) (new AppointmentModel())->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'unit' => 'clinic',
             'person_id' => $account['person_id'],
             'starts_at' => $date . ' 09:00:00',
@@ -224,9 +224,9 @@ final class MobilePortalApiTest extends FreshDatabaseTestCase
         $token = $this->accessToken($student);
         $db = Database::connect();
         $today = SchedulingClock::today();
-        $db->table('queue_entries')->where('tenant_id', 1)->where('unit', 'clinic')->where('queue_date', $today)->delete();
+        $db->table('queue_entries')->where('branch_id', 1)->where('unit', 'clinic')->where('queue_date', $today)->delete();
         $db->table('queue_entries')->insert([
-            'tenant_id' => 1, 'unit' => 'clinic', 'person_id' => $student['person_id'],
+            'branch_id' => 1, 'unit' => 'clinic', 'person_id' => $student['person_id'],
             'queue_date' => $today, 'ticket_no' => 4, 'ticket_code' => 'C-004',
             'status' => 'waiting', 'priority' => 'routine',
             'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s'),
@@ -247,7 +247,7 @@ final class MobilePortalApiTest extends FreshDatabaseTestCase
         $token = $this->accessToken($student);
         $appointmentId = $this->appointment($student, 'confirmed');
         Database::connect()->table('notifications')->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'recipient_person_id' => $student['person_id'],
             'appointment_id' => $appointmentId,
             'appointment_version' => 1,
@@ -275,12 +275,12 @@ final class MobilePortalApiTest extends FreshDatabaseTestCase
         $student = $this->account('student');
         $token = $this->accessToken($student);
         $db = Database::connect();
-        $db->table('people')->where('id', $student['person_id'])->update([
+        $db->table('university_users')->where('id', $student['person_id'])->update([
             'middle_name' => 'University',
             'email' => 'portal.fixture@university.invalid',
         ]);
         $db->table('student_profiles')->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $student['person_id'],
             'program' => 'BS Information Technology',
             'year_level' => 3,
@@ -290,7 +290,7 @@ final class MobilePortalApiTest extends FreshDatabaseTestCase
             'updated_at' => gmdate('Y-m-d H:i:s'),
         ]);
         $db->table('health_profiles')->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $student['person_id'],
             'blood_type' => 'O+',
             'allergies' => 'Penicillin',
@@ -323,7 +323,7 @@ final class MobilePortalApiTest extends FreshDatabaseTestCase
         $employee = $this->account('employee');
         $token = $this->accessToken($employee);
         Database::connect()->table('employee_profiles')->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $employee['person_id'],
             'department' => 'University Clinic',
             'position' => 'Nurse',
@@ -367,10 +367,10 @@ final class MobilePortalApiTest extends FreshDatabaseTestCase
         $patient = $this->account('student');
         $db = Database::connect();
         $today = SchedulingClock::today();
-        $db->table('queue_entries')->where('tenant_id', 1)->where('queue_date', $today)->delete();
+        $db->table('queue_entries')->where('branch_id', 1)->where('queue_date', $today)->delete();
         foreach (['waiting', 'called', 'in_consultation', 'skipped', 'done', 'no_show'] as $index => $status) {
             $db->table('queue_entries')->insert([
-                'tenant_id' => 1, 'unit' => 'clinic', 'person_id' => $patient['person_id'],
+                'branch_id' => 1, 'unit' => 'clinic', 'person_id' => $patient['person_id'],
                 'queue_date' => $today, 'ticket_no' => $index + 1, 'ticket_code' => 'C-' . ($index + 1),
                 'status' => $status, 'priority' => $status === 'skipped' ? 'emergency' : 'routine',
                 'created_at' => '2026-01-01 00:00:00', 'updated_at' => '2026-01-01 00:00:00',
@@ -378,14 +378,14 @@ final class MobilePortalApiTest extends FreshDatabaseTestCase
                 'skip_until' => $today . ' 08:15:00',
             ]);
         }
-        $db->table('tenants')->insert([
+        $db->table('branches')->insert([
             'slug' => uniqid('queue_other_'), 'name' => 'Other tenant', 'is_active' => 1,
             'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s'),
         ]);
         $otherTenant = (int) $db->insertID();
         $this->tenants[] = $otherTenant;
-        $db->table('people')->insert([
-            'tenant_id' => $otherTenant, 'kind' => 'student', 'mis_id' => uniqid('foreign_'),
+        $db->table('university_users')->insert([
+            'branch_id' => $otherTenant, 'kind' => 'student', 'mis_id' => uniqid('foreign_'),
             'first_name' => 'Foreign', 'last_name' => 'Secret',
             'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s'),
         ]);
@@ -395,14 +395,14 @@ final class MobilePortalApiTest extends FreshDatabaseTestCase
             [1, $patient['person_id'], '2020-01-01', 'clinic', 'OLD'],
             [1, $patient['person_id'], $today, 'guidance', 'GUIDANCE']] as [$tenant, $person, $date, $unit, $code]) {
             $db->table('queue_entries')->insert([
-                'tenant_id' => $tenant, 'person_id' => $person, 'unit' => $unit, 'queue_date' => $date,
+                'branch_id' => $tenant, 'person_id' => $person, 'unit' => $unit, 'queue_date' => $date,
                 'ticket_no' => 99, 'ticket_code' => $code, 'status' => 'waiting', 'priority' => 'urgent',
                 'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s'),
             ]);
         }
         $token = $this->accessToken($staff);
         $response = $this->withHeaders($this->bearer($token))
-            ->get('api/v1/staff/queue-summary?unit=all&tenant_id=' . $otherTenant . '&date=2020-01-01');
+            ->get('api/v1/staff/queue-summary?unit=all&branch_id=' . $otherTenant . '&date=2020-01-01');
         $response->assertStatus(200);
         $payload = $this->json($response);
         $this->assertSame(['data', 'meta'], array_keys($payload));

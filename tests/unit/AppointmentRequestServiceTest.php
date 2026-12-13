@@ -11,7 +11,7 @@ use App\Models\EmployeeProfileModel;
 use App\Models\PersonModel;
 use App\Models\ProviderAvailabilityModel;
 use App\Models\UserModel;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Clinic\PatientHistoryService;
 use App\Services\Scheduling\AppointmentService;
 use App\Services\Scheduling\QueueService;
@@ -37,7 +37,7 @@ final class AppointmentRequestServiceTest extends CIUnitTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         $this->service = new AppointmentService();
         $this->patient = $this->user('student');
         $this->staff = $this->user('clinic_staff');
@@ -56,7 +56,7 @@ final class AppointmentRequestServiceTest extends CIUnitTestCase
         if ($this->assignments !== []) {
             $assignmentIds = array_values($this->assignments);
             $this->db->table('provider_availability')->whereIn('staff_assignment_id', $assignmentIds)->delete();
-            $this->db->table('availability_exceptions')->whereIn('staff_assignment_id', $assignmentIds)->delete();
+            $this->db->table('provider_availability')->whereIn('staff_assignment_id', $assignmentIds)->delete();
             $apptIds = array_column($this->db->table('appointments')->select('id')
                 ->whereIn('staff_assignment_id', $assignmentIds)->get()->getResultArray(), 'id');
             if ($apptIds !== []) {
@@ -67,16 +67,16 @@ final class AppointmentRequestServiceTest extends CIUnitTestCase
             $this->db->table('employee_profiles')->whereIn('person_id', $this->appointmentFixturePeople)->delete();
         }
         $this->cleanupAppointmentFixtures();
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         parent::tearDown();
     }
 
     private function user(string $role, int $tenant = 1): array
     {
         $unique = uniqid('request_', true);
-        $person = (int) (new PersonModel())->insert(['tenant_id' => $tenant, 'kind' => 'employee',
+        $person = (int) (new PersonModel())->insert(['branch_id' => $tenant, 'kind' => 'employee',
             'mis_id' => $unique, 'first_name' => 'Request', 'last_name' => 'Tester']);
-        $id = (int) (new UserModel())->insert(['tenant_id' => $tenant, 'person_id' => $person,
+        $id = (int) (new UserModel())->insert(['branch_id' => $tenant, 'person_id' => $person,
             'username' => $unique, 'role' => $role, 'status' => 'active']);
         $this->appointmentFixtureUsers[] = $id;
         $this->appointmentFixturePeople[] = $person;
@@ -87,15 +87,15 @@ final class AppointmentRequestServiceTest extends CIUnitTestCase
     private function assignment(array $user, string $unit): int
     {
         $department = $unit === 'clinic' ? 'Health Services' : 'guidance';
-        (new EmployeeProfileModel())->insert(['tenant_id' => (int) $user['tenant_id'], 'person_id' => (int) $user['person_id'],
+        (new EmployeeProfileModel())->insert(['branch_id' => (int) $user['branch_id'], 'person_id' => (int) $user['person_id'],
             'department' => $department, 'position' => 'Staff', 'employment_status' => 'active']);
-        return (int) (new DepartmentStaffModel())->insert(['tenant_id' => (int) $user['tenant_id'],
+        return (int) (new DepartmentStaffModel())->insert(['branch_id' => (int) $user['branch_id'],
             'person_id' => (int) $user['person_id'], 'unit' => $unit, 'status' => 'active']);
     }
 
     private function availability(int $assignmentId, string $unit): void
     {
-        (new ProviderAvailabilityModel())->insert(['tenant_id' => 1,
+        (new ProviderAvailabilityModel())->insert(['branch_id' => 1,
             'staff_assignment_id' => $assignmentId, 'unit' => $unit, 'day_of_week' => (int) date('w'),
             'start_time' => '08:00:00', 'end_time' => '17:00:00', 'slot_duration_minutes' => 30, 'is_active' => 1]);
     }
@@ -137,12 +137,12 @@ final class AppointmentRequestServiceTest extends CIUnitTestCase
     {
         foreach (['clinic', 'guidance'] as $unit) {
             $data = $this->payload($unit) + ['person_id' => $this->staff['person_id'],
-                'provider_user_id' => $this->staff['id'], 'status' => 'confirmed', 'tenant_id' => 999, 'version' => 55];
+                'provider_user_id' => $this->staff['id'], 'status' => 'confirmed', 'branch_id' => 999, 'version' => 55];
             $appt = $this->service->requestAppointment($unit, $data, $this->patient, true);
             $this->assertSame('requested', $appt['status']);
             $this->assertNull($appt['provider_user_id']);
             $this->assertSame((int) $this->patient['person_id'], (int) $appt['person_id']);
-            $this->assertSame(1, (int) $appt['tenant_id']);
+            $this->assertSame(1, (int) $appt['branch_id']);
             $this->assertSame(1, (int) $appt['version']);
             $this->assertSame($this->bookingDate() . ' 09:30:00', $appt['ends_at']);
         }
@@ -193,7 +193,7 @@ final class AppointmentRequestServiceTest extends CIUnitTestCase
         $start = new \DateTimeImmutable($this->bookingDate() . ' 09:00:00');
         $start = $start->modify('+' . $days . ' days');
         $id = (new AppointmentModel())->insert([
-            'tenant_id' => $tenantId, 'person_id' => $personId, 'unit' => $unit,
+            'branch_id' => $tenantId, 'person_id' => $personId, 'unit' => $unit,
             'provider_user_id' => $status === 'requested' ? null : ($providerId ?? ($unit === 'clinic' ? $this->staff['id'] : $this->counsellor['id'])),
             'status' => $status, 'type' => $unit === 'clinic' ? 'routine' : 'initial',
             'starts_at' => $start->format('Y-m-d H:i:s'), 'ends_at' => $start->modify('+30 minutes')->format('Y-m-d H:i:s'),
@@ -245,7 +245,7 @@ final class AppointmentRequestServiceTest extends CIUnitTestCase
         $personId = (int) $this->patient['person_id'];
         $other = $this->user('student');
         $now = date('Y-m-d H:i:s');
-        $this->db->table('tenants')->insert(['slug' => uniqid('chart_tenant_'), 'name' => 'Chart Isolation',
+        $this->db->table('branches')->insert(['slug' => uniqid('chart_tenant_'), 'name' => 'Chart Isolation',
             'is_active' => 1, 'created_at' => $now, 'updated_at' => $now]);
         $tenantId = (int) $this->db->insertID();
         $this->appointmentFixtureTenants[] = $tenantId;
@@ -266,18 +266,18 @@ final class AppointmentRequestServiceTest extends CIUnitTestCase
         $this->assertSame($personId, (int) $chart['person']['id']);
         $this->assertSame([$requestedId, $confirmedId, $cancelledId, $completedId], array_map('intval', array_column($chart['appointments'], 'id')));
         foreach ($chart['appointments'] as $appointment) {
-            $this->assertSame(1, (int) $appointment['tenant_id']);
+            $this->assertSame(1, (int) $appointment['branch_id']);
             $this->assertSame($personId, (int) $appointment['person_id']);
         }
         $this->rejected(fn () => $service->getPatientChart((int) $foreign['person_id']));
-        CurrentTenant::set($tenantId);
+        CurrentBranch::set($tenantId);
         try {
             $this->rejected(fn () => $service->getPatientChart($personId));
             $foreignChart = $service->getPatientChart((int) $foreign['person_id']);
             $this->assertSame([$foreignIds[0], $foreignIds[1], $foreignIds[4], $foreignIds[3], $foreignIds[2]],
                 array_map('intval', array_column($foreignChart['appointments'], 'id')));
         } finally {
-            CurrentTenant::set(1);
+            CurrentBranch::set(1);
         }
     }
 
@@ -311,7 +311,7 @@ final class AppointmentRequestServiceTest extends CIUnitTestCase
         $this->rejected(fn () => $this->service->confirmAppointment('clinic', (int) $appt['id'], $this->confirmation($appt, $admin), $this->staff));
         $bad = array_replace($this->confirmation($appt), ['starts_at' => $this->bookingDate() . ' 17:00:00', 'ends_at' => $this->bookingDate() . ' 17:30:00']);
         $this->rejected(fn () => $this->service->confirmAppointment('clinic', (int) $appt['id'], $bad, $this->staff));
-        (new AvailabilityExceptionModel())->insert(['tenant_id' => 1, 'staff_assignment_id' => $this->assignments[$this->staff['id']],
+        (new AvailabilityExceptionModel())->insert(['branch_id' => 1, 'staff_assignment_id' => $this->assignments[$this->staff['id']],
             'exception_date' => $this->bookingDate(), 'is_unavailable' => 1]);
         $this->rejected(fn () => $this->service->confirmAppointment('clinic', (int) $appt['id'], $this->confirmation($appt), $this->staff));
     }
@@ -397,7 +397,7 @@ final class AppointmentRequestServiceTest extends CIUnitTestCase
                 $assignmentId = $this->assignment($provider, $unit);
                 $this->assignments[$provider['id']] = $assignmentId;
                 $apptId = (new AppointmentModel())->insert([
-                    'tenant_id' => 1, 'person_id' => (int) $this->patient['person_id'], 'unit' => $unit,
+                    'branch_id' => 1, 'person_id' => (int) $this->patient['person_id'], 'unit' => $unit,
                     'staff_assignment_id' => $assignmentId, 'status' => 'confirmed',
                     'type' => $unit === 'clinic' ? 'routine' : 'initial',
                     'starts_at' => date('Y-m-d') . ' 09:00:00', 'ends_at' => date('Y-m-d') . ' 09:30:00',
@@ -409,13 +409,13 @@ final class AppointmentRequestServiceTest extends CIUnitTestCase
                 } else {
                     (new UserModel())->update($provider['id'], $change);
                 }
-                $counter = $this->db->table('daily_ticket_counters')->where('tenant_id', 1)
+                $counter = $this->db->table('daily_ticket_counters')->where('branch_id', 1)
                     ->where('unit', $unit)->where('queue_date', date('Y-m-d'))->get()->getRowArray();
                 $this->rejected(fn () => (new QueueService())->enqueueAppointment((int) $apptId, $unit, $actor), 409);
                 $this->assertSame('confirmed', $this->service->appointment($unit, (int) $apptId)['status']);
                 $this->assertSame(1, (int) $this->service->appointment($unit, (int) $apptId)['version']);
                 $this->assertSame(0, $this->db->table('queue_entries')->where('appointment_id', $apptId)->countAllResults());
-                $this->assertSame($counter, $this->db->table('daily_ticket_counters')->where('tenant_id', 1)
+                $this->assertSame($counter, $this->db->table('daily_ticket_counters')->where('branch_id', 1)
                     ->where('unit', $unit)->where('queue_date', date('Y-m-d'))->get()->getRowArray());
             }
         }
@@ -429,7 +429,7 @@ final class AppointmentRequestServiceTest extends CIUnitTestCase
             $adminAssignment = $this->assignment($admin, $unit);
             $this->assignments[$admin['id']] = $adminAssignment;
             $legacy = (new AppointmentModel())->insert([
-                'tenant_id' => 1, 'person_id' => (int) $this->patient['person_id'], 'unit' => $unit,
+                'branch_id' => 1, 'person_id' => (int) $this->patient['person_id'], 'unit' => $unit,
                 'staff_assignment_id' => $adminAssignment, 'status' => 'scheduled',
                 'type' => $unit === 'clinic' ? 'routine' : 'initial',
                 'starts_at' => date('Y-m-d') . ' 09:00:00', 'ends_at' => date('Y-m-d') . ' 09:30:00',
@@ -439,7 +439,7 @@ final class AppointmentRequestServiceTest extends CIUnitTestCase
             $this->assertSame('scheduled', $this->service->appointment($unit, (int) $legacy)['status']);
             $provider = $unit === 'clinic' ? $this->staff : $this->counsellor;
             $booking = (new AppointmentModel())->insert([
-                'tenant_id' => 1, 'person_id' => (int) $this->patient['person_id'], 'unit' => $unit,
+                'branch_id' => 1, 'person_id' => (int) $this->patient['person_id'], 'unit' => $unit,
                 'staff_assignment_id' => $this->assignments[$provider['id']], 'status' => 'confirmed',
                 'type' => $unit === 'clinic' ? 'routine' : 'initial',
                 'starts_at' => date('Y-m-d') . ' 09:30:00', 'ends_at' => date('Y-m-d') . ' 10:00:00',
@@ -478,7 +478,7 @@ final class AppointmentRequestServiceTest extends CIUnitTestCase
 
     public function testCustomHoursCannotGrantWrongDepartmentAndDeletedProvidersCannotBeAssigned(): void
     {
-        (new AvailabilityExceptionModel())->insert(['tenant_id' => 1, 'staff_assignment_id' => $this->assignments[$this->counsellor['id']],
+        (new AvailabilityExceptionModel())->insert(['branch_id' => 1, 'staff_assignment_id' => $this->assignments[$this->counsellor['id']],
             'exception_date' => $this->bookingDate(), 'is_unavailable' => 0,
             'custom_start_time' => '10:00:00', 'custom_end_time' => '12:00:00']);
         $this->rejected(fn () => $this->service->getAvailableSlots('clinic', (int) $this->assignments[$this->counsellor['id']], $this->bookingDate()));
@@ -494,7 +494,7 @@ final class AppointmentRequestServiceTest extends CIUnitTestCase
     public function testCheckInRejectsOtherDates(): void
     {
         $appt = (new AppointmentModel())->insert([
-            'tenant_id' => 1, 'person_id' => (int) $this->patient['person_id'], 'unit' => 'clinic',
+            'branch_id' => 1, 'person_id' => (int) $this->patient['person_id'], 'unit' => 'clinic',
             'staff_assignment_id' => $this->assignments[$this->staff['id']], 'status' => 'confirmed', 'type' => 'routine',
             'starts_at' => '2099-01-01 09:00:00', 'ends_at' => '2099-01-01 09:30:00', 'local_date' => '2099-01-01']);
         $appt = ['id' => $appt];
@@ -508,9 +508,9 @@ final class AppointmentRequestServiceTest extends CIUnitTestCase
         $other = $this->user('employee');
         $this->rejected(fn () => $this->service->cancelAppointment($id, 'Other patient', 'clinic', $other, true), 403);
         $this->rejected(fn () => $this->service->cancelAppointment($id, 'Wrong department', 'guidance', $this->counsellor), 404);
-        CurrentTenant::set(999);
+        CurrentBranch::set(999);
         $this->rejected(fn () => $this->service->cancelAppointment($id, 'Wrong tenant'), 404);
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         $this->assertTrue($this->service->cancelAppointment($id, 'Owner', 'clinic', $this->patient, true));
         $this->rejected(fn () => $this->service->confirmAppointment('clinic', $id, $this->confirmation($appt), $this->staff), 409);
         $this->rejected(fn () => $this->service->cancelAppointment($id, 'Again', 'clinic', $this->staff), 409);
@@ -536,7 +536,7 @@ final class AppointmentRequestServiceTest extends CIUnitTestCase
     public function testForeignTenantPeopleProvidersAndAppointmentsAreRejected(): void
     {
         $now = date('Y-m-d H:i:s');
-        $this->db->table('tenants')->insert(['slug' => uniqid('request_tenant_'), 'name' => 'Request Isolation',
+        $this->db->table('branches')->insert(['slug' => uniqid('request_tenant_'), 'name' => 'Request Isolation',
             'is_active' => 1, 'created_at' => $now, 'updated_at' => $now]);
         $tenant = (int) $this->db->insertID();
         $this->appointmentFixtureTenants[] = $tenant;
@@ -548,13 +548,13 @@ final class AppointmentRequestServiceTest extends CIUnitTestCase
         $this->rejected(fn () => $this->service->confirmAppointment('clinic', (int) $appt['id'],
             $this->confirmation($appt, $foreign), $this->staff));
         $this->rejected(fn () => $this->service->getAvailableSlots('clinic', (int) $foreign['id'], $this->bookingDate()));
-        CurrentTenant::set($tenant);
+        CurrentBranch::set($tenant);
         $this->rejected(fn () => $this->service->appointment('clinic', (int) $appt['id']), 404);
         $this->rejected(fn () => (new QueueService())->enqueueAppointment((int) $appt['id'], 'clinic', $foreign), 404);
         $this->rejected(fn () => $this->service->confirmAppointment('clinic', (int) $appt['id'],
             $this->confirmation($appt, $foreign), $foreign), 404);
         $this->rejected(fn () => $this->service->cancelAppointment((int) $appt['id'], 'Foreign', 'clinic', $foreign), 404);
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         $this->assertSame('requested', $this->service->appointment('clinic', (int) $appt['id'])['status']);
     }
 
@@ -624,7 +624,7 @@ final class AppointmentRequestServiceTest extends CIUnitTestCase
     private function checkInBooking(): array
     {
         $id = (new AppointmentModel())->insert([
-            'tenant_id' => 1, 'person_id' => (int) $this->patient['person_id'], 'unit' => 'clinic',
+            'branch_id' => 1, 'person_id' => (int) $this->patient['person_id'], 'unit' => 'clinic',
             'staff_assignment_id' => $this->assignments[$this->staff['id']], 'status' => 'confirmed', 'type' => 'routine',
             'starts_at' => date('Y-m-d') . ' 09:00:00', 'ends_at' => date('Y-m-d') . ' 09:30:00', 'local_date' => date('Y-m-d')]);
         return ['id' => $id];

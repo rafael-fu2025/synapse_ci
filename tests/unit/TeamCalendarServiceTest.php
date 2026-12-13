@@ -53,12 +53,12 @@ final class TeamCalendarServiceTest extends TestCase
     {
         $data = $this->invoke('editable', ['title' => str_repeat('日', 160), 'description' => str_repeat('😀', 4000),
             'location' => str_repeat('日', 160), 'starts_at' => '2028-02-29T00:00', 'ends_at' => '2028-03-31T00:00',
-            'participant_ids' => array_reverse(range(1, 100)), 'status' => 'cancelled', 'tenant_id' => 999], false);
+            'participant_ids' => array_reverse(range(1, 100)), 'status' => 'cancelled', 'branch_id' => 999], false);
         $this->assertSame('2028-02-28 16:00:00', $data['starts_at']);
         $this->assertSame('2028-03-30 16:00:00', $data['ends_at']);
         $this->assertSame(range(1, 100), $data['participant_ids']);
         $this->assertArrayNotHasKey('status', $data);
-        $this->assertArrayNotHasKey('tenant_id', $data);
+        $this->assertArrayNotHasKey('branch_id', $data);
         $data = $this->invoke('editable', ['title' => ' Trim ', 'starts_at' => '2026-10-01T00:00', 'ends_at' => '2026-10-01T00:01'], false);
         $this->assertSame('Trim', $data['title']);
         $this->assertSame('', $data['description']);

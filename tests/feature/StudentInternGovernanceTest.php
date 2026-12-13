@@ -8,7 +8,7 @@ use App\Controllers\AuthController;
 use App\Database\Seeds\PermissionsAndRolesSeeder;
 use App\Services\Audit\AuditService;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Facilities\BmgService;
 use App\Services\Guidance\GuidanceAccessPolicy;
 use App\Services\Guidance\GuidancePractitionerService;
@@ -59,35 +59,31 @@ final class StudentInternGovernanceTest extends CIUnitTestCase
         $this->assertSame(':memory:', $this->db->database);
 
         foreach ([
-            'tenants' => 'id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT',
-            'people' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, kind TEXT, first_name TEXT, middle_name TEXT, last_name TEXT, mis_id TEXT, email TEXT, mis_synced_at TEXT, mis_payload_hash TEXT, created_at TEXT, updated_at TEXT, deleted_at TEXT',
-            'employee_profiles' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, person_id INTEGER, tenant_id INTEGER, department TEXT, position TEXT, employment_status TEXT, is_teaching INTEGER, created_at TEXT, updated_at TEXT',
-            'student_profiles' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, person_id INTEGER, tenant_id INTEGER, program TEXT, year_level TEXT, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, created_at TEXT, updated_at TEXT',
-            'users' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, username TEXT, email TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, password_hash TEXT, last_login_at TEXT, created_at TEXT, updated_at TEXT, deleted_at TEXT',
+            'branches' => 'id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT',
+            'university_users' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, kind TEXT, first_name TEXT, middle_name TEXT, last_name TEXT, mis_id TEXT, email TEXT, mis_synced_at TEXT, mis_payload_hash TEXT, created_at TEXT, updated_at TEXT, deleted_at TEXT, program TEXT, year_level INTEGER, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, position TEXT, employment_status TEXT, is_teaching INTEGER, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, medical_history_notes TEXT, surgical_history TEXT, immunization_notes TEXT, family_history TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT',
+            'employee_profiles' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, person_id INTEGER, branch_id INTEGER, department TEXT, position TEXT, employment_status TEXT, is_teaching INTEGER, created_at TEXT, updated_at TEXT',
+            'student_profiles' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, person_id INTEGER, branch_id INTEGER, program TEXT, year_level TEXT, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, created_at TEXT, updated_at TEXT',
+            'user_accounts' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, username TEXT, email TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, password_hash TEXT, last_login_at TEXT, created_at TEXT, updated_at TEXT, deleted_at TEXT',
             'permissions' => 'id INTEGER PRIMARY KEY, code TEXT, name TEXT, module TEXT',
             'role_permissions' => 'role TEXT, permission_id INTEGER',
-            'audit_events' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, event_type TEXT, entity_type TEXT, entity_id TEXT, actor_user_id INTEGER, actor_role TEXT, actor_ip TEXT, action TEXT, payload_json TEXT, prev_hash TEXT, curr_hash TEXT, hash_version INTEGER, occurred_at TEXT',
-            'api_tokens' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, user_id INTEGER, auth_version INTEGER, token_hash TEXT, refresh_hash TEXT, family_id TEXT, device_label TEXT, created_ip TEXT, access_expires_at TEXT, refresh_expires_at TEXT, last_used_at TEXT, rotated_at TEXT, revoked_at TEXT',
-            'student_intern_placements' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, user_id INTEGER, person_id INTEGER, unit TEXT, intern_role TEXT, supervisor_user_id INTEGER, status TEXT, starts_at TEXT, ends_at TEXT, academic_term TEXT, assignment_reason TEXT, activated_at TEXT, ended_at TEXT, revoked_by_user_id INTEGER, revoke_reason TEXT, created_by_user_id INTEGER, updated_by_user_id INTEGER, version INTEGER DEFAULT 1, created_at TEXT, updated_at TEXT',
-            'guidance_practitioner_profiles' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, person_id INTEGER, user_id INTEGER, credential_tier TEXT, license_number TEXT, credential_expiry TEXT, professional_standing TEXT, service_scope_json TEXT, is_active INTEGER, created_at TEXT, updated_at TEXT',
-            'guidance_supervision_assignments' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, associate_user_id INTEGER, supervisor_user_id INTEGER, status TEXT, co_sign_required INTEGER, starts_at TEXT, ends_at TEXT, created_at TEXT',
-            'guidance_case_transfers' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, case_id INTEGER, to_counsellor_user_id INTEGER, transfer_type TEXT, status TEXT',
-            'counselling_cases' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, counsellor_user_id INTEGER, case_number TEXT, category TEXT, status TEXT, opened_at TEXT, deleted_at TEXT',
-            'counselling_sessions' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, case_id INTEGER, status TEXT, deleted_at TEXT',
-            'clinic_encounters' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, status TEXT, deleted_at TEXT',
-            'queue_entries' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, unit TEXT, person_id INTEGER, queue_date TEXT, status TEXT',
-            'appointments' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, unit TEXT, person_id INTEGER, status TEXT, version INTEGER, deleted_at TEXT',
-            'referrals' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, patient_person_id INTEGER, target_module TEXT, status TEXT, deleted_at TEXT',
-            'guidance_intake_referrals' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, subject_person_id INTEGER, status TEXT',
-            'clinic_enrollment_clearances' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, deleted_at TEXT',
-            'clinic_isolation_cases' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, deleted_at TEXT',
-            'bmg_units' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, unit_code TEXT, name TEXT, status TEXT, drum_capacity_kg TEXT, created_at TEXT, updated_at TEXT, deleted_at TEXT',
-            'bmg_batches' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, unit_id INTEGER, batch_code TEXT, total_input_weight_kg TEXT, output_weight_kg TEXT, quality_grade TEXT, status TEXT, notes TEXT, release_notes TEXT, started_at TEXT, completed_at TEXT, created_at TEXT, updated_at TEXT',
+            'audit_logs' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, event_type TEXT, entity_type TEXT, entity_id TEXT, actor_user_id INTEGER, actor_role TEXT, actor_ip TEXT, action TEXT, payload_json TEXT, prev_hash TEXT, curr_hash TEXT, hash_version INTEGER, occurred_at TEXT',
+            'api_tokens' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, user_id INTEGER, auth_version INTEGER, token_hash TEXT, refresh_hash TEXT, family_id TEXT, device_label TEXT, created_ip TEXT, access_expires_at TEXT, refresh_expires_at TEXT, last_used_at TEXT, rotated_at TEXT, revoked_at TEXT',
+            'unit_staff' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, staff_kind TEXT DEFAULT "intern", unit_id INTEGER, user_id INTEGER, person_id INTEGER, unit TEXT, intern_role TEXT, supervisor_user_id INTEGER, status TEXT, credential_tier TEXT, license_number TEXT, credential_expiry TEXT, professional_standing TEXT, service_scope_json TEXT, is_active INTEGER DEFAULT 1, starts_at TEXT, ends_at TEXT, academic_term TEXT, assignment_reason TEXT, activated_at TEXT, ended_at TEXT, revoked_by_user_id INTEGER, revoke_reason TEXT, created_by_user_id INTEGER, updated_by_user_id INTEGER, version INTEGER DEFAULT 1, created_at TEXT, updated_at TEXT',
+            'guidance_case_assignments' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, assignment_scope TEXT DEFAULT "supervision", case_id INTEGER, counsellor_user_id INTEGER, supervisor_user_id INTEGER, status TEXT, co_sign_required INTEGER, starts_at TEXT, ends_at TEXT, created_at TEXT',
+            'guidance_case_transfers' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, case_id INTEGER, to_counsellor_user_id INTEGER, transfer_type TEXT, status TEXT',
+            'counselling_cases' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, counsellor_user_id INTEGER, case_number TEXT, category TEXT, status TEXT, opened_at TEXT, deleted_at TEXT',
+            'patient_charts' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, unit_id INTEGER, chart_type TEXT DEFAULT "clinic_encounter", entry_type TEXT DEFAULT "encounter", person_id INTEGER, case_id INTEGER, appointment_id INTEGER, queue_entry_id INTEGER, attending_user_id INTEGER, encoded_by_user_id INTEGER, counsellor_user_id INTEGER, session_number INTEGER, session_type TEXT DEFAULT "regular", status TEXT, chief_complaint TEXT, complaint_category TEXT, complaint_qualifier TEXT, assessment_notes TEXT, disposition TEXT, disposition_notes TEXT, follow_up_date TEXT, started_at TEXT, visited_at TEXT, ended_at TEXT, completed_at TEXT, due_date TEXT, action_plan TEXT, completed_by INTEGER, parent_session_id INTEGER, completion_notes_cipher BLOB, completion_notes_nonce BLOB, completion_notes_tag BLOB, completion_notes_key_version INTEGER, bp_systolic INTEGER, bp_diastolic INTEGER, pulse_bpm INTEGER, temp_c REAL, spo2_pct INTEGER, weight_kg REAL, height_cm REAL, bmi REAL, vitals_recorded_by_user_id INTEGER, vitals_recorded_at TEXT, diagnosis TEXT, treatment_plan TEXT, services_rendered TEXT, addenda_json TEXT, review_requested_at TEXT, review_requested_by_user_id INTEGER, created_at TEXT, updated_at TEXT, deleted_at TEXT',
+            'queue_entries' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, unit TEXT, person_id INTEGER, queue_date TEXT, status TEXT',
+            'appointments' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, unit TEXT, person_id INTEGER, status TEXT, version INTEGER, deleted_at TEXT',
+            'referrals' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, referral_scope TEXT DEFAULT "cross_unit", patient_person_id INTEGER, target_module TEXT, status TEXT, deleted_at TEXT',
+            'clinic_cases' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, deleted_at TEXT',
+            'bmg_units' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, unit_code TEXT, name TEXT, status TEXT, drum_capacity_kg TEXT, created_at TEXT, updated_at TEXT, deleted_at TEXT',
+            'bmg_batches' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, unit_id INTEGER, batch_code TEXT, total_input_weight_kg TEXT, output_weight_kg TEXT, quality_grade TEXT, status TEXT, notes TEXT, release_notes TEXT, started_at TEXT, completed_at TEXT, created_at TEXT, updated_at TEXT',
         ] as $table => $cols) {
             $this->db->query('CREATE TABLE sig_' . $table . ' (' . $cols . ')');
         }
 
-        $this->db->table('tenants')->insertBatch([
+        $this->db->table('branches')->insertBatch([
             ['id' => 1, 'is_active' => 1],
             ['id' => 2, 'is_active' => 1],
         ]);
@@ -113,8 +109,8 @@ final class StudentInternGovernanceTest extends CIUnitTestCase
             [13, 1, 'employee', 'Other', 'Counselor', 'EMP-GC2'],
         ];
         foreach ($people as [$id, $tenant, $kind, $fn, $ln, $mis]) {
-            $this->db->table('people')->insert([
-                'id' => $id, 'tenant_id' => $tenant, 'kind' => $kind,
+            $this->db->table('university_users')->insert([
+                'id' => $id, 'branch_id' => $tenant, 'kind' => $kind,
                 'first_name' => $fn, 'last_name' => $ln, 'mis_id' => $mis,
             ]);
         }
@@ -126,13 +122,13 @@ final class StudentInternGovernanceTest extends CIUnitTestCase
         ];
         foreach ($emps as [$pid, $tid, $dept]) {
             $this->db->table('employee_profiles')->insert([
-                'person_id' => $pid, 'tenant_id' => $tid, 'department' => $dept, 'employment_status' => 'active',
+                'person_id' => $pid, 'branch_id' => $tid, 'department' => $dept, 'employment_status' => 'active',
             ]);
         }
 
         foreach ([8 => 'BSN', 9 => 'BS Psych', 10 => 'BS Agriculture'] as $pid => $prog) {
             $this->db->table('student_profiles')->insert([
-                'person_id' => $pid, 'tenant_id' => 1, 'program' => $prog, 'year_level' => '4', 'department' => 'College',
+                'person_id' => $pid, 'branch_id' => 1, 'program' => $prog, 'year_level' => '4', 'department' => 'College',
             ]);
         }
 
@@ -152,8 +148,8 @@ final class StudentInternGovernanceTest extends CIUnitTestCase
             [13, 1, 13, 'guidance.other', 'counsellor'],
         ];
         foreach ($users as [$id, $tenant, $pid, $uname, $role]) {
-            $this->db->table('users')->insert([
-                'id' => $id, 'tenant_id' => $tenant, 'person_id' => $pid,
+            $this->db->table('user_accounts')->insert([
+                'id' => $id, 'branch_id' => $tenant, 'person_id' => $pid,
                 'username' => $uname, 'role' => $role, 'status' => 'active', 'auth_version' => 1,
             ]);
         }
@@ -176,13 +172,13 @@ final class StudentInternGovernanceTest extends CIUnitTestCase
 
     private function identity(int $userId, ?int $version = null): array
     {
-        $row = $this->db->table('users')->where('id', $userId)->get()->getRowArray();
-        $tenantId = (int) $row['tenant_id'];
+        $row = $this->db->table('user_accounts')->where('id', $userId)->get()->getRowArray();
+        $tenantId = (int) $row['branch_id'];
         return [
-            'tenant_id' => $tenantId,
+            'branch_id' => $tenantId,
             'user' => [
                 'id'          => $userId,
-                'tenant_id'   => $tenantId,
+                'branch_id'   => $tenantId,
                 'logged_in'   => true,
                 'role'        => $row['role'],
                 'permissions' => [],
@@ -227,9 +223,9 @@ final class StudentInternGovernanceTest extends CIUnitTestCase
     public function testClinicInternLifecycleSelfAccessBlockAndImmediateRevocation(): void
     {
         $now = SchedulingClock::now();
-        $this->db->table('clinic_encounters')->insertBatch([
-            ['id' => 101, 'tenant_id' => 1, 'person_id' => 8, 'status' => 'in_progress'],  // Own encounter
-            ['id' => 102, 'tenant_id' => 1, 'person_id' => 11, 'status' => 'in_progress'], // Other student's encounter
+        $this->db->table('patient_charts')->insertBatch([
+            ['id' => 101, 'branch_id' => 1, 'person_id' => 8, 'status' => 'in_progress'],  // Own encounter
+            ['id' => 102, 'branch_id' => 1, 'person_id' => 11, 'status' => 'in_progress'], // Other student's encounter
         ]);
 
         // clinic_admin assigns Alice (user 8) as clinic_intern under Nurse Nina (user 5)
@@ -243,7 +239,7 @@ final class StudentInternGovernanceTest extends CIUnitTestCase
             'reason'             => 'BSN 4th-year clinic duty placement',
         ]);
         $res->assertStatus(200);
-        $alice = $this->db->table('users')->where('id', 8)->get()->getRowArray();
+        $alice = $this->db->table('user_accounts')->where('id', 8)->get()->getRowArray();
         $this->assertSame('clinic_intern', $alice['role']);
         $this->assertSame(2, (int) $alice['auth_version']);
         $this->assertSame('clinic_intern', $alice['role']);
@@ -261,24 +257,24 @@ final class StudentInternGovernanceTest extends CIUnitTestCase
 
         // SEC-03: the isolation registry and enrollment clearances previously had no self-record
         // rule, so a clinic_intern could read her own entries through staff routes.
-        $this->db->table('clinic_enrollment_clearances')->insert([
-            'id' => 301, 'tenant_id' => 1, 'person_id' => 8, 'deleted_at' => null,
+        $this->db->table('clinic_cases')->insert([
+            'id' => 301, 'branch_id' => 1, 'person_id' => 8, 'deleted_at' => null,
         ]);
-        $this->db->table('clinic_isolation_cases')->insert([
-            'id' => 401, 'tenant_id' => 1, 'person_id' => 8, 'deleted_at' => null,
+        $this->db->table('clinic_cases')->insert([
+            'id' => 401, 'branch_id' => 1, 'person_id' => 8, 'deleted_at' => null,
         ]);
         $this->requestAs(8, 'GET', 'clinic/clearances/301/certificate')->assertStatus(403);
         $this->requestAs(8, 'POST', 'clinic/isolation/401/clear')->assertStatus(403);
 
         // clinic_admin revokes placement -> role reverts to student, auth_version=3, session version 2 fails closed (401)
-        $placement = $this->db->table('student_intern_placements')->where('user_id', 8)->get()->getRowArray();
+        $placement = $this->db->table('unit_staff')->where('staff_kind', 'intern')->where('user_id', 8)->get()->getRowArray();
         $revokeRes = $this->requestAs(2, 'POST', 'admin/interns/' . $placement['id'] . '/revoke', [
             'version' => (string) $placement['version'],
             'reason'  => 'Rotation completed early',
         ]);
         $revokeRes->assertStatus(200);
 
-        $aliceAfter = $this->db->table('users')->where('id', 8)->get()->getRowArray();
+        $aliceAfter = $this->db->table('user_accounts')->where('id', 8)->get()->getRowArray();
         $this->assertSame('student', $aliceAfter['role']);
         $this->assertSame(3, (int) $aliceAfter['auth_version']);
         $this->assertTrue((new AuditService())->verifyChain(1)['valid']);
@@ -293,9 +289,9 @@ final class StudentInternGovernanceTest extends CIUnitTestCase
     {
         $now = SchedulingClock::now();
         $this->db->table('counselling_cases')->insertBatch([
-            ['id' => 201, 'tenant_id' => 1, 'person_id' => 9, 'counsellor_user_id' => 6, 'case_number' => 'GC-201', 'category' => 'academic', 'status' => 'open'],  // Bianca's own case!
-            ['id' => 202, 'tenant_id' => 1, 'person_id' => 11, 'counsellor_user_id' => 6, 'case_number' => 'GC-202', 'category' => 'academic', 'status' => 'open'], // Supervisor's case for another student
-            ['id' => 203, 'tenant_id' => 1, 'person_id' => 8, 'counsellor_user_id' => 13, 'case_number' => 'GC-203', 'category' => 'career', 'status' => 'open'],   // Unrelated counselor's case
+            ['id' => 201, 'branch_id' => 1, 'person_id' => 9, 'counsellor_user_id' => 6, 'case_number' => 'GC-201', 'category' => 'academic', 'status' => 'open'],  // Bianca's own case!
+            ['id' => 202, 'branch_id' => 1, 'person_id' => 11, 'counsellor_user_id' => 6, 'case_number' => 'GC-202', 'category' => 'academic', 'status' => 'open'], // Supervisor's case for another student
+            ['id' => 203, 'branch_id' => 1, 'person_id' => 8, 'counsellor_user_id' => 13, 'case_number' => 'GC-203', 'category' => 'career', 'status' => 'open'],   // Unrelated counselor's case
         ]);
 
         // guidance_admin assigns Bianca (user 9) under Counselor Carl (user 6)
@@ -308,16 +304,16 @@ final class StudentInternGovernanceTest extends CIUnitTestCase
             'reason'             => 'BS Psychology guidance internship',
         ])->assertStatus(200);
 
-        $bianca = $this->db->table('users')->where('id', 9)->get()->getRowArray();
+        $bianca = $this->db->table('user_accounts')->where('id', 9)->get()->getRowArray();
         $this->assertSame('guidance_intern', $bianca['role']);
 
         // Counselor associate practitioner profile & mandatory co-sign supervision auto-created
-        $profile = $this->db->table('guidance_practitioner_profiles')->where('tenant_id', 1)->where('user_id', 9)->get()->getRowArray();
+        $profile = $this->db->table('unit_staff')->where('branch_id', 1)->where('staff_kind', 'practitioner')->where('user_id', 9)->get()->getRowArray();
         $this->assertNotNull($profile);
         $this->assertSame('counselor_associate', $profile['credential_tier']);
         $this->assertSame(1, (int) $profile['is_active']);
 
-        $sup = $this->db->table('guidance_supervision_assignments')->where('tenant_id', 1)->where('associate_user_id', 9)->where('status', 'active')->get()->getRowArray();
+        $sup = $this->db->table('guidance_case_assignments')->where('branch_id', 1)->where('assignment_scope', 'supervision')->where('counsellor_user_id', 9)->where('status', 'active')->get()->getRowArray();
         $this->assertNotNull($sup);
         $this->assertSame(6, (int) $sup['supervisor_user_id']);
         $this->assertSame(1, (int) $sup['co_sign_required']);
@@ -333,21 +329,21 @@ final class StudentInternGovernanceTest extends CIUnitTestCase
 
         // SEC-03: guidance/intake had no self-record rule at all, so an intern could open her own
         // referral (decrypted narrative + crisis safety history) and act on it.
-        $this->db->table('guidance_intake_referrals')->insert([
-            'id' => 501, 'tenant_id' => 1, 'subject_person_id' => 9, 'status' => 'submitted',
+        $this->db->table('referrals')->insert([
+            'id' => 501, 'branch_id' => 1, 'referral_scope' => 'guidance_intake', 'patient_person_id' => 9, 'status' => 'submitted',
         ]);
         $this->requestAs(9, 'GET', 'guidance/intake/501')->assertStatus(403);
         $this->requestAs(9, 'POST', 'guidance/intake/501/decline')->assertStatus(403);
 
         session()->set($this->identity(9));
-        $policyActor = (new GuidanceAccessPolicy(db: $this->db))->authorize(['id' => 9, 'tenant_id' => 1]);
+        $policyActor = (new GuidanceAccessPolicy(db: $this->db))->authorize(['id' => 9, 'branch_id' => 1]);
         $case202 = $this->db->table('counselling_cases')->where('id', 202)->get()->getRowArray();
         $this->assertSame('guidance_intern', (new GuidanceAccessPolicy(db: $this->db))->readCase($case202, $policyActor)['role']);
 
         // Simulate placement expiration (ends_at moves into the past):
         // Next AuthenticatedUser::forIdentity() auto-expires placement, reverts role to student,
         // deactivates counselor_associate profile, closes supervision, bumps auth_version!
-        $this->db->table('student_intern_placements')->where('user_id', 9)->update([
+        $this->db->table('unit_staff')->where('staff_kind', 'intern')->where('user_id', 9)->update([
             'ends_at' => $now->modify('-1 minute')->format('Y-m-d H:i:s'),
         ]);
 
@@ -356,19 +352,19 @@ final class StudentInternGovernanceTest extends CIUnitTestCase
         $this->assertSame(3, (int) $refreshed['auth_version']);
         $this->assertNull($refreshed['intern_placement']);
 
-        $expiredPlacement = $this->db->table('student_intern_placements')->where('user_id', 9)->get()->getRowArray();
+        $expiredPlacement = $this->db->table('unit_staff')->where('staff_kind', 'intern')->where('user_id', 9)->get()->getRowArray();
         $this->assertSame('expired', $expiredPlacement['status']);
 
-        $profileAfter = $this->db->table('guidance_practitioner_profiles')->where('tenant_id', 1)->where('user_id', 9)->get()->getRowArray();
+        $profileAfter = $this->db->table('unit_staff')->where('branch_id', 1)->where('staff_kind', 'practitioner')->where('user_id', 9)->get()->getRowArray();
         $this->assertSame(0, (int) $profileAfter['is_active']);
-        $this->assertSame(0, $this->db->table('guidance_supervision_assignments')->where('associate_user_id', 9)->where('status', 'active')->countAllResults());
+        $this->assertSame(0, $this->db->table('guidance_case_assignments')->where('assignment_scope', 'supervision')->where('counsellor_user_id', 9)->where('status', 'active')->countAllResults());
     }
 
     public function testBmgInternBatchBoundariesAndScheduledFutureActivation(): void
     {
         $now = SchedulingClock::now();
         $this->db->table('bmg_units')->insert([
-            'id' => 1, 'tenant_id' => 1, 'unit_code' => 'BMG-01', 'name' => 'Drum 1',
+            'id' => 1, 'branch_id' => 1, 'unit_code' => 'BMG-01', 'name' => 'Drum 1',
             'status' => 'active', 'drum_capacity_kg' => '100.00',
         ]);
 
@@ -382,13 +378,13 @@ final class StudentInternGovernanceTest extends CIUnitTestCase
             'reason'             => 'Facilities rotation cohort 2',
         ])->assertStatus(200);
 
-        $marco = $this->db->table('users')->where('id', 10)->get()->getRowArray();
+        $marco = $this->db->table('user_accounts')->where('id', 10)->get()->getRowArray();
         $this->assertSame('student', $marco['role']);
-        $placement = $this->db->table('student_intern_placements')->where('user_id', 10)->get()->getRowArray();
+        $placement = $this->db->table('unit_staff')->where('staff_kind', 'intern')->where('user_id', 10)->get()->getRowArray();
         $this->assertSame('scheduled', $placement['status']);
 
         // Advance starts_at into the past -> AuthenticatedUser auto-activates!
-        $this->db->table('student_intern_placements')->where('id', $placement['id'])->update([
+        $this->db->table('unit_staff')->where('id', $placement['id'])->update([
             'starts_at' => $now->modify('-5 minutes')->format('Y-m-d H:i:s'),
         ]);
         $activeIdentity = (new AuthenticatedUser())->forIdentity(10, 1);
@@ -435,7 +431,7 @@ final class StudentInternGovernanceTest extends CIUnitTestCase
             'ends_at' => $now->modify('+10 days')->format('Y-m-d H:i'),
             'reason' => 'Clinic workstation login verification',
         ])->assertStatus(200);
-        $placement = $this->db->table('student_intern_placements')->where('user_id', 8)->get()->getRowArray();
+        $placement = $this->db->table('unit_staff')->where('staff_kind', 'intern')->where('user_id', 8)->get()->getRowArray();
 
         foreach ([
             'admin/interns',
@@ -450,8 +446,8 @@ final class StudentInternGovernanceTest extends CIUnitTestCase
         }
 
         // Active clinic_intern with password_hash = null CAN authenticate via MIS studentLogin on clinic.localhost
-        CurrentTenant::set(1);
-        session()->set('tenant_id', 1);
+        CurrentBranch::set(1);
+        session()->set('branch_id', 1);
         $client = $this->createMock(\App\Integrations\Mis\MisClientInterface::class);
         $client->expects($this->never())->method('employeeLogin');
         $client->expects($this->once())->method('studentLogin')

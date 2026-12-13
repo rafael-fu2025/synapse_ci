@@ -62,37 +62,37 @@ final class TeamsNotificationMigrationTest extends FreshDatabaseTestCase
     private function fixtures(string $unit = 'clinic'): void
     {
         $nonce = bin2hex(random_bytes(8));
-        $this->tenant = $this->insert('tenants', ['slug' => 'teams_' . $nonce, 'name' => 'Synthetic Teams tenant',
+        $this->tenant = $this->insert('branches', ['slug' => 'teams_' . $nonce, 'name' => 'Synthetic Teams tenant',
             'created_at' => self::NOW, 'updated_at' => self::NOW]);
-        $this->person = $this->insert('people', ['tenant_id' => $this->tenant, 'kind' => 'employee',
+        $this->person = $this->insert('people', ['branch_id' => $this->tenant, 'kind' => 'employee',
             'mis_id' => $nonce, 'first_name' => 'Synthetic', 'last_name' => 'Member',
             'created_at' => self::NOW, 'updated_at' => self::NOW]);
-        $this->recipient = $this->insert('users', ['tenant_id' => $this->tenant, 'person_id' => $this->person,
+        $this->recipient = $this->insert('users', ['branch_id' => $this->tenant, 'person_id' => $this->person,
             'username' => 'member_' . $nonce, 'role' => 'clinic_staff', 'status' => 'active',
             'created_at' => self::NOW, 'updated_at' => self::NOW]);
-        $this->otherRecipient = $this->insert('users', ['tenant_id' => $this->tenant,
+        $this->otherRecipient = $this->insert('users', ['branch_id' => $this->tenant,
             'username' => 'admin_' . $nonce, 'role' => 'superadmin', 'status' => 'active',
             'created_at' => self::NOW, 'updated_at' => self::NOW]);
-        $base = ['tenant_id' => $this->tenant, 'unit' => $unit, 'title' => 'Synthetic operation', 'description' => '',
+        $base = ['branch_id' => $this->tenant, 'unit' => $unit, 'title' => 'Synthetic operation', 'description' => '',
             'created_by_user_id' => $this->recipient, 'created_at' => self::NOW, 'updated_at' => self::NOW];
         $this->event = $this->insert('team_events', $base + ['location' => '', 'starts_at' => self::NOW,
             'ends_at' => '2026-10-23 01:00:00']);
         $this->task = $this->insert('team_tasks', $base + ['checklist' => '[]']);
-        $this->comment = $this->insert('team_task_comments', ['tenant_id' => $this->tenant, 'unit' => $unit,
+        $this->comment = $this->insert('team_task_comments', ['branch_id' => $this->tenant, 'unit' => $unit,
             'task_id' => $this->task, 'actor_user_id' => $this->recipient, 'body' => 'Synthetic comment', 'created_at' => self::NOW]);
     }
 
     private function legacyFixtures(): void
     {
-        $appointment = $this->insert('appointments', ['tenant_id' => $this->tenant, 'unit' => 'clinic', 'person_id' => $this->person,
+        $appointment = $this->insert('appointments', ['branch_id' => $this->tenant, 'unit' => 'clinic', 'person_id' => $this->person,
             'starts_at' => self::NOW, 'ends_at' => '2026-10-23 01:00:00', 'local_date' => '2026-10-23',
             'created_at' => self::NOW, 'updated_at' => self::NOW]);
-        $referral = $this->insert('referrals', ['tenant_id' => $this->tenant, 'referral_code' => 'SYNTHETIC-TEAMS',
+        $referral = $this->insert('referrals', ['branch_id' => $this->tenant, 'referral_code' => 'SYNTHETIC-TEAMS',
             'patient_person_id' => $this->person, 'source_module' => 'clinic', 'target_module' => 'guidance',
             'issuer_user_id' => $this->recipient, 'reason_code' => 'synthetic', 'created_at' => self::NOW, 'updated_at' => self::NOW]);
-        $announcement = $this->insert('announcements', ['tenant_id' => $this->tenant, 'unit' => 'clinic', 'title' => 'Synthetic',
+        $announcement = $this->insert('announcements', ['branch_id' => $this->tenant, 'unit' => 'clinic', 'title' => 'Synthetic',
             'body' => '', 'audience' => 'all', 'created_by' => $this->recipient, 'created_at' => self::NOW, 'updated_at' => self::NOW]);
-        $survey = $this->insert('surveys', ['tenant_id' => $this->tenant, 'title' => 'Synthetic', 'description' => '',
+        $survey = $this->insert('surveys', ['branch_id' => $this->tenant, 'title' => 'Synthetic', 'description' => '',
             'audience' => 'all', 'questions_json' => '[]', 'created_by' => $this->recipient,
             'created_at' => self::NOW, 'updated_at' => self::NOW]);
         foreach ([
@@ -101,13 +101,13 @@ final class TeamsNotificationMigrationTest extends FreshDatabaseTestCase
             ['type' => 'announcement_published', 'recipient_person_id' => $this->person, 'announcement_id' => $announcement],
             ['type' => 'survey_published', 'recipient_person_id' => $this->person, 'survey_id' => $survey],
         ] as $row) {
-            $this->insert('notifications', $row + ['tenant_id' => $this->tenant, 'created_at' => self::NOW, 'read_at' => self::NOW]);
+            $this->insert('notifications', $row + ['branch_id' => $this->tenant, 'created_at' => self::NOW, 'read_at' => self::NOW]);
         }
     }
 
     private function row(array $changes = []): array
     {
-        return array_replace(['tenant_id' => $this->tenant, 'recipient_user_id' => $this->recipient,
+        return array_replace(['branch_id' => $this->tenant, 'recipient_user_id' => $this->recipient,
             'type' => 'team_event_added', 'team_unit' => 'clinic', 'team_event_id' => $this->event,
             'team_task_id' => null, 'team_version' => 1, 'team_comment_id' => null, 'created_at' => self::NOW], $changes);
     }
@@ -206,7 +206,7 @@ final class TeamsNotificationMigrationTest extends FreshDatabaseTestCase
         $comment = array_replace($task, ['type' => 'team_task_commented', 'team_comment_id' => $this->comment]);
         $this->insert('notifications', $comment);
         $this->rejected(fn () => $this->db->table('notifications')->insert(array_replace($comment, ['team_version' => 99])));
-        $otherComment = $this->insert('team_task_comments', ['tenant_id' => $this->tenant, 'unit' => 'clinic',
+        $otherComment = $this->insert('team_task_comments', ['branch_id' => $this->tenant, 'unit' => 'clinic',
             'task_id' => $this->task, 'actor_user_id' => $this->recipient, 'body' => 'Second synthetic comment', 'created_at' => self::NOW]);
         $this->insert('notifications', array_replace($comment, ['team_comment_id' => $otherComment]));
     }
@@ -223,7 +223,7 @@ final class TeamsNotificationMigrationTest extends FreshDatabaseTestCase
             ['team_event_id' => null, 'team_task_id' => $this->task, 'team_comment_id' => $comment, 'type' => 'team_task_commented']] as $changes) {
             $this->rejected(fn () => $this->db->table('notifications')->insert($this->row($changes)));
         }
-        $otherTask = $this->insert('team_tasks', ['tenant_id' => $this->tenant, 'unit' => 'clinic', 'title' => 'Another task',
+        $otherTask = $this->insert('team_tasks', ['branch_id' => $this->tenant, 'unit' => 'clinic', 'title' => 'Another task',
             'description' => '', 'checklist' => '[]', 'created_by_user_id' => $this->recipient, 'created_at' => self::NOW, 'updated_at' => self::NOW]);
         $this->rejected(fn () => $this->db->table('notifications')->insert($this->row(['type' => 'team_task_commented',
             'team_event_id' => null, 'team_task_id' => $otherTask, 'team_comment_id' => $this->comment])));
@@ -248,13 +248,13 @@ final class TeamsNotificationMigrationTest extends FreshDatabaseTestCase
         $this->rejected(fn () => $this->db->table('team_events')->where('id', $this->event)->delete());
         $this->rejected(fn () => $this->db->table('team_events')->where('id', $this->event)->update(['unit' => 'guidance']));
         $this->rejected(fn () => $this->db->table('team_task_comments')->where('id', $this->comment)->delete());
-        $this->rejected(fn () => $this->db->table('users')->where('id', $this->recipient)->delete());
+        $this->rejected(fn () => $this->db->table('user_accounts')->where('id', $this->recipient)->delete());
     }
 
     public function testCurrentTeamsProducerMatchesTheMigratedContract(): void
     {
-        $actor = ['id' => $this->otherRecipient, 'tenant_id' => $this->tenant];
-        $record = ['id' => $this->event, 'tenant_id' => $this->tenant, 'unit' => 'clinic', 'version' => 1];
+        $actor = ['id' => $this->otherRecipient, 'branch_id' => $this->tenant];
+        $record = ['id' => $this->event, 'branch_id' => $this->tenant, 'unit' => 'clinic', 'version' => 1];
         $this->db->transBegin();
         try {
             $producer = new \App\Services\TeamsNotifications($this->db);
@@ -263,14 +263,14 @@ final class TeamsNotificationMigrationTest extends FreshDatabaseTestCase
             $producer->enqueue($record, $actor, [$this->recipient => 'team_task_assigned']);
             $producer->enqueue($record, $actor, [$this->recipient => 'team_task_commented'], $this->comment);
             $producer->enqueue($record, $actor, [$this->recipient => 'team_task_commented'], $this->comment);
-            $rows = $this->db->table('notifications')->where('tenant_id', $this->tenant)->orderBy('id')->get()->getResultArray();
+            $rows = $this->db->table('notifications')->where('branch_id', $this->tenant)->orderBy('id')->get()->getResultArray();
             $this->assertCount(3, $rows);
             $this->assertSame(['event:clinic:' . $this->event . ':1', 'task:clinic:' . $this->task . ':1',
                 'comment:clinic:' . $this->task . ':' . $this->comment], array_column($rows, 'team_delivery_key'));
         } finally {
             $this->db->transRollback();
         }
-        $this->assertSame(0, $this->db->table('notifications')->where('tenant_id', $this->tenant)->countAllResults());
+        $this->assertSame(0, $this->db->table('notifications')->where('branch_id', $this->tenant)->countAllResults());
     }
 
     private function dropShapeCheck(): void
@@ -295,7 +295,7 @@ final class TeamsNotificationMigrationTest extends FreshDatabaseTestCase
                 $this->assertStringContainsString('Duplicate Teams notifications', $e->getMessage());
             }
             $this->assertSame($before, $this->db->query('SHOW CREATE TABLE notifications')->getRowArray());
-            $this->assertSame(2, $this->db->table('notifications')->where('tenant_id', $this->tenant)->countAllResults());
+            $this->assertSame(2, $this->db->table('notifications')->where('branch_id', $this->tenant)->countAllResults());
         } finally {
             // Explicit fixture repair only; the production migration never deletes notices.
             $this->db->table('notifications')->where('id', $duplicate)->delete();
@@ -329,7 +329,7 @@ final class TeamsNotificationMigrationTest extends FreshDatabaseTestCase
     {
         $before = $this->db->table('notifications')->orderBy('id')->get()->getResultArray();
         $this->db->query('ALTER TABLE notifications DROP INDEX notification_team_delivery,
-            ADD KEY notification_team_delivery (tenant_id,recipient_user_id,team_delivery_key)');
+            ADD KEY notification_team_delivery (branch_id,recipient_user_id,team_delivery_key)');
         try {
             try {
                 (new AddTeamsNotifications())->up();
@@ -340,7 +340,7 @@ final class TeamsNotificationMigrationTest extends FreshDatabaseTestCase
             $this->assertSame($before, $this->db->table('notifications')->orderBy('id')->get()->getResultArray());
         } finally {
             $this->db->query('ALTER TABLE notifications DROP INDEX notification_team_delivery,
-                ADD UNIQUE KEY notification_team_delivery (tenant_id,recipient_user_id,team_delivery_key)');
+                ADD UNIQUE KEY notification_team_delivery (branch_id,recipient_user_id,team_delivery_key)');
         }
     }
 }

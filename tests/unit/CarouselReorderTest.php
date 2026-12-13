@@ -7,7 +7,7 @@ namespace Tests\Unit;
 use App\Controllers\AdminCarouselController;
 use App\Models\CarouselSlideModel;
 use App\Services\Carousel\CarouselService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 
 use CodeIgniter\Config\Factories;
 use CodeIgniter\HTTP\IncomingRequest;
@@ -44,20 +44,20 @@ final class CarouselReorderTest extends CIUnitTestCase
         putenv('refreshRegions.enabled');
         putenv('refreshRegions.owners');
         Factories::reset('config');
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         session()->remove(['success', 'error']);
         $this->db = Database::connect([
             'DBDriver' => 'SQLite3', 'database' => ':memory:', 'DBPrefix' => '',
             'DBDebug' => true,
         ], false);
         $this->db->query('CREATE TABLE carousel_slides (
-            id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, sort_order INTEGER NOT NULL,
+            id INTEGER PRIMARY KEY, branch_id INTEGER NOT NULL, sort_order INTEGER NOT NULL,
             created_at TEXT, updated_at TEXT
         )');
         $this->db->table('carousel_slides')->insertBatch([
-            ['id' => 11, 'tenant_id' => 1, 'sort_order' => 50],
-            ['id' => 12, 'tenant_id' => 1, 'sort_order' => 60],
-            ['id' => 21, 'tenant_id' => 2, 'sort_order' => 70],
+            ['id' => 11, 'branch_id' => 1, 'sort_order' => 50],
+            ['id' => 12, 'branch_id' => 1, 'sort_order' => 60],
+            ['id' => 21, 'branch_id' => 2, 'sort_order' => 70],
         ]);
         $model = new CarouselSlideModel($this->db);
         $reflection = new ReflectionClass(AdminCarouselController::class);
@@ -79,7 +79,7 @@ final class CarouselReorderTest extends CIUnitTestCase
     protected function tearDown(): void
     {
         $this->db->close();
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         $_ENV = $this->refreshEnv;
         $_SERVER = $this->refreshServer;
         putenv('refreshRegions.enabled');

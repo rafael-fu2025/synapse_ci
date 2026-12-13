@@ -15,7 +15,7 @@ use App\Models\GuidancePrivacyNoticeModel;
 use App\Models\PersonModel;
 use App\Services\Audit\AuditService;
 use App\Services\Crypto\GuidanceFormCipher;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
 use DomainException;
@@ -91,7 +91,7 @@ class GuidanceFormService
         ?array $actor = null
     ): array {
         $authority = $this->resolveFormWriteAuthority($actor);
-        $tid = (int) $authority['tenant_id'];
+        $tid = (int) $authority['branch_id'];
 
         // Resolve the real definition before applying operational/confidential context rules.
         $defBundle = $this->definitionService->getActiveDefinition($internalKey, $tid);
@@ -108,7 +108,7 @@ class GuidanceFormService
         $instanceNumber = sprintf('OGC-%s-%06d', $year, random_int(1, 999999));
 
         $instanceId = $this->instanceModel->insert([
-            'tenant_id' => $tid,
+            'branch_id' => $tid,
             'form_definition_id' => (int) $def['id'],
             'definition_revision_id' => (int) $rev['id'],
             'person_id' => $context['person_id'],
@@ -176,7 +176,7 @@ class GuidanceFormService
     public function saveDraft(int $instanceId, array $data, ?array $actor = null): array
     {
         $authority = $this->resolveFormWriteAuthority($actor);
-        $tid = (int) $authority['tenant_id'];
+        $tid = (int) $authority['branch_id'];
 
         $instance = $this->instanceModel->scoped($tid)->find($instanceId);
         if ($instance === null) {
@@ -192,9 +192,9 @@ class GuidanceFormService
         // Resolve definition revision
         $defRev = $this->definitionService->getActiveDefinition((string) $instance['form_definition_id'], $tid);
         // Load schema
-        $revRow = $this->db->table('guidance_form_definition_revisions')
+        $revRow = $this->db->table('guidance_form_definitions')
             ->where('id', (int) $instance['definition_revision_id'])
-            ->where('tenant_id', $tid)
+            ->where('branch_id', $tid)
             ->get()->getRowArray();
 
         $schema = json_decode((string) ($revRow['schema_json'] ?? '{}'), true) ?: [];
@@ -221,32 +221,15 @@ class GuidanceFormService
             $schemaVersion
         );
 
-        $existingDraft = $this->draftModel->scoped($tid)->where('form_instance_id', $instanceId)->first();
-        if ($existingDraft !== null) {
-            $newVersion = (int) $existingDraft['version'] + 1;
-            $this->draftModel->update((int) $existingDraft['id'], [
-                'version' => $newVersion,
-                'draft_cipher' => $encrypted['cipher'],
-                'draft_nonce' => $encrypted['nonce'],
-                'draft_tag' => $encrypted['tag'],
-                'draft_key_version' => $encrypted['key_version'],
-                'draft_schema_version' => $schemaVersion,
-                'updated_by_user_id' => (int) $authority['id'],
-            ]);
-            $draftId = (int) $existingDraft['id'];
-        } else {
-            $draftId = (int) $this->draftModel->insert([
-                'tenant_id' => $tid,
-                'form_instance_id' => $instanceId,
-                'version' => 1,
-                'draft_cipher' => $encrypted['cipher'],
-                'draft_nonce' => $encrypted['nonce'],
-                'draft_tag' => $encrypted['tag'],
-                'draft_key_version' => $encrypted['key_version'],
-                'draft_schema_version' => $schemaVersion,
-                'updated_by_user_id' => (int) $authority['id'],
-            ]);
-        }
+        $draftId = $this->draftModel->upsertForInstance($tid, $instanceId, [
+            'version' => 1,
+            'draft_cipher' => $encrypted['cipher'],
+            'draft_nonce' => $encrypted['nonce'],
+            'draft_tag' => $encrypted['tag'],
+            'draft_key_version' => $encrypted['key_version'],
+            'draft_schema_version' => $schemaVersion,
+            'updated_by_user_id' => (int) $authority['id'],
+        ]);
 
         return [
             'instance_id' => $instanceId,
@@ -261,7 +244,7 @@ class GuidanceFormService
     public function getDraft(int $instanceId, ?array $actor = null): array
     {
         $authority = $this->resolveFormReadAuthority($actor);
-        $tid = (int) $authority['tenant_id'];
+        $tid = (int) $authority['branch_id'];
 
         $instance = $this->instanceModel->scoped($tid)->find($instanceId);
         if ($instance === null) {
@@ -270,7 +253,7 @@ class GuidanceFormService
 
         $authority = $this->assertInstanceCaseAccess($instance, $authority, false, true)['authority'];
 
-        $draft = $this->draftModel->scoped($tid)->where('form_instance_id', $instanceId)->first();
+        $draft = $this->draftModel->findByInstance($tid, $instanceId);
         if ($draft === null) {
             // Instance-level submission/supervisor notes remain confidential without a draft.
             $this->auditFormRead('guidance.form.draft_read', $instance, $authority);
@@ -281,9 +264,9 @@ class GuidanceFormService
             ];
         }
 
-        $revRow = $this->db->table('guidance_form_definition_revisions')
+        $revRow = $this->db->table('guidance_form_definitions')
             ->where('id', (int) $instance['definition_revision_id'])
-            ->where('tenant_id', $tid)
+            ->where('branch_id', $tid)
             ->get()->getRowArray();
 
         $schemaVersion = (string) ($revRow['schema_version'] ?? '1.0.0');
@@ -326,7 +309,7 @@ class GuidanceFormService
         if (isset($options['signer_capacity'])) {
             $authority['signer_capacity'] = $options['signer_capacity'];
         }
-        $tid = (int) $authority['tenant_id'];
+        $tid = (int) $authority['branch_id'];
 
         $instance = $this->instanceModel->scoped($tid)->find($instanceId);
         if ($instance === null) {
@@ -342,9 +325,9 @@ class GuidanceFormService
 
         $authorUserId = (int) $instance['created_by_user_id'];
         $actorId = (int) $authority['id'];
-        $pTable = $this->db->protectIdentifiers($this->db->prefixTable('guidance_practitioner_profiles'));
-        $hasProfile = \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_practitioner_profiles')
-            ? $this->db->query("SELECT id, credential_tier FROM {$pTable} WHERE tenant_id = ? AND user_id = ? AND is_active = 1", [$tid, $authorUserId])->getRowArray()
+        $pTable = $this->db->protectIdentifiers($this->db->prefixTable('unit_staff'));
+        $hasProfile = \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'unit_staff')
+            ? $this->db->query("SELECT id, credential_tier FROM {$pTable} WHERE branch_id = ? AND user_id = ? AND is_active = 1", [$tid, $authorUserId])->getRowArray()
             : null;
         if ($hasProfile !== null) {
             // If the author is an associate and this is the associate submitting:
@@ -372,19 +355,19 @@ class GuidanceFormService
             $this->accessPolicy->assertCanFinalizeNote($authority, $authorUserId, $tid);
         }
 
-        $draft = $this->draftModel->scoped($tid)->where('form_instance_id', $instanceId)->first();
+        $draft = $this->draftModel->findByInstance($tid, $instanceId);
         if ($draft === null) {
             throw new DomainException('Cannot finalize a form instance without saved draft data.', 422);
         }
 
-        $revRow = $this->db->table('guidance_form_definition_revisions')
+        $revRow = $this->db->table('guidance_form_definitions')
             ->where('id', (int) $instance['definition_revision_id'])
-            ->where('tenant_id', $tid)
+            ->where('branch_id', $tid)
             ->get()->getRowArray();
 
         $defRow = $this->db->table('guidance_form_definitions')
             ->where('id', (int) $instance['form_definition_id'])
-            ->where('tenant_id', $tid)
+            ->where('branch_id', $tid)
             ->get()->getRowArray();
 
         $schemaVersion = (string) ($revRow['schema_version'] ?? '1.0.0');
@@ -429,7 +412,7 @@ class GuidanceFormService
         }
         try {
             $revisionId = (int) $this->revisionModel->insert([
-                'tenant_id' => $tid,
+                'branch_id' => $tid,
                 'form_instance_id' => $instanceId,
                 'revision_number' => $revisionNumber,
                 'revision_type' => 'initial',
@@ -465,7 +448,7 @@ class GuidanceFormService
             ]);
 
             // Clean up mutable draft
-            $this->draftModel->where('form_instance_id', $instanceId)->delete();
+            $this->draftModel->clearForInstance($tid, $instanceId);
 
             if ($ownsTx && (!$this->db->transStatus() || !$this->db->transCommit())) {
                 throw new \RuntimeException('Unable to commit form finalization transaction.', 503);
@@ -506,7 +489,7 @@ class GuidanceFormService
         ?array $actor = null
     ): array {
         $authority = $this->resolveFormReadAuthority($actor);
-        $tid = (int) $authority['tenant_id'];
+        $tid = (int) $authority['branch_id'];
 
         $instance = $this->instanceModel->scoped($tid)->find($instanceId);
         if ($instance === null) {
@@ -525,9 +508,9 @@ class GuidanceFormService
             throw new InvalidArgumentException("Finalized revision {$revNum} not found.", 404);
         }
 
-        $defRevRow = $this->db->table('guidance_form_definition_revisions')
+        $defRevRow = $this->db->table('guidance_form_definitions')
             ->where('id', (int) $revRow['definition_revision_id'])
-            ->where('tenant_id', $tid)
+            ->where('branch_id', $tid)
             ->get()->getRowArray();
 
         $schemaVersion = (string) ($revRow['schema_version'] ?? '1.0.0');
@@ -547,11 +530,24 @@ class GuidanceFormService
         $data = json_decode($plaintext, true, 512, JSON_THROW_ON_ERROR);
         $this->auditFormRead('guidance.form.finalized_read', $instance, $authority);
 
-        // Fetch attestation
-        $attestation = $this->db->table('guidance_form_attestations')
-            ->where('form_revision_id', (int) $revRow['id'])
-            ->where('tenant_id', $tid)
-            ->get()->getRowArray();
+        // Fetch attestation (folded onto guidance_form_revisions)
+        $attestation = ! empty($revRow['attested_at']) ? [
+            'id'                         => (int) $revRow['id'],
+            'branch_id'                  => (int) $revRow['branch_id'],
+            'form_instance_id'           => (int) $revRow['form_instance_id'],
+            'form_revision_id'           => (int) $revRow['id'],
+            'signer_user_id'             => $revRow['signer_user_id'] ?? null,
+            'signer_person_id'           => $revRow['signer_person_id'] ?? null,
+            'signer_role'                => $revRow['signer_role'] ?? null,
+            'signer_auth_version'        => $revRow['signer_auth_version'] ?? 1,
+            'credential_snapshot'        => $revRow['credential_snapshot'] ?? null,
+            'attestation_statement_hash' => $revRow['attestation_statement_hash'] ?? null,
+            'snapshot_hash'              => $revRow['snapshot_hash'] ?? null,
+            'attested_at'                => $revRow['attested_at'],
+            'attestation_method'         => $revRow['attestation_method'] ?? null,
+            'ip_address'                 => $revRow['attestation_ip'] ?? null,
+            'user_agent'                 => $revRow['attestation_user_agent'] ?? null,
+        ] : null;
 
         return [
             'instance' => $instance,
@@ -567,7 +563,7 @@ class GuidanceFormService
     public function submitForCoSign(int $instanceId, ?array $actor = null): array
     {
         $authority = $this->resolveFormWriteAuthority($actor);
-        $tid = (int) $authority['tenant_id'];
+        $tid = (int) $authority['branch_id'];
 
         $instance = $this->instanceModel->scoped($tid)->find($instanceId);
         if ($instance === null) {
@@ -610,10 +606,10 @@ class GuidanceFormService
             throw $e;
         } catch (RuntimeException $e) {
             if ($actor !== null && isset($actor['id'])) {
-                $tenantId = (int) ($actor['tenant_id'] ?? CurrentTenant::id());
+                $tenantId = (int) ($actor['branch_id'] ?? CurrentBranch::id());
                 $authority = $this->accessPolicy->authorize([
                     'id'        => (int) $actor['id'],
-                    'tenant_id' => $tenantId,
+                    'branch_id' => $tenantId,
                 ], null, lock: false);
             } else {
                 throw new DomainException('An authenticated guidance account is required.', 403, $e);
@@ -645,10 +641,10 @@ class GuidanceFormService
             throw $e;
         } catch (RuntimeException $e) {
             if ($actor !== null && isset($actor['id'])) {
-                $tenantId = (int) ($actor['tenant_id'] ?? CurrentTenant::id());
+                $tenantId = (int) ($actor['branch_id'] ?? CurrentBranch::id());
                 $authority = $this->accessPolicy->authorize([
                     'id'        => (int) $actor['id'],
-                    'tenant_id' => $tenantId,
+                    'branch_id' => $tenantId,
                 ], null, lock: false);
             } else {
                 throw new DomainException('An authenticated guidance account is required.', 403, $e);

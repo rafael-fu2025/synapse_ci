@@ -66,7 +66,7 @@ final class MisSyncController extends BaseController
             $progress = null;
             if (is_string($progressId) && $progressId !== '') {
                 $actor = $service->actor();
-                $channel = Channel::user($actor['tenant_id'], $actor['id']);
+                $channel = Channel::user($actor['branch_id'], $actor['id']);
                 // Isolate transport settings and failure state to this synchronization request.
                 try {
                     $config = clone config(Realtime::class);

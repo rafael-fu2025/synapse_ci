@@ -29,7 +29,7 @@ final class AiPanelPaginationControllerProbe extends AiInsightsController
     protected function actor(string $permission): array
     {
         $this->authority[] = [$permission, $this->unit()];
-        return ['id' => 10, 'tenant_id' => 1];
+        return ['id' => 10, 'branch_id' => 1];
     }
 
     protected function application(): InsightApplication
@@ -65,12 +65,12 @@ final class AiPanelPaginationTest extends TestCase
         ], false);
         // Hand-written private schema only: never execute application migrations or grant/runtime writes.
         foreach ([
-            'ai_releases' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, unit TEXT NOT NULL, metric_code TEXT NOT NULL, month TEXT NOT NULL, fingerprint TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(tenant_id,unit,metric_code,month)',
-            'ai_snapshots' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, unit TEXT NOT NULL, analysis_code TEXT NOT NULL, period TEXT NOT NULL, schema_version TEXT NOT NULL, disclosure_version TEXT NOT NULL, fingerprint TEXT NOT NULL, payload TEXT, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, UNIQUE(tenant_id,unit,analysis_code,period)',
-            'ai_jobs' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, unit TEXT NOT NULL, snapshot_id INTEGER NOT NULL, actor_id INTEGER NOT NULL, profile_revision TEXT NOT NULL, model TEXT NOT NULL, dedupe_key TEXT NOT NULL UNIQUE, budget_key TEXT NOT NULL UNIQUE, active_key TEXT UNIQUE, status TEXT NOT NULL, reason TEXT, attempts INTEGER NOT NULL DEFAULT 0, lease_token TEXT, lease_expires_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, expires_at TEXT NOT NULL',
-            'ai_dispatch_attempts' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, unit TEXT NOT NULL, job_id INTEGER NOT NULL, day TEXT NOT NULL, slot INTEGER NOT NULL, reserved_at TEXT NOT NULL, UNIQUE(tenant_id,day,slot), UNIQUE(tenant_id,unit,job_id)',
-            'ai_insights' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, unit TEXT NOT NULL, job_id INTEGER NOT NULL, snapshot_id INTEGER NOT NULL, payload TEXT, status TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, expires_at TEXT NOT NULL, UNIQUE(tenant_id,unit,job_id)',
-            'ai_reviews' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, unit TEXT NOT NULL, insight_id INTEGER NOT NULL, actor_id INTEGER NOT NULL, version INTEGER NOT NULL, decision TEXT NOT NULL, reason TEXT, created_at TEXT NOT NULL, UNIQUE(tenant_id,unit,insight_id,version)',
+            'ai_releases' => 'id INTEGER PRIMARY KEY, branch_id INTEGER NOT NULL, unit TEXT NOT NULL, metric_code TEXT NOT NULL, month TEXT NOT NULL, fingerprint TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(branch_id,unit,metric_code,month)',
+            'ai_snapshots' => 'id INTEGER PRIMARY KEY, branch_id INTEGER NOT NULL, unit TEXT NOT NULL, analysis_code TEXT NOT NULL, period TEXT NOT NULL, schema_version TEXT NOT NULL, disclosure_version TEXT NOT NULL, fingerprint TEXT NOT NULL, payload TEXT, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, UNIQUE(branch_id,unit,analysis_code,period)',
+            'ai_jobs' => 'id INTEGER PRIMARY KEY, branch_id INTEGER NOT NULL, unit TEXT NOT NULL, snapshot_id INTEGER NOT NULL, actor_id INTEGER NOT NULL, profile_revision TEXT NOT NULL, model TEXT NOT NULL, dedupe_key TEXT NOT NULL UNIQUE, budget_key TEXT NOT NULL UNIQUE, active_key TEXT UNIQUE, status TEXT NOT NULL, reason TEXT, attempts INTEGER NOT NULL DEFAULT 0, lease_token TEXT, lease_expires_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, expires_at TEXT NOT NULL',
+            'ai_dispatch_attempts' => 'id INTEGER PRIMARY KEY, branch_id INTEGER NOT NULL, unit TEXT NOT NULL, job_id INTEGER NOT NULL, day TEXT NOT NULL, slot INTEGER NOT NULL, reserved_at TEXT NOT NULL, UNIQUE(branch_id,day,slot), UNIQUE(branch_id,unit,job_id)',
+            'ai_insights' => 'id INTEGER PRIMARY KEY, branch_id INTEGER NOT NULL, unit TEXT NOT NULL, job_id INTEGER NOT NULL, snapshot_id INTEGER NOT NULL, payload TEXT, status TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, expires_at TEXT NOT NULL, UNIQUE(branch_id,unit,job_id)',
+            'ai_reviews' => 'id INTEGER PRIMARY KEY, branch_id INTEGER NOT NULL, unit TEXT NOT NULL, insight_id INTEGER NOT NULL, actor_id INTEGER NOT NULL, version INTEGER NOT NULL, decision TEXT NOT NULL, reason TEXT, created_at TEXT NOT NULL, UNIQUE(branch_id,unit,insight_id,version)',
         ] as $table => $columns) {
             $this->db->query('CREATE TABLE ' . $this->db->escapeIdentifiers($this->db->prefixTable($table)) . ' (' . $columns . ')');
         }
@@ -89,7 +89,7 @@ final class AiPanelPaginationTest extends TestCase
     private function snapshot(int $id, int $tenant = 1, string $unit = 'clinic', string $analysis = 'clinic.activity', string $payload = 'invalid-off-page-snapshot'): void
     {
         self::assertTrue($this->db->table('ai_snapshots')->insert([
-            'id' => $id, 'tenant_id' => $tenant, 'unit' => $unit, 'analysis_code' => $analysis,
+            'id' => $id, 'branch_id' => $tenant, 'unit' => $unit, 'analysis_code' => $analysis,
             'period' => '2026-10', 'schema_version' => '1', 'disclosure_version' => '1',
             'fingerprint' => hash('sha256', 'snapshot-' . $id), 'payload' => $payload,
             'created_at' => self::NOW, 'expires_at' => '2026-12-31 00:00:00',
@@ -99,7 +99,7 @@ final class AiPanelPaginationTest extends TestCase
     private function job(int $id, int $snapshot = 1, int $tenant = 1, string $unit = 'clinic', string $status = 'succeeded', string $revision = 'fixture-r1'): void
     {
         self::assertTrue($this->db->table('ai_jobs')->insert([
-            'id' => $id, 'tenant_id' => $tenant, 'unit' => $unit, 'snapshot_id' => $snapshot,
+            'id' => $id, 'branch_id' => $tenant, 'unit' => $unit, 'snapshot_id' => $snapshot,
             'actor_id' => 10, 'profile_revision' => $revision, 'model' => 'synthetic-model',
             'dedupe_key' => hash('sha256', 'dedupe-' . $id), 'budget_key' => hash('sha256', 'budget-' . $id),
             'status' => $status, 'attempts' => 0, 'reason' => null,
@@ -110,7 +110,7 @@ final class AiPanelPaginationTest extends TestCase
     private function insight(int $id, int $snapshot = 1, int $tenant = 1, string $unit = 'clinic', string $status = 'draft', ?string $payload = null, string $expires = '2026-12-31 00:00:00'): void
     {
         self::assertTrue($this->db->table('ai_insights')->insert([
-            'id' => $id, 'tenant_id' => $tenant, 'unit' => $unit, 'snapshot_id' => $snapshot, 'job_id' => $id,
+            'id' => $id, 'branch_id' => $tenant, 'unit' => $unit, 'snapshot_id' => $snapshot, 'job_id' => $id,
             'status' => $status, 'version' => 1, 'created_at' => self::NOW, 'updated_at' => self::NOW,
             'expires_at' => $expires,
             'payload' => $payload ?? $this->cipher->encrypt($tenant, $unit, 'insight:' . $id, ['marker' => 'draft-' . $id]),
@@ -198,7 +198,7 @@ final class AiPanelPaginationTest extends TestCase
         }
         $this->db->query('CREATE UNIQUE INDEX ai_page_fixture_retry_successor ON ' . $jobTable . ' (retry_of_id)');
         $this->db->query('CREATE TABLE ' . $this->db->escapeIdentifiers($this->db->prefixTable('ai_storage_audit'))
-            . ' (id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, unit TEXT NOT NULL, actor_id INTEGER NOT NULL, action TEXT NOT NULL, entity_type TEXT NOT NULL, entity_id INTEGER NOT NULL, generation INTEGER NOT NULL, created_at TEXT NOT NULL)');
+            . ' (id INTEGER PRIMARY KEY, branch_id INTEGER NOT NULL, unit TEXT NOT NULL, actor_id INTEGER NOT NULL, action TEXT NOT NULL, entity_type TEXT NOT NULL, entity_id INTEGER NOT NULL, generation INTEGER NOT NULL, created_at TEXT NOT NULL)');
         $this->db->resetDataCache();
         $this->snapshot(1);
         $this->snapshot(2, analysis: 'clinic.complaints');
@@ -244,7 +244,7 @@ final class AiPanelPaginationTest extends TestCase
         self::assertSame(['insights_page' => 3, 'insights_per_page' => 50, 'jobs_page' => 2, 'jobs_per_page' => 25, 'insights_status' => 'reviewed'], InsightApplication::panelQuery($query));
         $readQuery = new \ReflectionMethod(AiInsightsController::class, 'readQuery');
         self::assertSame(InsightApplication::panelQuery($query), $readQuery->invoke($this->controller($query)));
-        $invalid = [['unit' => 'clinic'], ['tenant_id' => '2'], ['analysis_code' => 'clinic.activity'], ['prompt' => 'hidden'], ['page' => '2'], ['per_page' => '20'], ['insights_status' => null], ['insights_status' => ['draft']], ['insights_status' => 'approved']];
+        $invalid = [['unit' => 'clinic'], ['branch_id' => '2'], ['analysis_code' => 'clinic.activity'], ['prompt' => 'hidden'], ['page' => '2'], ['per_page' => '20'], ['insights_status' => null], ['insights_status' => ['draft']], ['insights_status' => 'approved']];
         foreach (['insights_page', 'jobs_page'] as $key) {
             foreach (['0', '01', '-1', '1000001', '1.5', '1e2', '', [], null] as $value) { $invalid[] = [$key => $value]; }
         }

@@ -98,7 +98,7 @@ final class TeamCalendarService
             $eventRows = $this->decorate($eventRows, $unit, $context);
             $taskRows = $tasks->orderBy('due_date', 'ASC')->orderBy('id', 'ASC')->limit(self::LIST_LIMIT)->get()->getResultArray();
             foreach ($taskRows as &$task) {
-                foreach (['id', 'tenant_id', 'created_by_user_id', 'version'] as $key) { $task[$key] = (int) $task[$key]; }
+                foreach (['id', 'branch_id', 'created_by_user_id', 'version'] as $key) { $task[$key] = (int) $task[$key]; }
                 $task['assignee_user_id'] = $task['assignee_user_id'] === null ? null : (int) $task['assignee_user_id'];
                 $task['checklist'] = json_decode($task['checklist'], true, 512, JSON_THROW_ON_ERROR);
             }
@@ -114,7 +114,7 @@ final class TeamCalendarService
             $undatedRows = $undated->where('status !=', 'done')
                 ->orderBy('id', 'DESC')->limit(self::LIST_LIMIT)->get()->getResultArray();
             foreach ($undatedRows as &$task) {
-                foreach (['id', 'tenant_id', 'created_by_user_id', 'version'] as $key) { $task[$key] = (int) $task[$key]; }
+                foreach (['id', 'branch_id', 'created_by_user_id', 'version'] as $key) { $task[$key] = (int) $task[$key]; }
                 $task['assignee_user_id'] = $task['assignee_user_id'] === null ? null : (int) $task['assignee_user_id'];
                 $task['checklist'] = json_decode($task['checklist'], true, 512, JSON_THROW_ON_ERROR);
             }
@@ -162,7 +162,7 @@ final class TeamCalendarService
                 $this->validateParticipants($unit, $ids, $context);
                 $now = gmdate('Y-m-d H:i:s');
                 $this->must($this->db->table('team_events')->insert($data + $extra + [
-                    'tenant_id' => $context['actor']['tenant_id'], 'unit' => $unit,
+                    'branch_id' => $context['actor']['branch_id'], 'unit' => $unit,
                     'created_by_user_id' => $context['actor']['id'], 'status' => 'scheduled',
                     'version' => 1, 'created_at' => $now, 'updated_at' => $now,
                 ]));
@@ -171,7 +171,7 @@ final class TeamCalendarService
                 $event = $this->event($unit, $id, $context);
                 $this->notifications->enqueue($event, $context['actor'], TeamsNotifications::eventPlan(null, $event));
                 $this->changed = true;
-                $this->changedTenant = (int) $event['tenant_id'];
+                $this->changedTenant = (int) $event['branch_id'];
                 $this->changedUnit = (string) $event['unit'];
                 return $event;
             });
@@ -221,7 +221,7 @@ final class TeamCalendarService
             $updated = $this->event($unit, $id, $context);
             $this->notifications->enqueue($updated, $context['actor'], TeamsNotifications::eventPlan($event, $updated));
             $this->changed = true;
-            $this->changedTenant = (int) $updated['tenant_id'];
+            $this->changedTenant = (int) $updated['branch_id'];
             $this->changedUnit = (string) $updated['unit'];
             return $updated;
         });
@@ -253,7 +253,7 @@ final class TeamCalendarService
             if (isset($members[$child['user_id']])) { $participants[$child['event_id']][] = $members[$child['user_id']]; }
         }
         foreach ($rows as &$row) {
-            foreach (['id', 'tenant_id', 'created_by_user_id', 'version'] as $key) { $row[$key] = (int) $row[$key]; }
+            foreach (['id', 'branch_id', 'created_by_user_id', 'version'] as $key) { $row[$key] = (int) $row[$key]; }
             $row['participants'] = $participants[$row['id']] ?? [];
             unset($row['api_client_nonce'], $row['api_request_hash']);
         }
@@ -279,7 +279,7 @@ final class TeamCalendarService
         // from the earlier context snapshot and then commit before these writes.
         foreach ($ids as $id) {
             if (!isset($members[$id])) { throw new RuntimeException('Participants must be active department members in this tenant.', 422); }
-            $query = $this->db->table('users')->where('id', $id)->where('tenant_id', $context['actor']['tenant_id'])
+            $query = $this->db->table('user_accounts')->where('id', $id)->where('branch_id', $context['actor']['branch_id'])
                 ->where('status', 'active')->where('deleted_at', null)->where('role', $members[$id]['role']);
             $row = $this->db->DBDriver === 'MySQLi'
                 ? $this->db->query($query->getCompiledSelect() . ' FOR UPDATE')->getRowArray() : $query->get()->getRowArray();
@@ -296,7 +296,7 @@ final class TeamCalendarService
         $this->must($this->scope('team_event_participants', $unit, $actor)->where('event_id', $id)->delete());
         foreach ($ids as $userId) {
             $this->must($this->db->table('team_event_participants')->insert([
-                'tenant_id' => $actor['tenant_id'], 'unit' => $unit, 'event_id' => $id, 'user_id' => $userId,
+                'branch_id' => $actor['branch_id'], 'unit' => $unit, 'event_id' => $id, 'user_id' => $userId,
             ]));
         }
     }
@@ -408,7 +408,7 @@ final class TeamCalendarService
 
     private function scope(string $table, string $unit, array $actor): BaseBuilder
     {
-        return $this->db->table($table)->where('tenant_id', $actor['tenant_id'])->where('unit', $unit);
+        return $this->db->table($table)->where('branch_id', $actor['branch_id'])->where('unit', $unit);
     }
 
     private function idempotencyReady(): void
@@ -500,7 +500,7 @@ final class TeamCalendarService
                     } catch (Throwable $error) {
                         // Committed writes are authoritative; clients reconcile missed hints over HTTP.
                         \App\Services\Logging\SafeExceptionLogger::log($error, 'team.calendar.invalidation', [
-                            'tenant_id' => $this->changedTenant,
+                            'branch_id' => $this->changedTenant,
                             'unit'      => $this->changedUnit,
                         ], 'warning');
                     }

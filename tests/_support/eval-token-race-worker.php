@@ -24,7 +24,7 @@ if ($actual !== $config['database']) {
     throw new RuntimeException('Evaluation race worker database identity mismatch.');
 }
 $db->query('SET SESSION innodb_lock_wait_timeout=5');
-\App\Services\CurrentTenant::set((int) ($job['tenant_id'] ?? 1));
+\App\Services\CurrentBranch::set((int) ($job['branch_id'] ?? 1));
 
 // Pre-warm service, encryption key, and schema queries BEFORE hitting the GO barrier so all
 // workers race tightly on the redemption transaction itself.
@@ -38,7 +38,7 @@ try {
     $saved = $service->submitEvaluation(
         (string) $job['raw_token'],
         (array) $job['payload'],
-        (int) ($job['tenant_id'] ?? 1),
+        (int) ($job['branch_id'] ?? 1),
         (array) $job['actor']
     );
     echo json_encode([

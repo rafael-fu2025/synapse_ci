@@ -29,8 +29,8 @@ final class GuidanceClientDirectoryService
             throw new InvalidArgumentException('Invalid Guidance client filter.', 422);
         }
 
-        $builder = $this->db->table('people p')
-            ->where('p.tenant_id', (int) $authority['tenant_id'])
+        $builder = $this->db->table('university_users p')
+            ->where('p.branch_id', (int) $authority['branch_id'])
             ->where('p.deleted_at', null)
             ->whereIn('p.kind', ['student', 'employee']);
         InternRecordGuard::excludeSelf($builder, $authority, 'p.id');
@@ -56,8 +56,8 @@ final class GuidanceClientDirectoryService
         $pagination = $page->metadata($total, $filtered);
         $clients = $builder
             ->select('p.id, p.kind, p.mis_id, p.first_name, p.middle_name, p.last_name, sp.program, sp.year_level, ep.department')
-            ->join('student_profiles sp', "sp.person_id = p.id AND sp.tenant_id = p.tenant_id AND p.kind = 'student'", 'left')
-            ->join('employee_profiles ep', "ep.person_id = p.id AND ep.tenant_id = p.tenant_id AND p.kind = 'employee'", 'left')
+            ->join('university_users sp', "sp.id = p.id AND sp.branch_id = p.branch_id AND p.kind = 'student'", 'left')
+            ->join('university_users ep', "ep.id = p.id AND ep.branch_id = p.branch_id AND p.kind = 'employee'", 'left')
             ->orderBy('p.last_name')->orderBy('p.first_name')->orderBy('p.id')
             ->get($page->perPage, ($pagination['page'] - 1) * $page->perPage)->getResultArray();
 

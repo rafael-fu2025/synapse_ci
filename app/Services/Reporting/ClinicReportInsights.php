@@ -28,10 +28,10 @@ final class ClinicReportInsights
     {
         [$from, $until] = $range->bounds($storageTimezone);
         // Deliberately no deleted_at predicate: this is also the daily metric's denominator.
-        $hasVisitedAt = \App\Services\Database\SchemaCapabilities::fieldExists($db, 'visited_at', 'clinic_encounters');
+        $hasVisitedAt = \App\Services\Database\SchemaCapabilities::fieldExists($db, 'visited_at', 'patient_charts');
         $timeExpr = $hasVisitedAt ? 'COALESCE(e.visited_at, e.started_at)' : 'e.started_at';
-        $cohort = static fn (): BaseBuilder => $db->table('clinic_encounters e')
-            ->where('e.tenant_id', $tenantId)->where('e.status', 'completed')
+        $cohort = static fn (): BaseBuilder => $db->table('patient_charts e')
+            ->where('e.branch_id', $tenantId)->where('e.status', 'completed')
             ->where($timeExpr . ' >= ' . $db->escape($from), null, false)
             ->where($timeExpr . ' < ' . $db->escape($until), null, false);
         $complaints = self::complaintBuckets($cohort(), $db);
@@ -71,13 +71,13 @@ final class ClinicReportInsights
             // Legacy coverage is unknown without the ledger schema; zero is a sentinel, not evidence of no dispensing.
             return $result;
         }
-        $operations = $db->escapeIdentifiers($db->prefixTable('inventory_operations'));
+        $operations = $db->escapeIdentifiers($db->prefixTable('clinic_stock_ledger'));
         $eligible = static fn (): BaseBuilder => $cohort()
-            ->join('clinic_dispensations d', 'd.encounter_id = e.id AND d.tenant_id = e.tenant_id')
-            ->join('inventory_operations o', 'o.id = d.operation_id AND o.tenant_id = d.tenant_id AND o.encounter_id = d.encounter_id AND o.medicine_id = d.medicine_id')
-            ->join('clinic_medicines m', 'm.id = d.medicine_id AND m.tenant_id = d.tenant_id')
+            ->join('clinic_dispensations d', 'd.encounter_id = e.id AND d.branch_id = e.branch_id')
+            ->join('clinic_stock_ledger o', 'o.id = d.operation_id AND o.branch_id = d.branch_id AND o.encounter_id = d.encounter_id AND o.medicine_id = d.medicine_id')
+            ->join('clinic_medicines m', 'm.id = d.medicine_id AND m.branch_id = d.branch_id')
             ->where('o.type', 'dispense')->where('o.reversal_of', null)->where('d.quantity >', 0)
-            ->where('NOT EXISTS (SELECT 1 FROM ' . $operations . ' r WHERE r.tenant_id = o.tenant_id AND r.reversal_of = o.id)', null, false);
+            ->where('NOT EXISTS (SELECT 1 FROM ' . $operations . ' r WHERE r.branch_id = o.branch_id AND r.reversal_of = o.id)', null, false);
         $rows = $eligible()->select('m.id, m.name, m.strength, m.dosage_form')
             ->select('COUNT(DISTINCT e.id) AS count', false)
             ->groupBy(['m.id', 'm.name', 'm.strength', 'm.dosage_form'])
@@ -91,7 +91,7 @@ final class ClinicReportInsights
         $result['medicine_encounters'] = (int) $eligible()->select('COUNT(DISTINCT e.id) AS count', false)->get()->getRowArray()['count'];
         // Unlinked legacy dispensing is reported separately, never ranked as ledger-backed usage.
         $result['legacy_medicine_encounters'] = (int) $cohort()
-            ->join('clinic_dispensations d', 'd.encounter_id = e.id AND d.tenant_id = e.tenant_id')
+            ->join('clinic_dispensations d', 'd.encounter_id = e.id AND d.branch_id = e.branch_id')
             ->where('d.operation_id', null)->where('d.quantity >', 0)
             ->select('COUNT(DISTINCT e.id) AS count', false)->get()->getRowArray()['count'];
         $result['medicine_status'] = 'ready';
@@ -101,7 +101,7 @@ final class ClinicReportInsights
     /** Canonical complaint_category first, falling back cleanly for legacy/structured chief_complaint strings. */
     private static function complaintBuckets(BaseBuilder $cohort, BaseConnection $db): array
     {
-        $hasCategory = \App\Services\Database\SchemaCapabilities::fieldExists($db, 'complaint_category', 'clinic_encounters');
+        $hasCategory = \App\Services\Database\SchemaCapabilities::fieldExists($db, 'complaint_category', 'patient_charts');
         $rawChief = 'LOWER(TRIM(e.chief_complaint))';
         $catExpr = $hasCategory ? "NULLIF(LOWER(TRIM(e.complaint_category)), '')" : 'NULL';
         $case = 'CASE WHEN (e.chief_complaint IS NULL OR ' . $rawChief . " = '') AND " . ($hasCategory ? $catExpr . ' IS NULL' : '1=1') . " THEN 'Not recorded'";

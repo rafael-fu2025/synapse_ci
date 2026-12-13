@@ -17,7 +17,7 @@ final class AiAccess
             throw new AiFailure('authentication_required', 401);
         }
 
-        return self::assertActor($actor, self::positiveId($actor['tenant_id'] ?? null) ?? 0, $permission, $unit);
+        return self::assertActor($actor, self::positiveId($actor['branch_id'] ?? null) ?? 0, $permission, $unit);
     }
 
     /** The caller supplies fresh authority; this path never reads or writes a browser session. */
@@ -25,10 +25,10 @@ final class AiAccess
     {
         if ($actor === null || ($actor['logged_in'] ?? null) !== true
             || self::positiveId($actor['id'] ?? null) === null
-            || self::positiveId($actor['tenant_id'] ?? null) === null) {
+            || self::positiveId($actor['branch_id'] ?? null) === null) {
             throw new AiFailure('authentication_required', 401);
         }
-        if ($tenantId < 1 || self::positiveId($actor['tenant_id']) !== $tenantId) {
+        if ($tenantId < 1 || self::positiveId($actor['branch_id']) !== $tenantId) {
             throw new AiFailure('access_denied', 403);
         }
 

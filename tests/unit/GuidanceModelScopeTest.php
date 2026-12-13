@@ -22,10 +22,10 @@ final class GuidanceModelScopeTest extends TestCase
         $source = $this->source('CounsellingCaseModel');
 
         foreach ([
-            "->join('people p', 'p.id = counselling_cases.person_id AND p.tenant_id = counselling_cases.tenant_id')",
-            "->join('users u', 'u.id = counselling_cases.counsellor_user_id AND u.tenant_id = counselling_cases.tenant_id')",
-            "->join('student_profiles sp', 'sp.person_id = p.id AND sp.tenant_id = counselling_cases.tenant_id', 'left')",
-            "->join('employee_profiles ep', 'ep.person_id = p.id AND ep.tenant_id = counselling_cases.tenant_id', 'left')",
+            "->join('university_users p', 'p.id = counselling_cases.person_id AND p.branch_id = counselling_cases.branch_id')",
+            "->join('user_accounts u', 'u.id = counselling_cases.counsellor_user_id AND u.branch_id = counselling_cases.branch_id')",
+            "->join('university_users sp', 'sp.id = p.id AND sp.branch_id = counselling_cases.branch_id', 'left')",
+            "->join('university_users ep', 'ep.id = p.id AND ep.branch_id = counselling_cases.branch_id', 'left')",
             '$builder = $this->scoped()',
             "->where('counselling_cases.status', \$status)",
             "->where('counselling_cases.category', \$category)",
@@ -40,10 +40,10 @@ final class GuidanceModelScopeTest extends TestCase
 
         self::assertStringContainsString('return $this->scoped()', $source);
         self::assertStringContainsString(
-            "->join('users u', 'u.id = counselling_sessions.counsellor_user_id AND u.tenant_id = counselling_sessions.tenant_id')",
+            "->join('user_accounts u', 'u.id = patient_charts.counsellor_user_id AND u.branch_id = patient_charts.branch_id')",
             $source
         );
-        self::assertStringContainsString("->where('counselling_sessions.case_id', \$caseId)", $source);
+        self::assertStringContainsString("->where('patient_charts.case_id', \$caseId)", $source);
     }
 
     public function testNoteAuthorJoinPreservesSessionScope(): void
@@ -52,7 +52,7 @@ final class GuidanceModelScopeTest extends TestCase
 
         self::assertSame(3, substr_count($source, 'return $this->scoped()'));
         self::assertStringContainsString(
-            "->join('users u', 'u.id = counselling_notes.created_by_user_id AND u.tenant_id = counselling_notes.tenant_id', 'left')",
+            "->join('user_accounts u', 'u.id = counselling_notes.created_by_user_id AND u.branch_id = counselling_notes.branch_id', 'left')",
             $source
         );
         self::assertStringContainsString("->where('counselling_notes.session_id', \$sessionId)", $source);
@@ -66,11 +66,11 @@ final class GuidanceModelScopeTest extends TestCase
         foreach ([
             '$db = $this->db;',
             'if ($db->transDepth < 1 || !$db->transStatus())',
-            '$db->protectIdentifiers($db->prefixTable(\'tenants\'))',
-            '$tenant = \\App\\Services\\CurrentTenant::id();',
+            '$db->protectIdentifiers($db->prefixTable(\'branches\'))',
+            '$tenant = \\App\\Services\\CurrentBranch::id();',
             '$db->query("SELECT id FROM {$tenantTable} WHERE id = ? FOR UPDATE", [$tenant])',
             '$db->protectIdentifiers($db->prefixTable(\'counselling_cases\'))',
-            '$db->query("SELECT case_number FROM {$table} WHERE tenant_id = ? AND case_number LIKE ? ORDER BY id DESC LIMIT 1 FOR UPDATE",',
+            '$db->query("SELECT case_number FROM {$table} WHERE branch_id = ? AND case_number LIKE ? ORDER BY id DESC LIMIT 1 FOR UPDATE",',
             "[\$tenant, \$prefix . '%']",
             '$year = \\App\\Services\\Scheduling\\SchedulingClock::now()->format(\'Y\');',
             '$prefix = "GC-{$year}-";',

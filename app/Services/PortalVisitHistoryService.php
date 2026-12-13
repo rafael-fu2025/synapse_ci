@@ -23,10 +23,10 @@ final class PortalVisitHistoryService
     {
         $actor = $this->identity !== null ? ($this->identity)() : (new AuthenticatedUser())->current();
         if ($actor === null) throw new RuntimeException('Please sign in to continue.', 401);
-        $tenant = $this->tenant !== null ? ($this->tenant)() : CurrentTenant::id();
+        $tenant = $this->tenant !== null ? ($this->tenant)() : CurrentBranch::id();
         $person = is_array($actor) ? $this->positiveId($actor['person_id'] ?? null) : null;
         $user = is_array($actor) ? $this->positiveId($actor['id'] ?? null) : null;
-        if (!is_array($actor) || !is_int($tenant) || $tenant < 1 || ($actor['tenant_id'] ?? null) !== $tenant
+        if (!is_array($actor) || !is_int($tenant) || $tenant < 1 || ($actor['branch_id'] ?? null) !== $tenant
             || $person === null || $user === null || ($actor['logged_in'] ?? false) !== true
             || !is_string($actor['role'] ?? null)
             || !PortalContext::isRolePermitted($actor['role'], PortalContext::PORTAL_MAIN)
@@ -38,9 +38,9 @@ final class PortalVisitHistoryService
         [$service, $page] = $this->filters($filters);
         $db = $this->db ?? Database::connect();
         // Also fail closed for stale/deleted people or a mismatched user/person binding.
-        $current = $db->table('users u')->select('u.id')
-            ->join('people p', 'p.id = u.person_id AND p.tenant_id = u.tenant_id')
-            ->where('u.id', $user)->where('u.tenant_id', $tenant)->where('u.person_id', $person)
+        $current = $db->table('user_accounts u')->select('u.id')
+            ->join('university_users p', 'p.id = u.person_id AND p.branch_id = u.branch_id')
+            ->where('u.id', $user)->where('u.branch_id', $tenant)->where('u.person_id', $person)
             ->where('u.status', 'active')->where('u.deleted_at', null)->where('p.deleted_at', null)
             ->limit(1)->get()->getRowArray();
         if ($current === null) throw new RuntimeException('Personal visit history access forbidden.', 403);
@@ -50,7 +50,7 @@ final class PortalVisitHistoryService
         $bindings = [];
         if ($service !== 'guidance') {
             $branches[] = [
-                'from' => 'FROM ' . $table('clinic_encounters') . ' e WHERE e.tenant_id = ? AND e.person_id = ?'
+                'from' => 'FROM ' . $table('patient_charts') . ' e WHERE e.branch_id = ? AND e.person_id = ?'
                     . " AND e.deleted_at IS NULL AND e.status IN ('completed', 'referred') AND e.completed_at IS NOT NULL",
                 'select' => "SELECT 'clinic' AS unit, e.id AS source_id, e.started_at, e.completed_at,"
                     . ' e.attending_user_id AS staff_id, e.appointment_id',
@@ -58,9 +58,9 @@ final class PortalVisitHistoryService
         }
         if ($service !== 'clinic') {
             $branches[] = [
-                'from' => 'FROM ' . $table('counselling_sessions') . ' s JOIN ' . $table('counselling_cases')
-                    . ' c ON c.id = s.case_id AND c.tenant_id = s.tenant_id'
-                    . ' WHERE s.tenant_id = ? AND c.person_id = ? AND c.deleted_at IS NULL'
+                'from' => 'FROM ' . $table('patient_charts') . ' s JOIN ' . $table('counselling_cases')
+                    . ' c ON c.id = s.case_id AND c.branch_id = s.branch_id'
+                    . ' WHERE s.branch_id = ? AND c.person_id = ? AND c.deleted_at IS NULL'
                     . " AND s.deleted_at IS NULL AND s.status = 'completed' AND s.ended_at IS NOT NULL",
                 'select' => "SELECT 'guidance' AS unit, s.id AS source_id, s.started_at, s.ended_at AS completed_at,"
                     . ' s.counsellor_user_id AS staff_id, s.appointment_id',
@@ -86,10 +86,10 @@ final class PortalVisitHistoryService
                     p.first_name, p.last_name, u.username
                 FROM (SELECT * FROM ({$union}) history
                     ORDER BY started_at DESC, unit ASC, source_id DESC LIMIT {$limit} OFFSET {$offset}) v
-                LEFT JOIN " . $table('users') . " u ON u.id = v.staff_id AND u.tenant_id = ? AND u.deleted_at IS NULL
-                    AND (u.person_id IS NULL OR EXISTS (SELECT 1 FROM " . $table('people') . " staff_person
-                        WHERE staff_person.id = u.person_id AND staff_person.tenant_id = u.tenant_id AND staff_person.deleted_at IS NULL))
-                LEFT JOIN " . $table('people') . " p ON p.id = u.person_id AND p.tenant_id = u.tenant_id AND p.deleted_at IS NULL
+                LEFT JOIN " . $table('user_accounts') . " u ON u.id = v.staff_id AND u.branch_id = ? AND u.deleted_at IS NULL
+                    AND (u.person_id IS NULL OR EXISTS (SELECT 1 FROM " . $table('university_users') . " staff_person
+                        WHERE staff_person.id = u.person_id AND staff_person.branch_id = u.branch_id AND staff_person.deleted_at IS NULL))
+                LEFT JOIN " . $table('university_users') . " p ON p.id = u.person_id AND p.branch_id = u.branch_id AND p.deleted_at IS NULL
                 ORDER BY v.started_at DESC, v.unit ASC, v.source_id DESC", [...$bindings, $tenant])->getResultArray();
             foreach ($rows as $row) {
                 $name = trim(($row['first_name'] ?? '') . ' ' . ($row['last_name'] ?? ''));

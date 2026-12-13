@@ -53,16 +53,17 @@ final class GuidanceGovernanceController extends BaseController
             if (!$canReadPractitioners) {
                 throw new DomainException('Practitioner credential management is restricted to guidance administrators and supervisors.', 403);
             }
-            $tenantId = (int) $actor['tenant_id'];
+            $tenantId = (int) $actor['branch_id'];
             $query = $this->request->getGet();
             $profilesPage = TablePage::forList($query, 'profiles_page');
             $supervisionPage = TablePage::forList($query, 'supervision_page');
 
-            $profilesBuilder = $this->db->table('guidance_practitioner_profiles gp')
+            $profilesBuilder = $this->db->table('unit_staff gp')
                 ->select('gp.*, u.username, u.email, u.role as user_role, u.status as user_status, p.first_name, p.last_name, p.mis_id')
-                ->join('users u', 'u.id = gp.user_id AND u.tenant_id = gp.tenant_id')
-                ->join('people p', 'p.id = u.person_id AND p.tenant_id = u.tenant_id AND p.deleted_at IS NULL', 'left')
-                ->where('gp.tenant_id', $tenantId)
+                ->join('user_accounts u', 'u.id = gp.user_id AND u.branch_id = gp.branch_id')
+                ->join('university_users p', 'p.id = u.person_id AND p.branch_id = u.branch_id AND p.deleted_at IS NULL', 'left')
+                ->where('gp.branch_id', $tenantId)
+                ->where('gp.staff_kind', 'practitioner')
                 ->where('u.deleted_at', null);
             $profilesTotal = (clone $profilesBuilder)->countAllResults();
             $profilesPagination = $profilesPage->metadata($profilesTotal, $profilesTotal);
@@ -80,7 +81,7 @@ final class GuidanceGovernanceController extends BaseController
                 $profileIds = array_map(static fn (array $r): int => (int) $r['id'], $profiles);
                 foreach ($this->db->table('guidance_practitioner_scopes')
                     ->select('profile_id, scope_code')
-                    ->where('tenant_id', $tenantId)
+                    ->where('branch_id', $tenantId)
                     ->whereIn('profile_id', $profileIds)
                     ->orderBy('scope_code', 'ASC')
                     ->get()->getResultArray() as $sRow) {
@@ -94,13 +95,14 @@ final class GuidanceGovernanceController extends BaseController
             }
             unset($profile);
 
-            $supervisionBuilder = $this->db->table('guidance_supervision_assignments sa')
-                ->select('sa.*, au.username as associate_username, ap.first_name as associate_first_name, ap.last_name as associate_last_name, su.username as supervisor_username, sp.first_name as supervisor_first_name, sp.last_name as supervisor_last_name')
-                ->join('users au', 'au.id = sa.associate_user_id AND au.tenant_id = sa.tenant_id')
-                ->join('people ap', 'ap.id = au.person_id AND ap.tenant_id = au.tenant_id AND ap.deleted_at IS NULL', 'left')
-                ->join('users su', 'su.id = sa.supervisor_user_id AND su.tenant_id = sa.tenant_id')
-                ->join('people sp', 'sp.id = su.person_id AND sp.tenant_id = su.tenant_id AND sp.deleted_at IS NULL', 'left')
-                ->where('sa.tenant_id', $tenantId)
+            $supervisionBuilder = $this->db->table('guidance_case_assignments sa')
+                ->select('sa.*, sa.counsellor_user_id AS associate_user_id, au.username as associate_username, ap.first_name as associate_first_name, ap.last_name as associate_last_name, su.username as supervisor_username, sp.first_name as supervisor_first_name, sp.last_name as supervisor_last_name')
+                ->join('user_accounts au', 'au.id = sa.counsellor_user_id AND au.branch_id = sa.branch_id')
+                ->join('university_users ap', 'ap.id = au.person_id AND ap.branch_id = au.branch_id AND ap.deleted_at IS NULL', 'left')
+                ->join('user_accounts su', 'su.id = sa.supervisor_user_id AND su.branch_id = sa.branch_id')
+                ->join('university_users sp', 'sp.id = su.person_id AND sp.branch_id = su.branch_id AND sp.deleted_at IS NULL', 'left')
+                ->where('sa.branch_id', $tenantId)
+                ->where('sa.assignment_scope', 'supervision')
                 ->where('sa.status', 'active');
             $supervisionTotal = (clone $supervisionBuilder)->countAllResults();
             $supervisionPagination = $supervisionPage->metadata($supervisionTotal, $supervisionTotal);
@@ -111,10 +113,10 @@ final class GuidanceGovernanceController extends BaseController
                 ->get()
                 ->getResultArray();
 
-            $guidanceUsers = $this->db->table('users u')
+            $guidanceUsers = $this->db->table('user_accounts u')
                 ->select('u.id, u.username, u.role, u.email, p.first_name, p.last_name, p.mis_id')
-                ->join('people p', 'p.id = u.person_id AND p.tenant_id = u.tenant_id AND p.deleted_at IS NULL', 'left')
-                ->where('u.tenant_id', $tenantId)
+                ->join('university_users p', 'p.id = u.person_id AND p.branch_id = u.branch_id AND p.deleted_at IS NULL', 'left')
+                ->where('u.branch_id', $tenantId)
                 ->where('u.status', 'active')
                 ->where('u.deleted_at', null)
                 ->whereIn('u.role', ['counsellor', 'guidance_supervisor', 'guidance_admin'])

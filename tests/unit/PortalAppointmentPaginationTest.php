@@ -7,7 +7,7 @@ namespace Tests\Unit;
 use App\Controllers\PortalController;
 use App\Models\AppointmentModel;
 use App\Services\Clinic\PatientHistoryService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\Test\CIUnitTestCase;
 use Config\Database;
@@ -28,30 +28,30 @@ final class PortalAppointmentPaginationTest extends CIUnitTestCase
         $this->fixture->initialize();
         $this->fixture->connID->createFunction('CONCAT_WS', static fn ($separator, ...$parts) => implode($separator, array_filter($parts, static fn ($part) => $part !== null)), -1);
         foreach ([
-            'appointments' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, unit TEXT, status TEXT, starts_at TEXT, provider_user_id INTEGER, staff_assignment_id INTEGER, deleted_at TEXT',
-            'department_staff' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, unit TEXT',
-            'people' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, first_name TEXT, last_name TEXT',
-            'users' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, username TEXT',
+            'appointments' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, unit TEXT, status TEXT, starts_at TEXT, provider_user_id INTEGER, staff_assignment_id INTEGER, deleted_at TEXT',
+            'department_staff' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, unit TEXT',
+            'university_users' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, first_name TEXT, last_name TEXT, program TEXT, year_level INTEGER, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, position TEXT, employment_status TEXT, is_teaching INTEGER, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, medical_history_notes TEXT, surgical_history TEXT, immunization_notes TEXT, family_history TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT',
+            'user_accounts' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, username TEXT',
         ] as $table => $columns) {
             $this->fixture->query('CREATE TABLE ' . $this->fixture->prefixTable($table) . ' (' . $columns . ')');
         }
         // Exercise the actual final service and model without constructing unrelated chart models.
         $this->history = (new ReflectionClass(PatientHistoryService::class))->newInstanceWithoutConstructor();
         (new ReflectionProperty(PatientHistoryService::class, 'appointmentModel'))->setValue($this->history, new AppointmentModel($this->fixture));
-        CurrentTenant::set(7);
+        CurrentBranch::set(7);
     }
 
     protected function tearDown(): void
     {
         $this->fixture->close();
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         parent::tearDown();
     }
 
     private function appointment(array $changes = []): int
     {
         $this->fixture->table('appointments')->insert(array_replace([
-            'tenant_id' => 7, 'person_id' => 88, 'unit' => 'clinic', 'status' => 'requested',
+            'branch_id' => 7, 'person_id' => 88, 'unit' => 'clinic', 'status' => 'requested',
             'starts_at' => '2026-10-20 09:00:00',
         ], $changes));
         return (int) $this->fixture->insertID();
@@ -68,7 +68,7 @@ final class PortalAppointmentPaginationTest extends CIUnitTestCase
         for ($i = 0; $i < 43; $i++) $expected[] = $this->appointment();
         $this->appointment(['unit' => 'guidance']);
         $this->appointment(['status' => 'completed']);
-        foreach ([['tenant_id' => 8], ['person_id' => 89], ['deleted_at' => '2026-10-21 00:00:00']] as $change) $this->appointment($change);
+        foreach ([['branch_id' => 8], ['person_id' => 89], ['deleted_at' => '2026-10-21 00:00:00']] as $change) $this->appointment($change);
         $result = $this->history->getPortalAppointmentsPage(88, ['service' => 'clinic', 'status' => 'active', 'per_page' => 20, 'page' => 2]);
         self::assertSame(['page' => 2, 'pages' => 3, 'per_page' => 20, 'total' => 45, 'filtered' => 43, 'from' => 21, 'to' => 40], $result['pagination']);
         self::assertSame(array_slice($expected, 20, 20), $this->ids($result['appointments']));

@@ -18,7 +18,7 @@ final class CreateTestAccounts extends BaseCommand
     protected $usage = 'synapse:test-accounts [--create | --reset-password] [--tenant <positive-id>]';
     protected $options = [
         '--create' => 'Explicitly create missing accounts; default is read-only preflight.',
-        '--tenant' => 'Active tenant ID; defaults to CurrentTenant::id().',
+        '--tenant' => 'Active tenant ID; defaults to CurrentBranch::id().',
                 '--reset-password' => 'Reset all 15 recognized fixtures; read the new password from piped STDIN.',
     ];
 
@@ -69,7 +69,7 @@ final class CreateTestAccounts extends BaseCommand
             }
             // Use the actual runtime constant, not CLI input or an injected environment.
             $result = (new LocalTestAccounts(environment: ENVIRONMENT))->run(array_key_exists('create', $options), $tenantId, $resetPassword);
-            CLI::write('Synthetic test accounts — tenant ' . $result['tenant_id']);
+            CLI::write('Synthetic test accounts — tenant ' . $result['branch_id']);
             CLI::table(array_map(static fn (array $row): array => [
                 $row['username'], $row['email'], $row['mis_id'], $row['role'], $row['status'],
             ], $result['accounts']), ['Username', 'Email', 'MIS ID', 'Role', 'Status']);

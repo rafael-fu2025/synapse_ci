@@ -42,7 +42,7 @@ $pdo = new PDO(
     [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]
 );
 
-$tenantId = (int) $pdo->query('SELECT id FROM tenants WHERE is_active = 1 AND deleted_at IS NULL ORDER BY id ASC LIMIT 1')->fetchColumn();
+$tenantId = (int) $pdo->query('SELECT id FROM branches WHERE is_active = 1 AND deleted_at IS NULL ORDER BY id ASC LIMIT 1')->fetchColumn();
 if ($tenantId <= 0) {
     fwrite(STDERR, "No active tenant found in humus_db.\n");
     exit(1);
@@ -53,7 +53,7 @@ $pwHash = password_hash('password123', PASSWORD_BCRYPT);
 
 function ensureDepartmentStaff(PDO $pdo, int $tenantId, int $personId, string $unit, string $now): void
 {
-    $check = $pdo->prepare('SELECT id, unit FROM department_staff WHERE tenant_id = ? AND person_id = ? ORDER BY id ASC LIMIT 1');
+    $check = $pdo->prepare('SELECT id, unit FROM department_staff WHERE branch_id = ? AND person_id = ? ORDER BY id ASC LIMIT 1');
     $check->execute([$tenantId, $personId]);
     $row = $check->fetch(PDO::FETCH_ASSOC);
     if ($row) {
@@ -61,7 +61,7 @@ function ensureDepartmentStaff(PDO $pdo, int $tenantId, int $personId, string $u
         $pdo->prepare('UPDATE department_staff SET unit = ?, status = "active", updated_at = ? WHERE id = ?')
             ->execute([$resolvedUnit, $now, $row['id']]);
     } else {
-        $pdo->prepare('INSERT INTO department_staff (tenant_id, person_id, unit, status, enrolled_by_user_id, created_at, updated_at) VALUES (?, ?, ?, "active", 1, ?, ?)')
+        $pdo->prepare('INSERT INTO department_staff (branch_id, person_id, unit, status, enrolled_by_user_id, created_at, updated_at) VALUES (?, ?, ?, "active", 1, ?, ?)')
             ->execute([$tenantId, $personId, $unit, $now, $now]);
     }
 }
@@ -80,22 +80,22 @@ function upsertEmployeeUser(
     string $pwHash,
     string $now
 ): int {
-    $stmt = $pdo->prepare('SELECT id, person_id FROM users WHERE username = ? AND deleted_at IS NULL LIMIT 1');
+    $stmt = $pdo->prepare('SELECT id, person_id FROM user_accounts WHERE username = ? AND deleted_at IS NULL LIMIT 1');
     $stmt->execute([$username]);
     $row = $stmt->fetch(PDO::FETCH_ASSOC);
     if ($row) {
         $userId = (int) $row['id'];
         $personId = (int) $row['person_id'];
-        $pdo->prepare('UPDATE users SET role = ?, status = "active", password_hash = ?, updated_at = ? WHERE id = ?')
+        $pdo->prepare('UPDATE user_accounts SET role = ?, status = "active", password_hash = ?, updated_at = ? WHERE id = ?')
             ->execute([$role, $pwHash, $now, $userId]);
     } else {
         $email = $username . '@foundationu.local';
-        $pdo->prepare('INSERT INTO people (tenant_id, kind, mis_id, first_name, last_name, email, created_at, updated_at) VALUES (?, "employee", ?, ?, ?, ?, ?, ?)')
+        $pdo->prepare('INSERT INTO university_users (branch_id, kind, mis_id, first_name, last_name, email, created_at, updated_at) VALUES (?, "employee", ?, ?, ?, ?, ?, ?)')
             ->execute([$tenantId, $misId, $first, $last, $email, $now, $now]);
         $personId = (int) $pdo->lastInsertId();
-        $pdo->prepare('INSERT INTO employee_profiles (tenant_id, person_id, department, position, employment_status, is_teaching) VALUES (?, ?, ?, ?, "active", 0)')
+        $pdo->prepare('INSERT INTO employee_profiles (branch_id, person_id, department, position, employment_status, is_teaching) VALUES (?, ?, ?, ?, "active", 0)')
             ->execute([$tenantId, $personId, $dept, $position]);
-        $pdo->prepare('INSERT INTO users (tenant_id, person_id, username, email, password_hash, role, status, auth_version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, "active", 1, ?, ?)')
+        $pdo->prepare('INSERT INTO user_accounts (branch_id, person_id, username, email, password_hash, role, status, auth_version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, "active", 1, ?, ?)')
             ->execute([$tenantId, $personId, $username, $email, $pwHash, $role, $now, $now]);
         $userId = (int) $pdo->lastInsertId();
     }
@@ -120,22 +120,22 @@ function upsertInternUser(
     string $pwHash,
     string $now
 ): int {
-    $stmt = $pdo->prepare('SELECT id, person_id FROM users WHERE username = ? AND deleted_at IS NULL LIMIT 1');
+    $stmt = $pdo->prepare('SELECT id, person_id FROM user_accounts WHERE username = ? AND deleted_at IS NULL LIMIT 1');
     $stmt->execute([$username]);
     $row = $stmt->fetch(PDO::FETCH_ASSOC);
     if ($row) {
         $userId = (int) $row['id'];
         $personId = (int) $row['person_id'];
-        $pdo->prepare('UPDATE users SET role = ?, status = "active", password_hash = ?, updated_at = ? WHERE id = ?')
+        $pdo->prepare('UPDATE user_accounts SET role = ?, status = "active", password_hash = ?, updated_at = ? WHERE id = ?')
             ->execute([$internRole, $pwHash, $now, $userId]);
     } else {
         $email = $username . '@foundationu.local';
-        $pdo->prepare('INSERT INTO people (tenant_id, kind, mis_id, first_name, last_name, email, created_at, updated_at) VALUES (?, "student", ?, ?, ?, ?, ?, ?)')
+        $pdo->prepare('INSERT INTO university_users (branch_id, kind, mis_id, first_name, last_name, email, created_at, updated_at) VALUES (?, "student", ?, ?, ?, ?, ?, ?)')
             ->execute([$tenantId, $misId, $first, $last, $email, $now, $now]);
         $personId = (int) $pdo->lastInsertId();
-        $pdo->prepare('INSERT INTO student_profiles (tenant_id, person_id, program, year_level, created_at, updated_at) VALUES (?, ?, "BSIT", 4, ?, ?)')
+        $pdo->prepare('INSERT INTO student_profiles (branch_id, person_id, program, year_level, created_at, updated_at) VALUES (?, ?, "BSIT", 4, ?, ?)')
             ->execute([$tenantId, $personId, $now, $now]);
-        $pdo->prepare('INSERT INTO users (tenant_id, person_id, username, email, password_hash, role, status, auth_version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, "active", 1, ?, ?)')
+        $pdo->prepare('INSERT INTO user_accounts (branch_id, person_id, username, email, password_hash, role, status, auth_version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, "active", 1, ?, ?)')
             ->execute([$tenantId, $personId, $username, $email, $pwHash, $internRole, $now, $now]);
         $userId = (int) $pdo->lastInsertId();
     }
@@ -144,7 +144,7 @@ function upsertInternUser(
     $pdo->prepare('DELETE FROM student_intern_placements WHERE user_id = ?')->execute([$userId]);
     $starts = gmdate('Y-m-d H:i:s', time() - 86400);
     $ends   = gmdate('Y-m-d H:i:s', time() + 30 * 86400);
-    $pdo->prepare('INSERT INTO student_intern_placements (tenant_id, user_id, person_id, unit, intern_role, supervisor_user_id, status, starts_at, ends_at, academic_term, assignment_reason, activated_at, created_by_user_id, updated_by_user_id, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, "active", ?, ?, "2026-2027 1st Sem", "Pre-defense evaluation placement", ?, 1, 1, 1, ?, ?)')
+    $pdo->prepare('INSERT INTO student_intern_placements (branch_id, user_id, person_id, unit, intern_role, supervisor_user_id, status, starts_at, ends_at, academic_term, assignment_reason, activated_at, created_by_user_id, updated_by_user_id, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, "active", ?, ?, "2026-2027 1st Sem", "Pre-defense evaluation placement", ?, 1, 1, 1, ?, ?)')
         ->execute([$tenantId, $userId, $personId, $unit, $internRole, $supervisorUserId, $starts, $ends, $starts, $now, $now]);
 
     return $userId;
@@ -155,7 +155,7 @@ $pdo->exec('DELETE FROM login_attempt_buckets');
 
 // Index existing users by username.
 $usersByName = [];
-foreach ($pdo->query('SELECT id, person_id, username FROM users WHERE deleted_at IS NULL') as $u) {
+foreach ($pdo->query('SELECT id, person_id, username FROM user_accounts WHERE deleted_at IS NULL') as $u) {
     $usersByName[$u['username']] = $u;
 }
 
@@ -189,18 +189,18 @@ $bmgInternId      = upsertInternUser($pdo, $tenantId, 'test.bmg.intern', 'bmg', 
 // 3. Ensure at least one active medicine + positive stock batch exists for Clinic tests.
 $medCount = (int) $pdo->query('SELECT COUNT(*) FROM clinic_medicines WHERE is_active = 1')->fetchColumn();
 if ($medCount === 0) {
-    $pdo->prepare('INSERT INTO clinic_medicines (tenant_id, name, generic_name, category, dosage_form, strength, unit_of_measure, minimum_stock_level, total_stock, is_active, version, created_at, updated_at) VALUES (?, "Paracetamol 500mg", "Paracetamol", "Analgesic", "Tablet", "500mg", "tablet", 20, 100, 1, 1, ?, ?)')
+    $pdo->prepare('INSERT INTO clinic_medicines (branch_id, name, generic_name, category, dosage_form, strength, unit_of_measure, minimum_stock_level, total_stock, is_active, version, created_at, updated_at) VALUES (?, "Paracetamol 500mg", "Paracetamol", "Analgesic", "Tablet", "500mg", "tablet", 20, 100, 1, 1, ?, ?)')
         ->execute([$tenantId, $now, $now]);
     $medId = (int) $pdo->lastInsertId();
     $exp = date('Y-m-d', strtotime('+365 days'));
-    $pdo->prepare('INSERT INTO clinic_medicine_batches (tenant_id, medicine_id, batch_number, expiration_date, initial_quantity, remaining_quantity, status, created_at, updated_at) VALUES (?, ?, "LOT-DEFENSE-01", ?, 100, 100, "active", ?, ?)')
+    $pdo->prepare('INSERT INTO clinic_medicine_batches (branch_id, medicine_id, batch_number, expiration_date, initial_quantity, remaining_quantity, status, created_at, updated_at) VALUES (?, ?, "LOT-DEFENSE-01", ?, 100, 100, "active", ?, ?)')
         ->execute([$tenantId, $medId, $exp, $now, $now]);
 } else {
     $medId = (int) $pdo->query('SELECT id FROM clinic_medicines WHERE is_active = 1 ORDER BY id ASC LIMIT 1')->fetchColumn();
 }
 
 echo json_encode([
-    'tenant_id' => $tenantId,
+    'branch_id' => $tenantId,
     'medicine_id' => $medId,
     'demo_accounts_ready' => [
         'test.clinic.physician' => $physicianId,

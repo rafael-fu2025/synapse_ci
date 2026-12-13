@@ -33,22 +33,22 @@ final class TeamTaskServiceIntegrationTest extends CIUnitTestCase
         require_once ROOTPATH . 'tests/_support/TeamsNotificationFixture.php';
         \Tests\Support\TeamsNotificationFixture::install($this->db);
         $this->db->query('CREATE TABLE isolated_tenants (id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT)');
-        $this->db->query('CREATE TABLE isolated_people (id INTEGER PRIMARY KEY, tenant_id INTEGER, first_name TEXT,
-            last_name TEXT, mis_id TEXT, email TEXT, deleted_at TEXT)');
-        $this->db->query('CREATE TABLE isolated_employee_profiles (person_id INTEGER, tenant_id INTEGER, is_teaching INTEGER)');
-        $this->db->query('CREATE TABLE isolated_users (id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER,
+        $this->db->query('CREATE TABLE isolated_university_users (id INTEGER PRIMARY KEY, branch_id INTEGER, first_name TEXT,
+            last_name TEXT, mis_id TEXT, email TEXT, deleted_at TEXT, program TEXT, year_level INTEGER, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, position TEXT, employment_status TEXT, is_teaching INTEGER, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, medical_history_notes TEXT, surgical_history TEXT, immunization_notes TEXT, family_history TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT)');
+        $this->db->query('CREATE TABLE isolated_employee_profiles (person_id INTEGER, branch_id INTEGER, is_teaching INTEGER)');
+        $this->db->query('CREATE TABLE isolated_user_accounts (id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER,
             username TEXT, email TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT)');
         $this->db->query('CREATE TABLE isolated_permissions (id INTEGER PRIMARY KEY, code TEXT)');
         $this->db->query('CREATE TABLE isolated_role_permissions (role TEXT, permission_id INTEGER)');
-        $this->db->table('tenants')->insertBatch([['id' => 1, 'is_active' => 1], ['id' => 2, 'is_active' => 1]]);
+        $this->db->table('branches')->insertBatch([['id' => 1, 'is_active' => 1], ['id' => 2, 'is_active' => 1]]);
         $roles = [1 => 'clinic_staff', 2 => 'clinic_staff', 3 => 'clinic_staff', 4 => 'clinic_admin',
             5 => 'guidance_supervisor', 6 => 'counsellor', 7 => 'bmg_admin', 8 => 'facilities_op',
             9 => 'superadmin', 10 => 'student', 11 => 'clinic_staff', 12 => 'clinic_staff'];
         foreach ($roles as $id => $role) {
             $tenant = $id === 11 ? 2 : 1;
-            $this->db->table('people')->insert(['id' => $id, 'tenant_id' => $tenant,
+            $this->db->table('university_users')->insert(['id' => $id, 'branch_id' => $tenant,
                 'first_name' => 'Person', 'last_name' => (string) $id]);
-            $this->db->table('users')->insert(['id' => $id, 'tenant_id' => $tenant, 'person_id' => $id,
+            $this->db->table('user_accounts')->insert(['id' => $id, 'branch_id' => $tenant, 'person_id' => $id,
                 'username' => 'user' . $id, 'role' => $role, 'status' => $id === 12 ? 'suspended' : 'active']);
         }
         require_once APPPATH . 'Database/Migrations/2026-10-18-000002_CreateTeamTasks.php';
@@ -67,7 +67,7 @@ final class TeamTaskServiceIntegrationTest extends CIUnitTestCase
     private function signIn(int $id): void
     {
         $tenant = $id === 11 ? 2 : 1;
-        session()->set(['tenant_id' => $tenant, 'user' => ['id' => $id, 'tenant_id' => $tenant,
+        session()->set(['branch_id' => $tenant, 'user' => ['id' => $id, 'branch_id' => $tenant,
             'logged_in' => true, 'role' => 'superadmin', 'name' => 'Forged name'],
             '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()]]);
     }
@@ -162,7 +162,7 @@ final class TeamTaskServiceIntegrationTest extends CIUnitTestCase
     {
         $task = $this->tasks->create('clinic', ['title' => 'Work']);
         $actor = $this->tasks->context('clinic')['actor'];
-        $this->db->table('people')->where('id', 3)->update(['deleted_at' => '2026-10-01 00:00:00']);
+        $this->db->table('university_users')->where('id', 3)->update(['deleted_at' => '2026-10-01 00:00:00']);
         $this->db->transBegin();
         $producer = new \App\Services\TeamsNotifications($this->db);
         $plan = array_fill_keys([1, 2, 3, 5, 10, 11, 12], 'team_task_updated');
@@ -182,9 +182,9 @@ final class TeamTaskServiceIntegrationTest extends CIUnitTestCase
         $this->assertFalse($context['canManage']);
         $this->assertSame([1, 2, 3, 4, 9], array_column($context['members'], 'id'));
         $this->assertSame(['id' => 1, 'name' => 'Person 1', 'role' => 'clinic_staff'], $context['members'][0]);
-        $this->db->table('people')->where('id', 2)->update(['tenant_id' => 2, 'first_name' => 'SECRET']);
+        $this->db->table('university_users')->where('id', 2)->update(['branch_id' => 2, 'first_name' => 'SECRET']);
         $this->assertSame('user2', $this->tasks->context('clinic')['members'][1]['name']);
-        $this->db->table('people')->where('id', 3)->update(['deleted_at' => '2026-10-18']);
+        $this->db->table('university_users')->where('id', 3)->update(['deleted_at' => '2026-10-18']);
         $this->assertSame('user3', $this->tasks->context('clinic')['members'][2]['name']);
         $this->signIn(9);
         foreach (['clinic', 'guidance', 'facilities'] as $unit) {
@@ -201,10 +201,10 @@ final class TeamTaskServiceIntegrationTest extends CIUnitTestCase
         $this->signIn(10);
         $this->fails(403, fn () => $this->tasks->listing('clinic'));
         $this->signIn(1);
-        $this->db->table('users')->where('id', 1)->update(['status' => 'suspended']);
+        $this->db->table('user_accounts')->where('id', 1)->update(['status' => 'suspended']);
         $this->fails(401, fn () => $this->tasks->create('clinic', ['title' => 'No']));
         $this->signIn(2);
-        $this->db->table('users')->where('id', 2)->update(['auth_version' => 2]);
+        $this->db->table('user_accounts')->where('id', 2)->update(['auth_version' => 2]);
         $this->fails(401, fn () => $this->tasks->context('clinic'));
         session()->remove(['user', '_auth']);
         $this->fails(401, fn () => $this->tasks->context('clinic'));
@@ -212,10 +212,10 @@ final class TeamTaskServiceIntegrationTest extends CIUnitTestCase
 
     public function testCreateOwnsScopeAndHasNoPatientOrAttachmentFields(): void
     {
-        $task = $this->tasks->create('clinic', ['title' => ' Plan ', 'tenant_id' => 2, 'unit' => 'facilities',
+        $task = $this->tasks->create('clinic', ['title' => ' Plan ', 'branch_id' => 2, 'unit' => 'facilities',
             'created_by_user_id' => 9, 'version' => 99, 'patient_id' => 1, 'attachments' => ['secret'],
             'description' => 'Private description', 'assignee_user_id' => '2', 'due_date' => '2028-02-29']);
-        $this->assertSame(1, $task['tenant_id']);
+        $this->assertSame(1, $task['branch_id']);
         $this->assertSame('clinic', $task['unit']);
         $this->assertSame(1, $task['created_by_user_id']);
         $this->assertSame(1, $task['version']);
@@ -282,8 +282,8 @@ final class TeamTaskServiceIntegrationTest extends CIUnitTestCase
         }
         $task = $this->tasks->create('clinic', ['title' => 'Valid', 'assignee_user_id' => 2]);
         foreach ([['status' => 'suspended'], ['status' => 'active', 'role' => 'counsellor'],
-            ['role' => 'clinic_staff', 'tenant_id' => 2], ['tenant_id' => 1, 'deleted_at' => '2026-10-18']] as $change) {
-            $this->db->table('users')->where('id', 2)->update($change);
+            ['role' => 'clinic_staff', 'branch_id' => 2], ['branch_id' => 1, 'deleted_at' => '2026-10-18']] as $change) {
+            $this->db->table('user_accounts')->where('id', 2)->update($change);
             $this->fails(422, fn () => $this->tasks->move('clinic', $task['id'], ['status' => 'done', 'version' => 1]));
             $this->fails(422, fn () => $this->tasks->comment('clinic', $task['id'], ['body' => 'No']));
             $this->fails(422, fn () => $this->tasks->update('clinic', $task['id'], $this->full($task)));
@@ -447,20 +447,20 @@ final class TeamTaskServiceIntegrationTest extends CIUnitTestCase
     public function testChecklistCannotMassAssignTaskOrBypassEditPermission(): void
     {
         $task = $this->tasks->create('clinic', ['title' => 'Task', 'checklist' => [['text' => 'Step', 'done' => false]],
-            'tenant_id' => 2, 'created_by_user_id' => 9, 'unit' => 'guidance']);
+            'branch_id' => 2, 'created_by_user_id' => 9, 'unit' => 'guidance']);
         $task = $this->tasks->update('clinic', $task['id'], $this->full($task) + [
-            'checklist' => '[{"text":"New step","done":true}]', 'tenant_id' => 2, 'unit' => 'facilities',
+            'checklist' => '[{"text":"New step","done":true}]', 'branch_id' => 2, 'unit' => 'facilities',
             'created_by_user_id' => 9, 'id' => 999, 'created_at' => '1900-01-01', 'activity' => [['event' => 'forged']],
         ]);
         $this->assertSame(1, $task['id']);
-        $this->assertSame(1, $task['tenant_id']);
+        $this->assertSame(1, $task['branch_id']);
         $this->assertSame(1, $task['created_by_user_id']);
         $this->assertSame('clinic', $task['unit']);
         $this->assertSame(2, $task['version']);
         $this->assertNotSame('1900-01-01', $task['created_at']);
         $this->assertSame([['text' => 'New step', 'done' => true]], $task['checklist']);
         $this->fails(422, fn () => $this->tasks->update('clinic', $task['id'], $this->full($task) + [
-            'checklist' => [['text' => 'Injected item', 'done' => false, 'tenant_id' => 2]],
+            'checklist' => [['text' => 'Injected item', 'done' => false, 'branch_id' => 2]],
         ]));
         $this->signIn(3);
         $this->fails(403, fn () => $this->tasks->update('clinic', $task['id'], $this->full($task) + ['checklist' => []]));
@@ -497,7 +497,7 @@ final class TeamTaskServiceIntegrationTest extends CIUnitTestCase
     {
         $task = $this->tasks->create('clinic', ['title' => 'Parent']);
         $this->expectException(\CodeIgniter\Database\Exceptions\DatabaseException::class);
-        $this->db->table('team_task_comments')->insert(['tenant_id' => 2, 'unit' => 'clinic', 'task_id' => $task['id'],
+        $this->db->table('team_task_comments')->insert(['branch_id' => 2, 'unit' => 'clinic', 'task_id' => $task['id'],
             'actor_user_id' => 11, 'body' => 'Wrong scope', 'created_at' => gmdate('Y-m-d H:i:s')]);
     }
 }

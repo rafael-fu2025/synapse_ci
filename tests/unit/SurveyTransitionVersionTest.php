@@ -38,31 +38,31 @@ final class SurveyTransitionVersionTest extends CIUnitTestCase
         self::assertSame($this->fixture, Database::connect());
         AuthenticatedUser::clear();
         foreach ([
-            'tenants' => 'id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT',
-            'people' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, kind TEXT, mis_id TEXT, first_name TEXT, last_name TEXT, email TEXT, deleted_at TEXT',
-            'users' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, username TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT',
-            'employee_profiles' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, is_teaching INTEGER',
+            'branches' => 'id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT',
+            'university_users' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, kind TEXT, mis_id TEXT, first_name TEXT, last_name TEXT, email TEXT, deleted_at TEXT, program TEXT, year_level INTEGER, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, position TEXT, employment_status TEXT, is_teaching INTEGER, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, medical_history_notes TEXT, surgical_history TEXT, immunization_notes TEXT, family_history TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT',
+            'user_accounts' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, username TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT',
+            'employee_profiles' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, is_teaching INTEGER',
             'permissions' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, name TEXT, module TEXT',
             'role_permissions' => 'role TEXT, permission_id INTEGER',
-            'surveys' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, title TEXT, description TEXT, audience TEXT, target_year_levels TEXT, target_student_categories TEXT, status TEXT, starts_at TEXT, ends_at TEXT, published_at TEXT, closed_at TEXT, updated_at TEXT, version INTEGER, questions_json TEXT',
-            'audit_events' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, event_type TEXT, entity_type TEXT, entity_id TEXT, actor_user_id INTEGER, actor_role TEXT, actor_ip TEXT, action TEXT, payload_json TEXT, prev_hash TEXT, curr_hash TEXT, hash_version INTEGER, occurred_at TEXT',
-            'notifications' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, survey_id INTEGER',
+            'surveys' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, title TEXT, description TEXT, audience TEXT, target_year_levels TEXT, target_student_categories TEXT, status TEXT, starts_at TEXT, ends_at TEXT, published_at TEXT, closed_at TEXT, updated_at TEXT, version INTEGER, questions_json TEXT',
+            'audit_logs' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, event_type TEXT, entity_type TEXT, entity_id TEXT, actor_user_id INTEGER, actor_role TEXT, actor_ip TEXT, action TEXT, payload_json TEXT, prev_hash TEXT, curr_hash TEXT, hash_version INTEGER, occurred_at TEXT',
+            'notifications' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, survey_id INTEGER',
         ] as $table => $columns) {
             $this->fixture->query('CREATE TABLE ' . $table . ' (' . $columns . ')');
         }
         (new PermissionsAndRolesSeeder(config('Database'), $this->fixture))->run();
-        $this->fixture->table('tenants')->insert(['id' => 1, 'is_active' => 1]);
-        $this->fixture->table('people')->insert(['id' => 1, 'tenant_id' => 1, 'kind' => 'employee',
+        $this->fixture->table('branches')->insert(['id' => 1, 'is_active' => 1]);
+        $this->fixture->table('university_users')->insert(['id' => 1, 'branch_id' => 1, 'kind' => 'employee',
             'mis_id' => 'SYNTHETIC-1', 'first_name' => 'Synthetic', 'last_name' => 'Administrator']);
-        $this->fixture->table('employee_profiles')->insert(['id' => 1, 'tenant_id' => 1, 'person_id' => 1, 'is_teaching' => 0]);
-        $this->fixture->table('users')->insert(['id' => 1, 'tenant_id' => 1, 'person_id' => 1,
+        $this->fixture->table('employee_profiles')->insert(['id' => 1, 'branch_id' => 1, 'person_id' => 1, 'is_teaching' => 0]);
+        $this->fixture->table('user_accounts')->insert(['id' => 1, 'branch_id' => 1, 'person_id' => 1,
             'username' => 'synthetic-admin', 'role' => 'guidance_admin', 'status' => 'active']);
         foreach (['SURVEY_KEY' => str_repeat('ab', 32), 'SURVEY_KEY_VERSION' => '1'] as $name => $value) {
             $this->oldKey[$name] = [getenv($name), $_ENV[$name] ?? null, $_SERVER[$name] ?? null];
             putenv($name . '=' . $value);
             $_ENV[$name] = $_SERVER[$name] = $value;
         }
-        session()->set(['tenant_id' => 1, 'user' => ['id' => 1, 'tenant_id' => 1, 'logged_in' => true],
+        session()->set(['branch_id' => 1, 'user' => ['id' => 1, 'branch_id' => 1, 'logged_in' => true],
             '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()]]);
     }
 
@@ -85,7 +85,7 @@ final class SurveyTransitionVersionTest extends CIUnitTestCase
 
     private function survey(string $status, int $version = 7, int $id = 11): void
     {
-        $this->fixture->table('surveys')->insert(['id' => $id, 'tenant_id' => 1, 'title' => 'Synthetic survey',
+        $this->fixture->table('surveys')->insert(['id' => $id, 'branch_id' => 1, 'title' => 'Synthetic survey',
             'description' => '', 'audience' => 'employees', 'status' => $status, 'version' => $version,
             'questions_json' => '[{"type":"text","label":"Synthetic question","required":false}]']);
     }
@@ -127,10 +127,10 @@ final class SurveyTransitionVersionTest extends CIUnitTestCase
                     }
                     self::assertNotEmpty($queries);
                     foreach ($queries as $query) {
-                        self::assertDoesNotMatchRegularExpression('/(?:UPDATE|INSERT INTO) ["`]?surveys|audit_events|notifications/i', $query);
+                        self::assertDoesNotMatchRegularExpression('/(?:UPDATE|INSERT INTO) ["`]?surveys|audit_logs|notifications/i', $query);
                     }
                     self::assertSame($before, $this->row());
-                    self::assertSame(0, $this->fixture->table('audit_events')->countAllResults());
+                    self::assertSame(0, $this->fixture->table('audit_logs')->countAllResults());
                     self::assertSame(0, $this->fixture->table('notifications')->countAllResults());
                 }
                 $this->conflict(fn () => (new SurveyService())->{$method}(11));
@@ -147,15 +147,15 @@ final class SurveyTransitionVersionTest extends CIUnitTestCase
         self::assertSame(8, (int) $closed['version']);
         self::assertNotEmpty($closed['closed_at']);
         self::assertSame($closed['closed_at'], $closed['updated_at']);
-        $audit = $this->fixture->table('audit_events')->get()->getResultArray();
+        $audit = $this->fixture->table('audit_logs')->get()->getResultArray();
         self::assertCount(1, $audit);
         self::assertSame('guidance.survey.closed', $audit[0]['event_type']);
         $this->conflict(fn () => (new SurveyService())->close(11, '7'));
         self::assertSame($closed, $this->row());
-        self::assertSame($audit, $this->fixture->table('audit_events')->get()->getResultArray());
+        self::assertSame($audit, $this->fixture->table('audit_logs')->get()->getResultArray());
         (new SurveyService())->close(11, 8);
         self::assertSame($closed, $this->row());
-        self::assertSame($audit, $this->fixture->table('audit_events')->get()->getResultArray());
+        self::assertSame($audit, $this->fixture->table('audit_logs')->get()->getResultArray());
         self::assertSame(0, $this->fixture->table('notifications')->countAllResults());
     }
 
@@ -167,7 +167,7 @@ final class SurveyTransitionVersionTest extends CIUnitTestCase
         (new SurveyService())->publish(11, 7);
         $this->conflict(fn () => (new SurveyService())->publish(11, '6'));
         self::assertSame($before, $this->row());
-        self::assertSame(0, $this->fixture->table('audit_events')->countAllResults());
+        self::assertSame(0, $this->fixture->table('audit_logs')->countAllResults());
         self::assertSame(0, $this->fixture->table('notifications')->countAllResults());
     }
 
@@ -178,14 +178,14 @@ final class SurveyTransitionVersionTest extends CIUnitTestCase
         $this->fixture->query('CREATE TRIGGER ignore_close BEFORE UPDATE ON surveys BEGIN SELECT RAISE(IGNORE); END');
         $this->conflict(fn () => (new SurveyService())->close(11, 7));
         self::assertSame($before, $this->row());
-        self::assertSame(0, $this->fixture->table('audit_events')->countAllResults());
+        self::assertSame(0, $this->fixture->table('audit_logs')->countAllResults());
     }
 
     public function testAuditFailureRollsBackCloseAndVersionIncrement(): void
     {
         $this->survey('published');
         $before = $this->row();
-        $this->fixture->query('CREATE TRIGGER ignore_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(IGNORE); END');
+        $this->fixture->query('CREATE TRIGGER ignore_audit BEFORE INSERT ON audit_logs BEGIN SELECT RAISE(IGNORE); END');
         try {
             (new SurveyService())->close(11, 7);
             self::fail('An unpersisted audit must fail the transition.');
@@ -193,7 +193,7 @@ final class SurveyTransitionVersionTest extends CIUnitTestCase
             self::assertSame(503, $error->getCode(), $error->getMessage());
         }
         self::assertSame($before, $this->row());
-        self::assertSame(0, $this->fixture->table('audit_events')->countAllResults());
+        self::assertSame(0, $this->fixture->table('audit_logs')->countAllResults());
         self::assertSame(0, $this->fixture->transDepth);
         self::assertTrue($this->fixture->transStatus());
     }

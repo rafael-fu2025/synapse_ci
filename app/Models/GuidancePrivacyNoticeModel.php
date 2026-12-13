@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-final class GuidancePrivacyNoticeModel extends TenantModel
+final class GuidancePrivacyNoticeModel extends BranchModel
 {
     protected $table = 'guidance_privacy_notices';
     protected $primaryKey = 'id';
@@ -13,7 +13,7 @@ final class GuidancePrivacyNoticeModel extends TenantModel
     protected $useSoftDeletes = false;
 
     protected $allowedFields = [
-        'tenant_id',
+        'branch_id',
         'notice_code',
         'title',
         'version',

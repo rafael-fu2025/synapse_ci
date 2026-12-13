@@ -9,7 +9,7 @@ use App\Models\PersonModel;
 use App\Models\UserModel;
 use App\Services\AuthenticatedUser;
 use App\Services\Clinic\PatientHistoryService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Scheduling\AppointmentService;
 use App\Services\Scheduling\SchedulingClock;
 use Tests\Support\FreshDatabaseTestCase;
@@ -31,7 +31,7 @@ final class PersonalPortalCapabilityTest extends FreshDatabaseTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         $this->studentId = $this->user('student');
         $this->staffId = $this->user('clinic_staff');
     }
@@ -44,17 +44,17 @@ final class PersonalPortalCapabilityTest extends FreshDatabaseTestCase
             elseif ($fixture['type'] === 'user') (new UserModel())->delete($fixture['id']);
             elseif ($fixture['type'] === 'person') (new PersonModel())->delete($fixture['id']);
         }
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         parent::tearDown();
     }
 
     private function user(string $role, int $tenant = 1): int
     {
         $code = uniqid('portal_cap_');
-        $person = (int) (new PersonModel())->insert(['tenant_id' => $tenant, 'kind' => $role === 'student' ? 'student' : 'employee',
+        $person = (int) (new PersonModel())->insert(['branch_id' => $tenant, 'kind' => $role === 'student' ? 'student' : 'employee',
             'mis_id' => $code, 'first_name' => 'Portal', 'last_name' => 'Fixture']);
         $this->fixtures[] = ['type' => 'person', 'id' => $person];
-        $id = (int) (new UserModel())->insert(['tenant_id' => $tenant, 'person_id' => $person,
+        $id = (int) (new UserModel())->insert(['branch_id' => $tenant, 'person_id' => $person,
             'username' => $code, 'role' => $role, 'status' => 'active']);
         $this->fixtures[] = ['type' => 'user', 'id' => $id];
         return $id;
@@ -122,7 +122,7 @@ final class PersonalPortalCapabilityTest extends FreshDatabaseTestCase
         $appointment = function (string $unit, string $status, string $date) use ($personId): int {
             $start = $date . ' 09:00:00';
             $id = (int) (new AppointmentModel())->insert([
-                'tenant_id' => 1,
+                'branch_id' => 1,
                 'unit' => $unit,
                 'person_id' => $personId,
                 'starts_at' => $start,

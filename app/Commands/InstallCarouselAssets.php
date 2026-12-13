@@ -59,7 +59,7 @@ final class InstallCarouselAssets extends BaseCommand
                     continue;
                 }
 
-                $managed = $store->import($path, (int) ($slide['tenant_id'] ?? 1));
+                $managed = $store->import($path, (int) ($slide['branch_id'] ?? 1));
                 if ($managed === null) {
                     CLI::error("Could not import [{$path}] referenced by slide {$slide['id']}.");
                     ++$failed;

@@ -13,7 +13,7 @@ use App\Models\ClinicMedicineModel;
 use App\Models\ClinicTreatmentModel;
 use App\Models\ClinicVitalsModel;
 use App\Models\PersonModel;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Scheduling\QueueService;
 
 final class EncounterService
@@ -119,7 +119,7 @@ final class EncounterService
         ?string $chiefComplaint = null
     ): array {
         $ticket = $this->db->table('queue_entries')
-            ->where('tenant_id', CurrentTenant::id())
+            ->where('branch_id', CurrentBranch::id())
             ->where('unit', 'clinic')
             ->where('id', $queueEntryId)
             ->get()
@@ -161,10 +161,10 @@ final class EncounterService
         $created = false;
         $operation = function () use ($personId, $attendingUserId, $queueEntryId, $appointmentId, $chiefComplaint, &$created): int {
             $db = $this->db;
-            $tenant = CurrentTenant::id();
+            $tenant = CurrentBranch::id();
             // Serialize direct and queue starts even when no encounter exists yet.
-            $person = $db->query('SELECT id FROM ' . $db->protectIdentifiers($db->prefixTable('people'))
-                . ' WHERE tenant_id=? AND id=? AND deleted_at IS NULL FOR UPDATE', [$tenant, $personId])->getRowArray();
+            $person = $db->query('SELECT id FROM ' . $db->protectIdentifiers($db->prefixTable('university_users'))
+                . ' WHERE branch_id=? AND id=? AND deleted_at IS NULL FOR UPDATE', [$tenant, $personId])->getRowArray();
             if ($person === null) {
                 throw new \InvalidArgumentException('Patient not found.', 404);
             }
@@ -173,7 +173,7 @@ final class EncounterService
                 // No-show/check-in lock appointments before tickets. Discover linkage without
                 // locking, then revalidate it after taking locks in that same order.
                 $candidate = $db->query('SELECT * FROM ' . $queueTable
-                    . ' WHERE tenant_id=? AND id=? AND unit=?', [$tenant, $queueEntryId, 'clinic'])->getRowArray();
+                    . ' WHERE branch_id=? AND id=? AND unit=?', [$tenant, $queueEntryId, 'clinic'])->getRowArray();
                 if ($candidate === null || (int) $candidate['person_id'] !== $personId) {
                     throw new \InvalidArgumentException('Clinic ticket not found for this patient.', 404);
                 }
@@ -184,14 +184,14 @@ final class EncounterService
                 $appointment = null;
                 if ($linkedAppointmentId !== null) {
                     $appointment = $db->query('SELECT * FROM ' . $db->protectIdentifiers($db->prefixTable('appointments'))
-                        . ' WHERE tenant_id=? AND id=? AND unit=? AND deleted_at IS NULL FOR UPDATE',
+                        . ' WHERE branch_id=? AND id=? AND unit=? AND deleted_at IS NULL FOR UPDATE',
                         [$tenant, $linkedAppointmentId, 'clinic'])->getRowArray();
                     if ($appointment === null || (int) $appointment['person_id'] !== $personId) {
                         throw new \RuntimeException('Linked Clinic appointment is unavailable for this patient.', 409);
                     }
                 }
                 $ticket = $db->query('SELECT * FROM ' . $queueTable
-                    . ' WHERE tenant_id=? AND id=? AND unit=? FOR UPDATE', [$tenant, $queueEntryId, 'clinic'])->getRowArray();
+                    . ' WHERE branch_id=? AND id=? AND unit=? FOR UPDATE', [$tenant, $queueEntryId, 'clinic'])->getRowArray();
                 if ($ticket === null || (int) $ticket['person_id'] !== $personId
                     || (empty($ticket['appointment_id']) ? null : (int) $ticket['appointment_id']) !== $linkedAppointmentId) {
                     throw new \RuntimeException('Ticket linkage changed. Reload before starting a visit.', 409);
@@ -223,7 +223,7 @@ final class EncounterService
             }
             $now = gmdate('Y-m-d H:i:s');
             $encounterId = $this->encounterModel->insert([
-                'tenant_id'          => CurrentTenant::id(),
+                'branch_id'          => CurrentBranch::id(),
                 'person_id'          => $personId,
                 'attending_user_id'  => $attendingUserId,
                 'encoded_by_user_id' => $attendingUserId,
@@ -289,7 +289,7 @@ final class EncounterService
             ? round($weight / (($height / 100.0) ** 2), 2) : null;
         $existing = $this->vitalsModel->findByEncounterId($encounterId);
         $data = $vitals + [
-            'tenant_id' => CurrentTenant::id(), 'encounter_id' => $encounterId,
+            'branch_id' => CurrentBranch::id(), 'encounter_id' => $encounterId,
             'recorded_by_user_id' => $recordedByUserId,
             'recorded_at' => date('Y-m-d H:i:s'),
         ];
@@ -346,7 +346,7 @@ final class EncounterService
 
             // Upsert treatment record
             $treatmentData = [
-                'tenant_id'         => CurrentTenant::id(),
+                'branch_id'         => CurrentBranch::id(),
                 'encounter_id'      => $encounterId,
                 'diagnosis'         => $diagnosis ? trim($diagnosis) : null,
                 'treatment_plan'    => $treatmentPlan ? trim($treatmentPlan) : null,
@@ -427,7 +427,7 @@ final class EncounterService
         }
         $queueHints = [];
         try {
-            $encounter = $db->query('SELECT * FROM ' . $db->protectIdentifiers($db->prefixTable('clinic_encounters')) . ' WHERE tenant_id=? AND id=? AND deleted_at IS NULL FOR UPDATE', [CurrentTenant::id(), $encounterId])->getRowArray();
+            $encounter = $db->query('SELECT * FROM ' . $db->protectIdentifiers($db->prefixTable('patient_charts')) . ' WHERE branch_id=? AND id=? AND deleted_at IS NULL FOR UPDATE', [CurrentBranch::id(), $encounterId])->getRowArray();
             if ($encounter === null) {
                 throw new \InvalidArgumentException("Encounter ID {$encounterId} not found.");
             }
@@ -500,8 +500,8 @@ final class EncounterService
             }
             if ($requestReview) {
                 $now = gmdate('Y-m-d H:i:s');
-                $hasReviewCols = \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'review_requested_at', 'clinic_encounters')
-                    && \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'review_requested_by_user_id', 'clinic_encounters');
+                $hasReviewCols = \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'review_requested_at', 'patient_charts')
+                    && \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'review_requested_by_user_id', 'patient_charts');
                 if ($hasReviewCols) {
                     if (!$this->encounterModel->scoped()->update($encounterId, [
                         'review_requested_at'         => $now,
@@ -553,17 +553,17 @@ final class EncounterService
 
         $this->transaction(function () use ($encounterId, $cleanReason, $actorUserId): void {
             $encounter = $this->lockOpenEncounter($encounterId);
-            $tenant = CurrentTenant::id();
+            $tenant = CurrentBranch::id();
 
             // Block cancellation while any un-reversed medicine dispensations exist on this encounter.
             if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'clinic_dispensations')) {
                 $dispBuilder = $this->db->table('clinic_dispensations d')
-                    ->where('d.tenant_id', $tenant)
+                    ->where('d.branch_id', $tenant)
                     ->where('d.encounter_id', $encounterId);
-                if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'inventory_operations')
+                if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'clinic_stock_ledger')
                     && \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'operation_id', 'clinic_dispensations')) {
                     $dispBuilder
-                        ->join('inventory_operations rev', 'rev.reversal_of = d.operation_id AND rev.tenant_id = d.tenant_id', 'left')
+                        ->join('clinic_stock_ledger rev', 'rev.reversal_of = d.operation_id AND rev.branch_id = d.branch_id', 'left')
                         ->where('rev.id', null);
                 }
                 if ($dispBuilder->countAllResults() > 0) {
@@ -674,7 +674,7 @@ final class EncounterService
         $existing = $this->treatmentModel->findByEncounterId($encounterId);
         $saved = $existing !== null
             ? $this->treatmentModel->scoped()->update($existing['id'], $treatment)
-            : $this->treatmentModel->insert($treatment + ['tenant_id' => CurrentTenant::id(), 'encounter_id' => $encounterId]);
+            : $this->treatmentModel->insert($treatment + ['branch_id' => CurrentBranch::id(), 'encounter_id' => $encounterId]);
         if ($saved === false) {
             throw new \RuntimeException('Could not save treatment.');
         }
@@ -716,8 +716,8 @@ final class EncounterService
     private function lockOpenEncounter(int $id): array
     {
         $db = $this->db;
-        $encounter = $db->query('SELECT * FROM ' . $db->protectIdentifiers($db->prefixTable('clinic_encounters'))
-            . ' WHERE tenant_id=? AND id=? AND deleted_at IS NULL FOR UPDATE', [CurrentTenant::id(), $id])->getRowArray();
+        $encounter = $db->query('SELECT * FROM ' . $db->protectIdentifiers($db->prefixTable('patient_charts'))
+            . ' WHERE branch_id=? AND id=? AND deleted_at IS NULL FOR UPDATE', [CurrentBranch::id(), $id])->getRowArray();
         if ($encounter === null) {
             throw new \InvalidArgumentException('Encounter not found.', 404);
         }
@@ -774,9 +774,9 @@ final class EncounterService
         }
         return $this->transaction(function () use ($encounterId, $authorUserId, $addendumType, $cleanNote, $labResultId): array {
             $db = $this->db;
-            $tenant = CurrentTenant::id();
-            $encounter = $db->query('SELECT * FROM ' . $db->protectIdentifiers($db->prefixTable('clinic_encounters'))
-                . ' WHERE tenant_id=? AND id=? AND deleted_at IS NULL FOR UPDATE', [$tenant, $encounterId])->getRowArray();
+            $tenant = CurrentBranch::id();
+            $encounter = $db->query('SELECT * FROM ' . $db->protectIdentifiers($db->prefixTable('patient_charts'))
+                . ' WHERE branch_id=? AND id=? AND deleted_at IS NULL FOR UPDATE', [$tenant, $encounterId])->getRowArray();
             if ($encounter === null) {
                 throw new \InvalidArgumentException('Encounter not found.', 404);
             }
@@ -785,7 +785,7 @@ final class EncounterService
             }
             $model = new ClinicEncounterAddendumModel($db);
             $id = $model->insert([
-                'tenant_id'      => $tenant,
+                'branch_id'      => $tenant,
                 'encounter_id'   => $encounterId,
                 'addendum_type'  => $addendumType,
                 'note'           => $cleanNote,
@@ -874,16 +874,16 @@ final class EncounterService
         $treatment = $this->treatmentModel->findByEncounterId($encounterId);
         $dispensations = $this->dispensationModel->getForEncounter($encounterId);
 
-        $tenant = CurrentTenant::id();
+        $tenant = CurrentBranch::id();
         $addenda = $this->db->table('clinic_encounter_addenda a')
             ->select('a.*, u.username AS author_name')
-            ->join('users u', 'u.id = a.author_user_id AND u.tenant_id = a.tenant_id', 'left')
-            ->where('a.tenant_id', $tenant)->where('a.encounter_id', $encounterId)
+            ->join('user_accounts u', 'u.id = a.author_user_id AND u.branch_id = a.branch_id', 'left')
+            ->where('a.branch_id', $tenant)->where('a.encounter_id', $encounterId)
             ->orderBy('a.id', 'ASC')->get()->getResultArray();
         $labResults = $this->db->table('clinic_lab_results l')
             ->select('l.*, u.username AS recorded_by_name')
-            ->join('users u', 'u.id = l.recorded_by_user_id AND u.tenant_id = l.tenant_id', 'left')
-            ->where('l.tenant_id', $tenant)->where('l.encounter_id', $encounterId)->where('l.deleted_at', null)
+            ->join('user_accounts u', 'u.id = l.recorded_by_user_id AND u.branch_id = l.branch_id', 'left')
+            ->where('l.branch_id', $tenant)->where('l.encounter_id', $encounterId)->where('l.deleted_at', null)
             ->orderBy('l.id', 'DESC')->get()->getResultArray();
 
         $userIds = array_values(array_unique(array_filter([
@@ -894,10 +894,10 @@ final class EncounterService
         $userMap = [];
         $displayMap = [];
         if ($userIds !== []) {
-            $userRows = $this->db->table('users u')
+            $userRows = $this->db->table('user_accounts u')
                 ->select('u.id, u.username, p.first_name, p.last_name')
-                ->join('people p', 'p.id = u.person_id AND p.tenant_id = u.tenant_id AND p.deleted_at IS NULL', 'left')
-                ->where('u.tenant_id', $tenant)
+                ->join('university_users p', 'p.id = u.person_id AND p.branch_id = u.branch_id AND p.deleted_at IS NULL', 'left')
+                ->where('u.branch_id', $tenant)
                 ->whereIn('u.id', $userIds)
                 ->get()->getResultArray();
             foreach ($userRows as $uRow) {
@@ -907,8 +907,8 @@ final class EncounterService
                 $displayMap[$uid] = $fullName !== '' ? $fullName : (string) $uRow['username'];
             }
         }
-        $visitCount = $this->db->table('clinic_encounters')
-            ->where('tenant_id', $tenant)->where('person_id', (int) $encounter['person_id'])
+        $visitCount = $this->db->table('patient_charts')
+            ->where('branch_id', $tenant)->where('person_id', (int) $encounter['person_id'])
             ->where('deleted_at', null)->countAllResults();
 
         return [

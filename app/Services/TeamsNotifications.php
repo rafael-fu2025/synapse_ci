@@ -96,7 +96,7 @@ final class TeamsNotifications
     public function enqueue(array $record, array $actor, array $plan, ?int $commentId = null): void
     {
         if ($this->db->transDepth < 1 || !$this->db->transStatus()
-            || (int) $record['tenant_id'] !== (int) $actor['tenant_id']) {
+            || (int) $record['branch_id'] !== (int) $actor['branch_id']) {
             throw new RuntimeException('Teams notifications require the owning transaction.', 503);
         }
         $unit = $record['unit'];
@@ -108,15 +108,15 @@ final class TeamsNotifications
         foreach ($plan as $id => $type) {
             if ((int) $id === (int) $actor['id']) continue;
             // Lock in stable order and refresh the full identity, not merely a roster snapshot.
-            $query = $this->db->table('users')->where('id', $id)->where('tenant_id', $record['tenant_id']);
+            $query = $this->db->table('user_accounts')->where('id', $id)->where('branch_id', $record['branch_id']);
             $user = $this->db->DBDriver === 'MySQLi'
                 ? $this->db->query($query->getCompiledSelect() . ' FOR UPDATE')->getRowArray()
                 : $query->get()->getRowArray();
             if ($user === null || $user['status'] !== 'active' || $user['deleted_at'] !== null
                 || !in_array($user['role'], $roles, true)
-                || (new AuthenticatedUser())->forIdentity((int) $id, (int) $record['tenant_id']) === null) continue;
+                || (new AuthenticatedUser())->forIdentity((int) $id, (int) $record['branch_id']) === null) continue;
             $event = str_starts_with($type, 'team_event_');
-            $key = ['tenant_id' => $record['tenant_id'], 'recipient_user_id' => $id, 'type' => $type,
+            $key = ['branch_id' => $record['branch_id'], 'recipient_user_id' => $id, 'type' => $type,
                 'team_unit' => $unit, 'team_event_id' => $event ? $record['id'] : null,
                 'team_task_id' => $event ? null : $record['id'], 'team_version' => $record['version'],
                 'team_comment_id' => $commentId];
@@ -128,7 +128,7 @@ final class TeamsNotifications
                 'created_at' => gmdate('Y-m-d H:i:s')])) {
                 throw new RuntimeException('Unable to save Teams notification.', 503);
             }
-            $this->pending[(int) $record['tenant_id']][] = (int) $this->db->insertID();
+            $this->pending[(int) $record['branch_id']][] = (int) $this->db->insertID();
         }
     }
 }

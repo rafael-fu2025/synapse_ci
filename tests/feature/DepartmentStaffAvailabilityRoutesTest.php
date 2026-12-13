@@ -10,7 +10,7 @@ use App\Models\EmployeeProfileModel;
 use App\Models\PersonModel;
 use App\Models\UserModel;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Scheduling\AppointmentService;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
@@ -44,11 +44,11 @@ final class DepartmentStaffAvailabilityRoutesTest extends CIUnitTestCase
         }
         Services::injectMock('misClient', $mis);
         $now = date('Y-m-d H:i:s');
-        $this->db->table('tenants')->insert(['slug' => uniqid('department_http_'), 'name' => 'Department HTTP fixtures',
+        $this->db->table('branches')->insert(['slug' => uniqid('department_http_'), 'name' => 'Department HTTP fixtures',
             'is_active' => 1, 'created_at' => $now, 'updated_at' => $now]);
         $this->tenant = (int) $this->db->insertID();
         $this->appointmentFixtureTenants[] = $this->tenant;
-        CurrentTenant::set($this->tenant);
+        CurrentBranch::set($this->tenant);
         $this->admin = $this->employee('Administration', 'superadmin')['user'];
     }
 
@@ -61,12 +61,12 @@ final class DepartmentStaffAvailabilityRoutesTest extends CIUnitTestCase
         service('superglobals')->setCookieArray([]);
         $ids = array_column($this->db->table('department_staff')->whereIn('person_id', $this->appointmentFixturePeople)->get()->getResultArray(), 'id');
         if ($ids !== []) {
-            $this->db->table('availability_exceptions')->whereIn('staff_assignment_id', $ids)->delete();
+            $this->db->table('provider_availability')->whereIn('staff_assignment_id', $ids)->delete();
             $this->db->table('provider_availability')->whereIn('staff_assignment_id', $ids)->delete();
             $this->db->table('department_staff')->whereIn('id', $ids)->delete();
         }
         $this->cleanupAppointmentFixtures();
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         parent::tearDown();
     }
 
@@ -74,14 +74,14 @@ final class DepartmentStaffAvailabilityRoutesTest extends CIUnitTestCase
     {
         $tenant ??= $this->tenant;
         $unique = uniqid('department_http_', true);
-        $person = (int) (new PersonModel())->insert(['tenant_id' => $tenant, 'kind' => 'employee',
+        $person = (int) (new PersonModel())->insert(['branch_id' => $tenant, 'kind' => 'employee',
             'mis_id' => $unique, 'first_name' => 'Department', 'last_name' => $unique]);
         $this->appointmentFixturePeople[] = $person;
-        (new EmployeeProfileModel())->insert(['tenant_id' => $tenant, 'person_id' => $person,
+        (new EmployeeProfileModel())->insert(['branch_id' => $tenant, 'person_id' => $person,
             'department' => $department, 'position' => $position, 'employment_status' => $status]);
         $user = null;
         if ($role !== null) {
-            $id = (int) (new UserModel())->insert(['tenant_id' => $tenant, 'person_id' => $person,
+            $id = (int) (new UserModel())->insert(['branch_id' => $tenant, 'person_id' => $person,
                 'username' => $unique, 'role' => $role, 'status' => 'active']);
             $this->appointmentFixtureUsers[] = $id;
             $user = (new UserModel())->find($id) + ['logged_in' => true, 'permissions' => []];
@@ -91,7 +91,7 @@ final class DepartmentStaffAvailabilityRoutesTest extends CIUnitTestCase
 
     private function identity(array $actor): array
     {
-        return ['tenant_id' => $this->tenant, 'user' => $actor];
+        return ['branch_id' => $this->tenant, 'user' => $actor];
     }
 
     private function payload(array $ids): array
@@ -114,7 +114,7 @@ final class DepartmentStaffAvailabilityRoutesTest extends CIUnitTestCase
 
     private function rows(): array
     {
-        return $this->db->table('provider_availability')->where('tenant_id', $this->tenant)->orderBy('id')->get()->getResultArray();
+        return $this->db->table('provider_availability')->where('branch_id', $this->tenant)->orderBy('id')->get()->getResultArray();
     }
 
     public function testRosterUsesSeparateEnrollmentAndAssignmentTemplateFormsWithoutAccountBlocker(): void
@@ -123,7 +123,7 @@ final class DepartmentStaffAvailabilityRoutesTest extends CIUnitTestCase
             $person = $this->employee($department, position: '<script>storedPosition()</script>');
             $other = $this->employee($unit === 'clinic' ? 'Guidance' : 'Health Services');
             $excluded = $this->employee('Health Services Office');
-            $before = $this->db->table('users')->orderBy('id')->get()->getResultArray();
+            $before = $this->db->table('user_accounts')->orderBy('id')->get()->getResultArray();
             Services::resetSingle('renderer');
             $response = $this->withSession($this->identity($this->admin))->withHeaders([])->get($unit . '/appointments/availability');
             $response->assertStatus(200);
@@ -144,7 +144,7 @@ final class DepartmentStaffAvailabilityRoutesTest extends CIUnitTestCase
             $response = $this->withSession($this->identity($this->admin))->withHeaders([])->get($unit . '/appointments/availability');
             $response->assertStatus(200);
             $this->assertStringContainsString('name="staff_assignment_ids[]"', $response->response()->getBody());
-            $this->assertSame($before, $this->db->table('users')->orderBy('id')->get()->getResultArray());
+            $this->assertSame($before, $this->db->table('user_accounts')->orderBy('id')->get()->getResultArray());
         }
     }
 
@@ -153,7 +153,7 @@ final class DepartmentStaffAvailabilityRoutesTest extends CIUnitTestCase
         foreach (['clinic' => 'Health Services', 'guidance' => 'Guidance'] as $unit => $department) {
             $person = $this->employee($department);
             $manager = $this->employee('Administration', $unit === 'clinic' ? 'clinic_admin' : 'guidance_admin')['user'];
-            $beforeUsers = $this->db->table('users')->where('tenant_id', $this->tenant)->orderBy('id')->get()->getResultArray();
+            $beforeUsers = $this->db->table('user_accounts')->where('branch_id', $this->tenant)->orderBy('id')->get()->getResultArray();
             $beforeGrants = $this->db->table('role_permissions')->orderBy('role')->orderBy('permission_id')->get()->getResultArray();
             $firstAssignment = null;
             foreach ([[1, 0], [0, 1]] as [$createdCount, $skippedCount]) {
@@ -172,7 +172,7 @@ final class DepartmentStaffAvailabilityRoutesTest extends CIUnitTestCase
                 } else {
                     $this->assertSame($firstAssignment, $assignments[0]);
                 }
-                $this->assertSame($beforeUsers, $this->db->table('users')->where('tenant_id', $this->tenant)->orderBy('id')->get()->getResultArray());
+                $this->assertSame($beforeUsers, $this->db->table('user_accounts')->where('branch_id', $this->tenant)->orderBy('id')->get()->getResultArray());
                 $this->assertSame($beforeGrants, $this->db->table('role_permissions')->orderBy('role')->orderBy('permission_id')->get()->getResultArray());
                 $this->assertMatchesRegularExpression('/(?:\b' . $createdCount . '\s+created\b|\bcreated\s*[:=]?\s*' . $createdCount . '\b)/i', $json['message']);
                 $this->assertMatchesRegularExpression('/(?:\b' . $skippedCount . '\s+skipped\b|\bskipped\s*[:=]?\s*' . $skippedCount . '\b)/i', $json['message']);
@@ -192,7 +192,7 @@ final class DepartmentStaffAvailabilityRoutesTest extends CIUnitTestCase
                 $this->assertSame((int) $assignment['id'], (int) $row['staff_assignment_id']);
                 $this->assertNull($row['provider_user_id']);
             }
-            $this->assertSame(0, $this->db->table('users')->where('person_id', $person['person_id'])->countAllResults());
+            $this->assertSame(0, $this->db->table('user_accounts')->where('person_id', $person['person_id'])->countAllResults());
         }
     }
 
@@ -221,7 +221,7 @@ final class DepartmentStaffAvailabilityRoutesTest extends CIUnitTestCase
     public function testEnrollmentRejectsForeignWrongDepartmentNonEmployeeAndMalformedBatchesAtomically(): void
     {
         $now = date('Y-m-d H:i:s');
-        $this->db->table('tenants')->insert(['slug' => uniqid('enrollment_foreign_'), 'name' => 'Foreign enrollment fixtures',
+        $this->db->table('branches')->insert(['slug' => uniqid('enrollment_foreign_'), 'name' => 'Foreign enrollment fixtures',
             'is_active' => 1, 'created_at' => $now, 'updated_at' => $now]);
         $foreignTenant = (int) $this->db->insertID();
         $this->appointmentFixtureTenants[] = $foreignTenant;
@@ -236,8 +236,8 @@ final class DepartmentStaffAvailabilityRoutesTest extends CIUnitTestCase
             $inactive = $this->employee($department, status: 'inactive');
             $deleted = $this->employee($department);
             (new PersonModel())->delete($deleted['person_id']);
-            $beforeAssignments = $this->db->table('department_staff')->whereIn('tenant_id', [$this->tenant, $foreignTenant])->orderBy('id')->get()->getResultArray();
-            $beforeUsers = $this->db->table('users')->whereIn('tenant_id', [$this->tenant, $foreignTenant])->orderBy('id')->get()->getResultArray();
+            $beforeAssignments = $this->db->table('department_staff')->whereIn('branch_id', [$this->tenant, $foreignTenant])->orderBy('id')->get()->getResultArray();
+            $beforeUsers = $this->db->table('user_accounts')->whereIn('branch_id', [$this->tenant, $foreignTenant])->orderBy('id')->get()->getResultArray();
             $beforeGrants = $this->db->table('role_permissions')->orderBy('role')->orderBy('permission_id')->get()->getResultArray();
             $payloads = [[], ['person_ids' => null], ['person_ids' => []], ['person_ids' => (string) $valid['person_id']]];
             foreach ([null, true, false, [], ['nested' => $valid['person_id']], '', '0', '-1', '1.5', '1e2',
@@ -254,12 +254,12 @@ final class DepartmentStaffAvailabilityRoutesTest extends CIUnitTestCase
                 $this->assertNotEmpty($json['message']);
                 $this->assertSame(config('Security')->tokenName, $json['csrf']['name']);
                 $this->assertNotEmpty($json['csrf']['hash']);
-                $this->assertSame($beforeAssignments, $this->db->table('department_staff')->whereIn('tenant_id', [$this->tenant, $foreignTenant])->orderBy('id')->get()->getResultArray());
-                $this->assertSame($beforeUsers, $this->db->table('users')->whereIn('tenant_id', [$this->tenant, $foreignTenant])->orderBy('id')->get()->getResultArray());
+                $this->assertSame($beforeAssignments, $this->db->table('department_staff')->whereIn('branch_id', [$this->tenant, $foreignTenant])->orderBy('id')->get()->getResultArray());
+                $this->assertSame($beforeUsers, $this->db->table('user_accounts')->whereIn('branch_id', [$this->tenant, $foreignTenant])->orderBy('id')->get()->getResultArray());
                 $this->assertSame($beforeGrants, $this->db->table('role_permissions')->orderBy('role')->orderBy('permission_id')->get()->getResultArray());
                 $this->assertSame([], $this->rows());
             }
-            $this->assertSame(0, $this->db->table('users')->where('person_id', $valid['person_id'])->countAllResults());
+            $this->assertSame(0, $this->db->table('user_accounts')->where('person_id', $valid['person_id'])->countAllResults());
         }
     }
 

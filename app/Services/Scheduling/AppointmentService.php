@@ -10,7 +10,7 @@ use App\Models\DepartmentStaffModel;
 use App\Models\PersonModel;
 use App\Models\ProviderAvailabilityModel;
 use App\Models\UserModel;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Email\TransactionalEmailService;
 use App\Services\NotificationInvalidation;
 use App\Services\PortalContext;
@@ -25,7 +25,7 @@ final class AppointmentService
     /**
      * Post-commit transactional emails queued during the active outer transaction.
      *
-     * @var list<array{tenant_id: int, event_kind: string, subject_id: int, recipient_user_id: ?int, recipient_person_id: ?int, meta: array<string, mixed>, dedupe_suffix: ?string}>
+     * @var list<array{branch_id: int, event_kind: string, subject_id: int, recipient_user_id: ?int, recipient_person_id: ?int, meta: array<string, mixed>, dedupe_suffix: ?string}>
      */
     private array $pendingEmails = [];
     private ?PersonalQueueInvalidation $personalInvalidation = null;
@@ -54,7 +54,7 @@ final class AppointmentService
     {
         $this->assertUnit($unit);
         if (empty($actor['id']) || !PortalContext::isRolePermitted((string) ($actor['role'] ?? ''), $unit)
-            || (isset($actor['tenant_id']) && (int) $actor['tenant_id'] !== CurrentTenant::id())) {
+            || (isset($actor['branch_id']) && (int) $actor['branch_id'] !== CurrentBranch::id())) {
             throw new \DomainException('Department staff access is required.', 403);
         }
         $user = $this->actor($actor);
@@ -66,9 +66,9 @@ final class AppointmentService
     /** Personal authority uses current role grants, including only the actual employee portal baseline. */
     public function assertPersonalPermission(array $actor, string $permission): array
     {
-        $tenant = CurrentTenant::id();
+        $tenant = CurrentBranch::id();
         $user = (new \App\Services\AuthenticatedUser())->forIdentity((int) ($actor['id'] ?? 0), $tenant);
-        if ($user === null || (int) ($actor['tenant_id'] ?? 0) !== $tenant
+        if ($user === null || (int) ($actor['branch_id'] ?? 0) !== $tenant
             || empty($user['person_id']) || (int) ($actor['person_id'] ?? 0) !== $user['person_id']) {
             throw new \DomainException('Your account must have a valid linked person in this tenant.', 403);
         }
@@ -94,10 +94,10 @@ final class AppointmentService
         $appointment = $this->appointmentModel->scoped()
             ->select('appointments.*, p.first_name, p.last_name, p.mis_id, p.kind')
             ->select("COALESCE(NULLIF(TRIM(CONCAT_WS(' ', provider.first_name, provider.last_name)), ''), u.username) AS provider_name", false)
-            ->join('department_staff staff', 'staff.id = appointments.staff_assignment_id AND staff.tenant_id = appointments.tenant_id AND staff.unit = appointments.unit', 'left')
-            ->join('people provider', 'provider.id = staff.person_id AND provider.tenant_id = staff.tenant_id', 'left')
-            ->join('people p', 'p.id = appointments.person_id AND p.tenant_id = appointments.tenant_id')
-            ->join('users u', 'u.id = appointments.provider_user_id AND u.tenant_id = appointments.tenant_id', 'left')
+            ->join('unit_staff staff', 'staff.id = appointments.staff_assignment_id AND staff.branch_id = appointments.branch_id AND staff.unit = appointments.unit', 'left')
+            ->join('university_users provider', 'provider.id = staff.person_id AND provider.branch_id = staff.branch_id', 'left')
+            ->join('university_users p', 'p.id = appointments.person_id AND p.branch_id = appointments.branch_id')
+            ->join('user_accounts u', 'u.id = appointments.provider_user_id AND u.branch_id = appointments.branch_id', 'left')
             ->where('appointments.unit', $unit)->find($id);
         if ($appointment === null) {
             throw new \InvalidArgumentException('Appointment not found.', 404);
@@ -159,7 +159,7 @@ final class AppointmentService
             }
             $this->person($personId);
             $id = $this->appointmentModel->insert([
-                'tenant_id' => CurrentTenant::id(), 'unit' => $unit, 'person_id' => $personId,
+                'branch_id' => CurrentBranch::id(), 'unit' => $unit, 'person_id' => $personId,
                 'staff_assignment_id' => null, 'provider_user_id' => null, 'starts_at' => $start->format('Y-m-d H:i:s'),
                 'ends_at' => $start->modify('+30 minutes')->format('Y-m-d H:i:s'), 'local_date' => $date,
                 'status' => 'requested', 'type' => $type, 'reason' => $reason !== '' ? $reason : null,
@@ -209,11 +209,11 @@ final class AppointmentService
     {
         $department = $unit === 'clinic' ? 'health services' : 'guidance';
         $rows = (new PersonModel())->scoped()
-            ->select('people.id AS person_id, people.first_name, people.last_name, ep.department, ep.position, ep.employment_status, staff.id AS staff_assignment_id, staff.status AS assignment_status')
-            ->join('employee_profiles ep', 'ep.person_id = people.id AND ep.tenant_id = people.tenant_id')
-            ->join('department_staff staff', 'staff.person_id = people.id AND staff.tenant_id = people.tenant_id AND staff.unit = ' . \Config\Database::connect()->escape($unit), 'left')
-            ->where('people.kind', 'employee')
-            ->orderBy('people.last_name')->orderBy('people.first_name')->orderBy('people.id')
+            ->select('university_users.id AS person_id, university_users.first_name, university_users.last_name, ep.department, ep.position, ep.employment_status, staff.id AS staff_assignment_id, staff.status AS assignment_status')
+            ->join('university_users ep', 'ep.id = university_users.id AND ep.branch_id = university_users.branch_id')
+            ->join('unit_staff staff', 'staff.person_id = university_users.id AND staff.branch_id = university_users.branch_id AND staff.unit = ' . \Config\Database::connect()->escape($unit), 'left')
+            ->where('university_users.kind', 'employee')
+            ->orderBy('university_users.last_name')->orderBy('university_users.first_name')->orderBy('university_users.id')
             ->findAll();
         $eligibleIds = [];
         $departmentRows = [];
@@ -280,7 +280,7 @@ final class AppointmentService
                     ++$counts['skipped'];
                     continue;
                 }
-                if ((new DepartmentStaffModel())->insert(['tenant_id' => CurrentTenant::id(), 'person_id' => $id,
+                if ((new DepartmentStaffModel())->insert(['branch_id' => CurrentBranch::id(), 'person_id' => $id,
                     'unit' => $unit, 'status' => 'active', 'enrolled_by_user_id' => (int) $user['id']]) === false) {
                     throw new \RuntimeException('Unable to enroll department staff.');
                 }
@@ -350,7 +350,7 @@ final class AppointmentService
                         ++$counts['skipped'];
                         continue;
                     }
-                    $id = $this->availabilityModel->insert(['tenant_id' => CurrentTenant::id(), 'unit' => $unit,
+                    $id = $this->availabilityModel->insert(['branch_id' => CurrentBranch::id(), 'unit' => $unit,
                         'staff_assignment_id' => $providerId, 'provider_user_id' => null, 'day_of_week' => $day, 'start_time' => $start . ':00',
                         'end_time' => $end . ':00', 'slot_duration_minutes' => $duration, 'is_active' => 1]);
                     if ($id === false) {
@@ -370,9 +370,9 @@ final class AppointmentService
             ->select('provider_availability.*')
             ->select('staff.person_id AS provider_person_id')
             ->select("COALESCE(NULLIF(TRIM(CONCAT_WS(' ', provider.first_name, provider.last_name)), ''), u.username) AS provider_name", false)
-            ->join('users u', 'u.id = provider_availability.provider_user_id AND u.tenant_id = provider_availability.tenant_id', 'left')
-            ->join('department_staff staff', 'staff.id = provider_availability.staff_assignment_id AND staff.tenant_id = provider_availability.tenant_id AND staff.unit = provider_availability.unit', 'left')
-            ->join('people provider', 'provider.id = staff.person_id AND provider.tenant_id = staff.tenant_id', 'left')
+            ->join('user_accounts u', 'u.id = provider_availability.provider_user_id AND u.branch_id = provider_availability.branch_id', 'left')
+            ->join('unit_staff staff', 'staff.id = provider_availability.staff_assignment_id AND staff.branch_id = provider_availability.branch_id AND staff.unit = provider_availability.unit', 'left')
+            ->join('university_users provider', 'provider.id = staff.person_id AND provider.branch_id = staff.branch_id', 'left')
             ->where('provider_availability.unit', $unit)
             ->orderBy('provider_availability.staff_assignment_id', 'ASC')
             ->orderBy('provider_availability.day_of_week', 'ASC')
@@ -410,7 +410,7 @@ final class AppointmentService
             $payload = ['start_time' => $start . ':00', 'end_time' => $end . ':00',
                 'slot_duration_minutes' => $duration, 'is_active' => $active];
             if ($rows === []) {
-                $id = $this->availabilityModel->insert($payload + ['tenant_id' => CurrentTenant::id(),
+                $id = $this->availabilityModel->insert($payload + ['branch_id' => CurrentBranch::id(),
                     'unit' => $unit, 'staff_assignment_id' => (int) $provider['id'], 'provider_user_id' => null, 'day_of_week' => $day]);
                 if ($id === false) {
                     throw new \RuntimeException('Unable to save provider availability.');
@@ -551,9 +551,9 @@ final class AppointmentService
             ]);
             $this->changedPeople[(int) $appt['person_id']] = true;
             $confirmed = $this->appointment($unit, $id);
-            $notifications[(int) $confirmed['tenant_id']] = (new \App\Services\NotificationService())->notifyConfirmation($confirmed);
+            $notifications[(int) $confirmed['branch_id']] = (new \App\Services\NotificationService())->notifyConfirmation($confirmed);
             $this->pendingEmails[] = [
-                'tenant_id'           => (int) $confirmed['tenant_id'],
+                'branch_id'           => (int) $confirmed['branch_id'],
                 'event_kind'          => TransactionalEmailService::EVENT_APPOINTMENT_CONFIRMED,
                 'subject_id'          => (int) $confirmed['id'],
                 'recipient_user_id'   => null,
@@ -584,7 +584,7 @@ final class AppointmentService
             $this->assertCurrentSlot($unit, (int) $provider['id'], $start, $end);
             $this->assertNoConflict((int) $provider['id'], $start, $end);
             $id = $this->appointmentModel->insert([
-                'tenant_id' => CurrentTenant::id(), 'unit' => $unit, 'person_id' => (int) $data['person_id'],
+                'branch_id' => CurrentBranch::id(), 'unit' => $unit, 'person_id' => (int) $data['person_id'],
                 'staff_assignment_id' => (int) $provider['id'], 'provider_user_id' => null, 'starts_at' => $start, 'ends_at' => $end,
                 'local_date' => substr($start, 0, 10), 'status' => 'scheduled', 'type' => $data['type'] ?? 'routine',
                 'reason' => $data['reason'] ?? null, 'booked_by_user_id' => $data['booked_by_user_id'] ?? null,
@@ -649,7 +649,7 @@ final class AppointmentService
     public function assertSchedulingPermission(string $unit, array $actor, bool $queue = false, bool $write = true): void
     {
         $this->assertStaff($unit, $actor);
-        $user = (new \App\Services\AuthenticatedUser())->forIdentity((int) ($actor['id'] ?? 0), CurrentTenant::id());
+        $user = (new \App\Services\AuthenticatedUser())->forIdentity((int) ($actor['id'] ?? 0), CurrentBranch::id());
         $permission = $queue ? $unit . '.queue.manage' : ($unit === 'clinic'
                     ? 'clinic.appointments.' . ($write ? 'write' : 'read')
                     : 'guidance.schedule.' . ($write ? 'manage' : 'read'));
@@ -705,7 +705,7 @@ final class AppointmentService
                 return ['id' => $id];
             }
             if ($id === 0) {
-                $savedId = $this->exceptionModel->insert($payload + ['tenant_id' => CurrentTenant::id(),
+                $savedId = $this->exceptionModel->insert($payload + ['branch_id' => CurrentBranch::id(),
                     'staff_assignment_id' => (int) $provider['id'], 'provider_user_id' => null, 'exception_date' => $date]);
                 if ($savedId === false) {
                     throw new \RuntimeException('Unable to create availability exception.');
@@ -762,9 +762,9 @@ final class AppointmentService
         $assignment = (new DepartmentStaffModel())->scoped()->where('unit', $unit)->where('status', 'active')->find($id);
         if ($assignment !== null) {
             $employee = (new PersonModel())->scoped()
-                ->select('people.id, ep.department, ep.employment_status')
-                ->join('employee_profiles ep', 'ep.person_id = people.id AND ep.tenant_id = people.tenant_id')
-                ->where('people.kind', 'employee')->find((int) $assignment['person_id']);
+                ->select('university_users.id, ep.department, ep.employment_status')
+                ->join('university_users ep', 'ep.id = university_users.id AND ep.branch_id = university_users.branch_id')
+                ->where('university_users.kind', 'employee')->find((int) $assignment['person_id']);
             if ($employee !== null && strtolower(trim((string) $employee['employment_status'])) === 'active'
                 && strtolower(trim((string) $employee['department'])) === ($unit === 'clinic' ? 'health services' : 'guidance')) {
                 return $assignment;
@@ -853,7 +853,7 @@ final class AppointmentService
         $this->assertUnit($unit);
         $db = \Config\Database::connect();
         $table = $db->prefixTable('appointments');
-        $appt = $db->query("SELECT * FROM {$table} WHERE id = ? AND tenant_id = ? AND unit = ? AND deleted_at IS NULL FOR UPDATE", [$id, CurrentTenant::id(), $unit])->getRowArray();
+        $appt = $db->query("SELECT * FROM {$table} WHERE id = ? AND branch_id = ? AND unit = ? AND deleted_at IS NULL FOR UPDATE", [$id, CurrentBranch::id(), $unit])->getRowArray();
         if ($appt === null) {
             throw new \InvalidArgumentException('Appointment not found.', 404);
         }
@@ -870,9 +870,9 @@ final class AppointmentService
     private function lockedPerson(int $id): void
     {
         $db = \Config\Database::connect();
-        $table = $db->prefixTable('people');
-        if ($db->query("SELECT id FROM {$table} WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL FOR UPDATE",
-            [$id, CurrentTenant::id()])->getRowArray() === null) {
+        $table = $db->prefixTable('university_users');
+        if ($db->query("SELECT id FROM {$table} WHERE id = ? AND branch_id = ? AND deleted_at IS NULL FOR UPDATE",
+            [$id, CurrentBranch::id()])->getRowArray() === null) {
             throw new \InvalidArgumentException('A valid person in this tenant is required.');
         }
     }
@@ -891,10 +891,10 @@ final class AppointmentService
             $this->lockedPerson((int) $personId);
         }
         $db = \Config\Database::connect();
-        $table = $db->prefixTable('department_staff');
+        $table = $db->prefixTable('unit_staff');
         foreach ($rows as $row) {
-            $locked = $db->query("SELECT * FROM {$table} WHERE id = ? AND tenant_id = ? FOR UPDATE",
-                [$row['id'], CurrentTenant::id()])->getRowArray();
+            $locked = $db->query("SELECT * FROM {$table} WHERE id = ? AND branch_id = ? FOR UPDATE",
+                [$row['id'], CurrentBranch::id()])->getRowArray();
             if ($locked === null || (int) $locked['person_id'] !== (int) $row['person_id']) {
                 throw new \RuntimeException('Staff assignment changed. Reload before scheduling.', 409);
             }
@@ -934,7 +934,7 @@ final class AppointmentService
         } catch (\Throwable $error) {
             // Periodic reconciliation covers a missed hint; the committed write must still succeed.
             \App\Services\Logging\SafeExceptionLogger::log($error, 'appointment.invalidation.personal', [
-                'tenant_id'    => $tenant,
+                'branch_id'    => $tenant,
                 'person_count' => count($people),
             ], 'warning');
         }
@@ -948,7 +948,7 @@ final class AppointmentService
         foreach ($emails as $email) {
             TransactionalEmailService::enqueue(
                 db: $db,
-                tenantId: $email['tenant_id'],
+                tenantId: $email['branch_id'],
                 eventKind: $email['event_kind'],
                 subjectId: $email['subject_id'],
                 recipientUserId: $email['recipient_user_id'],
@@ -987,7 +987,7 @@ final class AppointmentService
             $db->resetTransStatus();
             throw $e;
         }
-        $this->publishChangedPeople(CurrentTenant::id());
+        $this->publishChangedPeople(CurrentBranch::id());
         $this->dispatchRecordedWorkflowEvents();
         $this->enqueuePendingEmails($db);
         // IDs are local to this successful outer commit, never retained for a later operation.

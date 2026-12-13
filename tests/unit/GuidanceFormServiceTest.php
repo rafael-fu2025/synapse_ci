@@ -14,7 +14,7 @@ use App\Models\PersonModel;
 use App\Models\UserModel;
 use App\Services\AuthenticatedUser;
 use App\Services\Crypto\GuidanceFormCipher;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Guidance\FormAttestationService;
 use App\Services\Guidance\GuidanceAccessPolicy;
 use App\Services\Guidance\GuidanceDocumentService;
@@ -47,7 +47,7 @@ final class GuidanceFormServiceTest extends FreshDatabaseTestCase
     {
         parent::setUp();
         AuthenticatedUser::clear();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
 
         (new PermissionsAndRolesSeeder(config('Database'), $this->db))->run();
 
@@ -72,14 +72,14 @@ final class GuidanceFormServiceTest extends FreshDatabaseTestCase
 
         $unique = bin2hex(random_bytes(4));
         $empPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'EMP_FORM_' . $unique,
             'first_name' => 'Guidance',
             'last_name'  => 'Counselor',
         ]);
         $this->counsellorUserId = (int) $this->userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $empPersonId,
             'username'  => 'counsellor_form_' . $unique,
             'role'      => 'counsellor',
@@ -87,7 +87,7 @@ final class GuidanceFormServiceTest extends FreshDatabaseTestCase
         ]);
 
         $this->studentPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'student',
             'mis_id'     => 'STU_FORM_' . $unique,
             'first_name' => 'Juana',
@@ -105,7 +105,7 @@ final class GuidanceFormServiceTest extends FreshDatabaseTestCase
 
     private function signInUser(int $userId, int $tenantId = 1): array
     {
-        CurrentTenant::set($tenantId);
+        CurrentBranch::set($tenantId);
         $authority = new AuthenticatedUser();
         $identity = $authority->forIdentity($userId, $tenantId);
         $this->assertNotNull($identity, 'User identity must exist.');
@@ -113,7 +113,7 @@ final class GuidanceFormServiceTest extends FreshDatabaseTestCase
         $now = time();
         session()->set([
             'user' => $identity,
-            'tenant_id' => $identity['tenant_id'],
+            'branch_id' => $identity['branch_id'],
             '_auth' => [
                 'started_at' => $now,
                 'last_seen_at' => $now,
@@ -130,8 +130,8 @@ final class GuidanceFormServiceTest extends FreshDatabaseTestCase
         $syncResult = $this->definitionService->syncManifestToDatabase(1);
         $this->assertGreaterThanOrEqual(0, $syncResult['definitions']);
         $this->assertGreaterThanOrEqual(0, $syncResult['revisions']);
-        $this->assertGreaterThanOrEqual(8, $this->db->table('guidance_form_definitions')->where('tenant_id', 1)->countAllResults());
-        $this->assertGreaterThanOrEqual(8, $this->db->table('guidance_form_definition_revisions')->where('tenant_id', 1)->countAllResults());
+        $this->assertGreaterThanOrEqual(8, $this->db->table('guidance_form_definitions')->where('branch_id', 1)->countAllResults());
+        $this->assertGreaterThanOrEqual(8, $this->db->table('guidance_form_definition_revisions')->where('branch_id', 1)->countAllResults());
         $this->assertSame(['definitions' => 0, 'revisions' => 0], $this->definitionService->syncManifestToDatabase(1));
 
         // Verify General Referral definition
@@ -281,7 +281,7 @@ final class GuidanceFormServiceTest extends FreshDatabaseTestCase
         $finalized = $this->formService->finalizeInstance($instanceId, bin2hex(random_bytes(16)), $actor);
         $this->assertNull($finalized['job'] ?? null);
         $jobCount = $this->db->table('guidance_document_jobs')
-            ->where('tenant_id', 1)
+            ->where('branch_id', 1)
             ->where('form_instance_id', $instanceId)
             ->countAllResults();
         $this->assertSame(0, $jobCount, 'finalizeInstance() must not enqueue rows into guidance_document_jobs.');
@@ -332,7 +332,7 @@ final class GuidanceFormServiceTest extends FreshDatabaseTestCase
         $this->assertSame('superseded', $priorVerified['status'] ?? null);
 
         $activeCount = $this->db->table('guidance_document_issuances')
-            ->where('tenant_id', 1)
+            ->where('branch_id', 1)
             ->where('form_instance_id', $instanceId)
             ->where('form_revision_id', (int) $finalized['revision_id'])
             ->where('status', 'active')

@@ -28,7 +28,7 @@ final class AiInsightInvalidation
         } catch (Throwable $error) {
             // Polling reconciles missed hints; transport failure must not undo committed work.
             \App\Services\Logging\SafeExceptionLogger::log($error, 'ai.insight.invalidation', [
-                'tenant_id' => $tenantId,
+                'branch_id' => $tenantId,
                 'unit'      => $unit,
             ], 'warning');
         }

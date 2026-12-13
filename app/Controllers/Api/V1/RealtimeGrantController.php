@@ -16,7 +16,7 @@ final class RealtimeGrantController extends ApiV1Controller
     {
         return $this->run(function (): ResponseInterface {
             $identity = $this->identity();
-            $tenantId = (int) ($identity['tenant_id'] ?? 0);
+            $tenantId = (int) ($identity['branch_id'] ?? 0);
             $userId = (int) ($identity['id'] ?? 0);
             if (! service('throttler')->check(
                 'realtime-grant-user-' . $tenantId . '-' . $userId, 60, 60

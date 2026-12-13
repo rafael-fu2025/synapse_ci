@@ -32,11 +32,11 @@ final class SessionHardeningTest extends CIUnitTestCase
         AuthenticatedUser::clear();
         Services::injectMock('misClient', new FakeMisClient());
         $this->personId = (int) (new PersonModel())->insert([
-            'tenant_id' => 1, 'kind' => 'employee', 'mis_id' => uniqid('HARDEN_PERSON_'),
+            'branch_id' => 1, 'kind' => 'employee', 'mis_id' => uniqid('HARDEN_PERSON_'),
             'first_name' => 'Test', 'last_name' => 'Staff',
         ]);
         $this->userId = (int) (new UserModel())->insert([
-            'tenant_id' => 1, 'person_id' => $this->personId, 'username' => uniqid('HARDEN_USER_'),
+            'branch_id' => 1, 'person_id' => $this->personId, 'username' => uniqid('HARDEN_USER_'),
             'role' => 'clinic_staff', 'status' => 'active',
         ]);
     }
@@ -51,8 +51,8 @@ final class SessionHardeningTest extends CIUnitTestCase
     {
         return ['_auth' => ['started_at' => time(), 'last_seen_at' => time(),
             'version' => (int) (new UserModel())->find($this->userId)['auth_version'], 'session_id' => session_id()],
-            'theme' => 'dark', 'tenant_id' => 1, 'user' => [
-            'id' => $this->userId, 'tenant_id' => 1, 'logged_in' => true,
+            'theme' => 'dark', 'branch_id' => 1, 'user' => [
+            'id' => $this->userId, 'branch_id' => 1, 'logged_in' => true,
             'role' => 'superadmin', 'permissions' => ['rbac.manage'],
         ]];
     }

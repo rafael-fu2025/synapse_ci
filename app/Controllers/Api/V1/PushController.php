@@ -105,7 +105,7 @@ final class PushController extends ApiV1Controller
     private function familyId(array $identity): string
     {
         $row = ($this->apiTokens ?? new ApiTokenModel())->where('token_hash', ApiContext::tokenHash())
-            ->where('tenant_id', (int) ($identity['tenant_id'] ?? 0))->where('user_id', (int) ($identity['id'] ?? 0))
+            ->where('branch_id', (int) ($identity['branch_id'] ?? 0))->where('user_id', (int) ($identity['id'] ?? 0))
             ->where('revoked_at', null)->where('rotated_at', null)->select('family_id')->first();
         $family = $row['family_id'] ?? null;
         if (!is_string($family) || preg_match('/\A[0-9a-f]{32}\z/iD', $family) !== 1) {

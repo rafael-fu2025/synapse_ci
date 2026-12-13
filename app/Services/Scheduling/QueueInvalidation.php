@@ -32,7 +32,7 @@ final class QueueInvalidation
         $this->enabled = $enabled ?? config(Realtime::class)->enabled;
         $this->clock = Closure::fromCallable($clock ?? static fn (): float => hrtime(true) / 1e9);
         $this->candidates = Closure::fromCallable($candidates ?? static fn (int $tenant, array $roles): array => Database::connect()
-            ->table('users')->select('id')->where('tenant_id', $tenant)->where('status', 'active')
+            ->table('user_accounts')->select('id')->where('branch_id', $tenant)->where('status', 'active')
             ->whereIn('role', $roles)->where('deleted_at', null)->limit(self::MAX_CANDIDATES)->get()->getResultArray());
         $this->identity = Closure::fromCallable($identity ?? [new AuthenticatedUser(), 'forIdentity']);
         if ($send === null) {
@@ -64,7 +64,7 @@ final class QueueInvalidation
                 try {
                     $actor = ($this->identity)($id, $tenant);
                     if ($actor === null || ($actor['logged_in'] ?? false) !== true
-                        || ($actor['id'] ?? null) !== $id || ($actor['tenant_id'] ?? null) !== $tenant
+                        || ($actor['id'] ?? null) !== $id || ($actor['branch_id'] ?? null) !== $tenant
                         || !PortalContext::isRolePermitted((string) ($actor['role'] ?? ''), $unit)
                         || ($actor['role'] !== 'superadmin' && !in_array($unit . '.queue.read', $actor['permissions'] ?? [], true))) {
                         continue;
@@ -72,7 +72,7 @@ final class QueueInvalidation
                 } catch (Throwable $error) {
                     // One failed identity refresh is not evidence of transport failure.
                     \App\Services\Logging\SafeExceptionLogger::log($error, 'queue.invalidation.identity', [
-                        'tenant_id' => $tenant,
+                        'branch_id' => $tenant,
                         'unit'      => $unit,
                         'user_id'   => $id,
                     ], 'warning');
@@ -86,7 +86,7 @@ final class QueueInvalidation
         } catch (Throwable $error) {
             // Stop fanout on transport exceptions. Polling reconciles failures/budget omissions.
             \App\Services\Logging\SafeExceptionLogger::log($error, 'queue.invalidation.fanout', [
-                'tenant_id' => $tenant,
+                'branch_id' => $tenant,
                 'unit'      => $unit,
                 'date'      => $date,
             ], 'warning');

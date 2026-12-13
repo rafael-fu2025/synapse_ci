@@ -159,7 +159,7 @@ final class AiAnalysisScopeStoreTest extends TestCase
             'schema_version' => '1', 'disclosure_version' => '1', 'payload' => $payload,
         ]), JSON_THROW_ON_ERROR));
         $this->db->table('ai_snapshots')->insert([
-            'tenant_id' => $tenant, 'unit' => $unit, 'period' => $payload['period']['label'],
+            'branch_id' => $tenant, 'unit' => $unit, 'period' => $payload['period']['label'],
             'schema_version' => '1', 'disclosure_version' => '1', 'fingerprint' => $fingerprint,
             'payload' => $this->cipher->encrypt($tenant, $unit, 'snapshot:' . $fingerprint, $payload),
             'created_at' => gmdate('Y-m-d H:i:s', $this->now), 'expires_at' => gmdate('Y-m-d H:i:s', $this->now + 86400),
@@ -244,14 +244,14 @@ final class AiAnalysisScopeStoreTest extends TestCase
     public function testDepartmentAccessHasScopedUniqueGrantAndSeedsNothing(): void
     {
         $this->upgrade();
-        $this->assertSame(['id', 'tenant_id', 'role', 'unit', 'permission', 'created_by', 'created_at'], $this->db->getFieldNames('ai_department_access'));
+        $this->assertSame(['id', 'branch_id', 'role', 'unit', 'permission', 'created_by', 'created_at'], $this->db->getFieldNames('ai_department_access'));
         $this->assertSame(0, $this->db->table('ai_department_access')->countAllResults());
-        $grant = ['tenant_id' => 1, 'role' => 'staff', 'unit' => 'guidance', 'permission' => 'ai.insights.read',
+        $grant = ['branch_id' => 1, 'role' => 'staff', 'unit' => 'guidance', 'permission' => 'ai.insights.read',
             'created_by' => 11, 'created_at' => '2026-10-29 12:00:00'];
         $this->db->table('ai_department_access')->insert($grant);
         $this->db->table('ai_department_access')->ignore(true)->insert($grant);
         $this->assertSame(0, $this->db->affectedRows());
-        $this->db->table('ai_department_access')->insert(array_replace($grant, ['tenant_id' => 2]));
+        $this->db->table('ai_department_access')->insert(array_replace($grant, ['branch_id' => 2]));
         $this->db->table('ai_department_access')->insert(array_replace($grant, ['unit' => 'bmg']));
         $this->assertSame(3, $this->db->table('ai_department_access')->countAllResults());
     }
@@ -277,18 +277,18 @@ final class AiAnalysisScopeStoreTest extends TestCase
         unset($this->db->dataCache['field_names']['ai_snapshots']);
         $this->assertFalse($this->store->supportsAnalysisScope());
         $this->assertFalse($this->store->ready());
-        $this->db->query('CREATE UNIQUE INDEX scope_test_new_scope ON scope_test_ai_snapshots (tenant_id, unit, analysis_code, period)');
+        $this->db->query('CREATE UNIQUE INDEX scope_test_new_scope ON scope_test_ai_snapshots (branch_id, unit, analysis_code, period)');
         $this->assertFalse($this->store->supportsAnalysisScope());
         $this->assertFalse($this->store->ready());
         $this->failure('store_unavailable', fn () => $this->store->saveSnapshot(1, 'clinic', $this->legacy()), 503);
-        $this->dropSnapshotUnique(['tenant_id', 'unit', 'period']);
+        $this->dropSnapshotUnique(['branch_id', 'unit', 'period']);
         $this->assertTrue($this->store->supportsAnalysisScope());
         $this->assertTrue($this->store->ready());
-        $this->dropSnapshotUnique(['tenant_id', 'unit', 'analysis_code', 'period']);
+        $this->dropSnapshotUnique(['branch_id', 'unit', 'analysis_code', 'period']);
         $this->assertFalse($this->store->supportsAnalysisScope());
         $this->assertFalse($this->store->ready());
-        $this->db->query('CREATE INDEX scope_test_not_unique ON scope_test_ai_snapshots (tenant_id, unit, analysis_code, period)');
-        $this->db->query('CREATE UNIQUE INDEX scope_test_wrong_scope ON scope_test_ai_snapshots (tenant_id, unit, analysis_code, period, schema_version)');
+        $this->db->query('CREATE INDEX scope_test_not_unique ON scope_test_ai_snapshots (branch_id, unit, analysis_code, period)');
+        $this->db->query('CREATE UNIQUE INDEX scope_test_wrong_scope ON scope_test_ai_snapshots (branch_id, unit, analysis_code, period, schema_version)');
         $this->assertFalse($this->store->supportsAnalysisScope());
         $this->assertFalse($this->store->ready());
     }
@@ -335,7 +335,7 @@ final class AiAnalysisScopeStoreTest extends TestCase
             foreach ($payload['metrics'] as $metric) {
                 foreach (['comparison_period' => 'previous', 'period' => 'current'] as $period => $side) {
                     $month = $payload[$period]['label'];
-                    $row = $this->db->table('ai_releases')->where('tenant_id', 1)->where('unit', $unit)
+                    $row = $this->db->table('ai_releases')->where('branch_id', 1)->where('unit', $unit)
                         ->where('metric_code', $metric['metric_code'])->where('month', $month)->get()->getRowArray();
                     $this->assertNotNull($row);
                     $this->assertSame($this->cipher->fingerprint(1, $unit, 'monthly_release',
@@ -351,7 +351,7 @@ final class AiAnalysisScopeStoreTest extends TestCase
             $suppressed = AnalysisCatalog::metrics($analysis)[3]['metric_code'];
             $this->assertNotContains($suppressed, $codes);
         }
-        $this->assertSame(['id', 'tenant_id', 'unit', 'metric_code', 'month', 'fingerprint', 'created_at'], $this->db->getFieldNames('ai_releases'));
+        $this->assertSame(['id', 'branch_id', 'unit', 'metric_code', 'month', 'fingerprint', 'created_at'], $this->db->getFieldNames('ai_releases'));
     }
 
     public static function categoryAnalyses(): iterable
@@ -462,7 +462,7 @@ final class AiAnalysisScopeStoreTest extends TestCase
         foreach (['2026-08', '2026-09'] as $i => $month) {
             $tenant = $i + 1;
             $this->db->table('ai_releases')->insert([
-                'tenant_id' => $tenant, 'unit' => $unit, 'metric_code' => $suppressed, 'month' => $month,
+                'branch_id' => $tenant, 'unit' => $unit, 'metric_code' => $suppressed, 'month' => $month,
                 'fingerprint' => $this->cipher->fingerprint($tenant, $unit, 'monthly_release',
                     json_encode([$suppressed, $month, 5], JSON_THROW_ON_ERROR)),
                 'created_at' => gmdate('Y-m-d H:i:s', $this->now),
@@ -611,7 +611,7 @@ final class AiAnalysisScopeStoreTest extends TestCase
         $this->assertSame([$complaints['insight']['id']], array_column($this->store->listInsights(1, 'clinic', 'clinic.complaints'), 'id'));
         $this->assertSame([], $this->store->listJobs(1, 'clinic', 'guidance.activity'));
         $this->assertSame([], $this->store->listInsights(2, 'clinic', 'clinic.activity'));
-        foreach (['tenant_id', 'unit', 'payload', 'lease_token', 'active_key', 'budget_key', 'dedupe_key'] as $private) {
+        foreach (['branch_id', 'unit', 'payload', 'lease_token', 'active_key', 'budget_key', 'dedupe_key'] as $private) {
             $this->assertArrayNotHasKey($private, $this->store->listJobs(1, 'clinic')[0]);
             $this->assertArrayNotHasKey($private, $complaints['insight']);
         }

@@ -10,7 +10,7 @@ use App\Models\DepartmentStaffModel;
 use App\Models\EmployeeProfileModel;
 use App\Models\PersonModel;
 use App\Models\ProviderAvailabilityModel;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Scheduling\AppointmentService;
 use App\Services\Scheduling\SchedulingClock;
 use Tests\Support\FreshDatabaseTestCase;
@@ -37,7 +37,7 @@ final class AppointmentServiceTest extends FreshDatabaseTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         $this->availModel = new ProviderAvailabilityModel();
         $this->exceptionModel = new AvailabilityExceptionModel();
         $this->appointmentModel = new AppointmentModel();
@@ -45,14 +45,14 @@ final class AppointmentServiceTest extends FreshDatabaseTestCase
         $this->appointmentService = new AppointmentService($this->appointmentModel, $this->availModel, $this->exceptionModel);
         $this->guidanceAssignment = $this->enroll('guidance');
         $this->personId = (int) $this->personModel->insert([
-            'tenant_id' => 1, 'kind' => 'student', 'mis_id' => 'APPT_' . uniqid(),
+            'branch_id' => 1, 'kind' => 'student', 'mis_id' => 'APPT_' . uniqid(),
             'first_name' => 'Alice', 'last_name' => 'Walker',
         ]);
     }
 
     protected function tearDown(): void
     {
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         parent::tearDown();
     }
 
@@ -60,17 +60,17 @@ final class AppointmentServiceTest extends FreshDatabaseTestCase
     {
         // Scheduling enrollment is person-based and must not depend on a login account.
         $person = $this->personModel->insert([
-            'tenant_id' => 1, 'kind' => 'employee', 'mis_id' => 'APPT_PROVIDER_' . uniqid(),
+            'branch_id' => 1, 'kind' => 'employee', 'mis_id' => 'APPT_PROVIDER_' . uniqid(),
             'first_name' => 'Provider', 'last_name' => ucfirst($unit),
         ]);
         $this->assertNotFalse($person);
         $this->assertNotFalse((new EmployeeProfileModel())->insert([
-            'tenant_id' => 1, 'person_id' => $person,
+            'branch_id' => 1, 'person_id' => $person,
             'department' => $unit === 'clinic' ? 'Health Services' : 'Guidance',
             'position' => 'Test practitioner', 'employment_status' => 'active',
         ]));
         $assignment = (new DepartmentStaffModel())->insert([
-            'tenant_id' => 1, 'person_id' => $person, 'unit' => $unit, 'status' => 'active',
+            'branch_id' => 1, 'person_id' => $person, 'unit' => $unit, 'status' => 'active',
         ]);
         $this->assertNotFalse($assignment);
         return (int) $assignment;
@@ -79,7 +79,7 @@ final class AppointmentServiceTest extends FreshDatabaseTestCase
     private function window(string $unit, int $assignment, string $date, string $start, string $end): void
     {
         $this->assertNotFalse($this->availModel->insert([
-            'tenant_id' => 1, 'staff_assignment_id' => $assignment, 'provider_user_id' => null,
+            'branch_id' => 1, 'staff_assignment_id' => $assignment, 'provider_user_id' => null,
             'unit' => $unit, 'day_of_week' => (int) (new \DateTimeImmutable($date, SchedulingClock::timezone()))->format('w'),
             'start_time' => $start, 'end_time' => $end, 'slot_duration_minutes' => 30, 'is_active' => 1,
         ]));
@@ -108,7 +108,7 @@ final class AppointmentServiceTest extends FreshDatabaseTestCase
         $monday = SchedulingClock::now()->modify('next monday')->format('Y-m-d');
         $this->window('guidance', $this->guidanceAssignment, $monday, '08:00:00', '10:00:00');
         $this->assertNotFalse($this->exceptionModel->insert([
-            'tenant_id' => 1, 'staff_assignment_id' => $this->guidanceAssignment, 'provider_user_id' => null,
+            'branch_id' => 1, 'staff_assignment_id' => $this->guidanceAssignment, 'provider_user_id' => null,
             'exception_date' => $monday, 'is_unavailable' => 1, 'reason' => 'Annual Leave',
         ]));
         $this->assertSame([], $this->appointmentService->getAvailableSlots('guidance', $this->guidanceAssignment, $monday));

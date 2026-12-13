@@ -22,7 +22,7 @@ use Tests\Support\FreshDatabaseTestCase;
  * ledger shorter than one chunk cannot distinguish keyset paging from a plain findAll(). So the main
  * cases deliberately span more than one chunk, and one corrupts a row in the SECOND chunk.
  *
- * Each test uses its own tenant because audit_events is append-only — a trigger rejects DELETE, so
+ * Each test uses its own tenant because audit_logs is append-only — a trigger rejects DELETE, so
  * there is no per-test cleanup available.
  */
 final class AuditChainChunkedVerificationTest extends FreshDatabaseTestCase
@@ -35,9 +35,9 @@ final class AuditChainChunkedVerificationTest extends FreshDatabaseTestCase
 
     private function tenant(int $id): void
     {
-        // audit_events.tenant_id is a foreign key to tenants.
-        if ($this->db->table('tenants')->where('id', $id)->countAllResults() === 0) {
-            $this->db->table('tenants')->insert([
+        // audit_logs.branch_id is a foreign key to tenants.
+        if ($this->db->table('branches')->where('id', $id)->countAllResults() === 0) {
+            $this->db->table('branches')->insert([
                 'id'         => $id,
                 'slug'       => 'audit_chunk_' . $id . '_' . uniqid(),
                 'name'       => 'Synthetic audit chunk tenant',
@@ -53,7 +53,7 @@ final class AuditChainChunkedVerificationTest extends FreshDatabaseTestCase
      *
      * v2 is required: a database trigger rejects new audit rows with hash_version 1.
      *
-     * The break is built in rather than applied afterwards because audit_events is append-only — a
+     * The break is built in rather than applied afterwards because audit_logs is append-only — a
      * trigger rejects UPDATE as well as DELETE. `$corruptAt` writes a bogus curr_hash for that row
      * while leaving the chain value untouched, so exactly one row is invalid.
      *
@@ -69,7 +69,7 @@ final class AuditChainChunkedVerificationTest extends FreshDatabaseTestCase
 
         for ($i = 1; $i <= $count; $i++) {
             $event = [
-                'tenant_id'     => $tenant,
+                'branch_id'     => $tenant,
                 'event_type'    => 'test.chunked',
                 'entity_type'   => 'test',
                 'entity_id'     => (string) $i,
@@ -85,7 +85,7 @@ final class AuditChainChunkedVerificationTest extends FreshDatabaseTestCase
             $computed = AuditHash::compute($event);
             if ($corruptAt !== null && $i === $corruptAt) {
                 // A bogus curr_hash that still advances the chain: uq_audit_tenant_prev_hash is unique
-                // on (tenant_id, prev_hash), so the next row cannot reuse this row's prev_hash.
+                // on (branch_id, prev_hash), so the next row cannot reuse this row's prev_hash.
                 $event['curr_hash'] = str_repeat('a', 64);
                 $prev = $event['curr_hash'];
             } else {
@@ -96,7 +96,7 @@ final class AuditChainChunkedVerificationTest extends FreshDatabaseTestCase
         }
 
         foreach (array_chunk($rows, 200) as $batch) {
-            $this->db->table('audit_events')->insertBatch($batch);
+            $this->db->table('audit_logs')->insertBatch($batch);
         }
 
         return $rows;
@@ -118,7 +118,7 @@ final class AuditChainChunkedVerificationTest extends FreshDatabaseTestCase
     }
 
     /**
-     * The memory property itself: no audit_events SELECT may be unbounded.
+     * The memory property itself: no audit_logs SELECT may be unbounded.
      *
      * The behavioural tests above pass under the old findAll() implementation too, because chunked
      * streaming is semantically identical. This assertion is what actually pins the fix — it fails if
@@ -132,7 +132,7 @@ final class AuditChainChunkedVerificationTest extends FreshDatabaseTestCase
         $unbounded = [];
         $listener = function ($query) use (&$unbounded): void {
             $sql = $query->getQuery();
-            if (!str_contains($sql, 'audit_events') || !str_contains($sql, 'SELECT')) {
+            if (!str_contains($sql, 'audit_logs') || !str_contains($sql, 'SELECT')) {
                 return;
             }
             if (!str_contains($sql, 'LIMIT')) {
@@ -145,7 +145,7 @@ final class AuditChainChunkedVerificationTest extends FreshDatabaseTestCase
         self::assertSame(
             [],
             $unbounded,
-            'verifyChain() must never issue an unbounded audit_events SELECT: ' . implode(' | ', $unbounded)
+            'verifyChain() must never issue an unbounded audit_logs SELECT: ' . implode(' | ', $unbounded)
         );
     }
 
@@ -171,8 +171,8 @@ final class AuditChainChunkedVerificationTest extends FreshDatabaseTestCase
         // Break the 1100th event, i.e. 100 rows into the second chunk.
         $this->seedChain($tenant, 1200, 1100);
 
-        $brokenId = (int) $this->db->table('audit_events')
-            ->where('tenant_id', $tenant)
+        $brokenId = (int) $this->db->table('audit_logs')
+            ->where('branch_id', $tenant)
             ->where('entity_id', '1100')
             ->get()
             ->getRowArray()['id'];

@@ -59,7 +59,7 @@
 </head>
 
 <?php // Path-based workstations share a shell; dedicated hosts retain their portal boundary. ?>
-<body class="app-shell" hx-boost="false" data-navigation-scope="<?= esc(hash('sha256', serialize([session()->get('user'), session()->get('tenant_id'), \App\Services\PortalContext::hostPortal() ?? 'single-host'])), 'attr') ?>" data-user-id="<?= esc((string) (session()->get('user')['id'] ?? '')) ?>" data-tenant-id="<?= esc((string) (session()->get('tenant_id') ?? '')) ?>">
+<body class="app-shell" hx-boost="false" data-navigation-scope="<?= esc(hash('sha256', serialize([session()->get('user'), session()->get('branch_id'), \App\Services\PortalContext::hostPortal() ?? 'single-host'])), 'attr') ?>" data-user-id="<?= esc((string) (session()->get('user')['id'] ?? '')) ?>" data-tenant-id="<?= esc((string) (session()->get('branch_id') ?? '')) ?>">
   <a href="#main" class="skip-link visually-hidden-focusable">Skip to main content</a>
   <?= $this->include('partials/header') ?>
   <?= $this->include('partials/sidebar') ?>

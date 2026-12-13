@@ -7,7 +7,7 @@ namespace Tests\Unit;
 use App\Controllers\PortalController;
 use App\Libraries\TablePage;
 use App\Services\Clinic\PatientHistoryService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Guidance\GuidanceMultipleIntelligenceService;
 use CodeIgniter\Database\BaseBuilder;
 use CodeIgniter\Database\BaseConnection;
@@ -24,7 +24,7 @@ use ReflectionProperty;
 final class ClinicPortalPaginationTest extends CIUnitTestCase
 {
     private BaseConnection $fixture;
-    private array $actor = ['id' => 41, 'tenant_id' => 7, 'person_id' => 88, 'role' => 'student',
+    private array $actor = ['id' => 41, 'branch_id' => 7, 'person_id' => 88, 'role' => 'student',
         'permissions' => ['guidance.assessments.take']];
 
     protected function setUp(): void
@@ -36,31 +36,31 @@ final class ClinicPortalPaginationTest extends CIUnitTestCase
         $this->fixture = Database::connect(['DBDriver' => 'SQLite3', 'database' => ':memory:', 'DBPrefix' => '', 'DBDebug' => true], false);
         $this->fixture->initialize();
         foreach ([
-            'people' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, kind TEXT, first_name TEXT, last_name TEXT, email TEXT, deleted_at TEXT',
-            'health_profiles' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER',
-            'users' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, username TEXT, role TEXT, status TEXT, deleted_at TEXT',
+            'university_users' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, kind TEXT, first_name TEXT, last_name TEXT, email TEXT, deleted_at TEXT, program TEXT, year_level INTEGER, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, position TEXT, employment_status TEXT, is_teaching INTEGER, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, medical_history_notes TEXT, surgical_history TEXT, immunization_notes TEXT, family_history TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT',
+            'health_profiles' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER',
+            'user_accounts' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, username TEXT, role TEXT, status TEXT, deleted_at TEXT',
             'permissions' => 'id INTEGER PRIMARY KEY, code TEXT',
             'role_permissions' => 'role TEXT, permission_id INTEGER',
-            'clinic_encounters' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, status TEXT, chief_complaint TEXT, started_at TEXT, visited_at TEXT, attending_user_id INTEGER, encoded_by_user_id INTEGER, deleted_at TEXT',
-            'clinic_vitals' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, encounter_id INTEGER, recorded_at TEXT, deleted_at TEXT',
-            'clinic_treatments' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, encounter_id INTEGER, diagnosis TEXT, treatment_plan TEXT, services_rendered TEXT',
-            'clinic_dispensations' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, encounter_id INTEGER, medicine_id INTEGER, batch_id INTEGER, quantity INTEGER, instructions TEXT, created_at TEXT',
-            'clinic_medicines' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, name TEXT, strength TEXT, unit_of_measure TEXT',
-            'clinic_medicine_batches' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, medicine_id INTEGER, batch_number TEXT, expiration_date TEXT',
-            'clinic_lab_results' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, test_name TEXT, recorded_by_user_id INTEGER, submitted_at TEXT, created_at TEXT, deleted_at TEXT',
-            'clinic_enrollment_clearances' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, school_year TEXT, cleared_by_user_id INTEGER, deleted_at TEXT',
-            'clinic_isolation_cases' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, isolation_start_date TEXT, reported_by_user_id INTEGER, cleared_by_user_id INTEGER, deleted_at TEXT',
-            'guidance_call_slips' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, attendance_status TEXT, call_date TEXT, call_time TEXT, call_slip_number TEXT, form_instance_number TEXT, purpose TEXT, deleted_at TEXT',
-            'guidance_mi_assignments' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, status TEXT, academic_term TEXT, academic_year TEXT, deleted_at TEXT',
-            'guidance_mi_submissions' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, assignment_id INTEGER, status TEXT, attested_at TEXT, deleted_at TEXT',
+            'patient_charts' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, unit_id INTEGER, chart_type TEXT DEFAULT "clinic_encounter", entry_type TEXT DEFAULT "encounter", person_id INTEGER, case_id INTEGER, appointment_id INTEGER, queue_entry_id INTEGER, attending_user_id INTEGER, encoded_by_user_id INTEGER, counsellor_user_id INTEGER, session_number INTEGER, session_type TEXT DEFAULT "regular", status TEXT, chief_complaint TEXT, complaint_category TEXT, complaint_qualifier TEXT, assessment_notes TEXT, disposition TEXT, disposition_notes TEXT, follow_up_date TEXT, started_at TEXT, visited_at TEXT, ended_at TEXT, completed_at TEXT, due_date TEXT, action_plan TEXT, completed_by INTEGER, parent_session_id INTEGER, completion_notes_cipher BLOB, completion_notes_nonce BLOB, completion_notes_tag BLOB, completion_notes_key_version INTEGER, bp_systolic INTEGER, bp_diastolic INTEGER, pulse_bpm INTEGER, temp_c REAL, spo2_pct INTEGER, weight_kg REAL, height_cm REAL, bmi REAL, vitals_recorded_by_user_id INTEGER, vitals_recorded_at TEXT, diagnosis TEXT, treatment_plan TEXT, services_rendered TEXT, addenda_json TEXT, review_requested_at TEXT, review_requested_by_user_id INTEGER, created_at TEXT, updated_at TEXT, deleted_at TEXT',
+            'clinic_vitals' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, encounter_id INTEGER, recorded_at TEXT, deleted_at TEXT',
+            'clinic_treatments' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, encounter_id INTEGER, diagnosis TEXT, treatment_plan TEXT, services_rendered TEXT',
+            'clinic_dispensations' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, encounter_id INTEGER, medicine_id INTEGER, batch_id INTEGER, quantity INTEGER, instructions TEXT, created_at TEXT',
+            'clinic_medicines' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, name TEXT, strength TEXT, unit_of_measure TEXT',
+            'clinic_medicine_batches' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, medicine_id INTEGER, batch_number TEXT, expiration_date TEXT',
+            'clinic_lab_results' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, test_name TEXT, recorded_by_user_id INTEGER, submitted_at TEXT, created_at TEXT, deleted_at TEXT',
+            'clinic_cases' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, school_year TEXT, cleared_by_user_id INTEGER, deleted_at TEXT',
+            'clinic_cases' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, isolation_start_date TEXT, reported_by_user_id INTEGER, cleared_by_user_id INTEGER, deleted_at TEXT',
+            'guidance_call_slips' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, attendance_status TEXT, call_date TEXT, call_time TEXT, call_slip_number TEXT, form_instance_number TEXT, purpose TEXT, deleted_at TEXT',
+            'guidance_mi_assignments' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, status TEXT, academic_term TEXT, academic_year TEXT, deleted_at TEXT',
+            'guidance_mi_submissions' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, assignment_id INTEGER, status TEXT, attested_at TEXT, deleted_at TEXT',
         ] as $table => $columns) {
             $this->fixture->query('CREATE TABLE ' . $table . ' (' . $columns . ')');
         }
-        $this->fixture->table('people')->insert(['id' => 88, 'tenant_id' => 7, 'kind' => 'guest', 'first_name' => 'Synthetic', 'last_name' => 'Patient', 'email' => 'fixture@example.test']);
-        $this->fixture->table('users')->insert(['id' => 41, 'tenant_id' => 7, 'person_id' => 88, 'username' => 'synthetic', 'role' => 'student', 'status' => 'active']);
+        $this->fixture->table('university_users')->insert(['id' => 88, 'branch_id' => 7, 'kind' => 'guest', 'first_name' => 'Synthetic', 'last_name' => 'Patient', 'email' => 'fixture@example.test']);
+        $this->fixture->table('user_accounts')->insert(['id' => 41, 'branch_id' => 7, 'person_id' => 88, 'username' => 'synthetic', 'role' => 'student', 'status' => 'active']);
         $this->fixture->table('permissions')->insert(['id' => 1, 'code' => 'guidance.assessments.take']);
         $this->fixture->table('role_permissions')->insert(['role' => 'student', 'permission_id' => 1]);
-        CurrentTenant::set(7);
+        CurrentBranch::set(7);
         cache()->save('inventory_schema_installed', ['installed' => false], 60);
     }
 
@@ -68,7 +68,7 @@ final class ClinicPortalPaginationTest extends CIUnitTestCase
     {
         $this->fixture->close();
         cache()->delete('inventory_schema_installed');
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         parent::tearDown();
     }
 
@@ -85,26 +85,26 @@ final class ClinicPortalPaginationTest extends CIUnitTestCase
 
     private function seedChart(): array
     {
-        $this->insert('clinic_medicines', ['id' => 1, 'tenant_id' => 7, 'name' => 'Synthetic medicine', 'strength' => '1 mg', 'unit_of_measure' => 'tablet']);
-        $this->insert('clinic_medicine_batches', ['id' => 1, 'tenant_id' => 7, 'medicine_id' => 1, 'batch_number' => 'FIXTURE', 'expiration_date' => '2099-01-01']);
+        $this->insert('clinic_medicines', ['id' => 1, 'branch_id' => 7, 'name' => 'Synthetic medicine', 'strength' => '1 mg', 'unit_of_measure' => 'tablet']);
+        $this->insert('clinic_medicine_batches', ['id' => 1, 'branch_id' => 7, 'medicine_id' => 1, 'batch_number' => 'FIXTURE', 'expiration_date' => '2099-01-01']);
         $start = PatientHistoryService::schoolYearUtcBounds(PatientHistoryService::currentSchoolYear())[0];
         $recent = (new \DateTimeImmutable($start, new \DateTimeZone('UTC')))->modify('+1 day')->format('Y-m-d H:i:s');
         $ids = [];
         for ($i = 0; $i < 61; $i++) {
-            $id = $this->insert('clinic_encounters', ['tenant_id' => 7, 'person_id' => 88, 'status' => $i === 0 ? 'in_progress' : 'completed',
+            $id = $this->insert('patient_charts', ['branch_id' => 7, 'person_id' => 88, 'status' => $i === 0 ? 'in_progress' : 'completed',
                 'chief_complaint' => $i === 0 ? 'Older complaint' : 'Recurring complaint', 'started_at' => $i === 0 ? '2000-01-01 00:00:00' : $recent]);
             $ids[] = $id;
-            $this->insert('clinic_treatments', ['tenant_id' => 7, 'encounter_id' => $id, 'diagnosis' => 'Synthetic diagnosis', 'treatment_plan' => 'Synthetic plan', 'services_rendered' => 'Synthetic service']);
+            $this->insert('clinic_treatments', ['branch_id' => 7, 'encounter_id' => $id, 'diagnosis' => 'Synthetic diagnosis', 'treatment_plan' => 'Synthetic plan', 'services_rendered' => 'Synthetic service']);
             for ($child = 0; $child < 2; $child++) {
-                $this->insert('clinic_dispensations', ['tenant_id' => 7, 'encounter_id' => $id, 'medicine_id' => 1, 'batch_id' => 1, 'quantity' => 1, 'instructions' => 'Synthetic only', 'created_at' => $recent]);
+                $this->insert('clinic_dispensations', ['branch_id' => 7, 'encounter_id' => $id, 'medicine_id' => 1, 'batch_id' => 1, 'quantity' => 1, 'instructions' => 'Synthetic only', 'created_at' => $recent]);
             }
-            $this->insert('clinic_lab_results', ['tenant_id' => 7, 'person_id' => 88, 'test_name' => 'Synthetic lab', 'created_at' => $recent]);
-            if ($i < 31) $this->insert('clinic_enrollment_clearances', ['tenant_id' => 7, 'person_id' => 88, 'school_year' => '2026-2027']);
-            if ($i < 36) $this->insert('clinic_isolation_cases', ['tenant_id' => 7, 'person_id' => 88, 'isolation_start_date' => '2026-10-01']);
+            $this->insert('clinic_lab_results', ['branch_id' => 7, 'person_id' => 88, 'test_name' => 'Synthetic lab', 'created_at' => $recent]);
+            if ($i < 31) $this->insert('clinic_cases', ['branch_id' => 7, 'person_id' => 88, 'school_year' => '2026-2027']);
+            if ($i < 36) $this->insert('clinic_cases', ['branch_id' => 7, 'person_id' => 88, 'isolation_start_date' => '2026-10-01']);
         }
-        foreach (['clinic_encounters', 'clinic_lab_results', 'clinic_enrollment_clearances', 'clinic_isolation_cases'] as $table) {
-            foreach ([['tenant_id' => 8], ['person_id' => 89], ['deleted_at' => '2026-11-01']] as $change) {
-                $this->insert($table, array_replace(['tenant_id' => 7, 'person_id' => 88], $change));
+        foreach (['patient_charts', 'clinic_lab_results', 'clinic_cases', 'clinic_cases'] as $table) {
+            foreach ([['branch_id' => 8], ['person_id' => 89], ['deleted_at' => '2026-11-01']] as $change) {
+                $this->insert($table, array_replace(['branch_id' => 7, 'person_id' => 88], $change));
             }
         }
         return $ids;
@@ -184,14 +184,14 @@ final class ClinicPortalPaginationTest extends CIUnitTestCase
 
     public function testCallSlipsBeyondFiveHundredUseFullScopedCountsSqlFiltersAndStableRank(): void
     {
-        $base = ['tenant_id' => 7, 'person_id' => 88, 'call_date' => '2000-01-01', 'call_time' => '09:00:00', 'call_slip_number' => 'SYNTHETIC', 'form_instance_number' => 'INSTANCE', 'purpose' => 'counseling'];
+        $base = ['branch_id' => 7, 'person_id' => 88, 'call_date' => '2000-01-01', 'call_time' => '09:00:00', 'call_slip_number' => 'SYNTHETIC', 'form_instance_number' => 'INSTANCE', 'purpose' => 'counseling'];
         $pending = $this->insert('guidance_call_slips', $base + ['attendance_status' => 'pending']);
         $ack = $this->insert('guidance_call_slips', $base + ['attendance_status' => 'acknowledged']);
         $tieOld = $this->insert('guidance_call_slips', array_replace($base, ['attendance_status' => 'pending', 'call_date' => '2001-01-01']));
         $tieNew = $this->insert('guidance_call_slips', array_replace($base, ['attendance_status' => 'pending', 'call_date' => '2001-01-01']));
         $history = [];
         for ($i = 0; $i < 620; $i++) $history[] = $this->insert('guidance_call_slips', array_replace($base, ['attendance_status' => 'attended', 'call_date' => '2026-11-01']));
-        foreach ([['tenant_id' => 8], ['person_id' => 89], ['deleted_at' => '2026-11-02']] as $change) {
+        foreach ([['branch_id' => 8], ['person_id' => 89], ['deleted_at' => '2026-11-02']] as $change) {
             $this->insert('guidance_call_slips', array_replace($base, ['attendance_status' => 'pending'], $change));
         }
         $expected = array_merge([$pending, $tieNew, $tieOld, $ack], array_reverse($history));
@@ -244,13 +244,13 @@ final class ClinicPortalPaginationTest extends CIUnitTestCase
     {
         foreach (['assigned' => 30, 'in_progress' => 10, 'completed' => 20, 'cancelled' => 15] as $status => $count) {
             for ($i = 0; $i < $count; $i++) {
-                $id = $this->insert('guidance_mi_assignments', ['tenant_id' => 7, 'person_id' => 88, 'status' => $status, 'academic_term' => 'First Term', 'academic_year' => $i < 2 && $status === 'assigned' ? 'MATCH_%!' : '2026-2027']);
-                if ($status === 'completed') $this->insert('guidance_mi_submissions', ['tenant_id' => 7, 'person_id' => 88, 'assignment_id' => $id, 'status' => 'completed']);
+                $id = $this->insert('guidance_mi_assignments', ['branch_id' => 7, 'person_id' => 88, 'status' => $status, 'academic_term' => 'First Term', 'academic_year' => $i < 2 && $status === 'assigned' ? 'MATCH_%!' : '2026-2027']);
+                if ($status === 'completed') $this->insert('guidance_mi_submissions', ['branch_id' => 7, 'person_id' => 88, 'assignment_id' => $id, 'status' => 'completed']);
             }
         }
-        for ($i = 0; $i < 5; $i++) $this->insert('guidance_mi_assignments', ['tenant_id' => 7, 'person_id' => 88, 'status' => 'completed', 'academic_term' => 'First Term', 'academic_year' => '2026-2027']);
-        foreach ([['tenant_id' => 8], ['person_id' => 89], ['deleted_at' => '2026-11-01']] as $change) {
-            $this->insert('guidance_mi_assignments', array_replace(['tenant_id' => 7, 'person_id' => 88, 'status' => 'assigned', 'academic_term' => 'First Term', 'academic_year' => 'MATCH_%!'], $change));
+        for ($i = 0; $i < 5; $i++) $this->insert('guidance_mi_assignments', ['branch_id' => 7, 'person_id' => 88, 'status' => 'completed', 'academic_term' => 'First Term', 'academic_year' => '2026-2027']);
+        foreach ([['branch_id' => 8], ['person_id' => 89], ['deleted_at' => '2026-11-01']] as $change) {
+            $this->insert('guidance_mi_assignments', array_replace(['branch_id' => 7, 'person_id' => 88, 'status' => 'assigned', 'academic_term' => 'First Term', 'academic_year' => 'MATCH_%!'], $change));
         }
     }
 
@@ -299,7 +299,7 @@ final class ClinicPortalPaginationTest extends CIUnitTestCase
         self::assertSame([], $empty['assignments']);
         self::assertSame(0, $empty['pagination']['from']);
         self::assertSame(0, $empty['pagination']['to']);
-        $this->fixture->table('users')->where('id', 41)->update(['status' => 'inactive']);
+        $this->fixture->table('user_accounts')->where('id', 41)->update(['status' => 'inactive']);
         $this->expectException(DomainException::class);
         $this->expectExceptionCode(403);
         $service->listPortalAssignmentsPage($this->actor);

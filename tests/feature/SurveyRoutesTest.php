@@ -18,7 +18,7 @@ final class SurveyRoutesTest extends SurveyTestCase
     private function getAs(array $actor, string $route)
     {
         AuthenticatedUser::clear();
-        return $this->withSession(['user' => $actor, 'tenant_id' => $this->tenant, '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()]])->withHeaders([])->get($route);
+        return $this->withSession(['user' => $actor, 'branch_id' => $this->tenant, '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()]])->withHeaders([])->get($route);
     }
 
     private function postAs(array $actor, string $route, array $data = [], bool $csrf = true)
@@ -28,7 +28,7 @@ final class SurveyRoutesTest extends SurveyTestCase
         service('superglobals')->setCookie(config('Cookie')->prefix . config('Security')->cookieName, $hash);
         Services::resetSingle('security');
         if ($csrf) { $data[config('Security')->tokenName] = $hash; }
-        return $this->withSession(['user' => $actor, 'tenant_id' => $this->tenant, '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()]])
+        return $this->withSession(['user' => $actor, 'branch_id' => $this->tenant, '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()]])
             ->withHeaders(['X-Requested-With' => 'XMLHttpRequest'])->post($route, $data);
     }
 
@@ -37,7 +37,7 @@ final class SurveyRoutesTest extends SurveyTestCase
         $this->getAs($this->admin, 'guidance/surveys/create')->assertStatus(200);
         $create = $this->postAs($this->admin, 'guidance/surveys/store', $this->payload());
         $create->assertStatus(200);
-        $created = $this->db->table('surveys')->where('tenant_id', $this->tenant)->orderBy('id', 'DESC')->get()->getRowArray();
+        $created = $this->db->table('surveys')->where('branch_id', $this->tenant)->orderBy('id', 'DESC')->get()->getRowArray();
         $id = (int) $created['id'];
         $this->assertSame(1, (int) $created['version']);
         $edit = $this->getAs($this->admin, 'guidance/surveys/' . $id . '/edit');
@@ -47,7 +47,7 @@ final class SurveyRoutesTest extends SurveyTestCase
         $this->assertStringContainsString('name="version" value="1"', $edit->getBody());
         $this->postAs($this->admin, 'guidance/surveys/' . $id . '/update', $this->payload(['title' => 'Updated draft', 'version' => $created['version']]))->assertStatus(200);
         $this->postAs($this->admin, 'guidance/surveys/' . $id . '/update', $this->payload(['title' => 'Stale overwrite', 'version' => '1']))->assertStatus(409);
-        $reviewedDraft = $this->db->table('surveys')->where('tenant_id', $this->tenant)->where('id', $id)->get()->getRowArray();
+        $reviewedDraft = $this->db->table('surveys')->where('branch_id', $this->tenant)->where('id', $id)->get()->getRowArray();
         $this->assertSame(2, (int) $reviewedDraft['version']);
         $draftListing = $this->getAs($this->admin, 'guidance/surveys');
         $draftListing->assertStatus(200);
@@ -59,11 +59,11 @@ final class SurveyRoutesTest extends SurveyTestCase
         $listing->assertStatus(200);
         $listing->assertSee('Updated draft');
         $this->assertStringContainsString('data-confirm=', $listing->getBody());
-        $reviewedPublished = $this->db->table('surveys')->where('tenant_id', $this->tenant)->where('id', $id)->get()->getRowArray();
+        $reviewedPublished = $this->db->table('surveys')->where('branch_id', $this->tenant)->where('id', $id)->get()->getRowArray();
         $this->assertSame(3, (int) $reviewedPublished['version']);
         $this->assertStringContainsString('name="version" value="' . $reviewedPublished['version'] . '"', $listing->getBody());
         $this->postAs($this->admin, 'guidance/surveys/' . $id . '/close', ['version' => $reviewedPublished['version']])->assertStatus(200);
-        $closed = $this->db->table('surveys')->where('tenant_id', $this->tenant)->where('id', $id)->get()->getRowArray();
+        $closed = $this->db->table('surveys')->where('branch_id', $this->tenant)->where('id', $id)->get()->getRowArray();
         $this->assertSame('closed', $closed['status']);
         $this->assertSame(4, (int) $closed['version']);
     }
@@ -82,7 +82,7 @@ final class SurveyRoutesTest extends SurveyTestCase
         $this->assertStringNotContainsString('PRIVATE SURVEY ANSWER', json_encode(session()->get(), JSON_INVALID_UTF8_SUBSTITUTE));
         $this->getAs($this->student, 'portal/surveys')->assertSee('Submitted');
         $this->postAs($this->student, 'portal/surveys/' . $id . '/submit', ['answers' => $this->validAnswers()])->assertStatus(409);
-        $response = (int) $this->db->table('survey_responses')->where('tenant_id', $this->tenant)->get()->getRow('id');
+        $response = (int) $this->db->table('survey_responses')->where('branch_id', $this->tenant)->get()->getRow('id');
         $this->getAs($this->admin, 'guidance/surveys/' . $id . '/responses')->assertSee('identified submissions');
         $detail = $this->getAs($this->admin, 'guidance/surveys/' . $id . '/responses/' . $response);
         $detail->assertStatus(200);
@@ -123,7 +123,7 @@ final class SurveyRoutesTest extends SurveyTestCase
         $this->postAs($this->student, 'portal/surveys/' . $id . '/submit', [
             'answers' => $this->validAnswers(), 'person_id' => $this->admin['person_id'],
         ])->assertStatus(422);
-        $this->assertSame(0, $this->db->table('survey_responses')->where('tenant_id', $this->tenant)->countAllResults());
+        $this->assertSame(0, $this->db->table('survey_responses')->where('branch_id', $this->tenant)->countAllResults());
     }
 
     public function testCounsellorCannotManageOrReadResultsDespiteCachedSuperadminRole(): void

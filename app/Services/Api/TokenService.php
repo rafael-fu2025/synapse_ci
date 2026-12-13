@@ -7,7 +7,7 @@ namespace App\Services\Api;
 use App\Models\ApiTokenModel;
 use App\Models\UserModel;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use Closure;
 use CodeIgniter\Database\BaseConnection;
 use Config\ApiTokens;
@@ -58,7 +58,7 @@ final class TokenService
         $accessToken = bin2hex(random_bytes(32));
         $refreshToken = bin2hex(random_bytes(32));
         $userId = (int) $identity['id'];
-        $tenantId = (int) $identity['tenant_id'];
+        $tenantId = (int) $identity['branch_id'];
 
         $this->enforceActiveTokenCap($userId, $tenantId, $now);
         $this->users->update($userId, ['last_login_at' => $this->dateTime($now)]);
@@ -68,7 +68,7 @@ final class TokenService
         $db = $this->tokens->db;
         if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'api_token_families')) {
             $db->table('api_token_families')->insert([
-                'tenant_id' => $tenantId,
+                'branch_id' => $tenantId,
                 'family_id' => $familyId,
                 'user_id' => $userId,
                 'device_label' => $deviceLabel === '' ? null : $deviceLabel,
@@ -80,7 +80,7 @@ final class TokenService
         }
 
         $this->tokens->insert([
-            'tenant_id' => $tenantId,
+            'branch_id' => $tenantId,
             'user_id' => $userId,
             'auth_version' => (int) $identity['auth_version'],
             'token_hash' => self::hash($accessToken),
@@ -120,13 +120,13 @@ final class TokenService
             return null;
         }
 
-        $identity = $this->authority->forIdentity((int) $row['user_id'], (int) $row['tenant_id']);
+        $identity = $this->authority->forIdentity((int) $row['user_id'], (int) $row['branch_id']);
         if ($identity === null || (int) $identity['auth_version'] !== (int) $row['auth_version']) {
             // Disabled users, role changes, and credential resets must end every mobile session.
-            $this->revokeAllForUser((int) $row['user_id'], (int) $row['tenant_id'], $now);
+            $this->revokeAllForUser((int) $row['user_id'], (int) $row['branch_id'], $now);
             return null;
         }
-        CurrentTenant::set((int) $identity['tenant_id']);
+        CurrentBranch::set((int) $identity['branch_id']);
 
         // Bounded bookkeeping: at most one last_used_at write per minute per token.
         if ($row['last_used_at'] === null || strtotime((string) $row['last_used_at']) < $now - 60) {
@@ -171,16 +171,16 @@ final class TokenService
                 || strtotime((string) $row['refresh_expires_at']) < $now) {
                 // The row lock serializes replay detection with successor creation. A losing
                 // concurrent request therefore revokes the successor before returning failure.
-                $this->revokeFamily((string) $row['family_id'], $now, (int) $row['tenant_id']);
+                $this->revokeFamily((string) $row['family_id'], $now, (int) $row['branch_id']);
                 if (!$db->transCommit()) {
                     throw new RuntimeException('Refresh compromise revocation could not be committed.');
                 }
                 return null;
             }
 
-            $identity = $this->authority->forIdentity((int) $row['user_id'], (int) $row['tenant_id']);
+            $identity = $this->authority->forIdentity((int) $row['user_id'], (int) $row['branch_id']);
             if ($identity === null || (int) $identity['auth_version'] !== (int) $row['auth_version']) {
-                $this->revokeAllForUser((int) $row['user_id'], (int) $row['tenant_id'], $now);
+                $this->revokeAllForUser((int) $row['user_id'], (int) $row['branch_id'], $now);
                 if (!$db->transCommit()) {
                     throw new RuntimeException('Refresh identity revocation could not be committed.');
                 }
@@ -194,7 +194,7 @@ final class TokenService
                 throw new RuntimeException('Refresh token could not be retired.');
             }
             if ($this->tokens->insert([
-                'tenant_id' => (int) $row['tenant_id'],
+                'branch_id' => (int) $row['branch_id'],
                 'user_id' => (int) $row['user_id'],
                 'auth_version' => (int) $identity['auth_version'],
                 'token_hash' => self::hash($accessToken),
@@ -210,7 +210,7 @@ final class TokenService
             if (!$db->transCommit()) {
                 throw new RuntimeException('Refresh transaction could not be committed.');
             }
-            CurrentTenant::set((int) $identity['tenant_id']);
+            CurrentBranch::set((int) $identity['branch_id']);
 
             return ['identity' => $identity, 'token' => [
                 'token_type' => 'Bearer',
@@ -235,17 +235,17 @@ final class TokenService
         if ($row === null || $row['revoked_at'] !== null) {
             return false;
         }
-        $this->revokeFamily((string) $row['family_id'], $this->now(), (int) $row['tenant_id']);
+        $this->revokeFamily((string) $row['family_id'], $this->now(), (int) $row['branch_id']);
         return true;
     }
 
     public function revokeAllForUser(int $userId, int $tenantId, ?int $now = null): void
     {
         $ts = $this->dateTime($now ?? $this->now());
-        $this->tokens->builder()->where('user_id', $userId)->where('tenant_id', $tenantId)->where('revoked_at', null)
+        $this->tokens->builder()->where('user_id', $userId)->where('branch_id', $tenantId)->where('revoked_at', null)
             ->update(['revoked_at' => $ts]);
         if (\App\Services\Database\SchemaCapabilities::tableExists($this->tokens->db, 'api_token_families')) {
-            $this->tokens->db->table('api_token_families')->where('tenant_id', $tenantId)->where('user_id', $userId)->where('revoked_at', null)
+            $this->tokens->db->table('api_token_families')->where('branch_id', $tenantId)->where('user_id', $userId)->where('revoked_at', null)
                 ->update(['revoked_at' => $ts, 'updated_at' => $ts]);
         }
     }
@@ -253,17 +253,17 @@ final class TokenService
     private function revokeFamily(string $familyId, int $now, int $tenantId): void
     {
         $ts = $this->dateTime($now);
-        $this->tokens->builder()->where('family_id', $familyId)->where('tenant_id', $tenantId)->where('revoked_at', null)
+        $this->tokens->builder()->where('family_id', $familyId)->where('branch_id', $tenantId)->where('revoked_at', null)
             ->update(['revoked_at' => $ts]);
         if (\App\Services\Database\SchemaCapabilities::tableExists($this->tokens->db, 'api_token_families')) {
-            $this->tokens->db->table('api_token_families')->where('family_id', $familyId)->where('tenant_id', $tenantId)->where('revoked_at', null)
+            $this->tokens->db->table('api_token_families')->where('family_id', $familyId)->where('branch_id', $tenantId)->where('revoked_at', null)
                 ->update(['revoked_at' => $ts, 'updated_at' => $ts]);
         }
     }
 
     private function enforceActiveTokenCap(int $userId, int $tenantId, int $now): void
     {
-        $active = $this->tokens->where('user_id', $userId)->where('tenant_id', $tenantId)
+        $active = $this->tokens->where('user_id', $userId)->where('branch_id', $tenantId)
             ->where('revoked_at', null)->where('refresh_expires_at >', $this->dateTime($now))
             ->orderBy('id', 'ASC')->findAll();
         $surplus = count($active) - $this->config->maxActiveTokens + 1;

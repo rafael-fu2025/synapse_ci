@@ -290,7 +290,7 @@ final class AiOperatorTest extends CIUnitTestCase
             public Ai $config;
             public SettingsStore $fixtureSettings;
             public array $events = [];
-            public ?array $identity = ['id' => 12, 'tenant_id' => 7, 'logged_in' => true, 'role' => 'superadmin', 'auth_version' => 1,
+            public ?array $identity = ['id' => 12, 'branch_id' => 7, 'logged_in' => true, 'role' => 'superadmin', 'auth_version' => 1,
                 'permissions' => ['ai.configuration.read', 'ai.configuration.test']];
             public ?array $after = null;
             public bool $revoke = false;

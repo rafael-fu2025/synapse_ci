@@ -32,7 +32,7 @@ final class DepartmentInsightsControllerProbe extends AiInsightsController
     protected function actor(string $permission): array
     {
         $this->authority[] = [$permission, $this->unit()];
-        return ['id' => 10, 'tenant_id' => 1];
+        return ['id' => 10, 'branch_id' => 1];
     }
 
     protected function application(): InsightApplication
@@ -83,7 +83,7 @@ final class AiDepartmentInsightsHttpTest extends CIUnitTestCase
     #[DataProvider('workstations')]
     public function testScopeIsOwnedByWorkstationPath(string $path, string $unit): void
     {
-        $controller = $this->controller($path, ['unit' => 'clinic', 'tenant_id' => 999], ['unit' => 'clinic']);
+        $controller = $this->controller($path, ['unit' => 'clinic', 'branch_id' => 999], ['unit' => 'clinic']);
         self::assertSame($unit, $controller->workstationUnit());
     }
 
@@ -111,7 +111,7 @@ final class AiDepartmentInsightsHttpTest extends CIUnitTestCase
                     yield [$path, ['analysis_code' => $definition['code']], [], 'application/x-www-form-urlencoded'];
                 }
             }
-            foreach (['unit', 'department', 'tenant', 'tenant_id', 'prompt', 'model', 'url', 'person_id', 'date'] as $key) {
+            foreach (['unit', 'department', 'tenant', 'branch_id', 'prompt', 'model', 'url', 'person_id', 'date'] as $key) {
                 yield [$path, [$key => 'untrusted'], [], 'application/x-www-form-urlencoded'];
             }
             yield [$path, [], ['analysis_code' => 'clinic.activity'], 'application/x-www-form-urlencoded'];

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-final class ClinicMedicineBatchModel extends TenantModel
+final class ClinicMedicineBatchModel extends BranchModel
 {
     protected $table = 'clinic_medicine_batches';
     protected $primaryKey = 'id';
@@ -13,7 +13,7 @@ final class ClinicMedicineBatchModel extends TenantModel
     protected $useSoftDeletes = false;
 
     protected $allowedFields = [
-        'tenant_id',
+        'branch_id',
         'medicine_id',
         'batch_number',
         'expiration_date',

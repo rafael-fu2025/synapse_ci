@@ -67,14 +67,14 @@ final class EncounterServiceTest extends CIUnitTestCase
         $unique = uniqid();
         $userModel = new UserModel();
         $this->staffUserId = (int) $userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'username'  => 'nurse_' . $unique,
             'role'      => 'clinic_staff',
             'status'    => 'active',
         ]);
 
         $this->patientId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'student',
             'mis_id'     => 'STU_' . $unique,
             'first_name' => 'Roberto',
@@ -130,7 +130,7 @@ final class EncounterServiceTest extends CIUnitTestCase
     {
         $inventory = new \App\Services\Clinic\InventoryService();
         $managerId = (int) (new UserModel())->insert([
-            'tenant_id'=>1, 'username'=>'inventory_manager_' . uniqid(), 'role'=>'superadmin', 'status'=>'active',
+            'branch_id'=>1, 'username'=>'inventory_manager_' . uniqid(), 'role'=>'superadmin', 'status'=>'active',
         ]);
         $medicine = $inventory->saveMedicine(null, [
             'name'=>'Test Amoxicillin ' . uniqid(), 'generic_name'=>'Amoxicillin',

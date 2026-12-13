@@ -20,7 +20,7 @@ final class StudentAudienceTargetingTest extends SurveyTestCase
     {
         if (isset($this->tenant)) {
             foreach (['notifications', 'announcements_reads', 'announcements'] as $table) {
-                $this->db->table($table)->where('tenant_id', $this->tenant)->delete();
+                $this->db->table($table)->where('branch_id', $this->tenant)->delete();
             }
         }
         parent::tearDown();
@@ -35,7 +35,7 @@ final class StudentAudienceTargetingTest extends SurveyTestCase
 
     private function profile(array $account, ?int $year, ?string $type, ?bool $graduating): void
     {
-        $this->db->table('student_profiles')->where('tenant_id', $this->tenant)->where('person_id', $account['person_id'])
+        $this->db->table('student_profiles')->where('branch_id', $this->tenant)->where('person_id', $account['person_id'])
             ->update(['year_level' => $year, 'enrollment_type' => $type, 'is_graduating' => $graduating]);
     }
 
@@ -77,9 +77,9 @@ final class StudentAudienceTargetingTest extends SurveyTestCase
         $content = $this->content(['target_year_levels' => ['2', '3'], 'target_student_categories' => ['continuing', 'transferee']]);
         foreach ($matches as $student) { $this->visible($student, $content, true); }
         foreach ($excluded as $student) { $this->visible($student, $content, false); }
-        $recipients = $this->db->table('notifications')->where('tenant_id', $this->tenant)->get()->getResultArray();
+        $recipients = $this->db->table('notifications')->where('branch_id', $this->tenant)->get()->getResultArray();
         $this->assertCount(4, $recipients);
-        $this->assertSame(0, $this->db->table('survey_responses')->where('tenant_id', $this->tenant)->countAllResults());
+        $this->assertSame(0, $this->db->table('survey_responses')->where('branch_id', $this->tenant)->countAllResults());
     }
 
     public function testGraduatingIsExplicitAndCanOverlapContinuingOrTransferee(): void
@@ -118,7 +118,7 @@ final class StudentAudienceTargetingTest extends SurveyTestCase
         $content = $this->content(['target_year_levels' => [], 'target_student_categories' => []]);
         $this->visible($this->student, $content, true);
         foreach (['surveys' => $content['survey'], 'announcements' => $content['notice']] as $table => $id) {
-            $row = $this->db->table($table)->where('tenant_id', $this->tenant)->where('id', $id)->get()->getRowArray();
+            $row = $this->db->table($table)->where('branch_id', $this->tenant)->where('id', $id)->get()->getRowArray();
             $this->assertNull($row['target_year_levels']);
             $this->assertNull($row['target_student_categories']);
         }
@@ -135,7 +135,7 @@ final class StudentAudienceTargetingTest extends SurveyTestCase
         $this->visible($student, $content, false);
         foreach ($ids as $id) { $this->rejected(fn () => $bell->markRead($id), 404); }
         $bell->markAllRead();
-        $this->assertSame(2, $this->db->table('notifications')->where('tenant_id', $this->tenant)->where('recipient_person_id', $student['person_id'])->where('read_at', null)->countAllResults());
+        $this->assertSame(2, $this->db->table('notifications')->where('branch_id', $this->tenant)->where('recipient_person_id', $student['person_id'])->where('read_at', null)->countAllResults());
         $this->profile($student, 3, 'transferee', false);
         $this->visible($student, $content, true);
         $this->assertGreaterThan(0, $this->surveys->submit($content['survey'], $this->validAnswers()));
@@ -179,7 +179,7 @@ final class StudentAudienceTargetingTest extends SurveyTestCase
     {
         $student = $this->studentProfile(1, 'new', false);
         $now = gmdate('Y-m-d H:i:s');
-        $this->db->table('employee_profiles')->insert(['tenant_id' => $this->tenant, 'person_id' => $student['person_id'], 'created_at' => $now, 'updated_at' => $now]);
+        $this->db->table('employee_profiles')->insert(['branch_id' => $this->tenant, 'person_id' => $student['person_id'], 'created_at' => $now, 'updated_at' => $now]);
         $content = $this->content(['target_year_levels' => [4], 'target_student_categories' => ['graduating']]);
         $this->visible($student, $content, false);
         $this->login($student);
@@ -191,12 +191,12 @@ final class StudentAudienceTargetingTest extends SurveyTestCase
     {
         $student = $this->studentProfile(1, 'new', false);
         $now = gmdate('Y-m-d H:i:s');
-        $this->db->table('tenants')->insert(['slug' => uniqid('target_foreign_'), 'name' => 'Foreign targeting fixture',
+        $this->db->table('branches')->insert(['slug' => uniqid('target_foreign_'), 'name' => 'Foreign targeting fixture',
             'is_active' => 1, 'created_at' => $now, 'updated_at' => $now]);
         $foreign = (int) $this->db->insertID();
         try {
             $this->assertTrue($this->db->table('student_profiles')->insert([
-                'tenant_id' => $foreign, 'person_id' => $student['person_id'],
+                'branch_id' => $foreign, 'person_id' => $student['person_id'],
                 'year_level' => 4, 'enrollment_type' => 'continuing', 'is_graduating' => 1,
                 'created_at' => $now, 'updated_at' => $now,
             ]));
@@ -206,14 +206,14 @@ final class StudentAudienceTargetingTest extends SurveyTestCase
             $this->assertFalse(EngagementAudience::eligible($actor, 'students', [
                 'target_year_levels' => '[4]', 'target_student_categories' => '["graduating"]',
             ]));
-            $this->assertSame(0, $this->db->table('notifications')->where('tenant_id', $this->tenant)
+            $this->assertSame(0, $this->db->table('notifications')->where('branch_id', $this->tenant)
                 ->where('recipient_person_id', $student['person_id'])->countAllResults());
-            $this->db->table('student_profiles')->where('tenant_id', $this->tenant)->where('person_id', $student['person_id'])->delete();
+            $this->db->table('student_profiles')->where('branch_id', $this->tenant)->where('person_id', $student['person_id'])->delete();
             $this->assertSame([], EngagementAudience::audiences($actor));
             $this->visible($student, $content, false);
         } finally {
-            $this->db->table('student_profiles')->where('tenant_id', $foreign)->delete();
-            $this->db->table('tenants')->where('id', $foreign)->delete();
+            $this->db->table('student_profiles')->where('branch_id', $foreign)->delete();
+            $this->db->table('branches')->where('id', $foreign)->delete();
         }
     }
 
@@ -230,8 +230,8 @@ final class StudentAudienceTargetingTest extends SurveyTestCase
             ['target_student_categories', '["New"]'], ['target_student_categories', 'null'],
         ];
         foreach ($cases as [$field, $value]) {
-            $this->db->table('surveys')->where('tenant_id', $this->tenant)->where('id', $content['survey'])->update([$field => $value]);
-            $this->db->table('announcements')->where('tenant_id', $this->tenant)->where('id', $content['notice'])->update([$field => $value]);
+            $this->db->table('surveys')->where('branch_id', $this->tenant)->where('id', $content['survey'])->update([$field => $value]);
+            $this->db->table('announcements')->where('branch_id', $this->tenant)->where('id', $content['notice'])->update([$field => $value]);
             $this->assertSame([], $this->surveys->available()['items']);
             $this->assertSame([], (new AnnouncementService())->portalListing()['announcements']);
             $this->assertSame([], (new NotificationService())->ownInbox()['items']);

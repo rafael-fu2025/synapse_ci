@@ -9,7 +9,7 @@ use App\Models\CounsellingCaseModel;
 use App\Models\PersonModel;
 use App\Models\UserModel;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Referrals\ReferralService;
 use App\Services\Scheduling\AppointmentService;
 use CodeIgniter\Test\DatabaseTestTrait;
@@ -37,10 +37,10 @@ final class AppointmentReferralProducerTest extends FreshDatabaseTestCase
         parent::setUp();
         AuthenticatedUser::clear();
         $now = date('Y-m-d H:i:s');
-        $this->db->table('tenants')->insert(['slug' => uniqid('producer_'), 'name' => 'Producer fixtures',
+        $this->db->table('branches')->insert(['slug' => uniqid('producer_'), 'name' => 'Producer fixtures',
             'is_active' => 1, 'created_at' => $now, 'updated_at' => $now]);
         $this->tenant = (int) $this->db->insertID();
-        CurrentTenant::set($this->tenant);
+        CurrentBranch::set($this->tenant);
         $this->patient = $this->account('student');
         $this->clinic = $this->account('clinic_staff');
         $this->guidance = $this->account('counsellor');
@@ -52,19 +52,19 @@ final class AppointmentReferralProducerTest extends FreshDatabaseTestCase
             $this->db->query('DROP TRIGGER IF EXISTS ' . $this->db->protectIdentifiers($this->trigger));
         }
         AuthenticatedUser::clear();
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         parent::tearDown();
     }
 
     private function account(string $role): array
     {
-        $person = (int) (new PersonModel())->insert(['tenant_id' => $this->tenant,
+        $person = (int) (new PersonModel())->insert(['branch_id' => $this->tenant,
             'kind' => $role === 'student' ? 'student' : 'employee', 'mis_id' => uniqid('producer_person_'),
             'first_name' => 'SECRET', 'last_name' => 'PRIVATE']);
-        $id = (int) (new UserModel())->insert(['tenant_id' => $this->tenant, 'person_id' => $person,
+        $id = (int) (new UserModel())->insert(['branch_id' => $this->tenant, 'person_id' => $person,
             'username' => uniqid('producer_user_'), 'role' => $role, 'status' => 'active']);
         // Forged cached authority is deliberately not the stored authority.
-        return ['id' => $id, 'person_id' => $person, 'tenant_id' => $this->tenant,
+        return ['id' => $id, 'person_id' => $person, 'branch_id' => $this->tenant,
             'role' => 'superadmin', 'permissions' => ['*']];
     }
 
@@ -79,17 +79,17 @@ final class AppointmentReferralProducerTest extends FreshDatabaseTestCase
 
     private function events(): array
     {
-        return $this->db->table('workflow_events')->where('tenant_id', $this->tenant)->orderBy('id')->get()->getResultArray();
+        return $this->db->table('workflow_events')->where('branch_id', $this->tenant)->orderBy('id')->get()->getResultArray();
     }
 
     private function notices(): array
     {
-        return $this->db->table('notifications')->where('tenant_id', $this->tenant)->orderBy('id')->get()->getResultArray();
+        return $this->db->table('notifications')->where('branch_id', $this->tenant)->orderBy('id')->get()->getResultArray();
     }
 
     private function assertEvent(array $event, string $kind, string $unit, int $id, string $occurrence, array $actor): void
     {
-        $this->assertSame($this->tenant, (int) $event['tenant_id']);
+        $this->assertSame($this->tenant, (int) $event['branch_id']);
         $this->assertSame($kind, $event['event_kind']);
         $this->assertSame($unit, $event['unit']);
         $this->assertSame($id, (int) $event['subject_id']);
@@ -121,7 +121,7 @@ final class AppointmentReferralProducerTest extends FreshDatabaseTestCase
         $trigger = $this->db->protectIdentifiers($this->trigger);
         $table = $this->db->protectIdentifiers($this->db->prefixTable('workflow_events'));
         $this->assertNotFalse($this->db->query("CREATE TRIGGER {$trigger} BEFORE INSERT ON {$table} FOR EACH ROW
-            BEGIN IF NEW.tenant_id = {$this->tenant} THEN SIGNAL SQLSTATE '45000'
+            BEGIN IF NEW.branch_id = {$this->tenant} THEN SIGNAL SQLSTATE '45000'
             SET MESSAGE_TEXT = 'Fixture outbox failure'; END IF; END"));
     }
 
@@ -155,7 +155,7 @@ final class AppointmentReferralProducerTest extends FreshDatabaseTestCase
     {
         $this->failEventInsert();
         $this->fails(fn () => $this->request());
-        $this->assertSame(0, $this->db->table('appointments')->where('tenant_id', $this->tenant)->countAllResults());
+        $this->assertSame(0, $this->db->table('appointments')->where('branch_id', $this->tenant)->countAllResults());
         $this->assertSame([], $this->events());
         $this->db->query('DROP TRIGGER ' . $this->db->protectIdentifiers($this->trigger));
         $this->trigger = null;
@@ -173,7 +173,7 @@ final class AppointmentReferralProducerTest extends FreshDatabaseTestCase
         $this->assertSame('requested', $service->appointment('clinic', (int) $appt['id'])['status']);
         $this->assertSame(1, (int) $service->appointment('clinic', (int) $appt['id'])['version']);
         $this->assertCount(1, $this->events());
-        $this->db->table('users')->where('id', $this->clinic['id'])->update(['role' => 'student']);
+        $this->db->table('user_accounts')->where('id', $this->clinic['id'])->update(['role' => 'student']);
         $this->fails(fn () => $service->cancelAppointment((int) $appt['id'], 'Patient requested cancellation', 'clinic', $this->clinic));
         $this->assertCount(1, $this->events());
     }
@@ -198,11 +198,11 @@ final class AppointmentReferralProducerTest extends FreshDatabaseTestCase
     private function target(bool $clinic): int
     {
         if ($clinic) {
-            return (int) (new ClinicEncounterModel())->insert(['tenant_id' => $this->tenant,
+            return (int) (new ClinicEncounterModel())->insert(['branch_id' => $this->tenant,
                 'person_id' => $this->patient['person_id'], 'attending_user_id' => $this->clinic['id'],
                 'status' => 'in_progress', 'started_at' => date('Y-m-d H:i:s'), 'chief_complaint' => 'SECRET complaint']);
         }
-        return (int) (new CounsellingCaseModel())->insert(['tenant_id' => $this->tenant,
+        return (int) (new CounsellingCaseModel())->insert(['branch_id' => $this->tenant,
             'person_id' => $this->patient['person_id'], 'counsellor_user_id' => $this->guidance['id'],
             'case_number' => uniqid('PRODUCER-'), 'title' => 'SECRET title', 'category' => 'personal',
             'status' => 'open', 'opened_at' => date('Y-m-d H:i:s'), 'summary_notes' => 'SECRET summary']);
@@ -266,8 +266,8 @@ final class AppointmentReferralProducerTest extends FreshDatabaseTestCase
         }
         $stored = $this->db->table('referrals')->where('id', $id)->get()->getRowArray();
         $events = $this->events();
-        $targets = $this->db->table($reverse ? 'clinic_encounters' : 'counselling_cases')
-            ->where('tenant_id', $this->tenant)->countAllResults();
+        $targets = $this->db->table($reverse ? 'patient_charts' : 'counselling_cases')
+            ->where('branch_id', $this->tenant)->countAllResults();
         $operation = fn () => match ($action) {
             'acknowledge' => $service->acknowledge($id, (int) $actor['id'], $actor),
             'review' => $service->review($id, (int) $actor['id'], $actor),
@@ -279,10 +279,10 @@ final class AppointmentReferralProducerTest extends FreshDatabaseTestCase
         $this->fails($operation);
         $this->assertSame($stored, $this->db->table('referrals')->where('id', $id)->get()->getRowArray());
         $this->assertSame($events, $this->events());
-        $this->assertSame($targets, $this->db->table($reverse ? 'clinic_encounters' : 'counselling_cases')
-            ->where('tenant_id', $this->tenant)->countAllResults(), 'Failed handoff must roll back downstream creation too.');
+        $this->assertSame($targets, $this->db->table($reverse ? 'patient_charts' : 'counselling_cases')
+            ->where('branch_id', $this->tenant)->countAllResults(), 'Failed handoff must roll back downstream creation too.');
         $this->assertSame($before, $this->notices());
-        $this->db->table('users')->where('id', $actor['id'])->update(['status' => 'suspended']);
+        $this->db->table('user_accounts')->where('id', $actor['id'])->update(['status' => 'suspended']);
         $this->fails($operation);
         $this->assertSame($events, $this->events());
     }

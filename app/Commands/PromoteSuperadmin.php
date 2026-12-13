@@ -59,7 +59,7 @@ final class PromoteSuperadmin extends BaseCommand
             CLI::write("User [{$identifier}] has been promoted to Platform Owner (superadmin).", 'green');
         } else {
             $userModel->insert([
-                'tenant_id'     => 1,
+                'branch_id'     => 1,
                 'person_id'     => null,
                 'username'      => $identifier,
                 'email'         => str_contains($identifier, '@') ? $identifier : null,

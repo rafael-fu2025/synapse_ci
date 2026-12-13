@@ -39,7 +39,7 @@ final class QueueServiceTest extends FreshDatabaseTestCase
         $this->queueService = new QueueService($this->queueModel, $this->appointmentModel);
         // queue_entries.called_by_user_id has a foreign key to users.
         $this->staffUserId = (int) (new UserModel())->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'username' => 'queue_staff_' . uniqid(),
             'role' => 'clinic_staff',
             'status' => 'active',
@@ -50,14 +50,14 @@ final class QueueServiceTest extends FreshDatabaseTestCase
     {
         $today = SchedulingClock::today(); // Sequence is unique within this disposable database.
         $person1 = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'student',
             'mis_id'     => '20260001',
             'first_name' => 'John',
             'last_name'  => 'Doe',
         ]);
         $person2 = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'student',
             'mis_id'     => '20260002',
             'first_name' => 'Jane',
@@ -78,8 +78,8 @@ final class QueueServiceTest extends FreshDatabaseTestCase
     public function testPriorityCallingOrder(): void
     {
         $today = SchedulingClock::today();
-        $p1 = (int) $this->personModel->insert(['tenant_id' => 1, 'kind' => 'student', 'mis_id' => 'P1', 'first_name' => 'A', 'last_name' => 'One']);
-        $p2 = (int) $this->personModel->insert(['tenant_id' => 1, 'kind' => 'student', 'mis_id' => 'P2', 'first_name' => 'B', 'last_name' => 'Two']);
+        $p1 = (int) $this->personModel->insert(['branch_id' => 1, 'kind' => 'student', 'mis_id' => 'P1', 'first_name' => 'A', 'last_name' => 'One']);
+        $p2 = (int) $this->personModel->insert(['branch_id' => 1, 'kind' => 'student', 'mis_id' => 'P2', 'first_name' => 'B', 'last_name' => 'Two']);
 
         // Person 1 arrives first as routine
         $this->queueService->enqueueWalkIn('clinic', $p1, 'routine', $today);
@@ -99,7 +99,7 @@ final class QueueServiceTest extends FreshDatabaseTestCase
     public function testQueueLifecycleTransitions(): void
     {
         $today = SchedulingClock::today();
-        $p = (int) $this->personModel->insert(['tenant_id' => 1, 'kind' => 'student', 'mis_id' => 'P3', 'first_name' => 'Lifecycle', 'last_name' => 'User']);
+        $p = (int) $this->personModel->insert(['branch_id' => 1, 'kind' => 'student', 'mis_id' => 'P3', 'first_name' => 'Lifecycle', 'last_name' => 'User']);
 
         $entry = $this->queueService->enqueueWalkIn('clinic', $p, 'routine', $today);
 
@@ -121,7 +121,7 @@ final class QueueServiceTest extends FreshDatabaseTestCase
     public function testSkipAndRecallWindow(): void
     {
         $today = SchedulingClock::today();
-        $p = (int) $this->personModel->insert(['tenant_id' => 1, 'kind' => 'student', 'mis_id' => 'P4', 'first_name' => 'Skip', 'last_name' => 'User']);
+        $p = (int) $this->personModel->insert(['branch_id' => 1, 'kind' => 'student', 'mis_id' => 'P4', 'first_name' => 'Skip', 'last_name' => 'User']);
 
         $entry = $this->queueService->enqueueWalkIn('clinic', $p, 'routine', $today);
         $this->queueService->callTicket((int) $entry['id'], $this->staffUserId);
@@ -140,29 +140,29 @@ final class QueueServiceTest extends FreshDatabaseTestCase
     public function testAppointmentPromotionToQueue(): void
     {
         $today = SchedulingClock::today();
-        $person = (int) $this->personModel->insert(['tenant_id' => 1, 'kind' => 'student', 'mis_id' => 'P5', 'first_name' => 'Appt', 'last_name' => 'User']);
+        $person = (int) $this->personModel->insert(['branch_id' => 1, 'kind' => 'student', 'mis_id' => 'P5', 'first_name' => 'Appt', 'last_name' => 'User']);
 
         $providerPerson = (int) $this->personModel->insert([
-            'tenant_id' => 1, 'kind' => 'employee', 'mis_id' => 'P5-PROVIDER',
+            'branch_id' => 1, 'kind' => 'employee', 'mis_id' => 'P5-PROVIDER',
             'first_name' => 'Provider', 'last_name' => 'User',
         ]);
         $provider = (int) (new UserModel())->insert([
-            'tenant_id' => 1, 'person_id' => $providerPerson,
+            'branch_id' => 1, 'person_id' => $providerPerson,
             'username' => 'doctor_' . uniqid(), 'role' => 'clinic_staff', 'status' => 'active',
         ]);
         $this->assertNotFalse((new \App\Models\EmployeeProfileModel())->insert([
-            'tenant_id' => 1, 'person_id' => $providerPerson,
+            'branch_id' => 1, 'person_id' => $providerPerson,
             'department' => 'Health Services', 'position' => 'Clinic Staff',
             'employment_status' => 'active',
         ]));
         $assignment = (new \App\Models\DepartmentStaffModel())->insert([
-            'tenant_id' => 1, 'person_id' => $providerPerson, 'unit' => 'clinic',
+            'branch_id' => 1, 'person_id' => $providerPerson, 'unit' => 'clinic',
             'status' => 'active', 'enrolled_by_user_id' => $this->staffUserId,
         ]);
         $this->assertNotFalse($assignment);
 
         $apptId = (int) $this->appointmentModel->insert([
-            'tenant_id'           => 1,
+            'branch_id'           => 1,
             'unit'                => 'clinic',
             'person_id'           => $person,
             'provider_user_id'    => $provider,

@@ -57,7 +57,7 @@ final class ArchiveService
     {
         $def = ArchiveEntityRegistry::assertSupported($entityType);
         $actor = $this->policy->requireActor('archive.manage');
-        $tenantId = (int) $actor['tenant_id'];
+        $tenantId = (int) $actor['branch_id'];
         if ($entityId < 1) {
             throw new InvalidArgumentException('Invalid target record ID.', 422);
         }
@@ -65,7 +65,7 @@ final class ArchiveService
 
         return $this->inTransaction($tenantId, function () use ($tenantId, $actor, $def, $entityType, $entityId, $cleanReason, $options): array {
             $row = $this->db->table($def['table'])
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
                 ->where('id', $entityId)
                 ->get()
                 ->getRowArray();
@@ -127,7 +127,7 @@ final class ArchiveService
     {
         $def = ArchiveEntityRegistry::assertSupported($entityType);
         $actor = $this->policy->requireActor('archive.manage');
-        $tenantId = (int) $actor['tenant_id'];
+        $tenantId = (int) $actor['branch_id'];
         if ($entityId < 1) {
             throw new InvalidArgumentException('Invalid target record ID.', 422);
         }
@@ -135,7 +135,7 @@ final class ArchiveService
 
         return $this->inTransaction($tenantId, function () use ($tenantId, $actor, $def, $entityType, $entityId, $cleanReason): array {
             $row = $this->db->table($def['table'])
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
                 ->where('id', $entityId)
                 ->get()
                 ->getRowArray();
@@ -245,7 +245,7 @@ final class ArchiveService
     {
         $actor = $this->policy->requireActor('archive.read');
         $scope = $this->policy->allowedScope($actor);
-        $tenantId = (int) $actor['tenant_id'];
+        $tenantId = (int) $actor['branch_id'];
         $page = TablePage::forList($filters, 'page', 'per_page', 25);
 
         $state = (string) ($filters['state'] ?? 'archived');
@@ -284,7 +284,7 @@ final class ArchiveService
         }
 
         // Compute scoped KPIs
-        $scopedArchived = $this->db->table('archive_records')->where('tenant_id', $tenantId)->where('state', 'archived');
+        $scopedArchived = $this->db->table('archive_records')->where('branch_id', $tenantId)->where('state', 'archived');
         $this->policy->applyScopeFilter($scopedArchived, $actor);
         $archivedTotal = (clone $scopedArchived)->countAllResults();
 
@@ -294,7 +294,7 @@ final class ArchiveService
             ->countAllResults();
 
         $scopedRestored = $this->db->table('archive_records')
-            ->where('tenant_id', $tenantId)
+            ->where('branch_id', $tenantId)
             ->where('state', 'restored')
             ->where('restored_at >=', $thirtyDaysAgo);
         $this->policy->applyScopeFilter($scopedRestored, $actor);
@@ -307,9 +307,10 @@ final class ArchiveService
         }
 
         $activeHoldsCount = 0;
-        if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'archive_legal_holds')) {
-            $holdsBuilder = $this->db->table('archive_legal_holds')
-                ->where('tenant_id', $tenantId)
+        if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'archive_records')) {
+            $holdsBuilder = $this->db->table('archive_records')
+                ->where('branch_id', $tenantId)
+                ->where('record_kind', 'legal_hold')
                 ->where('is_active', 1);
             if (!in_array($actor['role'] ?? '', ['superadmin', 'audit_reader'], true)) {
                 $nonTeams = array_values(array_diff($scope['modules'], ['teams']));
@@ -330,7 +331,7 @@ final class ArchiveService
         }
 
         // Filtered query
-        $base = $this->db->table('archive_records r')->where('r.tenant_id', $tenantId);
+        $base = $this->db->table('archive_records r')->where('r.branch_id', $tenantId)->where('r.record_kind', 'archive');
         $this->policy->applyScopeFilter($base, $actor, 'r');
         $total = (clone $base)->countAllResults();
 
@@ -347,10 +348,11 @@ final class ArchiveService
             $base->where('r.state', 'archived')
                 ->where('r.retention_due_at IS NOT NULL', null, false)
                 ->where('r.retention_due_at <=', $nowUtc);
-        } elseif ($retentionFilter === 'held' && \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'archive_legal_holds')) {
-            $heldRows = $this->db->table('archive_legal_holds')
+        } elseif ($retentionFilter === 'held' && \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'archive_records')) {
+            $heldRows = $this->db->table('archive_records')
                 ->select('entity_type, entity_id')
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
+                ->where('record_kind', 'legal_hold')
                 ->where('is_active', 1)
                 ->get()
                 ->getResultArray();
@@ -377,9 +379,9 @@ final class ArchiveService
 
         $rows = $base
             ->select('r.*, au.username as archived_by_username, ru.username as restored_by_username, p.policy_code, p.title as policy_title')
-            ->join('users au', 'au.id = r.archived_by_user_id AND au.tenant_id = r.tenant_id', 'left')
-            ->join('users ru', 'ru.id = r.restored_by_user_id AND ru.tenant_id = r.tenant_id', 'left')
-            ->join('archive_retention_policies p', 'p.id = r.retention_policy_id AND p.tenant_id = r.tenant_id', 'left')
+            ->join('user_accounts au', 'au.id = r.archived_by_user_id AND au.branch_id = r.branch_id', 'left')
+            ->join('user_accounts ru', 'ru.id = r.restored_by_user_id AND ru.branch_id = r.branch_id', 'left')
+            ->join('archive_retention_policies p', 'p.id = r.retention_policy_id AND p.branch_id = r.branch_id', 'left')
             ->orderBy('r.archived_at', 'DESC')
             ->orderBy('r.id', 'DESC')
             ->limit($page->perPage, ($pagination['page'] - 1) * $page->perPage)
@@ -437,7 +439,7 @@ final class ArchiveService
     {
         $actor = $this->policy->requireActor('archive.read');
         $scope = $this->policy->allowedScope($actor);
-        $tenantId = (int) $actor['tenant_id'];
+        $tenantId = (int) $actor['branch_id'];
         $allowedTypes = ArchiveEntityRegistry::allowedEntityTypes($scope['modules']);
         $selectedType = (string) ($filters['entity_type'] ?? '');
         if ($selectedType === '' || !isset($allowedTypes[$selectedType])) {
@@ -455,7 +457,7 @@ final class ArchiveService
             return ['items' => [], 'entityType' => $selectedType, 'allowedTypes' => $allowedTypes, 'q' => $q];
         }
 
-        $builder = $this->db->table($table)->where('tenant_id', $tenantId);
+        $builder = $this->db->table($table)->where('branch_id', $tenantId);
         // Apply native non-archived + eligible workflow state constraints
         switch ($selectedType) {
             case 'announcement':
@@ -590,7 +592,7 @@ final class ArchiveService
     ): void {
         switch ($entityType) {
             case 'announcement':
-                $this->db->table($table)->where('tenant_id', $tenantId)->where('id', $entityId)->update([
+                $this->db->table($table)->where('branch_id', $tenantId)->where('id', $entityId)->update([
                     'status'     => 'archived',
                     'version'    => (int) ($row['version'] ?? 1) + 1,
                     'updated_at' => $nowUtc,
@@ -601,7 +603,7 @@ final class ArchiveService
                 if (($row['status'] ?? '') !== 'active') {
                     throw new RuntimeException('Bank entry is already archived.', 409);
                 }
-                $this->db->table($table)->where('tenant_id', $tenantId)->where('id', $entityId)->update([
+                $this->db->table($table)->where('branch_id', $tenantId)->where('id', $entityId)->update([
                     'status'     => 'archived',
                     'version'    => (int) ($row['version'] ?? 1) + 1,
                     'updated_at' => $nowUtc,
@@ -616,14 +618,14 @@ final class ArchiveService
                 if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'version', $table)) {
                     $update['version'] = (int) ($row['version'] ?? 1) + 1;
                 }
-                $this->db->table($table)->where('tenant_id', $tenantId)->where('id', $entityId)->update($update);
+                $this->db->table($table)->where('branch_id', $tenantId)->where('id', $entityId)->update($update);
                 return;
 
             case 'survey':
                 if (!in_array($row['status'] ?? '', ['draft', 'closed'], true)) {
                     throw new RuntimeException('Close this published survey before archiving it.', 409);
                 }
-                $this->db->table($table)->where('tenant_id', $tenantId)->where('id', $entityId)->update([
+                $this->db->table($table)->where('branch_id', $tenantId)->where('id', $entityId)->update([
                     'deleted_at' => $nowUtc,
                     'updated_at' => $nowUtc,
                 ]);
@@ -633,7 +635,7 @@ final class ArchiveService
                 if (!in_array($row['status'] ?? '', ['completed', 'referred'], true)) {
                     throw new RuntimeException('Complete or refer this encounter before archiving it.', 409);
                 }
-                $this->db->table($table)->where('tenant_id', $tenantId)->where('id', $entityId)->update([
+                $this->db->table($table)->where('branch_id', $tenantId)->where('id', $entityId)->update([
                     'deleted_at' => $nowUtc,
                     'updated_at' => $nowUtc,
                 ]);
@@ -643,14 +645,14 @@ final class ArchiveService
                 if (($row['clearance_status'] ?? '') !== 'cleared') {
                     throw new RuntimeException('Clear this isolation case before archiving it.', 409);
                 }
-                $this->db->table($table)->where('tenant_id', $tenantId)->where('id', $entityId)->update([
+                $this->db->table($table)->where('branch_id', $tenantId)->where('id', $entityId)->update([
                     'deleted_at' => $nowUtc,
                     'updated_at' => $nowUtc,
                 ]);
                 return;
 
             case 'clinic_clearance':
-                $this->db->table($table)->where('tenant_id', $tenantId)->where('id', $entityId)->update([
+                $this->db->table($table)->where('branch_id', $tenantId)->where('id', $entityId)->update([
                     'deleted_at' => $nowUtc,
                     'updated_at' => $nowUtc,
                 ]);
@@ -660,7 +662,7 @@ final class ArchiveService
                 if (($row['status'] ?? '') !== 'closed') {
                     throw new RuntimeException('Close this counseling case before archiving it.', 409);
                 }
-                $this->db->table($table)->where('tenant_id', $tenantId)->where('id', $entityId)->update([
+                $this->db->table($table)->where('branch_id', $tenantId)->where('id', $entityId)->update([
                     'deleted_at' => $nowUtc,
                     'updated_at' => $nowUtc,
                 ]);
@@ -670,7 +672,7 @@ final class ArchiveService
                 if (!in_array($row['status'] ?? '', ['closed', 'transferred'], true)) {
                     throw new RuntimeException('Close or transfer this episode before archiving it.', 409);
                 }
-                $this->db->table($table)->where('tenant_id', $tenantId)->where('id', $entityId)->update([
+                $this->db->table($table)->where('branch_id', $tenantId)->where('id', $entityId)->update([
                     'deleted_at' => $nowUtc,
                     'updated_at' => $nowUtc,
                 ]);
@@ -680,7 +682,7 @@ final class ArchiveService
                 if (!in_array($row['status'] ?? '', ['finalized', 'superseded'], true)) {
                     throw new RuntimeException('Finalize or supersede this controlled form before archiving it.', 409);
                 }
-                $this->db->table($table)->where('tenant_id', $tenantId)->where('id', $entityId)->update([
+                $this->db->table($table)->where('branch_id', $tenantId)->where('id', $entityId)->update([
                     'deleted_at' => $nowUtc,
                     'updated_at' => $nowUtc,
                 ]);
@@ -693,7 +695,7 @@ final class ArchiveService
                 }
                 if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'bmg_batches')) {
                     $activeBatches = $this->db->table('bmg_batches')
-                        ->where('tenant_id', $tenantId)
+                        ->where('branch_id', $tenantId)
                         ->where('unit_id', $entityId)
                         ->whereIn('status', ['processing', 'awaiting_output', 'curing'])
                         ->countAllResults();
@@ -704,15 +706,15 @@ final class ArchiveService
                 $manilaNow = (new DateTimeImmutable('now', new DateTimeZone('Asia/Manila')))->format('Y-m-d H:i:s');
                 if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'bmg_devices')) {
                     $this->db->table('bmg_devices')
-                        ->where('tenant_id', $tenantId)
+                        ->where('branch_id', $tenantId)
                         ->where('unit_id', $entityId)
                         ->update(['status' => 'revoked', 'unit_id' => null, 'revoked_at' => $manilaNow, 'updated_at' => $manilaNow]);
                 }
                 if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'bmg_rotation_schedules')) {
-                    $sched = $this->db->table('bmg_rotation_schedules')->where('tenant_id', $tenantId)->where('unit_id', $entityId)->get()->getRowArray();
+                    $sched = $this->db->table('bmg_rotation_schedules')->where('branch_id', $tenantId)->where('unit_id', $entityId)->get()->getRowArray();
                     if ($sched !== null) {
                         $this->db->table('bmg_rotation_schedules')
-                            ->where('tenant_id', $tenantId)
+                            ->where('branch_id', $tenantId)
                             ->where('unit_id', $entityId)
                             ->update([
                                 'enabled'            => 0,
@@ -722,14 +724,15 @@ final class ArchiveService
                             ]);
                     }
                 }
-                if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'bmg_rotation_commands')) {
-                    $this->db->table('bmg_rotation_commands')
-                        ->where('tenant_id', $tenantId)
+                if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'bmg_device_records')) {
+                    $this->db->table('bmg_device_records')
+                        ->where('branch_id', $tenantId)
+                        ->where('record_type', 'command')
                         ->where('unit_id', $entityId)
                         ->where('status', 'pending')
-                        ->update(['status' => 'cancelled', 'cancelled_at' => $manilaNow, 'updated_at' => $manilaNow]);
+                        ->update(['status' => 'cancelled']);
                 }
-                $this->db->table($table)->where('tenant_id', $tenantId)->where('id', $entityId)->update([
+                $this->db->table($table)->where('branch_id', $tenantId)->where('id', $entityId)->update([
                     'status'     => 'offline',
                     'deleted_at' => $manilaNow,
                     'updated_at' => $manilaNow,
@@ -740,7 +743,7 @@ final class ArchiveService
                 if (($row['status'] ?? '') !== 'done') {
                     throw new RuntimeException('Complete this team task before archiving it.', 409);
                 }
-                $this->db->table($table)->where('tenant_id', $tenantId)->where('id', $entityId)->update([
+                $this->db->table($table)->where('branch_id', $tenantId)->where('id', $entityId)->update([
                     'deleted_at' => $nowUtc,
                     'version'    => (int) ($row['version'] ?? 1) + 1,
                     'updated_at' => $nowUtc,
@@ -754,7 +757,7 @@ final class ArchiveService
                 if (!$isCancelled && !$isPast) {
                     throw new RuntimeException('Only cancelled or past team calendar events can be archived.', 409);
                 }
-                $this->db->table($table)->where('tenant_id', $tenantId)->where('id', $entityId)->update([
+                $this->db->table($table)->where('branch_id', $tenantId)->where('id', $entityId)->update([
                     'deleted_at' => $nowUtc,
                     'version'    => (int) ($row['version'] ?? 1) + 1,
                     'updated_at' => $nowUtc,
@@ -763,7 +766,7 @@ final class ArchiveService
 
             case 'carousel_slide':
                 CarouselAccessPolicy::assertDeletable($actor, $row);
-                $this->db->table($table)->where('tenant_id', $tenantId)->where('id', $entityId)->update([
+                $this->db->table($table)->where('branch_id', $tenantId)->where('id', $entityId)->update([
                     'is_active'  => 0,
                     'deleted_at' => $nowUtc,
                     'updated_at' => $nowUtc,
@@ -784,7 +787,7 @@ final class ArchiveService
         switch ($entityType) {
             case 'announcement':
                 // Restored announcements always return to draft, never auto-publishing.
-                $this->db->table($table)->where('tenant_id', $tenantId)->where('id', $entityId)->update([
+                $this->db->table($table)->where('branch_id', $tenantId)->where('id', $entityId)->update([
                     'status'       => 'draft',
                     'published_at' => null,
                     'version'      => (int) ($row['version'] ?? 1) + 1,
@@ -793,7 +796,7 @@ final class ArchiveService
                 return;
 
             case 'question_bank':
-                $this->db->table($table)->where('tenant_id', $tenantId)->where('id', $entityId)->update([
+                $this->db->table($table)->where('branch_id', $tenantId)->where('id', $entityId)->update([
                     'status'     => 'active',
                     'version'    => (int) ($row['version'] ?? 1) + 1,
                     'updated_at' => $nowUtc,
@@ -805,7 +808,7 @@ final class ArchiveService
                 if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'version', $table)) {
                     $update['version'] = (int) ($row['version'] ?? 1) + 1;
                 }
-                $this->db->table($table)->where('tenant_id', $tenantId)->where('id', $entityId)->update($update);
+                $this->db->table($table)->where('branch_id', $tenantId)->where('id', $entityId)->update($update);
                 return;
 
             case 'bmg_unit':
@@ -814,7 +817,7 @@ final class ArchiveService
                     throw new RuntimeException('Facilities configuration access is required to restore a BMG drum.', 403);
                 }
                 $dup = $this->db->table($table)
-                    ->where('tenant_id', $tenantId)
+                    ->where('branch_id', $tenantId)
                     ->where('unit_code', $row['unit_code'])
                     ->where('id !=', $entityId)
                     ->countAllResults();
@@ -822,7 +825,7 @@ final class ArchiveService
                     throw new RuntimeException('Unit code already exists.', 409);
                 }
                 $manilaNow = (new DateTimeImmutable('now', new DateTimeZone('Asia/Manila')))->format('Y-m-d H:i:s');
-                $this->db->table($table)->where('tenant_id', $tenantId)->where('id', $entityId)->update([
+                $this->db->table($table)->where('branch_id', $tenantId)->where('id', $entityId)->update([
                     'deleted_at' => null,
                     'status'     => 'offline', // Always offline until physically inspected & re-bound
                     'updated_at' => $manilaNow,
@@ -831,7 +834,7 @@ final class ArchiveService
 
             case 'carousel_slide':
                 // Keep hidden on restore until admin explicitly activates it.
-                $this->db->table($table)->where('tenant_id', $tenantId)->where('id', $entityId)->update([
+                $this->db->table($table)->where('branch_id', $tenantId)->where('id', $entityId)->update([
                     'deleted_at' => null,
                     'is_active'  => 0,
                     'updated_at' => $nowUtc,
@@ -840,7 +843,7 @@ final class ArchiveService
 
             case 'team_task':
             case 'team_event':
-                $this->db->table($table)->where('tenant_id', $tenantId)->where('id', $entityId)->update([
+                $this->db->table($table)->where('branch_id', $tenantId)->where('id', $entityId)->update([
                     'deleted_at' => null,
                     'version'    => (int) ($row['version'] ?? 1) + 1,
                     'updated_at' => $nowUtc,
@@ -848,7 +851,7 @@ final class ArchiveService
                 return;
 
             default:
-                $this->db->table($table)->where('tenant_id', $tenantId)->where('id', $entityId)->update([
+                $this->db->table($table)->where('branch_id', $tenantId)->where('id', $entityId)->update([
                     'deleted_at' => null,
                     'updated_at' => $nowUtc,
                 ]);
@@ -874,7 +877,7 @@ final class ArchiveService
 
         // Close any stale archived row on the same entity if one somehow exists before inserting new entry
         $this->db->table('archive_records')
-            ->where('tenant_id', $tenantId)
+            ->where('branch_id', $tenantId)
             ->where('entity_type', $entityType)
             ->where('entity_id', $entityId)
             ->where('state', 'archived')
@@ -887,7 +890,7 @@ final class ArchiveService
             ]);
 
         $this->db->table('archive_records')->insert([
-            'tenant_id'           => $tenantId,
+            'branch_id'           => $tenantId,
             'module'              => $module,
             'entity_type'         => $entityType,
             'entity_id'           => $entityId,
@@ -909,7 +912,7 @@ final class ArchiveService
         $id = (int) $this->db->insertID();
 
         return $this->db->table('archive_records')
-            ->where('tenant_id', $tenantId)
+            ->where('branch_id', $tenantId)
             ->where('id', $id)
             ->get()
             ->getRowArray();
@@ -927,7 +930,7 @@ final class ArchiveService
         string $nowUtc
     ): array {
         $existing = $this->db->table('archive_records')
-            ->where('tenant_id', $tenantId)
+            ->where('branch_id', $tenantId)
             ->where('entity_type', $entityType)
             ->where('entity_id', $entityId)
             ->where('state', 'archived')
@@ -939,7 +942,7 @@ final class ArchiveService
 
         if ($existing !== null) {
             $this->db->table('archive_records')
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
                 ->where('id', (int) $existing['id'])
                 ->update([
                     'state'               => 'restored',
@@ -951,7 +954,7 @@ final class ArchiveService
             $id = (int) $existing['id'];
         } else {
             $this->db->table('archive_records')->insert([
-                'tenant_id'           => $tenantId,
+                'branch_id'           => $tenantId,
                 'module'              => $module,
                 'entity_type'         => $entityType,
                 'entity_id'           => $entityId,
@@ -974,7 +977,7 @@ final class ArchiveService
         }
 
         return $this->db->table('archive_records')
-            ->where('tenant_id', $tenantId)
+            ->where('branch_id', $tenantId)
             ->where('id', $id)
             ->get()
             ->getRowArray();

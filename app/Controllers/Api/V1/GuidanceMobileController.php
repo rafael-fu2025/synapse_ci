@@ -39,7 +39,7 @@ final class GuidanceMobileController extends ApiV1Controller
 
             $payload = $this->mobileContractService->getStudentDashboardPayload(
                 (int) $identity['person_id'],
-                (int) $identity['tenant_id'],
+                (int) $identity['branch_id'],
                 $identity
             );
 
@@ -59,7 +59,7 @@ final class GuidanceMobileController extends ApiV1Controller
             $acknowledged = $this->mobileContractService->acknowledgeCallSlipFromMobile(
                 $callSlipId,
                 (int) $identity['person_id'],
-                (int) $identity['tenant_id'],
+                (int) $identity['branch_id'],
                 $identity
             );
 
@@ -88,7 +88,7 @@ final class GuidanceMobileController extends ApiV1Controller
             $record = $this->evaluationService->submitEvaluation(
                 $rawToken,
                 $payload,
-                (int) $identity['tenant_id'],
+                (int) $identity['branch_id'],
                 $identity
             );
 

@@ -14,7 +14,7 @@ final class DashboardStatusContractTest extends TestCase
         $query = $this->assignment('ClinicController', 'queueCompleted');
 
         $this->assertStringContainsString("->table('queue_entries')", $query);
-        $this->assertStringContainsString("->where('tenant_id', \$tenantId)", $query);
+        $this->assertStringContainsString("->where('branch_id', \$tenantId)", $query);
         $this->assertStringContainsString("->where('unit', 'clinic')", $query);
         $this->assertStringContainsString("->where('queue_date', \$today)", $query);
         $this->assertStringContainsString("->where('status', 'done')->countAllResults()", $query);
@@ -32,7 +32,7 @@ final class DashboardStatusContractTest extends TestCase
         $counts = substr($source, $start, $end - $start);
 
         // Today's active queue only: the same cohort as the waiting/called KPIs beside it.
-        $this->assertStringContainsString("->where('tenant_id', \$tenantId)", $counts);
+        $this->assertStringContainsString("->where('branch_id', \$tenantId)", $counts);
         $this->assertStringContainsString("->where('unit', 'clinic')", $counts);
         $this->assertStringContainsString("->where('queue_date', \$today)", $counts);
         $this->assertStringContainsString("->whereIn('status', ['waiting', 'called', 'in_consultation'])", $counts);
@@ -55,7 +55,7 @@ final class DashboardStatusContractTest extends TestCase
         $query = $this->assignment('GuidanceController', 'pendingReferrals');
 
         $this->assertStringContainsString("->table('referrals')", $query);
-        $this->assertStringContainsString("->where('tenant_id', \$tenantId)", $query);
+        $this->assertStringContainsString("->where('branch_id', \$tenantId)", $query);
         $this->assertStringContainsString("->where('target_module', 'guidance')", $query);
         $this->assertStringContainsString("->whereIn('status', ['submitted', 'acknowledged'])->countAllResults()", $query);
         $this->assertStringNotContainsString("'pending'", $query);
@@ -68,7 +68,7 @@ final class DashboardStatusContractTest extends TestCase
             $this->assignment('ClinicController', 'encountersCount')
         );
         $this->assertStringContainsString(
-            "->where('counselling_sessions.status', 'completed')->countAllResults()",
+            "->where('patient_charts.status', 'completed')->countAllResults()",
             $this->assignment('GuidanceController', 'completedSessions')
         );
     }
@@ -83,7 +83,7 @@ final class DashboardStatusContractTest extends TestCase
             foreach (['queueWaiting', 'queueCalled'] as $variable) {
                 $query = $this->assignment($controller, $variable);
                 $this->assertStringContainsString("->where('queue_date', \$today)", $query);
-                $this->assertStringContainsString("->where('tenant_id', \$tenantId)", $query);
+                $this->assertStringContainsString("->where('branch_id', \$tenantId)", $query);
                 $unit = $controller === 'ClinicController' ? 'clinic' : 'guidance';
                 $this->assertStringContainsString("->where('unit', '{$unit}')", $query);
             }
@@ -91,7 +91,7 @@ final class DashboardStatusContractTest extends TestCase
 
         $query = $this->assignment('ClinicController', 'appointmentsToday');
         $this->assertStringContainsString("->table('appointments')", $query);
-        $this->assertStringContainsString("->where('tenant_id', \$tenantId)", $query);
+        $this->assertStringContainsString("->where('branch_id', \$tenantId)", $query);
         $this->assertStringContainsString("->where('unit', 'clinic')", $query);
         $this->assertStringContainsString("->where('local_date', \$today)->countAllResults()", $query);
         $this->assertStringNotContainsString('DATE(starts_at)', $query);
@@ -140,14 +140,14 @@ final class DashboardStatusContractTest extends TestCase
             $this->assertStringNotContainsString('DATE(created_at)', $series);
 
             if ($controller === 'ClinicController') {
-                $this->assertStringContainsString("->where('e.tenant_id', \$tenantId)", $series);
+                $this->assertStringContainsString("->where('e.branch_id', \$tenantId)", $series);
                 $this->assertStringContainsString("\$timeCol . ' >= ' . \$db->escape(\$ranges[", $series);
                 $this->assertStringContainsString("\$timeCol . ' < ' . \$db->escape(\$ranges[", $series);
             } else {
                 // The session series inherits the tenant scope from the case builder it clones.
-                $this->assertStringContainsString("->where('counselling_cases.tenant_id', \$tenantId)", $source);
-                $this->assertStringContainsString("->where('counselling_sessions.started_at >=', \$ranges[", $series);
-                $this->assertStringContainsString("->where('counselling_sessions.started_at <', \$ranges[", $series);
+                $this->assertStringContainsString("->where('counselling_cases.branch_id', \$tenantId)", $source);
+                $this->assertStringContainsString("->where('patient_charts.started_at >=', \$ranges[", $series);
+                $this->assertStringContainsString("->where('patient_charts.started_at <', \$ranges[", $series);
             }
 
             // One bounded read per series replaces one query per day.
@@ -181,7 +181,7 @@ final class DashboardStatusContractTest extends TestCase
     /**
      * Soft-deleted clinical records must not inflate the volume KPIs.
      *
-     * clinic_encounters, counselling_sessions, counselling_cases and appointments all set
+     * patient_charts, patient_charts, counselling_cases and appointments all set
      * $useSoftDeletes, yet these aggregates previously counted archived rows alongside live ones —
      * inconsistent with the people/users counts in the same method, which already filtered them.
      *
@@ -193,7 +193,7 @@ final class DashboardStatusContractTest extends TestCase
         $dashboard = (string) file_get_contents(__DIR__ . '/../../app/Controllers/DashboardController.php');
         $this->assertNotSame('', $dashboard);
 
-        foreach (['clinic_encounters', 'counselling_sessions'] as $table) {
+        foreach (['patient_charts', 'patient_charts'] as $table) {
             $offset = 0;
             $occurrences = 0;
             while (($pos = strpos($dashboard, "->table('" . $table, $offset)) !== false) {
@@ -217,9 +217,9 @@ final class DashboardStatusContractTest extends TestCase
         $normalized = (string) preg_replace('/\s+/', ' ', $dashboard);
         $this->assertStringContainsString("->where('s.deleted_at', null)->where('c.deleted_at', null)", $normalized);
 
-        // bmg_rotation_runs has no deleted_at column and must stay unfiltered.
-        $runPos = strpos($dashboard, "->table('bmg_rotation_runs'");
-        $this->assertNotFalse($runPos, 'Expected a bmg_rotation_runs aggregate.');
+        // bmg_device_records has no deleted_at column and must stay unfiltered.
+        $runPos = strpos($dashboard, "->table('bmg_device_records'");
+        $this->assertNotFalse($runPos, 'Expected a bmg_device_records aggregate.');
         $this->assertStringNotContainsString('deleted_at', substr($dashboard, $runPos, 300));
 
         $this->assertStringContainsString(

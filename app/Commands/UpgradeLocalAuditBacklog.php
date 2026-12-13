@@ -66,7 +66,7 @@ final class UpgradeLocalAuditBacklog extends BaseCommand
                 return EXIT_SUCCESS;
             }
 
-            if (!$db->fieldExists('hash_version', 'audit_events')) throw new DomainException('Apply audit-ledger hardening first.');
+            if (!$db->fieldExists('hash_version', 'audit_logs')) throw new DomainException('Apply audit-ledger hardening first.');
             $this->verifyAudit($db);
             $snapshot = $this->snapshot($db);
             $dir = WRITEPATH . 'audit-backlog-' . date('Ymd-His') . '-' . bin2hex(random_bytes(4));
@@ -141,8 +141,8 @@ final class UpgradeLocalAuditBacklog extends BaseCommand
 
     private function snapshot($db): array
     {
-        $tables = ['counselling_cases', 'counselling_sessions', 'counselling_notes', 'bmg_batches',
-            'queue_entries', 'role_permissions', 'audit_events'];
+        $tables = ['counselling_cases', 'patient_charts', 'counselling_notes', 'bmg_batches',
+            'queue_entries', 'role_permissions', 'audit_logs'];
         $snapshot = ['format' => 'synapse.local-audit-backlog.v1', 'schema' => $db->database];
         foreach ($tables as $table) {
             if (!$db->tableExists($table)) throw new DomainException('Required table is missing: ' . $table . '.');
@@ -164,7 +164,7 @@ final class UpgradeLocalAuditBacklog extends BaseCommand
         if (!$db->query('SET SESSION innodb_lock_wait_timeout=15') || !$db->transBegin()) {
             throw new DomainException('Unable to begin the writer-drain check.');
         }
-        $tenantTable = $db->protectIdentifiers($db->prefixTable('tenants'));
+        $tenantTable = $db->protectIdentifiers($db->prefixTable('branches'));
         $result = $db->query("SELECT id FROM {$tenantTable} ORDER BY id FOR UPDATE");
         if ($result === false || !$db->transStatus() || !$db->transCommit()) {
             throw new DomainException('Unable to acquire/release the tenant writer drain.');
@@ -173,7 +173,7 @@ final class UpgradeLocalAuditBacklog extends BaseCommand
 
     private function assertBackupStillMatches($db, array $snapshot): void
     {
-        foreach (['counselling_cases', 'counselling_sessions', 'counselling_notes', 'bmg_batches', 'queue_entries', 'role_permissions', 'audit_events'] as $table) {
+        foreach (['counselling_cases', 'patient_charts', 'counselling_notes', 'bmg_batches', 'queue_entries', 'role_permissions', 'audit_logs'] as $table) {
             $builder = $db->table($table);
             $current = $table === 'role_permissions'
                 ? $builder->orderBy('role')->orderBy('permission_id')->get()->getResultArray()
@@ -184,7 +184,7 @@ final class UpgradeLocalAuditBacklog extends BaseCommand
 
     private function assertPreserved($db, array $snapshot): void
     {
-        foreach (['counselling_cases', 'counselling_sessions', 'counselling_notes', 'queue_entries', 'audit_events'] as $table) {
+        foreach (['counselling_cases', 'patient_charts', 'counselling_notes', 'queue_entries', 'audit_logs'] as $table) {
             $current = $db->table($table)->orderBy('id')->get()->getResultArray();
             if ($current !== $snapshot[$table]) throw new DomainException('Historical rows changed during migration: ' . $table . '.');
         }
@@ -208,8 +208,8 @@ final class UpgradeLocalAuditBacklog extends BaseCommand
     private function verifyInstalled($db, string $version): void
     {
         if ($version === '2026-10-19-000004') {
-            foreach ([['counselling_sessions', 'uniq_guidance_session_number', ['tenant_id', 'case_id', 'session_number']],
-                ['counselling_notes', 'uniq_guidance_note_version', ['tenant_id', 'session_id', 'version']]] as [$table, $index, $columns]) {
+            foreach ([['patient_charts', 'uniq_guidance_session_number', ['branch_id', 'case_id', 'session_number']],
+                ['counselling_notes', 'uniq_guidance_note_version', ['branch_id', 'session_id', 'version']]] as [$table, $index, $columns]) {
                 $rows = $db->query('SELECT COLUMN_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND INDEX_NAME=? ORDER BY SEQ_IN_INDEX',
                     [$db->prefixTable($table), $index])->getResultArray();
                 if (array_column($rows, 'COLUMN_NAME') !== $columns) throw new DomainException('Guidance unique index verification failed: ' . $index . '.');
@@ -233,7 +233,7 @@ final class UpgradeLocalAuditBacklog extends BaseCommand
     private function verifyAudit($db): void
     {
         $byTenant = [];
-        foreach ($db->table('audit_events')->orderBy('id')->get()->getResultArray() as $row) $byTenant[(int) $row['tenant_id']][] = $row;
+        foreach ($db->table('audit_logs')->orderBy('id')->get()->getResultArray() as $row) $byTenant[(int) $row['branch_id']][] = $row;
         foreach ($byTenant as $tenant => $events) {
             if (!AuditHash::verify($events, $tenant)['valid']) throw new DomainException('Audit integrity check failed; no automatic repair is permitted.');
         }

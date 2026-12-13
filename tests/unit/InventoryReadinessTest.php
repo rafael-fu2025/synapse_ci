@@ -16,11 +16,11 @@ final class InventoryReadinessTest extends CIUnitTestCase
     private static function schema(): array
     {
         return [
-            'clinic_medicines' => ['id', 'tenant_id', 'name', 'generic_name', 'category', 'dosage_form', 'strength', 'unit_of_measure', 'minimum_stock_level', 'total_stock', 'is_active', 'version', 'created_at', 'updated_at'],
-            'clinic_medicine_batches' => ['id', 'tenant_id', 'medicine_id', 'batch_number', 'expiration_date', 'initial_quantity', 'remaining_quantity', 'status', 'created_at', 'updated_at'],
-            'clinic_dispensations' => ['id', 'tenant_id', 'encounter_id', 'medicine_id', 'batch_id', 'quantity', 'instructions', 'dispensed_by_user_id', 'created_at', 'operation_id', 'snapshot_name', 'snapshot_generic_name', 'snapshot_strength', 'snapshot_dosage_form', 'snapshot_unit', 'snapshot_batch_number', 'snapshot_expiration_date', 'snapshot_reconstructed'],
-            'inventory_operations' => ['id', 'tenant_id', 'medicine_id', 'encounter_id', 'actor_id', 'idempotency_key', 'payload_hash', 'type', 'reason', 'supplier', 'reference', 'reversal_of', 'reversal_mode', 'created_at'],
-            'stock_movements' => ['id', 'tenant_id', 'medicine_id', 'batch_id', 'operation_id', 'actor_id', 'delta', 'reason', 'original_movement_id', 'created_at'],
+            'clinic_medicines' => ['id', 'branch_id', 'name', 'generic_name', 'category', 'dosage_form', 'strength', 'unit_of_measure', 'minimum_stock_level', 'total_stock', 'is_active', 'version', 'created_at', 'updated_at'],
+            'clinic_medicine_batches' => ['id', 'branch_id', 'medicine_id', 'batch_number', 'expiration_date', 'initial_quantity', 'remaining_quantity', 'status', 'created_at', 'updated_at'],
+            'clinic_dispensations' => ['id', 'branch_id', 'encounter_id', 'medicine_id', 'batch_id', 'quantity', 'instructions', 'dispensed_by_user_id', 'created_at', 'operation_id', 'snapshot_name', 'snapshot_generic_name', 'snapshot_strength', 'snapshot_dosage_form', 'snapshot_unit', 'snapshot_batch_number', 'snapshot_expiration_date', 'snapshot_reconstructed'],
+            'clinic_stock_ledger' => ['id', 'branch_id', 'medicine_id', 'encounter_id', 'actor_id', 'idempotency_key', 'payload_hash', 'type', 'reason', 'supplier', 'reference', 'reversal_of', 'reversal_mode', 'created_at'],
+            'clinic_stock_ledger' => ['id', 'branch_id', 'medicine_id', 'batch_id', 'operation_id', 'actor_id', 'delta', 'reason', 'original_movement_id', 'created_at'],
             'migrations' => ['version', 'namespace'],
         ];
     }

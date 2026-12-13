@@ -22,10 +22,10 @@ final class TeamChatInvalidationTest extends TestCase
                 },
                 static function ($id, $tenant) use (&$checked, $role) {
                     $checked[] = [$id, $tenant];
-                    $actor = ['id' => $id, 'tenant_id' => $tenant, 'logged_in' => true, 'role' => $role];
+                    $actor = ['id' => $id, 'branch_id' => $tenant, 'logged_in' => true, 'role' => $role];
                     return match ($id) {
                         2 => null, // Deleted, disabled, or otherwise invalid DB identity.
-                        3 => array_replace($actor, ['tenant_id' => 99]),
+                        3 => array_replace($actor, ['branch_id' => 99]),
                         4 => array_replace($actor, ['id' => 99]),
                         5 => array_replace($actor, ['role' => 'employee']),
                         6 => array_replace($actor, ['logged_in' => false]),
@@ -50,7 +50,7 @@ final class TeamChatInvalidationTest extends TestCase
         $enumerated = false;
         $publisher = new TeamChatInvalidation(
             static function () use (&$enumerated) { $enumerated = true; return []; },
-            static fn ($id, $tenant) => ['id' => $id, 'tenant_id' => $tenant, 'logged_in' => true, 'role' => 'clinic_admin'],
+            static fn ($id, $tenant) => ['id' => $id, 'branch_id' => $tenant, 'logged_in' => true, 'role' => 'clinic_admin'],
             static function (...$args) use (&$sent) { $sent[] = $args; throw new RuntimeException('offline'); }, true);
         $publisher->publish(10, 'clinic', 2);
         $this->assertFalse($enumerated);
@@ -77,7 +77,7 @@ final class TeamChatInvalidationTest extends TestCase
         $publisher = new TeamChatInvalidation(static fn () => [['id' => 1], ['id' => 2]],
             static function ($id, $tenant) use (&$checked) {
                 $checked[] = $id;
-                return ['id' => $id, 'tenant_id' => $tenant, 'logged_in' => true, 'role' => 'clinic_staff'];
+                return ['id' => $id, 'branch_id' => $tenant, 'logged_in' => true, 'role' => 'clinic_staff'];
             },
             static function ($channel) use (&$sent) { $sent[] = $channel; return false; }, true);
         $publisher->publish(10, 'clinic');
@@ -92,7 +92,7 @@ final class TeamChatInvalidationTest extends TestCase
             static fn () => array_map(static fn ($id) => ['id' => $id], range(1, 100)),
             static function ($id, $tenant) use (&$checked) {
                 $checked[] = $id;
-                return ['id' => $id, 'tenant_id' => $tenant, 'logged_in' => true, 'role' => 'clinic_staff'];
+                return ['id' => $id, 'branch_id' => $tenant, 'logged_in' => true, 'role' => 'clinic_staff'];
             },
             static function ($channel) use (&$sent) { $sent[] = $channel; return true; }, true, static fn () => 0.0);
         $publisher->publish(10, 'clinic');
@@ -113,7 +113,7 @@ final class TeamChatInvalidationTest extends TestCase
                 static function ($id, $tenant) use (&$now, &$checked, $slow) {
                     $checked[] = $id;
                     if ($slow === 'identity') $now += 0.8;
-                    return ['id' => $id, 'tenant_id' => $tenant, 'logged_in' => true, 'role' => 'clinic_staff'];
+                    return ['id' => $id, 'branch_id' => $tenant, 'logged_in' => true, 'role' => 'clinic_staff'];
                 },
                 static function ($channel) use (&$now, &$sent) { $sent[] = $channel; $now += 0.4; return true; },
                 true, static function () use (&$now) { return $now; });
@@ -140,7 +140,7 @@ final class TeamChatInvalidationTest extends TestCase
     {
         $sent = [];
         $publisher = new TeamChatInvalidation(static fn () => [['id' => 1], ['id' => 2]],
-            static fn ($id, $tenant) => ['id' => $id, 'tenant_id' => $tenant, 'logged_in' => true, 'role' => 'clinic_staff'],
+            static fn ($id, $tenant) => ['id' => $id, 'branch_id' => $tenant, 'logged_in' => true, 'role' => 'clinic_staff'],
             static function ($channel) use (&$sent) { $sent[] = $channel; throw new RuntimeException('offline'); }, true);
         $publisher->publish(10, 'clinic');
         $this->assertCount(1, $sent);

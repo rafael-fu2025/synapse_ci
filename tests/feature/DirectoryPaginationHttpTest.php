@@ -7,7 +7,7 @@ namespace Tests\Feature;
 use App\Controllers\ClinicController;
 use App\Controllers\ClinicInventoryController;
 use App\Services\Clinic\InventoryService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Database\BaseBuilder;
 use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\Database\BaseResult;
@@ -36,14 +36,14 @@ final class DirectoryPaginationHttpTest extends CIUnitTestCase
         (new \ReflectionProperty(Database::class, 'instances'))->setValue(null, $this->connections);
         Services::resetSingle('renderer');
         Services::resetSingle('response');
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         session()->remove('user');
         parent::tearDown();
     }
 
     private function database(?array $actor = ['role'=>'clinic_staff', 'status'=>'active'], array $grants = [['code'=>'clinic.patients.read']], bool $unavailable = false): InventoryService
     {
-        CurrentTenant::set(81);
+        CurrentBranch::set(81);
         $db = $this->createMock(BaseConnection::class);
         $db->method('table')->willReturnCallback(function ($table) use ($actor, $grants, $unavailable) {
             if ($unavailable) {

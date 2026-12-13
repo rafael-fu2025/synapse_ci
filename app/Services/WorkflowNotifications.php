@@ -41,7 +41,7 @@ final class WorkflowNotifications
         'guidance_followup_overdue' => ['guidance_followups', 'counsellor', 'Follow-up overdue', 'An internal follow-up remains pending. Review your Guidance cases.'],
         'guidance_case_transfer_requested' => ['guidance_case_transfers', 'transfer_recipient', 'Incoming case transfer or consultation', 'A counselor sent you a case transfer or consultation offer. Open Guidance Cases to accept or decline.'],
         'guidance_case_transfer_responded' => ['guidance_case_transfers', 'transfer_requester', 'Case transfer offer updated', 'The receiving counselor responded to your case transfer or consultation request. Open Guidance Cases to review.'],
-        'clinic_encounter_review_requested' => ['clinic_encounters', 'clinic_sealers', 'Clinical draft ready to seal', 'A student nurse saved a clinical draft awaiting attending review and seal.'],
+        'clinic_encounter_review_requested' => ['patient_charts', 'clinic_sealers', 'Clinical draft ready to seal', 'A student nurse saved a clinical draft awaiting attending review and seal.'],
         'inventory_low_stock' => ['clinic_medicines', 'inventory', 'Medicine stock low', 'An active medicine needs stock review. Open medicine inventory.'],
         'inventory_near_expiry' => ['clinic_medicine_batches', 'inventory', 'Medicine stock nearing expiry', 'Stock is approaching its expiration date. Open medicine inventory.'],
         'inventory_expired' => ['clinic_medicine_batches', 'inventory', 'Expired medicine stock', 'Expired stock remains on hand. Review it in medicine inventory.'],
@@ -83,24 +83,24 @@ final class WorkflowNotifications
         if ($db->transDepth < 1 || !$db->transStatus()) throw new RuntimeException('Workflow events require the owning transaction.', 503);
         $table = self::EVENTS[$kind][0];
         $source = $db->table($table)->where('id', $subjectId)->get()->getRowArray();
-        $tenant = (int) ($source['tenant_id'] ?? 0);
+        $tenant = (int) ($source['branch_id'] ?? 0);
         $sourceUnit = match ($table) {
             'appointments' => $source['unit'] ?? null,
             'referrals' => $kind === 'referral_overdue' ? ($source['target_module'] ?? null) : ($source['source_module'] ?? null),
             'guidance_followups', 'guidance_intake_referrals', 'guidance_safety_escalations', 'guidance_call_slips', 'guidance_case_transfers' => 'guidance',
             'queue_entries' => $source['unit'] ?? null,
-            'clinic_medicines', 'clinic_medicine_batches', 'clinic_encounters' => 'clinic',
+            'clinic_medicines', 'clinic_medicine_batches', 'patient_charts' => 'clinic',
             default => 'facilities',
         };
         if ($tenant < 1 || $sourceUnit !== $unit || ($actorId !== null
-            && $db->table('users')->where('tenant_id', $tenant)->where('id', $actorId)->countAllResults() !== 1)) {
+            && $db->table('user_accounts')->where('branch_id', $tenant)->where('id', $actorId)->countAllResults() !== 1)) {
             throw new RuntimeException('Workflow source not found in the expected scope.', 503);
         }
         // Device APIs derive tenant from their persisted source, not an unrelated human session.
         // A command deadline has one identity whether discovered by polling or the scheduled scanner.
         if ($kind === 'bmg_command_expired') $occurrence = 'terminal';
         $key = hash('sha256', implode('|', [$kind, $unit, $subjectId, $occurrence]));
-        $identity = ['tenant_id' => $tenant, 'event_key' => $key];
+        $identity = ['branch_id' => $tenant, 'event_key' => $key];
         if ($db->table('workflow_events')->where($identity)->countAllResults() > 0) return;
         $stamp = gmdate('Y-m-d H:i:s');
         if (!$db->table('workflow_events')->insert($identity + [
@@ -118,10 +118,10 @@ final class WorkflowNotifications
         $result = ['processed' => 0, 'failed' => 0];
         if (!$this->config->enabled) return $result;
         if (!self::available($this->db)) throw new RuntimeException('Workflow notification migration is required.', 503);
-        $tenant = CurrentTenant::id();
-        if ($this->db->table('tenants')->where('id', $tenant)->where('is_active', 1)->where('deleted_at', null)->countAllResults() !== 1) return $result;
+        $tenant = CurrentBranch::id();
+        if ($this->db->table('branches')->where('id', $tenant)->where('is_active', 1)->where('deleted_at', null)->countAllResults() !== 1) return $result;
         $stamp = $this->clock()->format('Y-m-d H:i:s');
-        $pending = $this->db->table('workflow_events')->select('id')->where('tenant_id', $tenant)->where('processed_at', null)
+        $pending = $this->db->table('workflow_events')->select('id')->where('branch_id', $tenant)->where('processed_at', null)
             ->where('available_at <=', $stamp)->where('attempts <', $this->config->maxAttempts)->orderBy('id')->limit($limit)->get()->getResultArray();
         foreach ($pending as $candidate) {
             $event = null;
@@ -131,7 +131,7 @@ final class WorkflowNotifications
             $this->db->resetTransStatus();
             if (!$this->db->transBegin()) throw new RuntimeException('Unable to begin notification delivery.');
             try {
-                $event = $this->db->query('SELECT * FROM ' . $this->table('workflow_events') . ' WHERE tenant_id=? AND id=?'
+                $event = $this->db->query('SELECT * FROM ' . $this->table('workflow_events') . ' WHERE branch_id=? AND id=?'
                     . ($this->db->DBDriver === 'MySQLi' ? ' FOR UPDATE' : ''), [$tenant, $candidate['id']])->getRowArray();
                 if ($event === null || $event['processed_at'] !== null || $event['available_at'] > $stamp || (int) $event['attempts'] >= $this->config->maxAttempts) {
                     $this->must($this->db->transCommit());
@@ -151,7 +151,7 @@ final class WorkflowNotifications
                 } else {
                     $users = $this->candidates($event, $definition[1]);
                     foreach ($users as $user) {
-                        $scope = ['tenant_id' => $tenant, 'recipient_user_id' => (int) $user['id'],
+                        $scope = ['branch_id' => $tenant, 'recipient_user_id' => (int) $user['id'],
                             'recipient_person_id' => $user['person_id'] === null ? null : (int) $user['person_id']];
                         if ($this->eligibleEvents($scope)->where('we.id', $event['id'])->countAllResults() > 0) {
                             $delivered = $this->deliver($event, ['recipient_user_id' => (int) $user['id'], 'recipient_person_id' => null]);
@@ -162,7 +162,7 @@ final class WorkflowNotifications
                         }
                     }
                 }
-                $this->must($this->db->table('workflow_events')->where('tenant_id', $tenant)->where('id', $event['id'])
+                $this->must($this->db->table('workflow_events')->where('branch_id', $tenant)->where('id', $event['id'])
                     ->update(['attempts' => (int) $event['attempts'] + 1, 'processed_at' => $stamp, 'last_error' => null]));
                 if (!$this->db->transStatus()) throw new RuntimeException('Notification delivery transaction failed.');
                 $this->must($this->db->transCommit());
@@ -178,7 +178,7 @@ final class WorkflowNotifications
                 $emailTargets = [];
                 if ($event !== null) {
                     $attempt = (int) $event['attempts'] + 1;
-                    $this->db->table('workflow_events')->where('tenant_id', $tenant)->where('id', $event['id'])
+                    $this->db->table('workflow_events')->where('branch_id', $tenant)->where('id', $event['id'])
                         ->where('processed_at', null)->where('attempts', $event['attempts'])->update([
                             'attempts' => $attempt, 'last_error' => 'DELIVERY_FAILED',
                             'available_at' => $this->clock()->modify('+' . min(60, 2 ** min(6, $attempt)) . ' minutes')->format('Y-m-d H:i:s'),
@@ -218,17 +218,17 @@ final class WorkflowNotifications
             'clinic_sealers' => ['clinic_admin', 'clinic_physician', 'clinic_staff'],
             default => PortalContext::allowedRoles($event['unit'] === 'facilities' ? 'bmg' : $event['unit']),
         };
-        $query = $this->db->table('users')->select('id,person_id')->where('tenant_id', $event['tenant_id'])
+        $query = $this->db->table('user_accounts')->select('id,person_id')->where('branch_id', $event['branch_id'])
             ->where('status', 'active')->where('deleted_at', null)
             ->whereIn('role', $roles);
         if (in_array($audience, ['issuer', 'counsellor', 'requester', 'transfer_recipient', 'transfer_requester'], true)) {
-            $source = $this->db->table($event['subject_kind'])->where('tenant_id', $event['tenant_id'])->where('id', $event['subject_id'])->get()->getRowArray();
+            $source = $this->db->table($event['subject_kind'])->where('branch_id', $event['branch_id'])->where('id', $event['subject_id'])->get()->getRowArray();
             $owner = match ($audience) {
                 'issuer' => $source['issuer_user_id'] ?? null,
                 'requester' => $source['created_by_user_id'] ?? null,
                 'transfer_recipient' => $source['to_counsellor_user_id'] ?? null,
                 'transfer_requester' => $source['from_counsellor_user_id'] ?? null,
-                default => $source === null ? null : $this->db->table('counselling_cases')->where('tenant_id', $event['tenant_id'])
+                default => $source === null ? null : $this->db->table('counselling_cases')->where('branch_id', $event['branch_id'])
                     ->where('id', $source['case_id'])->get()->getRow('counsellor_user_id'),
             };
             if ($owner === null) return [];
@@ -240,7 +240,7 @@ final class WorkflowNotifications
 
     private function deliver(array $event, array $recipient): array
     {
-        $key = ['tenant_id' => $event['tenant_id'], 'type' => 'workflow_alert', 'workflow_event_id' => $event['id']] + $recipient;
+        $key = ['branch_id' => $event['branch_id'], 'type' => 'workflow_alert', 'workflow_event_id' => $event['id']] + $recipient;
         if ($this->db->table('notifications')->where($key)->countAllResults() > 0) return [];
         $this->must($this->db->table('notifications')->insert($key + ['created_at' => $this->clock()->format('Y-m-d H:i:s'), 'read_at' => null]));
         return [(int) $this->db->insertID()];
@@ -250,30 +250,30 @@ final class WorkflowNotifications
     {
         if ($event['subject_kind'] === 'guidance_call_slips') {
             if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_call_slips')) return null;
-            $source = $this->db->table('guidance_call_slips')->where('tenant_id', $event['tenant_id'])->where('id', $event['subject_id'])
+            $source = $this->db->table('guidance_call_slips')->where('branch_id', $event['branch_id'])->where('id', $event['subject_id'])
                 ->where('deleted_at', null)->get()->getRowArray();
             if ($source === null || !in_array((string) ($source['attendance_status'] ?? ''), ['pending', 'acknowledged'], true)) return null;
             $id = (int) $source['person_id'];
-            if ($this->db->table('people')->where('tenant_id', $event['tenant_id'])->where('id', $id)->where('deleted_at', null)->countAllResults() !== 1) return null;
+            if ($this->db->table('university_users')->where('branch_id', $event['branch_id'])->where('id', $id)->where('deleted_at', null)->countAllResults() !== 1) return null;
             return $id;
         }
         if ($event['subject_kind'] === 'queue_entries') {
             if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'queue_entries')) return null;
-            $source = $this->db->table('queue_entries')->where('tenant_id', $event['tenant_id'])->where('id', $event['subject_id'])
+            $source = $this->db->table('queue_entries')->where('branch_id', $event['branch_id'])->where('id', $event['subject_id'])
                 ->where('unit', $event['unit'])->get()->getRowArray();
             $expectedStatus = $event['event_kind'] === 'queue_ticket_skipped' ? 'skipped' : 'no_show';
             if ($source === null || ($source['status'] ?? null) !== $expectedStatus) return null;
             $id = (int) $source['person_id'];
-            if ($this->db->table('people')->where('tenant_id', $event['tenant_id'])->where('id', $id)->where('deleted_at', null)->countAllResults() !== 1) return null;
+            if ($this->db->table('university_users')->where('branch_id', $event['branch_id'])->where('id', $id)->where('deleted_at', null)->countAllResults() !== 1) return null;
             return $id;
         }
-        $source = $this->db->table('appointments')->where('tenant_id', $event['tenant_id'])->where('id', $event['subject_id'])
+        $source = $this->db->table('appointments')->where('branch_id', $event['branch_id'])->where('id', $event['subject_id'])
             ->where('unit', $event['unit'])->where('deleted_at', null)->get()->getRowArray();
         if ($source === null || !$this->appointmentCurrent($event['event_kind'], $source)) return null;
         if ($event['event_kind'] === 'appointment_reminder' && $event['occurrence_key'] !== 'v' . $source['version'] . '_' . str_replace(' ', 'T', $source['starts_at'])) return null;
         $id = (int) $source['person_id'];
-        if ($this->db->table('people')->where('tenant_id', $event['tenant_id'])->where('id', $id)->where('deleted_at', null)->countAllResults() !== 1) return null;
-        if ($event['actor_user_id'] !== null && $this->db->table('users')->where('tenant_id', $event['tenant_id'])
+        if ($this->db->table('university_users')->where('branch_id', $event['branch_id'])->where('id', $id)->where('deleted_at', null)->countAllResults() !== 1) return null;
+        if ($event['actor_user_id'] !== null && $this->db->table('user_accounts')->where('branch_id', $event['branch_id'])
             ->where('id', $event['actor_user_id'])->where('person_id', $id)->countAllResults() > 0) return null;
         return $id;
     }
@@ -293,9 +293,9 @@ final class WorkflowNotifications
     /** One source/authority predicate reused for delivery, inbox, counts, reads and realtime. */
     public function eligibleEvents(array $scope, ?string $notificationTable = null): BaseBuilder
     {
-        $query = $this->db->table('workflow_events we')->select('we.id')->where('we.tenant_id', $scope['tenant_id']);
-        if ($notificationTable !== null) $query->where("we.id={$notificationTable}.workflow_event_id AND we.tenant_id={$notificationTable}.tenant_id", null, false);
-        $actor = (new AuthenticatedUser())->forIdentity((int) $scope['recipient_user_id'], (int) $scope['tenant_id']);
+        $query = $this->db->table('workflow_events we')->select('we.id')->where('we.branch_id', $scope['branch_id']);
+        if ($notificationTable !== null) $query->where("we.id={$notificationTable}.workflow_event_id AND we.branch_id={$notificationTable}.branch_id", null, false);
+        $actor = (new AuthenticatedUser())->forIdentity((int) $scope['recipient_user_id'], (int) $scope['branch_id']);
         if ($actor === null) return $query->where('1=0', null, false);
         $user = (int) $actor['id'];
         $person = (int) ($actor['person_id'] ?? 0);
@@ -303,11 +303,18 @@ final class WorkflowNotifications
         $member = static fn (string $unit): bool => in_array($actor['role'], PortalContext::allowedRoles($unit === 'facilities' ? 'bmg' : $unit), true);
         $query->groupStart()->where('1=0', null, false);
         foreach (self::EVENTS as $kind => [$table, $audience]) {
-            if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, $table)) {
+            $physicalTable = match ($table) {
+                'guidance_intake_referrals'   => 'referrals',
+                'guidance_safety_escalations' => 'guidance_safety_assessments',
+                'guidance_followups'          => 'patient_charts',
+                'bmg_rotation_commands', 'bmg_rotation_runs' => 'bmg_device_records',
+                default                       => $table,
+            };
+            if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, $physicalTable)) {
                 continue;
             }
-            $source = $this->db->table($table . ' ws')->select('1', false)
-                ->where('ws.tenant_id=we.tenant_id AND ws.id=we.subject_id', null, false);
+            $source = $this->db->table($physicalTable . ' ws')->select('1', false)
+                ->where('ws.branch_id=we.branch_id AND ws.id=we.subject_id', null, false);
             $allowed = false;
             $unit = match ($audience) {
                 'counsellor', 'guidance_intake_staff', 'guidance_supervisors', 'transfer_recipient', 'transfer_requester' => 'guidance',
@@ -318,7 +325,7 @@ final class WorkflowNotifications
             if ($unit !== null) $source->where('we.unit', $unit);
             if ($table === 'appointments') {
                 $source->where('ws.unit=we.unit', null, false)->where('ws.deleted_at', null)
-                    ->join('people workflow_patient', 'workflow_patient.tenant_id=ws.tenant_id AND workflow_patient.id=ws.person_id AND workflow_patient.deleted_at IS NULL');
+                    ->join('university_users workflow_patient', 'workflow_patient.branch_id=ws.branch_id AND workflow_patient.id=ws.person_id AND workflow_patient.deleted_at IS NULL');
                 if ($audience === 'patient') {
                     $allowed = $person > 0 && $grant('portal.appointments.read');
                     $source->where('ws.person_id', $person);
@@ -349,16 +356,16 @@ final class WorkflowNotifications
                 $source->where('we.unit', 'guidance')->where('ws.deleted_at', null)
                     ->where('ws.person_id', $person)
                     ->whereIn('ws.attendance_status', ['pending', 'acknowledged'])
-                    ->join('people workflow_patient', 'workflow_patient.tenant_id=ws.tenant_id AND workflow_patient.id=ws.person_id AND workflow_patient.deleted_at IS NULL');
+                    ->join('university_users workflow_patient', 'workflow_patient.branch_id=ws.branch_id AND workflow_patient.id=ws.person_id AND workflow_patient.deleted_at IS NULL');
                 if ($notificationTable !== null) $source->where("{$notificationTable}.recipient_person_id", $person)->where("{$notificationTable}.recipient_user_id", null);
             } elseif ($table === 'queue_entries') {
                 $allowed = $person > 0 && $grant('portal.records.read');
                 $source->where('ws.unit=we.unit', null, false)->where('ws.person_id', $person)
                     ->where('ws.status', $kind === 'queue_ticket_skipped' ? 'skipped' : 'no_show')
-                    ->join('people workflow_patient', 'workflow_patient.tenant_id=ws.tenant_id AND workflow_patient.id=ws.person_id AND workflow_patient.deleted_at IS NULL');
+                    ->join('university_users workflow_patient', 'workflow_patient.branch_id=ws.branch_id AND workflow_patient.id=ws.person_id AND workflow_patient.deleted_at IS NULL');
                 if ($notificationTable !== null) $source->where("{$notificationTable}.recipient_person_id", $person)->where("{$notificationTable}.recipient_user_id", null);
             } elseif ($table === 'referrals') {
-                $source->join('people workflow_patient', 'workflow_patient.tenant_id=ws.tenant_id AND workflow_patient.id=ws.patient_person_id AND workflow_patient.deleted_at IS NULL');
+                $source->join('university_users workflow_patient', 'workflow_patient.branch_id=ws.branch_id AND workflow_patient.id=ws.patient_person_id AND workflow_patient.deleted_at IS NULL');
                 if ($audience === 'referral_receivers') {
                     $allowed = $grant('referrals.read') && $grant('referrals.acknowledge');
                     $source->where('ws.target_module=we.unit', null, false)->where('ws.status', 'submitted')
@@ -376,17 +383,18 @@ final class WorkflowNotifications
                 }
             } elseif ($table === 'guidance_intake_referrals') {
                 $allowed = $member('guidance') && $grant('guidance.intake.process');
-                $source->join('people workflow_patient', 'workflow_patient.tenant_id=ws.tenant_id AND workflow_patient.id=ws.subject_person_id AND workflow_patient.deleted_at IS NULL')
+                $source->join('university_users workflow_patient', 'workflow_patient.branch_id=ws.branch_id AND workflow_patient.id=ws.patient_person_id AND workflow_patient.deleted_at IS NULL')
+                    ->where('ws.referral_scope', 'guidance_intake')
                     ->where('ws.status', 'submitted');
             } elseif ($table === 'guidance_safety_escalations') {
                 $allowed = in_array($actor['role'], ['guidance_supervisor', 'guidance_admin', 'superadmin'], true)
                     && $grant('guidance.safety.triage');
                 if ($kind === 'guidance_safety_escalation_overdue') {
-                    $source->where('ws.acknowledged_at', null);
+                    $source->where('ws.escalated_at IS NOT NULL', null, false)->where('ws.escalation_acknowledged_at', null);
                 }
             } elseif ($audience === 'transfer_recipient' || $audience === 'transfer_requester') {
                 $allowed = $member('guidance') && $grant('guidance.cases.read');
-                $source->join('counselling_cases workflow_case', 'workflow_case.tenant_id=ws.tenant_id AND workflow_case.id=ws.case_id')
+                $source->join('counselling_cases workflow_case', 'workflow_case.branch_id=ws.branch_id AND workflow_case.id=ws.case_id')
                     ->where('workflow_case.deleted_at', null);
                 if ($audience === 'transfer_recipient') {
                     $source->where('ws.to_counsellor_user_id', $user)->where('ws.status', 'pending');
@@ -395,15 +403,15 @@ final class WorkflowNotifications
                 }
             } elseif ($audience === 'counsellor') {
                 $allowed = $member('guidance') && $grant('guidance.cases.read');
-                $source->join('counselling_cases workflow_case', 'workflow_case.tenant_id=ws.tenant_id AND workflow_case.id=ws.case_id')
-                    ->join('people workflow_patient', 'workflow_patient.tenant_id=workflow_case.tenant_id AND workflow_patient.id=workflow_case.person_id AND workflow_patient.deleted_at IS NULL')
+                $source->join('counselling_cases workflow_case', 'workflow_case.branch_id=ws.branch_id AND workflow_case.id=ws.case_id')
+                    ->join('university_users workflow_patient', 'workflow_patient.branch_id=workflow_case.branch_id AND workflow_patient.id=workflow_case.person_id AND workflow_patient.deleted_at IS NULL')
                     ->where('workflow_case.counsellor_user_id', $user)->where('workflow_case.deleted_at', null)->where('workflow_case.status !=', 'closed')
                     ->where('ws.status', 'pending');
                 $kind === 'guidance_followup_due' ? $source->where('ws.due_date', substr($this->localNow(), 0, 10)) : $source->where('ws.due_date <', substr($this->localNow(), 0, 10));
             } elseif ($audience === 'clinic_sealers') {
                 $allowed = $member('clinic') && $grant('clinic.encounters.read') && $grant('clinic.encounters.seal');
                 $source->where('ws.deleted_at', null)->where('ws.status', 'in_progress');
-                if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'review_requested_at', 'clinic_encounters')) {
+                if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'review_requested_at', 'patient_charts')) {
                     $source->where('ws.review_requested_at IS NOT NULL', null, false);
                 }
             } elseif ($audience === 'inventory') {
@@ -411,12 +419,12 @@ final class WorkflowNotifications
                 if ($table === 'clinic_medicines') {
                     $source->where('ws.is_active', 1);
                     $stock = $this->db->table('clinic_medicine_batches workflow_batch')->select('COALESCE(SUM(workflow_batch.remaining_quantity),0)', false)
-                        ->where('workflow_batch.tenant_id=ws.tenant_id AND workflow_batch.medicine_id=ws.id', null, false)
+                        ->where('workflow_batch.branch_id=ws.branch_id AND workflow_batch.medicine_id=ws.id', null, false)
                         ->where('workflow_batch.status', 'active')->where('workflow_batch.expiration_date >=', substr($this->localNow(), 0, 10));
                     $source->where('(' . $stock->getCompiledSelect() . ') <= ws.minimum_stock_level', null, false);
                     $this->activeEpisode($source, $kind, true);
                 } else {
-                    $source->join('clinic_medicines workflow_medicine', 'workflow_medicine.tenant_id=ws.tenant_id AND workflow_medicine.id=ws.medicine_id')
+                    $source->join('clinic_medicines workflow_medicine', 'workflow_medicine.branch_id=ws.branch_id AND workflow_medicine.id=ws.medicine_id')
                         ->where('workflow_medicine.is_active', 1)->where('ws.status', 'active')->where('ws.remaining_quantity >', 0);
                     if ($kind === 'inventory_expired') $source->where('ws.expiration_date <', substr($this->localNow(), 0, 10));
                     else $source->where('ws.expiration_date >=', substr($this->localNow(), 0, 10))
@@ -424,7 +432,7 @@ final class WorkflowNotifications
                 }
             } else {
                 $allowed = $member('facilities') && $grant('facilities.read') && $grant('facilities.manage');
-                $source->join('bmg_units workflow_unit', 'workflow_unit.tenant_id=ws.tenant_id AND workflow_unit.id=ws.unit_id')
+                $source->join('bmg_units workflow_unit', 'workflow_unit.branch_id=ws.branch_id AND workflow_unit.id=ws.unit_id')
                     ->where('workflow_unit.deleted_at', null);
                 if ($audience === 'requester') {
                     $source->where('ws.created_by_user_id', $user);
@@ -454,7 +462,7 @@ final class WorkflowNotifications
     private function activeEpisode(BaseBuilder $source, string $opening, bool $active, bool $currentBinding = false): void
     {
         $number = $this->db->DBDriver === 'SQLite3' ? "'episode_' || episode_number" : "CONCAT('episode_',episode_number)";
-        $state = $this->db->table('workflow_alert_states')->select('1', false)->where('tenant_id=we.tenant_id AND subject_id=we.subject_id', null, false)
+        $state = $this->db->table('workflow_alert_states')->select('1', false)->where('branch_id=we.branch_id AND subject_id=we.subject_id', null, false)
             ->where('event_kind', $opening)->where('active', $active ? 1 : 0)->where('we.occurrence_key=' . $number, null, false);
         if ($currentBinding) {
             // Domain binding times are Manila wall time; episode times are UTC.
@@ -503,7 +511,7 @@ final class WorkflowNotifications
             if ($kind === TransactionalEmailService::EVENT_APPOINTMENT_REMINDER && $event['subject_kind'] === 'appointments') {
                 $appt = $this->db->table('appointments')
                     ->select('starts_at')
-                    ->where('tenant_id', $tenant)
+                    ->where('branch_id', $tenant)
                     ->where('id', $subjectId)
                     ->get()
                     ->getRowArray();
@@ -513,27 +521,27 @@ final class WorkflowNotifications
             } elseif ($event['subject_kind'] === 'referrals' && \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'referral_code', 'referrals')) {
                 $ref = $this->db->table('referrals')
                     ->select('referral_code')
-                    ->where('tenant_id', $tenant)
+                    ->where('branch_id', $tenant)
                     ->where('id', $subjectId)
                     ->get()
                     ->getRowArray();
                 if (is_array($ref) && !empty($ref['referral_code'])) {
                     $meta['reference_code'] = (string) $ref['referral_code'];
                 }
-            } elseif ($event['subject_kind'] === 'guidance_intake_referrals' && \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'referral_number', 'guidance_intake_referrals')) {
-                $ref = $this->db->table('guidance_intake_referrals')
-                    ->select('referral_number')
-                    ->where('tenant_id', $tenant)
+            } elseif ($event['subject_kind'] === 'guidance_intake_referrals' && \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'referral_code', 'referrals')) {
+                $ref = $this->db->table('referrals')
+                    ->select('referral_code')
+                    ->where('branch_id', $tenant)
                     ->where('id', $subjectId)
                     ->get()
                     ->getRowArray();
-                if (is_array($ref) && !empty($ref['referral_number'])) {
-                    $meta['reference_code'] = (string) $ref['referral_number'];
+                if (is_array($ref) && !empty($ref['referral_code'])) {
+                    $meta['reference_code'] = (string) $ref['referral_code'];
                 }
             }
         } catch (Throwable $e) {
             SafeExceptionLogger::log($e, 'workflow.notifications.email_meta', [
-                'tenant_id'  => $tenant,
+                'branch_id'  => $tenant,
                 'event_kind' => $kind,
                 'subject_id' => $subjectId,
             ], 'warning');

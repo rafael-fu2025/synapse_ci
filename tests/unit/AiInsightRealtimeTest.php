@@ -29,7 +29,7 @@ final class AiInsightRealtimeTest extends CIUnitTestCase
 
     public function testGrantsRequireRoleReadAndSourcePermissionWithoutWildcard(): void
     {
-        $actor = ['id' => 8, 'tenant_id' => 7, 'logged_in' => true, 'role' => 'clinic_staff',
+        $actor = ['id' => 8, 'branch_id' => 7, 'logged_in' => true, 'role' => 'clinic_staff',
             'permissions' => ['ai.insights.read', 'clinic.encounters.read', 'guidance.cases.read_any']];
         $this->assertSame([AiInsightTopics::department(7, 'clinic')], AiInsightTopics::grants($actor));
         $actor['permissions'] = ['ai.insights.read'];
@@ -58,10 +58,10 @@ final class AiInsightRealtimeTest extends CIUnitTestCase
         $previous = $instances->getValue();
         $instances->setValue(null, ['tests' => $db]);
         try {
-            $actor = ['id' => 8, 'tenant_id' => 7, 'logged_in' => true, 'role' => 'guidance_admin',
+            $actor = ['id' => 8, 'branch_id' => 7, 'logged_in' => true, 'role' => 'guidance_admin',
                 'permissions' => ['guidance.cases.read_any']];
             $this->assertSame([], AiInsightTopics::grants($actor));
-            $db->table('ai_department_access')->insert(['tenant_id' => 7, 'unit' => 'guidance', 'role' => 'guidance_admin',
+            $db->table('ai_department_access')->insert(['branch_id' => 7, 'unit' => 'guidance', 'role' => 'guidance_admin',
                 'permission' => 'ai.insights.read', 'created_by' => 1, 'created_at' => '2026-10-30 00:00:00']);
             $config = new \Config\Realtime();
             $config->enabled = true;
@@ -73,10 +73,10 @@ final class AiInsightRealtimeTest extends CIUnitTestCase
             $ticket = $issuer->issue($actor, 'https://portal.example.test');
             $claims = (new \App\Services\Realtime\TicketSigner($config->signingKey))->verify($ticket['ticket'], 'https://portal.example.test');
             $this->assertSame(['private.tenant.7.user.8', AiInsightTopics::department(7, 'guidance')], $claims['channels']);
-            $otherTenant = $actor; $otherTenant['tenant_id'] = 9;
+            $otherTenant = $actor; $otherTenant['branch_id'] = 9;
             $this->assertSame([], AiInsightTopics::grants($otherTenant));
             $merged = (new \App\Services\Ai\AiGrantStore($db))->merge($actor, 'guidance');
-            $db->table('ai_department_access')->where('tenant_id', 7)->delete();
+            $db->table('ai_department_access')->where('branch_id', 7)->delete();
             $this->assertSame([], AiInsightTopics::grants($merged), 'Previously merged grants are not cached');
             $ticket = $issuer->issue($actor, 'https://portal.example.test');
             $claims = (new \App\Services\Realtime\TicketSigner($config->signingKey))->verify($ticket['ticket'], 'https://portal.example.test');

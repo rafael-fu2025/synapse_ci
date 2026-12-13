@@ -66,13 +66,13 @@ final class DepartmentSnapshotBuilder
     {
         $clinic = $analysis === 'clinic.complaints';
         $categorical = $analysis !== 'guidance.activity';
-        $query = $clinic ? $db->table('clinic_encounters e')
-            ->join('people p', 'p.id = e.person_id AND p.tenant_id = e.tenant_id', 'left')
-            : $db->table('counselling_sessions e')
-                ->join('counselling_cases c', 'c.id = e.case_id AND c.tenant_id = e.tenant_id', 'left')
-                ->join('people p', 'p.id = c.person_id AND p.tenant_id = c.tenant_id', 'left');
+        $query = $clinic ? $db->table('patient_charts e')
+            ->join('university_users p', 'p.id = e.person_id AND p.branch_id = e.branch_id', 'left')
+            : $db->table('patient_charts e')
+                ->join('counselling_cases c', 'c.id = e.case_id AND c.branch_id = e.branch_id', 'left')
+                ->join('university_users p', 'p.id = c.person_id AND p.branch_id = c.branch_id', 'left');
         // No deleted_at predicate on any source: retained completed records and people count.
-        $query->where('e.tenant_id', $tenant)->where('e.status', 'completed')
+        $query->where('e.branch_id', $tenant)->where('e.status', 'completed')
             ->where('e.started_at >=', $from)->where('e.started_at <', $until);
         $buckets = [];
         $bucketExpression = '';
@@ -151,7 +151,10 @@ final class DepartmentSnapshotBuilder
     private function operations(BaseConnection $db, int $tenant, string $analysis, string $from, string $split, string $until): array
     {
         $batches = $analysis === 'bmg.batches';
-        $query = $db->table($batches ? 'bmg_batches e' : 'bmg_rotation_runs e')->where('e.tenant_id', $tenant);
+        $query = $db->table($batches ? 'bmg_batches e' : 'bmg_device_records e')->where('e.branch_id', $tenant);
+        if (! $batches) {
+            $query->where('e.record_type', 'run');
+        }
         $range = static fn (string $column, string $start, string $end): string =>
             $column . ' >= ' . $db->escape($start) . ' AND ' . $column . ' < ' . $db->escape($end);
         $full = $batches ? '(' . $range('e.started_at', $from, $until) . ') OR (' . $range('e.completed_at', $from, $until) . ')'

@@ -60,7 +60,7 @@ trait AiApplicationFixture
     protected static function fixtureActor(array $changes = []): array
     {
         return array_replace([
-            'id' => 10, 'tenant_id' => 1, 'logged_in' => true, 'role' => 'clinic_staff',
+            'id' => 10, 'branch_id' => 1, 'logged_in' => true, 'role' => 'clinic_staff',
             'permissions' => ['ai.insights.read', 'ai.insights.generate', 'ai.insights.review',
                 'ai.insights.approve', 'clinic.encounters.read'],
         ], $changes);
@@ -105,16 +105,16 @@ trait AiApplicationFixture
 
     protected function seedSource(int $contributors = 10): void
     {
-        $this->fixtureDb->query('CREATE TABLE ai_focused_people (id INTEGER PRIMARY KEY, tenant_id INTEGER, name TEXT)');
-        $this->fixtureDb->query('CREATE TABLE ai_focused_clinic_encounters (id INTEGER PRIMARY KEY, tenant_id INTEGER,
+        $this->fixtureDb->query('CREATE TABLE ai_focused_people (id INTEGER PRIMARY KEY, branch_id INTEGER, name TEXT)');
+        $this->fixtureDb->query('CREATE TABLE ai_focused_clinic_encounters (id INTEGER PRIMARY KEY, branch_id INTEGER,
             person_id INTEGER, status TEXT, started_at TEXT, chief_complaint TEXT)');
         for ($id = 1; $id <= $contributors; ++$id) {
-            $this->fixtureDb->table('people')->insert(['id' => $id, 'tenant_id' => 1, 'name' => 'PRIVATE PERSON']);
+            $this->fixtureDb->table('university_users')->insert(['id' => $id, 'branch_id' => 1, 'name' => 'PRIVATE PERSON']);
         }
         foreach ([-2 => 200, -1 => 240] as $offset => $count) {
             $date = $this->month->modify($offset . ' months')->modify('+10 days')->format('Y-m-d H:i:s');
             for ($i = 0; $i < $count; ++$i) {
-                $this->fixtureDb->table('clinic_encounters')->insert(['tenant_id' => 1, 'person_id' => $i % $contributors + 1,
+                $this->fixtureDb->table('patient_charts')->insert(['branch_id' => 1, 'person_id' => $i % $contributors + 1,
                     'status' => 'completed', 'started_at' => $date, 'chief_complaint' => 'PRIVATE COMPLAINT']);
             }
         }
@@ -267,7 +267,7 @@ final class AiApplicationTest extends TestCase
         $draft = $row['draft'];
         unset($draft['provenance']['pipeline_digest']);
         $cipher = new \App\Services\Ai\PayloadCipher($this->profile->config->encryptionKey);
-        $this->fixtureDb->table('ai_insights')->where('tenant_id', 1)->where('unit', 'clinic')->where('id', $row['id'])
+        $this->fixtureDb->table('ai_insights')->where('branch_id', 1)->where('unit', 'clinic')->where('id', $row['id'])
             ->update(['payload' => $cipher->encrypt(1, 'clinic', 'insight:' . $row['job_id'], $draft)]);
         self::assertFalse($app->panel(self::fixtureActor())['insights'][0]['current_policy']);
         foreach (['accept', 'approve'] as $decision) {
@@ -282,7 +282,7 @@ final class AiApplicationTest extends TestCase
         $this->seedSource();
         $app = $this->application();
         $before = $app->prepare(self::fixtureActor());
-        $this->fixtureDb->table('clinic_encounters')->where('id', 440)->delete();
+        $this->fixtureDb->table('patient_charts')->where('id', 440)->delete();
         $this->assertAiFailure('snapshot_changed_requires_review', fn () => $app->prepare(self::fixtureActor()), 409);
         self::assertSame(1, $this->fixtureDb->table('ai_snapshots')->countAllResults());
         self::assertSame($before, $this->store->saveSnapshot(1, 'clinic', $before)['payload']);
@@ -382,7 +382,7 @@ final class AiApplicationTest extends TestCase
         $app = $this->application();
         $app->generate(self::fixtureActor());
         $this->worker()->run(1);
-        $this->fixtureDb->table('ai_insights')->where('tenant_id', 1)->where('unit', 'clinic')
+        $this->fixtureDb->table('ai_insights')->where('branch_id', 1)->where('unit', 'clinic')
             ->update(['payload' => 'corrupt-envelope']);
         $panel = $app->panel(self::fixtureActor());
         self::assertFalse($panel['ready']);

@@ -85,12 +85,12 @@ final class PortalController extends BaseController
         $pendingCallSlips = [];
         $activeReferrals = [];
         $activeMiAssignments = [];
-        $tenantId = (int) ($user['tenant_id'] ?? \App\Services\CurrentTenant::id());
+        $tenantId = (int) ($user['branch_id'] ?? \App\Services\CurrentBranch::id());
         $db = \Config\Database::connect();
         try {
             if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'guidance_call_slips')) {
                 $pendingCallSlips = $db->table('guidance_call_slips')
-                    ->where('tenant_id', $tenantId)
+                    ->where('branch_id', $tenantId)
                     ->where('person_id', $personId)
                     ->where('deleted_at', null)
                     ->whereIn('attendance_status', ['pending', 'acknowledged'])
@@ -105,7 +105,7 @@ final class PortalController extends BaseController
                 $cutoff = gmdate('Y-m-d H:i:s', strtotime('-14 days'));
                 $activeReferrals = $db->table('referrals')
                     ->select('id, referral_code, target_module, status, created_at, acknowledged_at, closed_at')
-                    ->where('tenant_id', $tenantId)
+                    ->where('branch_id', $tenantId)
                     ->where('patient_person_id', $personId)
                     ->groupStart()
                         ->whereNotIn('status', ['closed', 'declined'])
@@ -124,7 +124,7 @@ final class PortalController extends BaseController
             // dashboard still renders without them, but a schema or query fault must not be
             // indistinguishable from "this person has no call slips" (CWE-390).
             \App\Services\Logging\SafeExceptionLogger::log($error, 'portal.dashboard.guidance_self_service', [
-                'tenant_id' => $tenantId,
+                'branch_id' => $tenantId,
                 'person_id' => $personId,
             ]);
         }
@@ -143,7 +143,7 @@ final class PortalController extends BaseController
         } catch (\Throwable $error) {
             // Optional announcements schema guard.
             \App\Services\Logging\SafeExceptionLogger::log($error, 'portal.dashboard.announcements', [
-                'tenant_id' => $tenantId,
+                'branch_id' => $tenantId,
                 'person_id' => $personId,
             ]);
         }
@@ -155,7 +155,7 @@ final class PortalController extends BaseController
         } catch (\Throwable $error) {
             // Optional survey schema guard.
             \App\Services\Logging\SafeExceptionLogger::log($error, 'portal.dashboard.surveys', [
-                'tenant_id' => $tenantId,
+                'branch_id' => $tenantId,
                 'person_id' => $personId,
             ]);
         }
@@ -167,7 +167,7 @@ final class PortalController extends BaseController
         } catch (\Throwable $error) {
             // Optional evaluations schema guard.
             \App\Services\Logging\SafeExceptionLogger::log($error, 'portal.dashboard.evaluations', [
-                'tenant_id' => $tenantId,
+                'branch_id' => $tenantId,
                 'person_id' => $personId,
             ]);
         }
@@ -178,7 +178,7 @@ final class PortalController extends BaseController
         } catch (\Throwable $error) {
             // Fall back to the built-in asset if branding storage is unavailable.
             \App\Services\Logging\SafeExceptionLogger::log($error, 'portal.dashboard.branding', [
-                'tenant_id' => $tenantId,
+                'branch_id' => $tenantId,
             ]);
         }
 
@@ -284,7 +284,7 @@ final class PortalController extends BaseController
             }
             return $this->response->setStatusCode(422)->setBody(esc($error->getMessage()));
         }
-        $tenantId = (int) ($user['tenant_id'] ?? \App\Services\CurrentTenant::id());
+        $tenantId = (int) ($user['branch_id'] ?? \App\Services\CurrentBranch::id());
         $db = \Config\Database::connect();
         $counts = ['all' => 0, 'pending' => 0, 'acknowledged' => 0, 'history' => 0];
         $pagedCallSlips = [];
@@ -299,7 +299,7 @@ final class PortalController extends BaseController
         } catch (\Throwable $error) {
             // Optional Guidance self-service schema guard.
             \App\Services\Logging\SafeExceptionLogger::log($error, 'portal.call_slips.listing', [
-                'tenant_id' => $tenantId,
+                'branch_id' => $tenantId,
                 'person_id' => $personId,
                 'filter'    => $filter,
             ]);
@@ -327,7 +327,7 @@ final class PortalController extends BaseController
     private function portalCallSlipPage(\CodeIgniter\Database\BaseConnection $db, int $tenantId, int $personId, string $filter, \App\Libraries\TablePage $page): array
     {
         $builder = $db->table('guidance_call_slips')
-            ->where('tenant_id', $tenantId)->where('person_id', $personId)->where('deleted_at', null);
+            ->where('branch_id', $tenantId)->where('person_id', $personId)->where('deleted_at', null);
         $status = 'COALESCE(' . $db->protectIdentifiers('attendance_status') . ", 'pending')";
         $active = $status . " IN ('pending', 'acknowledged')";
         $conditions = [

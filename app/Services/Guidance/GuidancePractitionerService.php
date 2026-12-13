@@ -7,7 +7,7 @@ namespace App\Services\Guidance;
 use App\Models\GuidancePractitionerProfileModel;
 use App\Models\GuidanceSupervisionAssignmentModel;
 use App\Models\UserModel;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
 use DomainException;
@@ -74,12 +74,12 @@ class GuidancePractitionerService
             throw new InvalidArgumentException("Invalid credential tier: {$tier}");
         }
 
-        $tenantId = (int) ($actor['tenant_id'] ?? CurrentTenant::id());
+        $tenantId = (int) ($actor['branch_id'] ?? CurrentBranch::id());
 
         // Validate user belongs to this tenant
-        $user = $this->db->table('users')
+        $user = $this->db->table('user_accounts')
             ->where('id', $userId)
-            ->where('tenant_id', $tenantId)
+            ->where('branch_id', $tenantId)
             ->where('deleted_at IS NULL')
             ->get()->getRowArray();
         if ($user === null) {
@@ -110,7 +110,7 @@ class GuidancePractitionerService
             $profileId = (int) $existing['id'];
         } else {
             $profileId = (int) $this->profileModel->insert([
-                'tenant_id' => $tenantId,
+                'branch_id' => $tenantId,
                 'person_id' => $personId,
                 'user_id' => $userId,
                 'credential_tier' => $tier,
@@ -126,12 +126,12 @@ class GuidancePractitionerService
 
         if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_practitioner_scopes')) {
             $this->db->table('guidance_practitioner_scopes')
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
                 ->where('profile_id', $profileId)
                 ->delete();
             if ($scopes !== []) {
                 $scopeRows = array_map(static fn (string $code): array => [
-                    'tenant_id'  => $tenantId,
+                    'branch_id'  => $tenantId,
                     'profile_id' => $profileId,
                     'scope_code' => $code,
                 ], $scopes);
@@ -159,24 +159,24 @@ class GuidancePractitionerService
         bool $coSignRequired = true,
         ?array $actor = null
     ): array {
-        $tenantId = (int) ($actor['tenant_id'] ?? CurrentTenant::id());
+        $tenantId = (int) ($actor['branch_id'] ?? CurrentBranch::id());
 
         if ($associateUserId === $supervisorUserId) {
             throw new DomainException('Associate cannot supervise themselves.', 422);
         }
 
-        $associate = $this->db->table('users')
+        $associate = $this->db->table('user_accounts')
             ->where('id', $associateUserId)
-            ->where('tenant_id', $tenantId)
+            ->where('branch_id', $tenantId)
             ->where('deleted_at IS NULL')
             ->get()->getRowArray();
         if ($associate === null) {
             throw new InvalidArgumentException("Associate user {$associateUserId} not found.", 404);
         }
 
-        $supervisor = $this->db->table('users')
+        $supervisor = $this->db->table('user_accounts')
             ->where('id', $supervisorUserId)
-            ->where('tenant_id', $tenantId)
+            ->where('branch_id', $tenantId)
             ->where('deleted_at IS NULL')
             ->get()->getRowArray();
         if ($supervisor === null) {
@@ -194,9 +194,10 @@ class GuidancePractitionerService
         }
         try {
             // Close prior active supervision
-            $this->db->table('guidance_supervision_assignments')
-                ->where('tenant_id', $tenantId)
-                ->where('associate_user_id', $associateUserId)
+            $this->db->table('guidance_case_assignments')
+                ->where('branch_id', $tenantId)
+                ->where('assignment_scope', 'supervision')
+                ->where('counsellor_user_id', $associateUserId)
                 ->where('status', 'active')
                 ->update([
                     'status' => 'completed',
@@ -204,7 +205,7 @@ class GuidancePractitionerService
                 ]);
 
             $assignmentId = (int) $this->supervisionModel->insert([
-                'tenant_id' => $tenantId,
+                'branch_id' => $tenantId,
                 'associate_user_id' => $associateUserId,
                 'supervisor_user_id' => $supervisorUserId,
                 'status' => 'active',
@@ -217,7 +218,7 @@ class GuidancePractitionerService
             // Keep any open pending_cosign clinical forms authored by this associate routed to their new supervisor
             if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_form_instances')) {
                 $this->db->table('guidance_form_instances')
-                    ->where('tenant_id', $tenantId)
+                    ->where('branch_id', $tenantId)
                     ->where('created_by_user_id', $associateUserId)
                     ->where('status', 'pending_cosign')
                     ->update([
@@ -250,7 +251,7 @@ class GuidancePractitionerService
      */
     public function getPractitionerProfile(int $userId, ?int $tenantId = null): ?array
     {
-        $tenantId ??= CurrentTenant::id();
+        $tenantId ??= CurrentBranch::id();
         $profile = $this->profileModel->scoped($tenantId)->where('user_id', $userId)->first();
         if ($profile !== null) {
             $profile['service_scope'] = $this->loadProfileScopes($tenantId, (int) $profile['id'], (string) ($profile['service_scope_json'] ?? '[]'));
@@ -265,7 +266,7 @@ class GuidancePractitionerService
         if ($profileId > 0 && \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_practitioner_scopes')) {
             $rows = $this->db->table('guidance_practitioner_scopes')
                 ->select('scope_code')
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
                 ->where('profile_id', $profileId)
                 ->orderBy('scope_code', 'ASC')
                 ->get()->getResultArray();
@@ -283,7 +284,7 @@ class GuidancePractitionerService
      */
     public function getActiveSupervision(int $associateUserId, ?int $tenantId = null): ?array
     {
-        $tenantId ??= CurrentTenant::id();
+        $tenantId ??= CurrentBranch::id();
 
         return $this->supervisionModel->scoped($tenantId)
             ->where('associate_user_id', $associateUserId)
@@ -299,8 +300,8 @@ class GuidancePractitionerService
      */
     public function canFinalizeDirectly(int $userId, ?int $tenantId = null): bool
     {
-        $tenantId ??= CurrentTenant::id();
-        $userRow = $this->db->table('users')->select('role')->where('id', $userId)->where('tenant_id', $tenantId)
+        $tenantId ??= CurrentBranch::id();
+        $userRow = $this->db->table('user_accounts')->select('role')->where('id', $userId)->where('branch_id', $tenantId)
             ->where('deleted_at', null)->get()->getRowArray();
         if (($userRow['role'] ?? '') === 'guidance_intern') {
             return false;
@@ -338,7 +339,7 @@ class GuidancePractitionerService
      */
     public function assertEligibilityForService(int $userId, string $serviceCapability, ?int $tenantId = null): void
     {
-        $tenantId ??= CurrentTenant::id();
+        $tenantId ??= CurrentBranch::id();
         $profile = $this->getPractitionerProfile($userId, $tenantId);
         if ($profile === null) {
             throw new DomainException("Practitioner profile not found for user {$userId}.", 403);
@@ -369,7 +370,7 @@ class GuidancePractitionerService
         int $finalizerUserId,
         ?int $tenantId = null
     ): array {
-        $tenantId ??= CurrentTenant::id();
+        $tenantId ??= CurrentBranch::id();
 
         $authorProfile = $this->getPractitionerProfile($authorUserId, $tenantId);
         if ($authorProfile === null) {
@@ -441,13 +442,13 @@ class GuidancePractitionerService
         string $recordType = 'form_instance',
         ?array $actor = null
     ): array {
-        $tenantId = (int) ($actor['tenant_id'] ?? CurrentTenant::id());
+        $tenantId = (int) ($actor['branch_id'] ?? CurrentBranch::id());
         $actorId = (int) ($actor['id'] ?? 0);
 
         if ($recordType === 'form_instance') {
             $instance = $this->db->table('guidance_form_instances')
                 ->where('id', $recordId)
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
                 ->get()->getRowArray();
             if ($instance === null) {
                 throw new InvalidArgumentException("Form instance {$recordId} not found.", 404);
@@ -459,7 +460,7 @@ class GuidancePractitionerService
 
             $this->db->table('guidance_form_instances')
                 ->where('id', $recordId)
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
                 ->update([
                     'status' => 'pending_cosign',
                     'updated_at' => date('Y-m-d H:i:s'),
@@ -467,7 +468,7 @@ class GuidancePractitionerService
 
             return $this->db->table('guidance_form_instances')
                 ->where('id', $recordId)
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
                 ->get()->getRowArray() ?? [];
         }
 
@@ -486,13 +487,13 @@ class GuidancePractitionerService
         ?string $notes = null,
         ?array $actor = null
     ): array {
-        $tenantId = (int) ($actor['tenant_id'] ?? CurrentTenant::id());
+        $tenantId = (int) ($actor['branch_id'] ?? CurrentBranch::id());
         $supervisorUserId = (int) ($actor['id'] ?? 0);
 
         if ($recordType === 'form_instance') {
             $instance = $this->db->table('guidance_form_instances')
                 ->where('id', $recordId)
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
                 ->get()->getRowArray();
             if ($instance === null) {
                 throw new InvalidArgumentException("Form instance {$recordId} not found.", 404);
@@ -508,7 +509,7 @@ class GuidancePractitionerService
             $now = date('Y-m-d H:i:s');
             $this->db->table('guidance_form_instances')
                 ->where('id', $recordId)
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
                 ->update([
                     'status' => 'finalized',
                     'finalized_by_user_id' => $supervisorUserId,
@@ -518,7 +519,7 @@ class GuidancePractitionerService
 
             return $this->db->table('guidance_form_instances')
                 ->where('id', $recordId)
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
                 ->get()->getRowArray() ?? [];
         }
 
@@ -569,17 +570,17 @@ class GuidancePractitionerService
      */
     public function getPractitionerDirectory(int $tenantId): array
     {
-        $hasProfiles = \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_practitioner_profiles');
-        $builder = $this->db->table('users u')
+        $hasProfiles = \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'unit_staff');
+        $builder = $this->db->table('user_accounts u')
             ->select('u.id, u.username, u.role, p.first_name, p.last_name' . ($hasProfiles ? ', gp.credential_tier' : ''))
-            ->join('people p', 'p.id = u.person_id AND p.tenant_id = u.tenant_id AND p.deleted_at IS NULL', 'left');
+            ->join('university_users p', 'p.id = u.person_id AND p.branch_id = u.branch_id AND p.deleted_at IS NULL', 'left');
 
         if ($hasProfiles) {
-            $builder->join('guidance_practitioner_profiles gp', 'gp.user_id = u.id AND gp.tenant_id = u.tenant_id AND gp.is_active = 1', 'left');
+            $builder->join('unit_staff gp', 'gp.user_id = u.id AND gp.branch_id = u.branch_id AND gp.is_active = 1', 'left');
         }
 
         $rows = $builder
-            ->where('u.tenant_id', $tenantId)
+            ->where('u.branch_id', $tenantId)
             ->where('u.deleted_at IS NULL')
             ->get()
             ->getResultArray();

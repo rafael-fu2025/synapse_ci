@@ -34,7 +34,7 @@ final class QueueRoutesTest extends CIUnitTestCase
             $this->testUserId = (int) $existing['id'];
         } else {
             $this->testUserId = (int) $userModel->insert([
-                'tenant_id' => 1,
+                'branch_id' => 1,
                 'username'  => 'staff_test',
                 'role'      => 'clinic_staff',
                 'status'    => 'active',
@@ -53,7 +53,7 @@ final class QueueRoutesTest extends CIUnitTestCase
                 'permissions' => ['clinic.queue.read', 'clinic.queue.manage', 'clinic.appointments.read'],
                 'logged_in'   => true,
             ],
-            'tenant_id' => 1,
+            'branch_id' => 1,
         ];
     }
 
@@ -80,7 +80,7 @@ final class QueueRoutesTest extends CIUnitTestCase
     {
         $personModel = new PersonModel();
         $person = (int) $personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'student',
             'mis_id'     => 'CALL_NEXT_TEST',
             'first_name' => 'Next',

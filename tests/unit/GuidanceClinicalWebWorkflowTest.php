@@ -6,7 +6,7 @@ namespace Tests\Unit;
 
 use App\Database\Seeds\PermissionsAndRolesSeeder;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Guidance\GuidanceAppointmentService;
 use App\Services\Guidance\GuidanceCaseService;
 use App\Services\Guidance\GuidanceFormDefinitionService;
@@ -34,7 +34,7 @@ final class GuidanceClinicalWebWorkflowTest extends FreshDatabaseTestCase
         $this->suffix = bin2hex(random_bytes(4));
         (new PermissionsAndRolesSeeder(new Database()))->run();
         (new GuidanceFormDefinitionService())->syncManifestToDatabase(1);
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
 
         $this->studentUser       = $this->createUserFixture('student', 'student');
         $this->associateUser     = $this->createUserFixture('associate', 'counsellor', 'counselor_associate');
@@ -45,7 +45,7 @@ final class GuidanceClinicalWebWorkflowTest extends FreshDatabaseTestCase
 
         // Assign supervisor to associate for co-sign governance
         $this->db->table('guidance_supervision_assignments')->insert([
-            'tenant_id'          => 1,
+            'branch_id'          => 1,
             'associate_user_id'  => $this->associateUser['id'],
             'supervisor_user_id' => $this->supervisorUser['id'],
             'status'             => 'active',
@@ -58,7 +58,7 @@ final class GuidanceClinicalWebWorkflowTest extends FreshDatabaseTestCase
     protected function tearDown(): void
     {
         $_SESSION = [];
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         parent::tearDown();
     }
 
@@ -409,14 +409,14 @@ final class GuidanceClinicalWebWorkflowTest extends FreshDatabaseTestCase
         return [
             'user' => [
                 'id'          => $user['id'],
-                'tenant_id'   => 1,
+                'branch_id'   => 1,
                 'person_id'   => $user['person_id'],
                 'username'    => $user['username'],
                 'role'        => $user['role'],
                 'permissions' => $perms,
                 'logged_in'   => true,
             ],
-            'tenant_id' => 1,
+            'branch_id' => 1,
             '_auth'     => [
                 'started_at'   => time(),
                 'last_seen_at' => time(),
@@ -431,8 +431,8 @@ final class GuidanceClinicalWebWorkflowTest extends FreshDatabaseTestCase
         $tag = $prefix . '_' . $this->suffix;
         $now = date('Y-m-d H:i:s');
 
-        $this->db->table('people')->insert([
-            'tenant_id'  => 1,
+        $this->db->table('university_users')->insert([
+            'branch_id'  => 1,
             'kind'       => $role === 'student' ? 'student' : 'employee',
             'mis_id'     => 'MIS-' . strtoupper($tag),
             'first_name' => ucfirst($prefix),
@@ -445,7 +445,7 @@ final class GuidanceClinicalWebWorkflowTest extends FreshDatabaseTestCase
 
         if ($role === 'student') {
             $this->db->table('student_profiles')->insert([
-                'tenant_id'  => 1,
+                'branch_id'  => 1,
                 'person_id'  => $personId,
                 'program'    => 'BSCS',
                 'year_level' => '2',
@@ -454,8 +454,8 @@ final class GuidanceClinicalWebWorkflowTest extends FreshDatabaseTestCase
             ]);
         }
 
-        $this->db->table('users')->insert([
-            'tenant_id'     => 1,
+        $this->db->table('user_accounts')->insert([
+            'branch_id'     => 1,
             'person_id'     => $personId,
             'username'      => $tag,
             'email'         => $tag . '@test.local',
@@ -470,7 +470,7 @@ final class GuidanceClinicalWebWorkflowTest extends FreshDatabaseTestCase
 
         if ($tier !== null) {
             $this->db->table('guidance_practitioner_profiles')->insert([
-                'tenant_id'             => 1,
+                'branch_id'             => 1,
                 'person_id'             => $personId,
                 'user_id'               => $userId,
                 'credential_tier'       => $tier,
@@ -486,7 +486,7 @@ final class GuidanceClinicalWebWorkflowTest extends FreshDatabaseTestCase
 
         return [
             'id'           => $userId,
-            'tenant_id'    => 1,
+            'branch_id'    => 1,
             'person_id'    => $personId,
             'username'     => $tag,
             'role'         => $role,

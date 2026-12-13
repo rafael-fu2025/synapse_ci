@@ -14,7 +14,7 @@ use App\Models\StudentProfileModel;
 use App\Models\UserModel;
 use App\Services\AuthenticatedUser;
 use App\Services\AuthService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
 use CodeIgniter\Test\FeatureTestTrait;
@@ -50,7 +50,7 @@ final class MisIdentityLoginTest extends CIUnitTestCase
         $this->tenantId = $this->tenant();
         $this->misId = uniqid('MIS_ID_');
         $this->setEnvironment('SYNAPSE_TENANT_ID', (string) $this->tenantId);
-        CurrentTenant::set($this->tenantId);
+        CurrentBranch::set($this->tenantId);
         Services::injectMock('misClient', $this->createMock(MisClientInterface::class));
     }
 
@@ -64,8 +64,8 @@ final class MisIdentityLoginTest extends CIUnitTestCase
         service('superglobals')->setCookieArray([]);
         try {
             foreach ($this->tenants as $id) {
-                foreach (['users', 'student_profiles', 'employee_profiles', 'people', 'tenants'] as $table) {
-                    $this->db->table($table)->where($table === 'tenants' ? 'id' : 'tenant_id', $id)->delete();
+                foreach (['users', 'student_profiles', 'employee_profiles', 'people', 'branches'] as $table) {
+                    $this->db->table($table)->where($table === 'branches' ? 'id' : 'branch_id', $id)->delete();
                 }
             }
         } finally {
@@ -74,7 +74,7 @@ final class MisIdentityLoginTest extends CIUnitTestCase
                 if ($env === null) unset($_ENV[$key]); else $_ENV[$key] = $env;
                 if ($server === null) unset($_SERVER[$key]); else $_SERVER[$key] = $server;
             }
-            CurrentTenant::reset();
+            CurrentBranch::reset();
             parent::tearDown();
         }
     }
@@ -91,7 +91,7 @@ final class MisIdentityLoginTest extends CIUnitTestCase
     private function tenant(): int
     {
         $now = date('Y-m-d H:i:s');
-        $this->db->table('tenants')->insert(['slug' => uniqid('mis_login_'), 'name' => 'Isolated MIS login',
+        $this->db->table('branches')->insert(['slug' => uniqid('mis_login_'), 'name' => 'Isolated MIS login',
             'is_active' => 1, 'created_at' => $now, 'updated_at' => $now]);
         $id = (int) $this->db->insertID();
         $this->tenants[] = $id;
@@ -100,14 +100,14 @@ final class MisIdentityLoginTest extends CIUnitTestCase
 
     private function person(string $kind, ?int $tenant = null): int
     {
-        return (int) (new PersonModel())->insert(['tenant_id' => $tenant ?? $this->tenantId,
+        return (int) (new PersonModel())->insert(['branch_id' => $tenant ?? $this->tenantId,
             'kind' => $kind, 'mis_id' => $this->misId, 'first_name' => 'Imported',
             'middle_name' => 'Retained', 'last_name' => 'Person']);
     }
 
     private function user(int $person, string $role = 'employee'): int
     {
-        return (int) (new UserModel())->insert(['tenant_id' => $this->tenantId, 'person_id' => $person,
+        return (int) (new UserModel())->insert(['branch_id' => $this->tenantId, 'person_id' => $person,
             'username' => $this->misId, 'role' => $role, 'status' => 'active']);
     }
 
@@ -124,8 +124,8 @@ final class MisIdentityLoginTest extends CIUnitTestCase
         $client = $this->createMock(MisClientInterface::class);
         $calls = [];
         $activeKinds = array_values(array_unique(array_column(
-            $this->db->table('people')->select('kind')
-                ->where('tenant_id', $this->tenantId)
+            $this->db->table('university_users')->select('kind')
+                ->where('branch_id', $this->tenantId)
                 ->where('mis_id', $this->misId)
                 ->where('deleted_at', null)
                 ->whereIn('kind', ['student', 'employee'])
@@ -179,7 +179,7 @@ final class MisIdentityLoginTest extends CIUnitTestCase
     {
         $counts = [];
         foreach (['people', 'users', 'student_profiles', 'employee_profiles', 'health_profiles',
-            'clinic_encounters', 'clinic_vitals', 'clinic_treatments', 'counselling_cases', 'counselling_notes'] as $table) {
+            'patient_charts', 'clinic_vitals', 'clinic_treatments', 'counselling_cases', 'counselling_notes'] as $table) {
             $counts[$table] = $this->db->table($table)->countAllResults();
         }
         return $counts;
@@ -189,7 +189,7 @@ final class MisIdentityLoginTest extends CIUnitTestCase
     {
         $stored = session()->get();
         foreach (['people', 'users', 'student_profiles', 'employee_profiles'] as $table) {
-            $stored[$table] = $this->db->table($table)->where('tenant_id', $this->tenantId)->get()->getResultArray();
+            $stored[$table] = $this->db->table($table)->where('branch_id', $this->tenantId)->get()->getResultArray();
         }
         $serialized = serialize($stored);
         $this->assertStringNotContainsString(self::PASSWORD, $serialized);
@@ -208,7 +208,7 @@ final class MisIdentityLoginTest extends CIUnitTestCase
     {
         $person = $this->person($kind);
         $before = $this->counts();
-        $this->assertSame(0, $this->db->table('users')->where('person_id', $person)->countAllResults());
+        $this->assertSame(0, $this->db->table('user_accounts')->where('person_id', $person)->countAllResults());
         for ($attempt = 0; $attempt < 2; $attempt++) {
             $payload = $this->payload($kind, ['departmentName' => 'Official Department', 'employmentStatus' => 'active']);
             $client = $this->client($kind === 'student' ? $payload : null, $kind === 'employee' ? $payload : null);
@@ -221,13 +221,13 @@ final class MisIdentityLoginTest extends CIUnitTestCase
             $this->assertNotContains('rbac.manage', $identity['permissions']);
             $this->assertNoSecrets();
             AuthenticatedUser::clear();
-            CurrentTenant::set($this->tenantId);
+            CurrentBranch::set($this->tenantId);
         }
         $after = $this->counts();
         $before['users']++;
         $before[$kind . '_profiles']++;
         $this->assertSame($before, $after, 'Login must not duplicate imported people or create clinical records.');
-        $user = $this->db->table('users')->where('person_id', $person)->get()->getRowArray();
+        $user = $this->db->table('user_accounts')->where('person_id', $person)->get()->getRowArray();
         $this->assertSame($this->misId, $user['username']);
         if ($kind === 'employee') {
             $profile = $this->db->table('employee_profiles')->where('person_id', $person)->get()->getRowArray();
@@ -245,7 +245,7 @@ final class MisIdentityLoginTest extends CIUnitTestCase
         $this->assertNotNull($identity);
         $this->assertSame($kind, $identity['role']);
         $this->assertSame($this->misId, $identity['username']);
-        $this->assertSame(1, $this->db->table('people')->where('tenant_id', $this->tenantId)->countAllResults());
+        $this->assertSame(1, $this->db->table('university_users')->where('branch_id', $this->tenantId)->countAllResults());
         $this->assertNoSecrets();
     }
 
@@ -258,13 +258,13 @@ final class MisIdentityLoginTest extends CIUnitTestCase
                             'enrollment_type' => 'continuing', 'is_graduating' => 1]
             : ['department' => 'Imported Department', 'position' => 'Professor', 'is_teaching' => 1, 'employment_status' => 'on_leave'];
         $model = $kind === 'student' ? new StudentProfileModel() : new EmployeeProfileModel();
-        $model->insert(['tenant_id' => $this->tenantId, 'person_id' => $person] + $fields);
-        $beforePerson = $this->db->table('people')->where('id', $person)->get()->getRowArray();
+        $model->insert(['branch_id' => $this->tenantId, 'person_id' => $person] + $fields);
+        $beforePerson = $this->db->table('university_users')->where('id', $person)->get()->getRowArray();
         $beforeProfile = $this->db->table($kind . '_profiles')->where('person_id', $person)->get()->getRowArray();
         $payload = ['data' => ['data' => [$kind . 'Id' => $this->misId]]];
         $this->client($kind === 'student' ? $payload : null, $kind === 'employee' ? $payload : null);
         $this->assertNotNull((new AuthService())->login($this->misId, self::PASSWORD));
-        $afterPerson = $this->db->table('people')->where('id', $person)->get()->getRowArray();
+        $afterPerson = $this->db->table('university_users')->where('id', $person)->get()->getRowArray();
         foreach (['first_name', 'middle_name', 'last_name'] as $field) $this->assertSame($beforePerson[$field], $afterPerson[$field], $field);
         $afterProfile = $this->db->table($kind . '_profiles')->where('person_id', $person)->get()->getRowArray();
         foreach (array_keys($fields) as $field) $this->assertSame($beforeProfile[$field], $afterProfile[$field], $field);
@@ -275,7 +275,7 @@ final class MisIdentityLoginTest extends CIUnitTestCase
         $person = $this->person('student');
         $model = new StudentProfileModel();
         $profileId = (int) $model->insert([
-            'tenant_id' => $this->tenantId, 'person_id' => $person,
+            'branch_id' => $this->tenantId, 'person_id' => $person,
             'enrollment_type' => 'continuing', 'is_graduating' => 1,
         ]);
         foreach ([
@@ -306,7 +306,7 @@ final class MisIdentityLoginTest extends CIUnitTestCase
             $this->assertNotEmpty($metadata['mis_synced_at']);
             $this->assertNoSecrets();
             AuthenticatedUser::clear();
-            CurrentTenant::set($this->tenantId);
+            CurrentBranch::set($this->tenantId);
 
             // A subsequent omitted field preserves the result, including NULL or false.
             $this->client($this->payload('student'), null);
@@ -317,7 +317,7 @@ final class MisIdentityLoginTest extends CIUnitTestCase
             }
             $this->assertNoSecrets();
             AuthenticatedUser::clear();
-            CurrentTenant::set($this->tenantId);
+            CurrentBranch::set($this->tenantId);
         }
     }
 
@@ -350,14 +350,14 @@ final class MisIdentityLoginTest extends CIUnitTestCase
         $other = $this->person('employee', $otherTenant);
         $wrongKind = $this->person('student');
         $target = $this->person('employee');
-        $snapshots = $this->db->table('people')->whereIn('id', [$other, $wrongKind])->orderBy('id')->get()->getResultArray();
+        $snapshots = $this->db->table('university_users')->whereIn('id', [$other, $wrongKind])->orderBy('id')->get()->getResultArray();
         $this->client(null, $this->payload('employee'));
         $identity = (new AuthService())->login($this->misId, self::PASSWORD);
         $this->assertNotNull($identity);
         $this->assertSame($target, $identity['person_id']);
-        $this->assertSame($this->tenantId, $identity['tenant_id']);
-        $this->assertSame($snapshots, $this->db->table('people')->whereIn('id', [$other, $wrongKind])->orderBy('id')->get()->getResultArray());
-        $this->assertSame(0, $this->db->table('users')->whereIn('person_id', [$other, $wrongKind])->countAllResults());
+        $this->assertSame($this->tenantId, $identity['branch_id']);
+        $this->assertSame($snapshots, $this->db->table('university_users')->whereIn('id', [$other, $wrongKind])->orderBy('id')->get()->getResultArray());
+        $this->assertSame(0, $this->db->table('user_accounts')->whereIn('person_id', [$other, $wrongKind])->countAllResults());
     }
 
     public static function unavailableStages(): iterable
@@ -432,13 +432,13 @@ final class MisIdentityLoginTest extends CIUnitTestCase
         $user = $this->user($person, 'clinic_staff');
         $this->db->table($table)->where('id', $table === 'users' ? $user : $person)->update($changes);
         $before = [];
-        foreach (['people', 'users', 'employee_profiles'] as $name) $before[$name] = $this->db->table($name)->where('tenant_id', $this->tenantId)->get()->getResultArray();
+        foreach (['people', 'users', 'employee_profiles'] as $name) $before[$name] = $this->db->table($name)->where('branch_id', $this->tenantId)->get()->getResultArray();
         $client = $this->createMock(MisClientInterface::class);
         $client->expects($this->never())->method('studentLogin');
         $client->expects($this->never())->method('employeeLogin');
         Services::injectMock('misClient', $client);
         $this->assertNull((new AuthService())->login($this->misId, self::PASSWORD));
-        foreach ($before as $name => $rows) $this->assertSame($rows, $this->db->table($name)->where('tenant_id', $this->tenantId)->get()->getResultArray(), $name);
+        foreach ($before as $name => $rows) $this->assertSame($rows, $this->db->table($name)->where('branch_id', $this->tenantId)->get()->getResultArray(), $name);
         $this->assertNull(session('user'));
     }
 
@@ -448,13 +448,13 @@ final class MisIdentityLoginTest extends CIUnitTestCase
         $person = $this->person('employee');
         $user = $this->user($person, 'clinic_staff');
         // Bypass the username precheck while retaining the same authoritative MIS ID.
-        $this->db->table('users')->where('id', $user)->update(['username' => 'legacy_' . $this->misId]);
+        $this->db->table('user_accounts')->where('id', $user)->update(['username' => 'legacy_' . $this->misId]);
         $this->db->table($table)->where('id', $table === 'users' ? $user : $person)->update($changes);
         $before = [];
-        foreach (['people', 'users', 'employee_profiles'] as $name) $before[$name] = $this->db->table($name)->where('tenant_id', $this->tenantId)->get()->getResultArray();
+        foreach (['people', 'users', 'employee_profiles'] as $name) $before[$name] = $this->db->table($name)->where('branch_id', $this->tenantId)->get()->getResultArray();
         $this->client(null, $this->payload('employee'));
         $this->assertNull((new AuthService())->login($this->misId, self::PASSWORD));
-        foreach ($before as $name => $rows) $this->assertSame($rows, $this->db->table($name)->where('tenant_id', $this->tenantId)->get()->getResultArray(), $name);
+        foreach ($before as $name => $rows) $this->assertSame($rows, $this->db->table($name)->where('branch_id', $this->tenantId)->get()->getResultArray(), $name);
         $this->assertNull(session('user'));
         $this->assertNoSecrets();
     }
@@ -476,7 +476,7 @@ final class MisIdentityLoginTest extends CIUnitTestCase
         $this->assertNotNull($identity);
         $this->assertSame($role, $identity['role']);
         foreach ([$workstation, 'portal'] as $path) {
-            $this->withHeaders([])->withSession(['tenant_id' => $this->tenantId, 'user' => $identity, 'theme' => 'dark'])->get($path)->assertStatus(200);
+            $this->withHeaders([])->withSession(['branch_id' => $this->tenantId, 'user' => $identity, 'theme' => 'dark'])->get($path)->assertStatus(200);
             $this->assertSame($role, session('user')['role']);
         }
         $this->assertNoSecrets();
@@ -506,10 +506,10 @@ final class MisIdentityLoginTest extends CIUnitTestCase
         $this->assertSame($kind, $identity['role']);
         $this->assertSame($this->misId, $identity['identifier']);
         $this->assertSame('dark', session('theme'));
-        $this->assertSame(1, $this->db->table('users')->where('tenant_id', $this->tenantId)->where('person_id', $person)->countAllResults());
+        $this->assertSame(1, $this->db->table('user_accounts')->where('branch_id', $this->tenantId)->where('person_id', $person)->countAllResults());
         $this->assertNull(session('_ci_old_input'));
         $this->assertNoSecrets();
-        $this->withHeaders([])->withSession(['tenant_id' => $this->tenantId, 'user' => $identity])->get('portal')->assertStatus(200);
+        $this->withHeaders([])->withSession(['branch_id' => $this->tenantId, 'user' => $identity])->get('portal')->assertStatus(200);
     }
 
     public function testHttpMissingCsrfCannotCallMisOrProvision(): void
@@ -587,7 +587,7 @@ final class MisIdentityLoginTest extends CIUnitTestCase
         $client->expects($this->never())->method('studentLogin');
         $client->expects($this->never())->method('employeeLogin');
         Services::injectMock('misClient', $client);
-        (new UserModel())->insert(['tenant_id' => $this->tenantId, 'username' => $this->misId,
+        (new UserModel())->insert(['branch_id' => $this->tenantId, 'username' => $this->misId,
             'password_hash' => password_hash(self::PASSWORD, PASSWORD_DEFAULT), 'role' => 'superadmin', 'status' => 'active']);
         $service = new AuthService();
         $this->assertNull($service->login($this->misId, 'wrong-local-password'));

@@ -218,7 +218,7 @@ final class AiRecoveryAttemptsTest extends TestCase
         $next = $this->store->retry(1, 'clinic', $root['id'], 11, 'r1', 'model', 10);
         $this->store->cancel(1, 'clinic', $next['id']);
         $this->db->table('ai_dispatch_attempts')->insert([
-            'tenant_id' => 1, 'unit' => 'clinic', 'job_id' => $root['id'],
+            'branch_id' => 1, 'unit' => 'clinic', 'job_id' => $root['id'],
             'day' => '2026-11-05', 'slot' => 1, 'reserved_at' => '2026-11-05 12:00:00',
         ]);
         $this->assertFalse($this->store->job(1, 'clinic', $next['id'])['can_retry']);

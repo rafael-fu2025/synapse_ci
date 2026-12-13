@@ -8,7 +8,7 @@ use App\Models\AppointmentModel;
 use App\Models\PersonModel;
 use App\Models\UserModel;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Scheduling\AppointmentService;
 use CodeIgniter\Test\DatabaseTestTrait;
 use CodeIgniter\Test\FeatureTestTrait;
@@ -36,10 +36,10 @@ final class AppointmentCancellationRoutesTest extends FreshDatabaseTestCase
         parent::setUp();
         AuthenticatedUser::clear();
         $now = date('Y-m-d H:i:s');
-        $this->db->table('tenants')->insert(['slug' => uniqid('cancel_'), 'name' => 'Cancellation fixtures',
+        $this->db->table('branches')->insert(['slug' => uniqid('cancel_'), 'name' => 'Cancellation fixtures',
             'is_active' => 1, 'created_at' => $now, 'updated_at' => $now]);
         $this->tenant = (int) $this->db->insertID();
-        CurrentTenant::set($this->tenant);
+        CurrentBranch::set($this->tenant);
         $this->patient = $this->account('student');
         $this->clinic = $this->account('clinic_staff');
         $this->guidance = $this->account('counsellor');
@@ -48,16 +48,16 @@ final class AppointmentCancellationRoutesTest extends FreshDatabaseTestCase
     protected function tearDown(): void
     {
         AuthenticatedUser::clear();
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         parent::tearDown();
     }
 
     private function account(string $role): array
     {
-        $person = (int) (new PersonModel())->insert(['tenant_id' => $this->tenant,
+        $person = (int) (new PersonModel())->insert(['branch_id' => $this->tenant,
             'kind' => $role === 'student' ? 'student' : 'employee', 'mis_id' => uniqid('cancel_person_'),
             'first_name' => 'Cancellation', 'last_name' => 'Fixture']);
-        $id = (int) (new UserModel())->insert(['tenant_id' => $this->tenant, 'person_id' => $person,
+        $id = (int) (new UserModel())->insert(['branch_id' => $this->tenant, 'person_id' => $person,
             'username' => uniqid('cancel_user_'), 'role' => $role, 'status' => 'active']);
         return (new UserModel())->find($id) + ['logged_in' => true];
     }
@@ -65,7 +65,7 @@ final class AppointmentCancellationRoutesTest extends FreshDatabaseTestCase
     private function appointment(string $unit, string $status = 'requested'): int
     {
         $date = date('Y-m-d', strtotime('+7 days'));
-        $id = (new AppointmentModel())->insert(['tenant_id' => $this->tenant, 'unit' => $unit,
+        $id = (new AppointmentModel())->insert(['branch_id' => $this->tenant, 'unit' => $unit,
             'person_id' => $this->patient['person_id'], 'starts_at' => $date . ' 09:00:00',
             'ends_at' => $date . ' 09:30:00', 'local_date' => $date, 'status' => $status,
             'type' => $unit === 'clinic' ? 'routine' : 'initial', 'reason' => 'Fixture request', 'version' => 1]);
@@ -77,7 +77,7 @@ final class AppointmentCancellationRoutesTest extends FreshDatabaseTestCase
     {
         $state = ['appointment' => (new AppointmentModel())->find($id)];
         foreach (['workflow_events', 'notifications'] as $table) {
-            $state[$table] = $this->db->table($table)->where('tenant_id', $this->tenant)
+            $state[$table] = $this->db->table($table)->where('branch_id', $this->tenant)
                 ->orderBy('id')->get()->getResultArray();
         }
         return $state;
@@ -95,7 +95,7 @@ final class AppointmentCancellationRoutesTest extends FreshDatabaseTestCase
         service('superglobals')->setCookie(config('Cookie')->prefix . config('Security')->cookieName, $token);
         \Config\Services::resetSingle('security');
         $route = $personal ? 'portal/appointments/' . $unit : $unit . '/appointments';
-        return $this->withSession(['user' => $actor, 'tenant_id' => $this->tenant,
+        return $this->withSession(['user' => $actor, 'branch_id' => $this->tenant,
             '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()]])
             ->withHeaders(['X-Requested-With' => 'XMLHttpRequest'])
             ->post($route . '/cancel/' . $id, $data + [csrf_token() => $token]);
@@ -152,7 +152,7 @@ final class AppointmentCancellationRoutesTest extends FreshDatabaseTestCase
                 $this->assertSame('cancelled', $updated['status']);
                 $this->assertSame(2, (int) $updated['version']);
                 $this->assertSame($reason, $updated['cancellation_reason']);
-                $event = $this->db->table('workflow_events')->where('tenant_id', $this->tenant)
+                $event = $this->db->table('workflow_events')->where('branch_id', $this->tenant)
                     ->where('subject_id', $id)->where('unit', $unit)->get()->getRowArray();
                 $this->assertNotNull($event);
                 $this->assertSame($personal ? 'appointment_cancelled_staff' : 'appointment_cancelled_patient', $event['event_kind']);

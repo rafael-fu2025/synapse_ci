@@ -29,7 +29,7 @@ final class FacilitiesController extends BaseController
     {
         return $this->respond(function () {
             $actor = $this->rotation->authorizeRead();
-            $tenantId = (int) $actor['tenant_id'];
+            $tenantId = (int) $actor['branch_id'];
             $db = \Config\Database::connect();
 
             $metrics = DashboardCache::remember('facilities.dashboard', DashboardCache::TTL, function () use ($tenantId, $db): array {
@@ -37,12 +37,12 @@ final class FacilitiesController extends BaseController
                 $stats = $this->rotation->statistics();
 
                 $totalBatches = $db->table('bmg_batches')
-                    ->where('tenant_id', $tenantId)->countAllResults();
+                    ->where('branch_id', $tenantId)->countAllResults();
                 $activeBatches = $db->table('bmg_batches')
-                    ->where('tenant_id', $tenantId)->whereIn('status', ['processing', 'awaiting_output', 'curing'])->countAllResults();
+                    ->where('branch_id', $tenantId)->whereIn('status', ['processing', 'awaiting_output', 'curing'])->countAllResults();
 
                 $totalWeightRow = $db->table('bmg_batches')
-                    ->where('tenant_id', $tenantId)->where('status', 'released')
+                    ->where('branch_id', $tenantId)->where('status', 'released')
                     ->selectSum('total_input_weight_kg', 'total_kg')->get()->getRowArray();
 
                 // One bounded range read, bucketed on the Manila business day in PHP:
@@ -51,7 +51,7 @@ final class FacilitiesController extends BaseController
                 $days = array_map(static fn (string $businessDay): string => date('M j', strtotime($businessDay)), array_keys($ranges));
                 $batchRuns = array_fill(0, count($ranges), 0);
                 foreach ($db->table('bmg_batches')
-                    ->where('tenant_id', $tenantId)
+                    ->where('branch_id', $tenantId)
                     ->where('created_at >=', $ranges[array_key_first($ranges)][0])
                     ->where('created_at <', $ranges[array_key_last($ranges)][1])
                     ->select('created_at')->get()->getResultArray() as $batchRow) {

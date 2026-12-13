@@ -16,7 +16,7 @@ use Throwable;
  */
 final class LegacyDirectoryImporter
 {
-    private const SOURCE_COLUMNS = 'u.id, u.tenant_id, u.kind, u.first_name, u.last_name, u.middle_name,
+    private const SOURCE_COLUMNS = 'u.id, u.branch_id, u.kind, u.first_name, u.last_name, u.middle_name,
         u.date_of_birth, u.gender, u.address, u.archived_at, u.deleted_at, u.student_number, u.course,
         u.year_level, u.section, u.employee_number, u.department, u.position,
         u.employment_status, u.is_teaching';
@@ -59,11 +59,11 @@ final class LegacyDirectoryImporter
             }
         }
         $person = [
-            'tenant_id' => $targetTenant, 'kind' => $kind, 'mis_id' => trim($id),
+            'branch_id' => $targetTenant, 'kind' => $kind, 'mis_id' => trim($id),
             'first_name' => trim($row['first_name']), 'last_name' => trim($row['last_name']),
             'email' => null, 'phone' => null,
         ];
-        $profile = ['tenant_id' => $targetTenant];
+        $profile = ['branch_id' => $targetTenant];
         $strings = ['middle_name' => ['person', 'middle_name', 100], 'address' => ['person', 'address', 65535]];
         if ($kind === 'student') {
             $strings += ['course' => ['profile', 'program', 100], 'section' => ['profile', 'section', 50], 'department' => ['profile', 'department', 100]];
@@ -295,8 +295,8 @@ final class LegacyDirectoryImporter
             || $sourceServer['connection_id'] === $targetServer['connection_id']) {
             throw new RuntimeException('Source and target must be distinct sessions on the same local server.');
         }
-        $sourceTenantRow = self::select($this->source, 'SELECT id, slug, name FROM tenants WHERE id = 1 AND is_active = 1');
-        $targetTenantRow = self::select($this->target, 'SELECT id, slug, name FROM tenants WHERE id = 1 AND deleted_at IS NULL AND is_active = 1');
+        $sourceTenantRow = self::select($this->source, 'SELECT id, slug, name FROM branches WHERE id = 1 AND is_active = 1');
+        $targetTenantRow = self::select($this->target, 'SELECT id, slug, name FROM branches WHERE id = 1 AND deleted_at IS NULL AND is_active = 1');
         foreach ([[$sourceTenantRow, 'foundation-university'], [$targetTenantRow, 'fu_main']] as [$rows, $slug]) {
             if (count($rows) !== 1 || $rows[0]['slug'] !== $slug
                 || strtolower(str_replace(' ', '', $rows[0]['name'])) !== 'foundationuniversity') {
@@ -308,8 +308,8 @@ final class LegacyDirectoryImporter
             'source_database' => 'synapse_zcode', 'target_database' => 'humus_db',
             'server' => [$sourceServer['host'], $sourceServer['port']],
             'source_tenant' => $sourceTenantRow, 'target_tenant' => $targetTenantRow,
-            'source_schema' => $this->schema($this->source, ['tenants', 'users']),
-            'target_schema' => $this->schema($this->target, ['tenants', 'people', 'student_profiles', 'employee_profiles']),
+            'source_schema' => $this->schema($this->source, ['branches', 'users']),
+            'target_schema' => $this->schema($this->target, ['branches', 'people', 'student_profiles', 'employee_profiles']),
         ];
     }
 
@@ -323,7 +323,7 @@ final class LegacyDirectoryImporter
             }
             $columns = self::select($db, 'SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT, EXTRA, COLLATION_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION', [$table]);
             $indexes = self::select($db, 'SELECT INDEX_NAME, NON_UNIQUE, SEQ_IN_INDEX, COLUMN_NAME, SUB_PART FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? ORDER BY INDEX_NAME, SEQ_IN_INDEX', [$table]);
-            if ($db === $this->target && $table !== 'tenants') {
+            if ($db === $this->target && $table !== 'branches') {
                 $triggers = self::select($db, 'SELECT TRIGGER_NAME FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = DATABASE() AND EVENT_OBJECT_TABLE = ?', [$table]);
                 if ($triggers !== []) {
                     throw new RuntimeException('Target directory triggers are not approved.');
@@ -332,7 +332,7 @@ final class LegacyDirectoryImporter
                 if (! str_contains($byName['id']['EXTRA'] ?? '', 'auto_increment')) {
                     throw new RuntimeException('Directory primary IDs must be generated.');
                 }
-                $requiredKey = $table === 'people' ? ['tenant_id', 'kind', 'mis_id'] : ['tenant_id', 'person_id'];
+                $requiredKey = $table === 'people' ? ['branch_id', 'kind', 'mis_id'] : ['branch_id', 'person_id'];
                 $unique = [];
                 foreach ($indexes as $index) {
                     if ((int) $index['NON_UNIQUE'] === 0 && $index['SUB_PART'] === null) {
@@ -362,12 +362,12 @@ final class LegacyDirectoryImporter
             $id = self::OFFICIAL_ID;
             $columns = self::SOURCE_COLUMNS;
             $rows = self::select($this->source, "SELECT {$columns}, COALESCE(d.duplicate_count, 0) AS duplicate_count
-                FROM users u LEFT JOIN (
+                FROM user_accounts u LEFT JOIN (
                     SELECT kind, {$id} AS official_id, COUNT(*) AS duplicate_count
-                    FROM users WHERE tenant_id = 1 AND archived_at IS NULL AND deleted_at IS NULL AND kind IN ('student', 'employee')
+                    FROM user_accounts WHERE branch_id = 1 AND archived_at IS NULL AND deleted_at IS NULL AND kind IN ('student', 'employee')
                     GROUP BY kind, {$id} HAVING COUNT(*) > 1 AND official_id IS NOT NULL AND official_id <> ''
                 ) d ON d.kind = u.kind AND d.official_id = TRIM(CASE u.kind WHEN 'student' THEN u.student_number WHEN 'employee' THEN u.employee_number END) COLLATE utf8mb4_unicode_ci
-                WHERE u.tenant_id = 1 ORDER BY u.id");
+                WHERE u.branch_id = 1 ORDER BY u.id");
             self::execute($this->source, 'COMMIT');
 
             return $rows;
@@ -379,7 +379,7 @@ final class LegacyDirectoryImporter
 
     private function existing(array $person, bool $lock = false): ?array
     {
-        $rows = self::select($this->target, 'SELECT id, first_name, middle_name, last_name FROM people WHERE tenant_id = ? AND kind = ? AND mis_id = ? COLLATE utf8mb4_unicode_ci' . ($lock ? ' FOR UPDATE' : ''), [$person['tenant_id'], $person['kind'], $person['mis_id']]);
+        $rows = self::select($this->target, 'SELECT id, first_name, middle_name, last_name FROM university_users WHERE branch_id = ? AND kind = ? AND mis_id = ? COLLATE utf8mb4_unicode_ci' . ($lock ? ' FOR UPDATE' : ''), [$person['branch_id'], $person['kind'], $person['mis_id']]);
 
         return $rows[0] ?? null;
     }
@@ -405,7 +405,7 @@ final class LegacyDirectoryImporter
     private function verifyInsert(string $table, array $expected): void
     {
         $builder = $this->target->table($table);
-        $key = $table === 'people' ? ['id' => $expected['id']] : ['tenant_id' => 1, 'person_id' => $expected['person_id']];
+        $key = $table === 'people' ? ['id' => $expected['id']] : ['branch_id' => 1, 'person_id' => $expected['person_id']];
         $query = $builder->where($key)->get();
         if ($query === false || count($rows = $query->getResultArray()) !== 1) {
             throw new RuntimeException('Directory inserted row not found.');

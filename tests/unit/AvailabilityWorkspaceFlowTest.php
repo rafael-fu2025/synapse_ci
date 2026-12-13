@@ -10,7 +10,7 @@ use App\Models\PersonModel;
 use App\Models\ProviderAvailabilityModel;
 use App\Models\UserModel;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Scheduling\AppointmentService;
 use App\Services\Scheduling\SchedulingClock;
 use CodeIgniter\HTTP\Response;
@@ -58,7 +58,7 @@ final class AvailabilityWorkspaceFlowTest extends FreshDatabaseTestCase
 
     private function tenant(): int
     {
-        self::assertTrue($this->db->table('tenants')->insert([
+        self::assertTrue($this->db->table('branches')->insert([
             'slug' => uniqid('availability_'), 'name' => 'Synthetic availability tenant', 'is_active' => 1,
             'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s'),
         ]));
@@ -68,13 +68,13 @@ final class AvailabilityWorkspaceFlowTest extends FreshDatabaseTestCase
     private function person(string $department = 'Administration', ?int $tenant = null, string $kind = 'employee'): int
     {
         $tenant ??= $this->tenant;
-        CurrentTenant::set($tenant);
-        $id = (new PersonModel())->insert(['tenant_id' => $tenant, 'kind' => $kind,
+        CurrentBranch::set($tenant);
+        $id = (new PersonModel())->insert(['branch_id' => $tenant, 'kind' => $kind,
             'mis_id' => uniqid('availability_'), 'first_name' => 'Synthetic', 'last_name' => uniqid('Provider_')]);
         self::assertNotFalse($id);
         if ($kind === 'employee') {
             self::assertTrue($this->db->table('employee_profiles')->insert([
-                'tenant_id' => $tenant, 'person_id' => $id, 'department' => $department,
+                'branch_id' => $tenant, 'person_id' => $id, 'department' => $department,
                 'position' => 'Synthetic practitioner', 'employment_status' => 'active',
                 'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s'),
             ]));
@@ -86,16 +86,16 @@ final class AvailabilityWorkspaceFlowTest extends FreshDatabaseTestCase
     {
         $tenant ??= $this->tenant;
         $person = $this->person(tenant: $tenant, kind: $role === 'student' ? 'student' : 'employee');
-        $id = (new UserModel())->insert(['tenant_id' => $tenant, 'person_id' => $person,
+        $id = (new UserModel())->insert(['branch_id' => $tenant, 'person_id' => $person,
             'username' => uniqid('availability_user_'), 'role' => $role, 'status' => 'active']);
         self::assertNotFalse($id);
-        return ['id' => (int) $id, 'person_id' => $person, 'tenant_id' => $tenant, 'role' => $role, 'logged_in' => true];
+        return ['id' => (int) $id, 'person_id' => $person, 'branch_id' => $tenant, 'role' => $role, 'logged_in' => true];
     }
 
     private function login(array $identity): array
     {
         AuthenticatedUser::clear();
-        session()->set(['user' => $identity, 'tenant_id' => $identity['tenant_id'], '_auth' => [
+        session()->set(['user' => $identity, 'branch_id' => $identity['branch_id'], '_auth' => [
             'started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id(),
         ]]);
         $actor = (new AuthenticatedUser())->current();
@@ -107,10 +107,10 @@ final class AvailabilityWorkspaceFlowTest extends FreshDatabaseTestCase
     private function enroll(string $unit = 'clinic', ?array $manager = null): int
     {
         $manager ??= $this->managers[$unit];
-        $person = $this->person($unit === 'clinic' ? 'Health Services' : 'Guidance', $manager['tenant_id']);
+        $person = $this->person($unit === 'clinic' ? 'Health Services' : 'Guidance', $manager['branch_id']);
         $actor = $this->login($manager);
         self::assertSame(['created' => 1, 'skipped' => 0], $this->service->enrollDepartmentStaff($unit, [$person], $actor));
-        $row = $this->db->table('department_staff')->where('tenant_id', $manager['tenant_id'])->where('person_id', $person)->where('unit', $unit)->get()->getRowArray();
+        $row = $this->db->table('department_staff')->where('branch_id', $manager['branch_id'])->where('person_id', $person)->where('unit', $unit)->get()->getRowArray();
         self::assertNotNull($row);
         self::assertContains((int) $row['id'], array_column($this->service->providers($unit), 'id'));
         return (int) $row['id'];
@@ -250,7 +250,7 @@ final class AvailabilityWorkspaceFlowTest extends FreshDatabaseTestCase
         $actor = $this->login($this->managers['clinic']);
         foreach ([['08:00:00', '09:00:00', 0], ['10:00:00', '11:00:00', 1]] as [$start, $end, $active]) {
             self::assertNotFalse((new ProviderAvailabilityModel())->insert([
-                'tenant_id' => $this->tenant, 'unit' => 'clinic', 'staff_assignment_id' => $first,
+                'branch_id' => $this->tenant, 'unit' => 'clinic', 'staff_assignment_id' => $first,
                 'provider_user_id' => null, 'day_of_week' => 1, 'start_time' => $start, 'end_time' => $end,
                 'slot_duration_minutes' => 15, 'is_active' => $active,
             ]));

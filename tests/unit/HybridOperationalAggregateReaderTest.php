@@ -66,11 +66,11 @@ final class HybridOperationalAggregateReaderTest extends CIUnitTestCase
 
     public function testDaySpecificStorageBoundsArePreservedAcrossDst(): void
     {
-        $this->fixtureDb->table('counselling_cases')->insert(['id' => 1, 'tenant_id' => 37]);
+        $this->fixtureDb->table('counselling_cases')->insert(['id' => 1, 'branch_id' => 37]);
         foreach (['2026-10-31 11:59:59', '2026-10-31 12:00:00', '2026-11-01 10:59:59',
             '2026-11-01 11:00:00', '2026-11-02 11:00:00'] as $time) {
-            $this->fixtureDb->table('counselling_sessions')->insert([
-                'tenant_id' => 37, 'case_id' => 1, 'status' => 'completed', 'started_at' => $time,
+            $this->fixtureDb->table('patient_charts')->insert([
+                'branch_id' => 37, 'chart_type' => 'counselling_session', 'case_id' => 1, 'status' => 'completed', 'started_at' => $time,
             ]);
         }
         $this->assertSame([
@@ -90,10 +90,10 @@ final class HybridOperationalAggregateReaderTest extends CIUnitTestCase
 
     public static function selections(): iterable
     {
-        yield 'Clinic' => [['clinic'], ['counselling_sessions', 'counselling_cases', 'bmg_batches'], 2];
-        yield 'Guidance' => [['guidance'], ['clinic_encounters', 'bmg_batches'], 1];
-        yield 'BMG' => [['bmg'], ['clinic_encounters', 'counselling_sessions', 'counselling_cases'], 1];
-        yield 'Guidance and BMG' => [['guidance', 'bmg'], ['clinic_encounters'], 2];
+        yield 'Clinic' => [['clinic'], ['counselling_cases', 'bmg_batches'], 2];
+        yield 'Guidance' => [['guidance'], ['bmg_batches'], 1];
+        yield 'BMG' => [['bmg'], ['patient_charts', 'counselling_cases'], 1];
+        yield 'Guidance and BMG' => [['guidance', 'bmg'], [], 2];
     }
 
     #[DataProvider('selections')]
@@ -124,7 +124,7 @@ final class HybridOperationalAggregateReaderTest extends CIUnitTestCase
         foreach ($this->fixtureDb->queries as $index => $query) {
             $this->assertMatchesRegularExpression('/COUNT\s*\(\s*\*\s*\)/i', $query['sql']);
             $this->assertDoesNotMatchRegularExpression('/\bCASE\b|\bGROUP\s+BY\b|\bJOIN\b|\bDATE\s*\(|\bORDER\s+BY\b/i', $query['sql']);
-            $this->assertSame([37, 'completed', ...$bounds[$index]], $query['binds']);
+            $this->assertSame([37, 'clinic_encounter', 'completed', ...$bounds[$index]], $query['binds']);
         }
     }
 
@@ -161,7 +161,7 @@ final class HybridOperationalAggregateReaderTest extends CIUnitTestCase
     {
         $this->seed($this->fixtureDb, 'UTC');
         $this->assertTrue($this->fixtureDb->transBegin());
-        $this->fixtureDb->table('clinic_encounters')->insert(['tenant_id' => 37, 'status' => 'completed', 'started_at' => '2026-09-30 16:00:00']);
+        $this->fixtureDb->table('patient_charts')->insert(['branch_id' => 37, 'status' => 'completed', 'started_at' => '2026-09-30 16:00:00']);
         $rows = $this->aggregate('2026-10-01', '2026-10-02');
         $this->assertSame(4, $rows[1][3]);
         $this->assertSame(1, $this->fixtureDb->transDepth);
@@ -172,8 +172,8 @@ final class HybridOperationalAggregateReaderTest extends CIUnitTestCase
 
     public static function failedTables(): iterable
     {
-        yield 'Clinic' => ['clinic_encounters', ['clinic']];
-        yield 'Guidance' => ['counselling_sessions', ['guidance']];
+        yield 'Clinic' => ['patient_charts', ['clinic']];
+        yield 'Guidance' => ['patient_charts', ['guidance']];
         yield 'BMG' => ['bmg_batches', ['bmg']];
     }
 
@@ -192,7 +192,7 @@ final class HybridOperationalAggregateReaderTest extends CIUnitTestCase
     public function testLaterUnitFailureIsGenericAndStopsBeforeBmg(): void
     {
         Services::injectMock('logger', new NullLogger());
-        $this->fixtureDb->query('DROP TABLE counselling_sessions');
+        $this->fixtureDb->query('DROP TABLE patient_charts');
         try {
             $this->aggregate('2026-10-01', '2026-10-02');
             $this->fail('A failed selected unit must reject the report.');
@@ -352,10 +352,9 @@ final class HybridOperationalAggregateReaderTest extends CIUnitTestCase
             'DBDebug' => $debug, 'foreignKeys' => true, 'busyTimeout' => 1000]);
         if ($db->database !== ':memory:') throw new RuntimeException('Only a private in-memory fixture is permitted.');
         foreach ([
-            'clinic_encounters' => '(tenant_id INTEGER, status TEXT, started_at TEXT, deleted_at TEXT)',
-            'counselling_cases' => '(id INTEGER PRIMARY KEY, tenant_id INTEGER, deleted_at TEXT)',
-            'counselling_sessions' => '(tenant_id INTEGER, case_id INTEGER, status TEXT, started_at TEXT, deleted_at TEXT)',
-            'bmg_batches' => '(tenant_id INTEGER, status TEXT, started_at TEXT, completed_at TEXT)',
+            'patient_charts' => '(id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, unit_id INTEGER, chart_type TEXT DEFAULT "clinic_encounter", entry_type TEXT DEFAULT "encounter", person_id INTEGER, case_id INTEGER, appointment_id INTEGER, queue_entry_id INTEGER, attending_user_id INTEGER, encoded_by_user_id INTEGER, counsellor_user_id INTEGER, session_number INTEGER, session_type TEXT DEFAULT "regular", status TEXT, chief_complaint TEXT, complaint_category TEXT, complaint_qualifier TEXT, assessment_notes TEXT, disposition TEXT, disposition_notes TEXT, follow_up_date TEXT, started_at TEXT, visited_at TEXT, ended_at TEXT, completed_at TEXT, due_date TEXT, action_plan TEXT, completed_by INTEGER, parent_session_id INTEGER, completion_notes_cipher BLOB, completion_notes_nonce BLOB, completion_notes_tag BLOB, completion_notes_key_version INTEGER, bp_systolic INTEGER, bp_diastolic INTEGER, pulse_bpm INTEGER, temp_c REAL, spo2_pct INTEGER, weight_kg REAL, height_cm REAL, bmi REAL, vitals_recorded_by_user_id INTEGER, vitals_recorded_at TEXT, diagnosis TEXT, treatment_plan TEXT, services_rendered TEXT, addenda_json TEXT, review_requested_at TEXT, review_requested_by_user_id INTEGER, created_at TEXT, updated_at TEXT, deleted_at TEXT)',
+            'counselling_cases' => '(id INTEGER PRIMARY KEY, branch_id INTEGER, deleted_at TEXT)',
+            'bmg_batches' => '(branch_id INTEGER, status TEXT, started_at TEXT, completed_at TEXT)',
         ] as $table => $columns) {
             $db->query('CREATE TABLE ' . $db->escapeIdentifiers($db->prefixTable($table)) . ' ' . $columns);
         }
@@ -378,10 +377,10 @@ final class HybridOperationalAggregateReaderTest extends CIUnitTestCase
             [37, 'open', $first, null], [37, 'completed', null, null],
             [37, 'completed', $first, '2026-10-03 00:00:00'],
         ] as $row) {
-            $db->table('clinic_encounters')->insert(array_combine(['tenant_id', 'status', 'started_at', 'deleted_at'], $row));
+            $db->table('patient_charts')->insert(array_combine(['branch_id', 'status', 'started_at', 'deleted_at'], $row));
         }
         foreach ([[1, 37, null], [2, 38, null], [3, 37, '2026-10-03 00:00:00']] as $row) {
-            $db->table('counselling_cases')->insert(array_combine(['id', 'tenant_id', 'deleted_at'], $row));
+            $db->table('counselling_cases')->insert(array_combine(['id', 'branch_id', 'deleted_at'], $row));
         }
         foreach ([
             [37, 1, 'completed', $first, null], [37, 1, 'completed', $second, null],
@@ -390,7 +389,7 @@ final class HybridOperationalAggregateReaderTest extends CIUnitTestCase
             [38, 2, 'completed', $first, null], [37, 1, 'open', $lastFirst, null],
             [37, 1, 'completed', $until, null], [37, 1, 'completed', null, null],
         ] as $row) {
-            $db->table('counselling_sessions')->insert(array_combine(['tenant_id', 'case_id', 'status', 'started_at', 'deleted_at'], $row));
+            $db->table('patient_charts')->insert(array_combine(['branch_id', 'case_id', 'status', 'started_at', 'deleted_at'], $row) + ['chart_type' => 'counselling_session']);
         }
         foreach ([
             [37, 'released', $first, $second], [37, 'voided', $second, $middleSecond],
@@ -398,7 +397,7 @@ final class HybridOperationalAggregateReaderTest extends CIUnitTestCase
             [37, 'voided', null, $lastFirst], [38, 'released', $first, $first],
             [37, 'released', $until, $until], [37, 'released', $middleSecond, null],
         ] as $row) {
-            $db->table('bmg_batches')->insert(array_combine(['tenant_id', 'status', 'started_at', 'completed_at'], $row));
+            $db->table('bmg_batches')->insert(array_combine(['branch_id', 'status', 'started_at', 'completed_at'], $row));
         }
     }
 

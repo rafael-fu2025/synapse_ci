@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Queue;
 
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Database\SchemaCapabilities;
 use App\Services\Logging\SafeExceptionLogger;
 use Closure;
@@ -42,12 +42,11 @@ final class BackgroundJobQueue
 
     public function isReady(): bool
     {
-        return SchemaCapabilities::tableExists($this->db, 'background_jobs')
-            && SchemaCapabilities::tableExists($this->db, 'background_jobs_failed');
+        return SchemaCapabilities::tableExists($this->db, 'background_jobs');
     }
 
     /**
-     * Enqueue a job atomically, deduplicating on `(tenant_id, idempotency_key)` when provided.
+     * Enqueue a job atomically, deduplicating on `(branch_id, idempotency_key)` when provided.
      *
      * @param class-string<JobInterface> $jobClass
      * @param array<string, mixed> $payload
@@ -75,7 +74,7 @@ final class BackgroundJobQueue
         if ($cleanIdem !== null) {
             $existing = $this->db->table('background_jobs')
                 ->select('id')
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
                 ->where('idempotency_key', $cleanIdem)
                 ->get(1)
                 ->getRowArray();
@@ -89,7 +88,7 @@ final class BackgroundJobQueue
         $encoded = json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
 
         $ok = $this->db->table('background_jobs')->insert([
-            'tenant_id'       => $tenantId,
+            'branch_id'       => $tenantId,
             'queue'           => $cleanQueue,
             'job_class'       => $jobClass,
             'payload_json'    => $encoded,
@@ -116,7 +115,7 @@ final class BackgroundJobQueue
      * Claim and process the next available job from `$queues`.
      *
      * @param list<string> $queues
-     * @return array{id: int, tenant_id: int, queue: string, job_class: string, outcome: 'completed'|'requeued'|'dlq'}|null
+     * @return array{id: int, branch_id: int, queue: string, job_class: string, outcome: 'completed'|'requeued'|'dlq'}|null
      */
     public function processNext(array $queues = ['notifications', 'emails', 'default'], ?int $tenantId = null): ?array
     {
@@ -131,13 +130,13 @@ final class BackgroundJobQueue
         }
 
         $jobId = (int) $job['id'];
-        $jobTenant = (int) $job['tenant_id'];
+        $jobTenant = (int) $job['branch_id'];
         $jobClass = (string) $job['job_class'];
         $attempts = (int) $job['attempts'];
         $maxAttempts = max(1, (int) $job['max_attempts']);
 
-        $previousTenant = CurrentTenant::id();
-        CurrentTenant::set($jobTenant);
+        $previousTenant = CurrentBranch::id();
+        CurrentBranch::set($jobTenant);
 
         try {
             $payload = json_decode((string) $job['payload_json'], true, 32, JSON_THROW_ON_ERROR);
@@ -149,7 +148,7 @@ final class BackgroundJobQueue
 
             $now = gmdate('Y-m-d H:i:s');
             $this->db->table('background_jobs')
-                ->where('tenant_id', $jobTenant)
+                ->where('branch_id', $jobTenant)
                 ->where('id', $jobId)
                 ->update([
                     'status'       => 'completed',
@@ -160,7 +159,7 @@ final class BackgroundJobQueue
 
             return [
                 'id'        => $jobId,
-                'tenant_id' => $jobTenant,
+                'branch_id' => $jobTenant,
                 'queue'     => (string) $job['queue'],
                 'job_class' => $jobClass,
                 'outcome'   => 'completed',
@@ -168,7 +167,7 @@ final class BackgroundJobQueue
         } catch (Throwable $e) {
             SafeExceptionLogger::log($e, 'queue.worker.job_failed', [
                 'job_id'    => $jobId,
-                'tenant_id' => $jobTenant,
+                'branch_id' => $jobTenant,
                 'queue'     => (string) $job['queue'],
                 'attempts'  => $attempts,
             ], 'error');
@@ -177,13 +176,13 @@ final class BackgroundJobQueue
 
             return [
                 'id'        => $jobId,
-                'tenant_id' => $jobTenant,
+                'branch_id' => $jobTenant,
                 'queue'     => (string) $job['queue'],
                 'job_class' => $jobClass,
                 'outcome'   => $outcome,
             ];
         } finally {
-            CurrentTenant::set($previousTenant);
+            CurrentBranch::set($previousTenant);
         }
     }
 
@@ -244,7 +243,7 @@ final class BackgroundJobQueue
             $params = array_merge($queues, [$now]);
             $tenantSql = '';
             if ($tenantId !== null && $tenantId > 0) {
-                $tenantSql = ' AND tenant_id = ?';
+                $tenantSql = ' AND branch_id = ?';
                 $params[] = $tenantId;
             }
             $lock = $this->db->DBDriver === 'MySQLi' ? ' FOR UPDATE' : '';
@@ -264,7 +263,7 @@ final class BackgroundJobQueue
 
             $nextAttempts = (int) $row['attempts'] + 1;
             $this->db->table('background_jobs')
-                ->where('tenant_id', (int) $row['tenant_id'])
+                ->where('branch_id', (int) $row['branch_id'])
                 ->where('id', (int) $row['id'])
                 ->where('status', 'queued')
                 ->update([
@@ -306,7 +305,7 @@ final class BackgroundJobQueue
     private function handleFailure(array $job, int $attempts, int $maxAttempts, Throwable $e): string
     {
         $jobId = (int) $job['id'];
-        $tenantId = (int) $job['tenant_id'];
+        $tenantId = (int) $job['branch_id'];
         $now = gmdate('Y-m-d H:i:s');
         $errorClass = substr($e::class, 0, 191);
         $errorSummary = substr($errorClass . ' at ' . basename($e->getFile()) . ':' . $e->getLine(), 0, 512);
@@ -314,7 +313,7 @@ final class BackgroundJobQueue
         if ($attempts < $maxAttempts) {
             $backoffSeconds = min(3600, (int) (15 * (2 ** max(0, $attempts - 1))));
             $this->db->table('background_jobs')
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
                 ->where('id', $jobId)
                 ->update([
                     'status'       => 'queued',
@@ -327,28 +326,28 @@ final class BackgroundJobQueue
             return 'requeued';
         }
 
-        // Exhausted retries: move atomically to dead-letter queue (`background_jobs_failed`).
+        // Exhausted retries: mark dead-lettered in-place on `background_jobs`.
         $ownsTx = $this->db->transDepth === 0;
         if ($ownsTx) {
             $this->db->resetTransStatus();
             $this->db->transBegin();
         }
         try {
-            $this->db->table('background_jobs_failed')->insert([
-                'tenant_id'     => $tenantId,
-                'source_job_id' => $jobId,
-                'queue'         => (string) $job['queue'],
-                'job_class'     => (string) $job['job_class'],
-                'payload_json'  => (string) $job['payload_json'],
-                'attempts'      => $attempts,
-                'error_class'   => $errorClass,
-                'error_summary' => $errorSummary,
-                'failed_at'     => $now,
-            ]);
+            $dlqUpdate = [
+                'status'       => 'failed_dlq',
+                'last_error'   => $errorSummary,
+                'updated_at'   => $now,
+            ];
+            if (SchemaCapabilities::fieldExists($this->db, 'error_class', 'background_jobs')) {
+                $dlqUpdate['source_job_id'] = $jobId;
+                $dlqUpdate['error_class']   = $errorClass;
+                $dlqUpdate['error_summary'] = $errorSummary;
+                $dlqUpdate['failed_at']     = $now;
+            }
             $this->db->table('background_jobs')
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
                 ->where('id', $jobId)
-                ->delete();
+                ->update($dlqUpdate);
             if ($ownsTx) {
                 $this->db->transCommit();
             }
@@ -359,7 +358,7 @@ final class BackgroundJobQueue
             }
             SafeExceptionLogger::log($dlqError, 'queue.worker.dlq_write', [
                 'job_id'    => $jobId,
-                'tenant_id' => $tenantId,
+                'branch_id' => $tenantId,
             ], 'error');
             throw $dlqError;
         }

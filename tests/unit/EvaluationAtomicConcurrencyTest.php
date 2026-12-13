@@ -7,7 +7,7 @@ namespace Tests\Unit;
 use App\Database\Seeds\PermissionsAndRolesSeeder;
 use App\Models\PersonModel;
 use App\Models\UserModel;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Guidance\GuidanceServiceEvaluationService;
 use CodeIgniter\Test\DatabaseTestTrait;
 use Tests\Support\FreshDatabaseTestCase;
@@ -41,21 +41,21 @@ final class EvaluationAtomicConcurrencyTest extends FreshDatabaseTestCase
         );
 
         (new PermissionsAndRolesSeeder(config('Database'), $this->db))->run();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
 
         $tag = bin2hex(random_bytes(5));
         $persons = new PersonModel($this->db);
         $users = new UserModel($this->db);
 
         $this->studentPersonId = (int) $persons->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'student',
             'mis_id'     => 'eval-race-stu-' . $tag,
             'first_name' => 'Eval',
             'last_name'  => 'Student',
         ]);
         $this->studentUserId = (int) $users->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $this->studentPersonId,
             'username'  => 'eval-race-stu-' . $tag,
             'role'      => 'student',
@@ -63,14 +63,14 @@ final class EvaluationAtomicConcurrencyTest extends FreshDatabaseTestCase
         ]);
 
         $providerPersonId = (int) $persons->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'eval-race-pro-' . $tag,
             'first_name' => 'Eval',
             'last_name'  => 'Provider',
         ]);
         $this->providerUserId = (int) $users->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $providerPersonId,
             'username'  => 'eval-race-pro-' . $tag,
             'role'      => 'counsellor',
@@ -80,7 +80,7 @@ final class EvaluationAtomicConcurrencyTest extends FreshDatabaseTestCase
 
     protected function tearDown(): void
     {
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         parent::tearDown();
     }
 
@@ -117,7 +117,7 @@ final class EvaluationAtomicConcurrencyTest extends FreshDatabaseTestCase
                         'recommend_service'              => true,
                     ],
                     1,
-                    ['id' => $this->studentUserId, 'tenant_id' => 1]
+                    ['id' => $this->studentUserId, 'branch_id' => 1]
                 );
                 self::fail('Trigger should reject evaluation insert.');
             } catch (Throwable) {
@@ -150,7 +150,7 @@ final class EvaluationAtomicConcurrencyTest extends FreshDatabaseTestCase
                 'recommend_service'              => true,
             ],
             1,
-            ['id' => $this->studentUserId, 'tenant_id' => 1]
+            ['id' => $this->studentUserId, 'branch_id' => 1]
         );
         self::assertGreaterThan(0, (int) ($saved['evaluation_id'] ?? 0));
     }

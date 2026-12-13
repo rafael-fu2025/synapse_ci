@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Guidance;
 
 use App\Models\GuidanceFormAttestationModel;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
 use DomainException;
@@ -135,7 +135,7 @@ final class FormAttestationService
         ?string $userAgent = null,
         array $options = []
     ): array {
-        $tenantId = (int) ($actor['tenant_id'] ?? $formInstance['tenant_id'] ?? CurrentTenant::id());
+        $tenantId = (int) ($actor['branch_id'] ?? $formInstance['branch_id'] ?? CurrentBranch::id());
 
         $explicitCapacity = $options['signer_capacity']
             ?? $credentialSnapshot['signer_capacity']
@@ -179,7 +179,7 @@ final class FormAttestationService
         $statementHash = hash('sha256', $statementText);
 
         $attestationData = [
-            'tenant_id'                  => $tenantId,
+            'branch_id'                  => $tenantId,
             'form_instance_id'           => (int) ($formInstance['id'] ?? 1),
             'form_revision_id'           => $formRevisionId > 0 ? $formRevisionId : 1,
             'signer_user_id'             => $signerUserId,

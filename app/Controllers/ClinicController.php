@@ -16,7 +16,7 @@ use App\Services\Clinic\InventoryService;
 use App\Services\Clinic\IsolationTrackingService;
 use App\Services\Clinic\PatientHistoryService;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\DashboardCache;
 use App\Services\Referrals\ReferralService;
 use App\Services\Reporting\ClinicMedicalCertificateLatex;
@@ -51,7 +51,7 @@ final class ClinicController extends BaseController
      */
     public function dashboard()
     {
-        $tenantId = CurrentTenant::id();
+        $tenantId = CurrentBranch::id();
         $db = Database::connect();
 
         $today = SchedulingClock::today();
@@ -65,25 +65,25 @@ final class ClinicController extends BaseController
         // describes today only, so a short TTL cannot cross a day boundary.
         $metrics = DashboardCache::remember($cacheKey, DashboardCache::TTL, static function () use ($db, $tenantId, $today, $rangeKey): array {
             $queueWaiting = $db->table('queue_entries')
-                ->where('tenant_id', $tenantId)->where('unit', 'clinic')->where('queue_date', $today)
+                ->where('branch_id', $tenantId)->where('unit', 'clinic')->where('queue_date', $today)
                 ->where('status', 'waiting')->countAllResults();
             $queueCalled = $db->table('queue_entries')
-                ->where('tenant_id', $tenantId)->where('unit', 'clinic')->where('queue_date', $today)
+                ->where('branch_id', $tenantId)->where('unit', 'clinic')->where('queue_date', $today)
                 ->where('status', 'called')->countAllResults();
             $queueCompleted = $db->table('queue_entries')
-                ->where('tenant_id', $tenantId)->where('unit', 'clinic')->where('queue_date', $today)
+                ->where('branch_id', $tenantId)->where('unit', 'clinic')->where('queue_date', $today)
                 ->where('status', 'done')->countAllResults();
 
-            $encountersCount = $db->table('clinic_encounters')
-                ->where('tenant_id', $tenantId)->where('deleted_at', null)->where('status', 'completed')->countAllResults();
+            $encountersCount = $db->table('patient_charts')
+                ->where('branch_id', $tenantId)->where('deleted_at', null)->where('status', 'completed')->countAllResults();
 
             $appointmentsToday = $db->table('appointments')
-                ->where('tenant_id', $tenantId)->where('unit', 'clinic')
+                ->where('branch_id', $tenantId)->where('unit', 'clinic')
                 ->where('deleted_at', null)->where('local_date', $today)->countAllResults();
 
             $inventoryInstalled = (new InventoryService($db))->isInstalled();
             $medicinesCount = $inventoryInstalled ? $db->table('clinic_medicines')
-                ->where('tenant_id', $tenantId)->where('is_active', 1)->countAllResults() : null;
+                ->where('branch_id', $tenantId)->where('is_active', 1)->countAllResults() : null;
 
             $inventoryAlerts = ['low_stock' => 0, 'expired_batches' => 0, 'near_expiry_batches' => 0];
             if ($inventoryInstalled) {
@@ -93,18 +93,18 @@ final class ClinicController extends BaseController
                 $inventoryAlerts['low_stock'] = (new InventoryService($db))->countLowStock();
                 $nearLimit = date('Y-m-d', strtotime($today . ' +90 days'));
                 $inventoryAlerts['expired_batches'] = (int) $db->table('clinic_medicine_batches')
-                    ->where('tenant_id', $tenantId)->where('remaining_quantity >', 0)
+                    ->where('branch_id', $tenantId)->where('remaining_quantity >', 0)
                     ->where('expiration_date <', $today)->countAllResults();
                 $inventoryAlerts['near_expiry_batches'] = (int) $db->table('clinic_medicine_batches')
-                    ->where('tenant_id', $tenantId)->where('status', 'active')->where('remaining_quantity >', 0)
+                    ->where('branch_id', $tenantId)->where('status', 'active')->where('remaining_quantity >', 0)
                     ->where('expiration_date >=', $today)->where('expiration_date <=', $nearLimit)->countAllResults();
             }
 
             $activeIsolationCount = 0;
             $isolationAlerts = [];
-            if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'clinic_isolation_cases')) {
-                $activeIsolationCount = (int) $db->table('clinic_isolation_cases')
-                    ->where('tenant_id', $tenantId)->where('deleted_at', null)
+            if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'clinic_cases')) {
+                $activeIsolationCount = (int) $db->table('clinic_cases')
+                    ->where('branch_id', $tenantId)->where('deleted_at', null)
                     ->where('clearance_status', 'active_isolation')->countAllResults();
                 $isolationAlerts = (new IsolationTrackingService($db))->anonymizedThresholdAlerts();
             }
@@ -112,7 +112,7 @@ final class ClinicController extends BaseController
             // Today's active queue by priority
             $triageCounts = ['emergency' => 0, 'urgent' => 0, 'routine' => 0];
             foreach ($db->table('queue_entries')
-                ->where('tenant_id', $tenantId)->where('unit', 'clinic')->where('queue_date', $today)
+                ->where('branch_id', $tenantId)->where('unit', 'clinic')->where('queue_date', $today)
                 ->whereIn('status', ['waiting', 'called', 'in_consultation'])
                 ->select('priority, COUNT(*) AS total')->groupBy('priority')
                 ->get()->getResultArray() as $triageRow) {
@@ -121,34 +121,34 @@ final class ClinicController extends BaseController
                 }
             }
 
-            $hasVisitedAt = \App\Services\Database\SchemaCapabilities::fieldExists($db, 'visited_at', 'clinic_encounters');
+            $hasVisitedAt = \App\Services\Database\SchemaCapabilities::fieldExists($db, 'visited_at', 'patient_charts');
             $timeCol = $hasVisitedAt ? 'COALESCE(e.visited_at, e.started_at)' : 'e.started_at';
 
-            $recentEncounters = $db->table('clinic_encounters e')
-                ->join('people p', 'p.id = e.person_id AND p.tenant_id = e.tenant_id')
-                ->join('users u', 'u.id = e.attending_user_id AND u.tenant_id = e.tenant_id', 'left')
-                ->where('e.tenant_id', $tenantId)->where('e.deleted_at', null)
+            $recentEncounters = $db->table('patient_charts e')
+                ->join('university_users p', 'p.id = e.person_id AND p.branch_id = e.branch_id')
+                ->join('user_accounts u', 'u.id = e.attending_user_id AND u.branch_id = e.branch_id', 'left')
+                ->where('e.branch_id', $tenantId)->where('e.deleted_at', null)
                 ->select('e.id, e.person_id, e.chief_complaint, e.status, e.started_at, ' . $timeCol . ' AS visited_at, p.first_name, p.last_name, p.mis_id, p.kind, u.username as attending_name', false)
                 ->orderBy($timeCol, 'DESC', false)->orderBy('e.id', 'DESC')->limit(6)->get()->getResultArray();
 
-            $openEncountersCount = (int) $db->table('clinic_encounters')
-                ->where('tenant_id', $tenantId)->where('deleted_at', null)
+            $openEncountersCount = (int) $db->table('patient_charts')
+                ->where('branch_id', $tenantId)->where('deleted_at', null)
                 ->where('status', 'in_progress')->countAllResults();
 
             $awaitingSealCount = 0;
-            if (\App\Services\Database\SchemaCapabilities::fieldExists($db, 'review_requested_at', 'clinic_encounters')) {
-                $awaitingSealCount = (int) $db->table('clinic_encounters')
-                    ->where('tenant_id', $tenantId)->where('deleted_at', null)
+            if (\App\Services\Database\SchemaCapabilities::fieldExists($db, 'review_requested_at', 'patient_charts')) {
+                $awaitingSealCount = (int) $db->table('patient_charts')
+                    ->where('branch_id', $tenantId)->where('deleted_at', null)
                     ->where('status', 'in_progress')
                     ->where('review_requested_at IS NOT NULL', null, false)
                     ->countAllResults();
             }
 
             $activeQueuePreview = $db->table('queue_entries qe')
-                ->join('people p', 'p.id = qe.person_id AND p.tenant_id = qe.tenant_id')
-                ->join('student_profiles sp', 'sp.person_id = p.id', 'left')
-                ->join('employee_profiles ep', 'ep.person_id = p.id', 'left')
-                ->where('qe.tenant_id', $tenantId)->where('qe.unit', 'clinic')->where('qe.queue_date', $today)
+                ->join('university_users p', 'p.id = qe.person_id AND p.branch_id = qe.branch_id')
+                ->join('university_users sp', 'sp.id = p.id', 'left')
+                ->join('university_users ep', 'ep.id = p.id', 'left')
+                ->where('qe.branch_id', $tenantId)->where('qe.unit', 'clinic')->where('qe.queue_date', $today)
                 ->whereIn('qe.status', ['in_consultation', 'called', 'waiting'])
                 ->select('qe.id, qe.person_id, qe.ticket_code, qe.status, qe.priority, qe.called_at, qe.started_at, p.first_name, p.last_name, p.mis_id, sp.program, sp.year_level, ep.department AS employee_dept')
                 ->orderBy("FIELD(qe.status, 'in_consultation', 'called', 'waiting')", '', false)
@@ -157,15 +157,15 @@ final class ClinicController extends BaseController
                 ->limit(4)->get()->getResultArray();
 
             $todaySchedule = $db->table('appointments a')
-                ->join('people p', 'p.id = a.person_id AND p.tenant_id = a.tenant_id')
-                ->where('a.tenant_id', $tenantId)->where('a.deleted_at', null)
+                ->join('university_users p', 'p.id = a.person_id AND p.branch_id = a.branch_id')
+                ->where('a.branch_id', $tenantId)->where('a.deleted_at', null)
                 ->where('a.unit', 'clinic')->where('a.local_date', $today)
                 ->whereNotIn('a.status', ['cancelled', 'no_show'])
                 ->select('a.id, a.person_id, a.starts_at, a.ends_at, a.status, a.type, a.reason, p.first_name, p.last_name, p.mis_id')
                 ->orderBy('a.starts_at', 'ASC')->limit(5)->get()->getResultArray();
 
             $pendingAppointmentsCount = (int) $db->table('appointments')
-                ->where('tenant_id', $tenantId)->where('deleted_at', null)
+                ->where('branch_id', $tenantId)->where('deleted_at', null)
                 ->where('unit', 'clinic')->where('status', 'requested')->countAllResults();
 
             $schoolYear = PatientHistoryService::currentSchoolYear();
@@ -192,8 +192,8 @@ final class ClinicController extends BaseController
                 $days = array_map(static fn (string $businessDay): string => date('M j', strtotime($businessDay)), array_keys($ranges));
             }
             $dailyEncounters = array_fill(0, count($ranges), 0);
-            foreach ($db->table('clinic_encounters e')
-                ->where('e.tenant_id', $tenantId)->where('e.deleted_at', null)
+            foreach ($db->table('patient_charts e')
+                ->where('e.branch_id', $tenantId)->where('e.deleted_at', null)
                 ->where($timeCol . ' >= ' . $db->escape($ranges[array_key_first($ranges)][0]), null, false)
                 ->where($timeCol . ' < ' . $db->escape($ranges[array_key_last($ranges)][1]), null, false)
                 ->select($timeCol . ' AS effective_at', false)->get()->getResultArray() as $encounterRow) {
@@ -304,11 +304,11 @@ final class ClinicController extends BaseController
         }
 
         try {
-            $tenantId = CurrentTenant::id();
+            $tenantId = CurrentBranch::id();
             $db = Database::connect();
 
             $payload = DashboardCache::remember('clinic.dashboard.intake.' . $rangeKey, DashboardCache::TTL, static function () use ($db, $tenantId, $rangeKey): array {
-                $hasVisitedAt = \App\Services\Database\SchemaCapabilities::fieldExists($db, 'visited_at', 'clinic_encounters');
+                $hasVisitedAt = \App\Services\Database\SchemaCapabilities::fieldExists($db, 'visited_at', 'patient_charts');
                 $timeCol = $hasVisitedAt ? 'COALESCE(e.visited_at, e.started_at)' : 'e.started_at';
                 $schoolYear = PatientHistoryService::currentSchoolYear();
 
@@ -336,8 +336,8 @@ final class ClinicController extends BaseController
 
                 $series = array_fill(0, count($ranges), 0);
                 if ($ranges !== []) {
-                    foreach ($db->table('clinic_encounters e')
-                        ->where('e.tenant_id', $tenantId)->where('e.deleted_at', null)
+                    foreach ($db->table('patient_charts e')
+                        ->where('e.branch_id', $tenantId)->where('e.deleted_at', null)
                         ->where($timeCol . ' >= ' . $db->escape($ranges[array_key_first($ranges)][0]), null, false)
                         ->where($timeCol . ' < ' . $db->escape($ranges[array_key_last($ranges)][1]), null, false)
                         ->select($timeCol . ' AS effective_at', false)->get()->getResultArray() as $encounterRow) {
@@ -537,7 +537,7 @@ final class ClinicController extends BaseController
         if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'referrals')) {
             $linkedGuidanceReferral = $db->table('referrals')
                 ->select('id, referral_code, status, priority, reason_code, created_at')
-                ->where('tenant_id', CurrentTenant::id())
+                ->where('branch_id', CurrentBranch::id())
                 ->where('source_encounter_id', $id)
                 ->where('target_module', 'guidance')
                 ->orderBy('id', 'DESC')
@@ -672,7 +672,7 @@ final class ClinicController extends BaseController
             if ($disposition === 'referred_to_guidance' && \App\Services\Database\SchemaCapabilities::tableExists($db, 'referrals')) {
                 $existingReferral = $db->table('referrals')
                     ->select('id, referral_code')
-                    ->where('tenant_id', CurrentTenant::id())
+                    ->where('branch_id', CurrentBranch::id())
                     ->where('source_encounter_id', $id)
                     ->where('target_module', 'guidance')
                     ->get()
@@ -745,7 +745,7 @@ final class ClinicController extends BaseController
                             $pendingReferral + [
                                 'patient_person_id'   => (int) $lockedEncounter['person_id'],
                                 'source_encounter_id' => $id,
-                                'request_key'         => hash('sha256', 'clinic-encounter-referral:' . CurrentTenant::id() . ':' . $id),
+                                'request_key'         => hash('sha256', 'clinic-encounter-referral:' . CurrentBranch::id() . ':' . $id),
                             ],
                             $referralActor,
                             $referralNotifications,
@@ -1027,7 +1027,7 @@ final class ClinicController extends BaseController
     {
         $actorId = $this->inventoryActorId();
         $db = Database::connect();
-        $actor = $db->table('users')->where('id', $actorId)->where('tenant_id', CurrentTenant::id())
+        $actor = $db->table('user_accounts')->where('id', $actorId)->where('branch_id', CurrentBranch::id())
             ->where('deleted_at', null)->get()->getRowArray();
         if ($actor === null || $actor['status'] !== 'active') {
             throw new \RuntimeException('Active clinic account required.', 403);

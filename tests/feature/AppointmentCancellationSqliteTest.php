@@ -6,7 +6,7 @@ namespace Tests\Feature;
 
 use App\Models\AppointmentModel;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Scheduling\AppointmentService;
 use App\Services\WorkflowNotifications;
 use CodeIgniter\Database\SQLite3\Connection;
@@ -49,7 +49,7 @@ final class AppointmentCancellationSqliteTest extends CIUnitTestCase
         $this->seed();
         helper(['form', 'url']);
         AuthenticatedUser::clear();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
     }
 
     protected function tearDown(): void
@@ -62,20 +62,20 @@ final class AppointmentCancellationSqliteTest extends CIUnitTestCase
     private function schema(): void
     {
         $definitions = [
-            'tenants' => 'id INTEGER PRIMARY KEY, is_active INTEGER NOT NULL, deleted_at TEXT',
-            'people' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL REFERENCES cancel_sqlite_tenants(id),
+            'branches' => 'id INTEGER PRIMARY KEY, is_active INTEGER NOT NULL, deleted_at TEXT',
+            'university_users' => 'id INTEGER PRIMARY KEY, branch_id INTEGER NOT NULL REFERENCES cancel_sqlite_tenants(id),
                 kind TEXT NOT NULL, first_name TEXT NOT NULL, last_name TEXT NOT NULL, mis_id TEXT, email TEXT,
-                created_at TEXT, updated_at TEXT, deleted_at TEXT, UNIQUE(tenant_id, id)',
-            'users' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL REFERENCES cancel_sqlite_tenants(id),
+                created_at TEXT, updated_at TEXT, deleted_at TEXT, UNIQUE(branch_id, id), program TEXT, year_level INTEGER, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, position TEXT, employment_status TEXT, is_teaching INTEGER, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, medical_history_notes TEXT, surgical_history TEXT, immunization_notes TEXT, family_history TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT',
+            'user_accounts' => 'id INTEGER PRIMARY KEY, branch_id INTEGER NOT NULL REFERENCES cancel_sqlite_tenants(id),
                 person_id INTEGER, username TEXT NOT NULL UNIQUE, email TEXT, role TEXT NOT NULL, status TEXT NOT NULL,
                 auth_version INTEGER NOT NULL DEFAULT 1, created_at TEXT, updated_at TEXT, deleted_at TEXT,
-                UNIQUE(tenant_id, id), FOREIGN KEY(tenant_id, person_id) REFERENCES cancel_sqlite_people(tenant_id, id)',
-            'employee_profiles' => 'person_id INTEGER NOT NULL, tenant_id INTEGER NOT NULL, is_teaching INTEGER NOT NULL DEFAULT 0,
-                PRIMARY KEY(tenant_id, person_id), FOREIGN KEY(tenant_id, person_id) REFERENCES cancel_sqlite_people(tenant_id, id)',
+                UNIQUE(branch_id, id), FOREIGN KEY(branch_id, person_id) REFERENCES cancel_sqlite_people(branch_id, id)',
+            'employee_profiles' => 'person_id INTEGER NOT NULL, branch_id INTEGER NOT NULL, is_teaching INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY(branch_id, person_id), FOREIGN KEY(branch_id, person_id) REFERENCES cancel_sqlite_people(branch_id, id)',
             'permissions' => 'id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE',
             'role_permissions' => 'role TEXT NOT NULL, permission_id INTEGER NOT NULL REFERENCES cancel_sqlite_permissions(id),
                 PRIMARY KEY(role, permission_id)',
-            'appointments' => "id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL REFERENCES cancel_sqlite_tenants(id),
+            'appointments' => "id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER NOT NULL REFERENCES cancel_sqlite_tenants(id),
                 unit TEXT NOT NULL CHECK(unit IN ('clinic','guidance')), person_id INTEGER NOT NULL,
                 provider_user_id INTEGER, staff_assignment_id INTEGER, starts_at TEXT NOT NULL, ends_at TEXT NOT NULL,
                 local_date TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN
@@ -84,15 +84,15 @@ final class AppointmentCancellationSqliteTest extends CIUnitTestCase
                 booked_by_user_id INTEGER, confirmed_by_user_id INTEGER, confirmed_at TEXT,
                 assigned_by_user_id INTEGER, assigned_at TEXT, version INTEGER NOT NULL DEFAULT 1 CHECK(version > 0),
                 created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT,
-                UNIQUE(tenant_id, id), FOREIGN KEY(tenant_id, person_id) REFERENCES cancel_sqlite_people(tenant_id, id),
-                FOREIGN KEY(tenant_id, provider_user_id) REFERENCES cancel_sqlite_users(tenant_id, id)",
-            'workflow_events' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL REFERENCES cancel_sqlite_tenants(id),
+                UNIQUE(branch_id, id), FOREIGN KEY(branch_id, person_id) REFERENCES cancel_sqlite_people(branch_id, id),
+                FOREIGN KEY(branch_id, provider_user_id) REFERENCES cancel_sqlite_users(branch_id, id)",
+            'workflow_events' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER NOT NULL REFERENCES cancel_sqlite_tenants(id),
                 unit TEXT NOT NULL, event_key TEXT NOT NULL CHECK(length(event_key) = 64), event_kind TEXT NOT NULL,
                 subject_kind TEXT NOT NULL, subject_id INTEGER NOT NULL, actor_user_id INTEGER,
                 occurrence_key TEXT NOT NULL CHECK(length(occurrence_key) BETWEEN 1 AND 96),
                 occurred_at TEXT NOT NULL, created_at TEXT NOT NULL, available_at TEXT NOT NULL,
                 attempts INTEGER NOT NULL DEFAULT 0, processed_at TEXT, last_error TEXT,
-                UNIQUE(tenant_id, event_key), FOREIGN KEY(tenant_id, actor_user_id) REFERENCES cancel_sqlite_users(tenant_id, id)',
+                UNIQUE(branch_id, event_key), FOREIGN KEY(branch_id, actor_user_id) REFERENCES cancel_sqlite_users(branch_id, id)',
         ];
         foreach ($definitions as $table => $columns) {
             $this->db->query('CREATE TABLE ' . $this->db->prefixTable($table) . ' (' . $columns . ')');
@@ -102,12 +102,12 @@ final class AppointmentCancellationSqliteTest extends CIUnitTestCase
 
     private function seed(): void
     {
-        $this->db->table('tenants')->insertBatch([['id' => 1, 'is_active' => 1], ['id' => 2, 'is_active' => 1]]);
+        $this->db->table('branches')->insertBatch([['id' => 1, 'is_active' => 1], ['id' => 2, 'is_active' => 1]]);
         foreach ([1 => 'student', 2 => 'clinic_staff', 3 => 'counsellor', 4 => 'student', 5 => 'clinic_staff'] as $id => $role) {
             $tenant = $id === 5 ? 2 : 1;
-            $this->db->table('people')->insert(['id' => $id, 'tenant_id' => $tenant,
+            $this->db->table('university_users')->insert(['id' => $id, 'branch_id' => $tenant,
                 'kind' => $role === 'student' ? 'student' : 'employee', 'first_name' => 'Fixture', 'last_name' => (string) $id]);
-            $this->db->table('users')->insert(['id' => $id, 'tenant_id' => $tenant, 'person_id' => $id,
+            $this->db->table('user_accounts')->insert(['id' => $id, 'branch_id' => $tenant, 'person_id' => $id,
                 'username' => 'cancel_user_' . $id, 'role' => $role, 'status' => 'active']);
         }
         foreach ([1 => ['portal.appointments.create', 'student'], 2 => ['clinic.appointments.write', 'clinic_staff'],
@@ -116,18 +116,18 @@ final class AppointmentCancellationSqliteTest extends CIUnitTestCase
             $this->db->table('role_permissions')->insert(['role' => $role, 'permission_id' => $id]);
         }
         $this->db->table('role_permissions')->insert(['role' => 'employee', 'permission_id' => 1]);
-        $this->db->table('notifications')->insert(['tenant_id' => 1, 'recipient_person_id' => 1,
+        $this->db->table('notifications')->insert(['branch_id' => 1, 'recipient_person_id' => 1,
             'type' => 'fixture_existing', 'created_at' => '2026-10-01 00:00:00']);
     }
 
     private function actor(int $id): array
     {
-        return $this->db->table('users')->where('id', $id)->get()->getRowArray() + ['logged_in' => true];
+        return $this->db->table('user_accounts')->where('id', $id)->get()->getRowArray() + ['logged_in' => true];
     }
 
     private function appointment(string $unit, string $status = 'requested', int $person = 1): int
     {
-        $id = (new AppointmentModel())->insert(['tenant_id' => 1, 'unit' => $unit, 'person_id' => $person,
+        $id = (new AppointmentModel())->insert(['branch_id' => 1, 'unit' => $unit, 'person_id' => $person,
             'local_date' => '2099-01-01', 'starts_at' => '2099-01-01 09:00:00', 'ends_at' => '2099-01-01 09:30:00',
             'status' => $status, 'type' => $unit === 'clinic' ? 'routine' : 'initial', 'reason' => 'Original request', 'version' => 1]);
         $this->assertNotFalse($id);
@@ -150,7 +150,7 @@ final class AppointmentCancellationSqliteTest extends CIUnitTestCase
         service('superglobals')->setCookie(config('Cookie')->prefix . config('Security')->cookieName, $hash);
         Services::resetSingle('security');
         $path = $personal ? 'portal/appointments/' . $unit : $unit . '/appointments';
-        return $this->withSession(['user' => $this->actor($actor), 'tenant_id' => 1,
+        return $this->withSession(['user' => $this->actor($actor), 'branch_id' => 1,
             '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()]])
             ->withHeaders(['X-Requested-With' => 'XMLHttpRequest', 'Content-Type' => 'application/x-www-form-urlencoded'])
             ->post($path . '/cancel/' . $id, $data + [config('Security')->tokenName => $hash]);
@@ -200,7 +200,7 @@ final class AppointmentCancellationSqliteTest extends CIUnitTestCase
         $events = $this->db->table('workflow_events')->where('subject_id', $id)->get()->getResultArray();
         $this->assertCount(1, $events);
         $event = $events[0];
-        $this->assertSame(1, (int) $event['tenant_id']);
+        $this->assertSame(1, (int) $event['branch_id']);
         $this->assertSame($unit, $event['unit']);
         $this->assertSame('appointments', $event['subject_kind']);
         $this->assertSame($personal ? 'appointment_cancelled_staff' : 'appointment_cancelled_patient', $event['event_kind']);

@@ -9,7 +9,7 @@ use App\Integrations\Mis\FakeMisClient;
 use App\Models\UserModel;
 use App\Services\AuthenticatedUser;
 use App\Services\AuthService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\HTTP\IncomingRequest;
 use CodeIgniter\HTTP\RedirectResponse;
 use CodeIgniter\HTTP\Response;
@@ -37,21 +37,21 @@ final class AuthSessionSecurityTest extends CIUnitTestCase
         ];
         $db = Database::connect();
         // Minimal authentication schema, not a substitute for MySQL migration tests.
-        $db->query('CREATE TABLE tenants (id INTEGER PRIMARY KEY, slug TEXT, name TEXT,
+        $db->query('CREATE TABLE branches (id INTEGER PRIMARY KEY, slug TEXT, name TEXT,
             is_active INTEGER, created_at TEXT, updated_at TEXT, deleted_at TEXT)');
-        $db->query('CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER,
+        $db->query('CREATE TABLE user_accounts (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER,
             person_id INTEGER, username TEXT, email TEXT, role TEXT, status TEXT, password_hash TEXT,
             last_login_at TEXT, created_at TEXT, updated_at TEXT, deleted_at TEXT)');
         $db->query('CREATE TABLE permissions (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, name TEXT, module TEXT)');
         $db->query('CREATE TABLE role_permissions (role TEXT, permission_id INTEGER)');
         require_once APPPATH . 'Database/Migrations/2026-10-18-000001_AddUserAuthVersion.php';
         (new \App\Database\Migrations\AddUserAuthVersion())->up();
-        $db->table('tenants')->insert(['id' => 1, 'slug' => 'auth-test', 'name' => 'Auth Test',
+        $db->table('branches')->insert(['id' => 1, 'slug' => 'auth-test', 'name' => 'Auth Test',
             'is_active' => 1, 'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s')]);
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         $this->users = new UserModel();
         $this->id = (int) $this->users->insert([
-            'tenant_id' => 1, 'username' => 'owner', 'role' => 'superadmin', 'status' => 'active',
+            'branch_id' => 1, 'username' => 'owner', 'role' => 'superadmin', 'status' => 'active',
             'password_hash' => password_hash('initial-password', PASSWORD_DEFAULT),
         ]);
         $this->assertNotNull((new AuthService(misClient: new FakeMisClient()))->login('owner', 'initial-password'));
@@ -81,7 +81,7 @@ final class AuthSessionSecurityTest extends CIUnitTestCase
             // A deliberate sign-in must recover even if this request opened an obsolete predecessor.
             AuthenticatedUser::clear();
             $session->set('_auth_rotated_at', time());
-            CurrentTenant::set(1);
+            CurrentBranch::set(1);
             $beforeLogin = time();
             $auth = new AuthService(misClient: new FakeMisClient());
             $this->assertNotNull($auth->login('owner', 'initial-password'));
@@ -102,7 +102,7 @@ final class AuthSessionSecurityTest extends CIUnitTestCase
                 session_start();
                 $this->assertNull(session('user'));
                 $this->assertNull(session('_auth'));
-                $this->assertNull(session('tenant_id'));
+                $this->assertNull(session('branch_id'));
                 $this->assertSame('dark', session('theme'));
                 session_write_close();
             }
@@ -127,7 +127,7 @@ final class AuthSessionSecurityTest extends CIUnitTestCase
             ['id' => 1, 'role' => 'student', 'logged_in' => true],
         ] as $originalUser) {
             foreach ([null, $auth] as $metadata) {
-                session()->set(['tenant_id' => 1, 'user' => $originalUser, '_auth' => $metadata]);
+                session()->set(['branch_id' => 1, 'user' => $originalUser, '_auth' => $metadata]);
                 $this->assertNull((new AuthenticatedUser())->current());
                 $this->assertSame($lastQuery, $db->getLastQuery());
                 $this->assertNull(session('user'));
@@ -150,7 +150,7 @@ final class AuthSessionSecurityTest extends CIUnitTestCase
             session()->set('_auth', array_replace(session('_auth'), $invalid));
             $this->assertNull((new AuthenticatedUser())->current());
             $this->assertNull(session('_auth'));
-            $this->assertNull(session('tenant_id'));
+            $this->assertNull(session('branch_id'));
             $this->assertSame('dark', session('theme'));
         }
         $_SESSION = $identity;
@@ -201,7 +201,7 @@ final class AuthSessionSecurityTest extends CIUnitTestCase
             $this->assertNull($authority->current());
             $this->assertNull(session('user'));
             $this->assertNull(session('_auth'));
-            $this->assertNull(session('tenant_id'));
+            $this->assertNull(session('branch_id'));
             $this->assertTrue(session()->getFlashdata('_auth_expired'));
         }
         $this->assertSame('dark', session('theme'));
@@ -270,7 +270,7 @@ final class AuthSessionSecurityTest extends CIUnitTestCase
     public function testLoginConsumesExpiryMarkerAndRendersWarningInsteadOfGenericError(): void
     {
         Database::connect()->query('CREATE TABLE carousel_slides (id INTEGER PRIMARY KEY,
-            tenant_id INTEGER, is_active INTEGER, sort_order INTEGER)');
+            branch_id INTEGER, is_active INTEGER, sort_order INTEGER)');
         $this->denialRequest();
         $this->expireSession(true);
         session()->setFlashdata('error', 'Please sign in.');
@@ -330,7 +330,7 @@ final class AuthSessionSecurityTest extends CIUnitTestCase
         $staleUser = $this->users->find($this->id);
         $this->users->update($this->id, ['password_hash' => password_hash('changed-during-login', PASSWORD_DEFAULT)]);
         AuthenticatedUser::clear();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         $establish = new \ReflectionMethod(AuthService::class, 'establishUserSession');
         $this->assertNull($establish->invoke(new AuthService(misClient: new FakeMisClient()), $staleUser));
         $this->assertNull(session('user'));
@@ -340,14 +340,14 @@ final class AuthSessionSecurityTest extends CIUnitTestCase
     {
         $migration = new \App\Database\Migrations\AddUserAuthVersion();
         $migration->down();
-        $this->assertFalse(Database::connect()->fieldExists('auth_version', 'users'));
+        $this->assertFalse(Database::connect()->fieldExists('auth_version', 'user_accounts'));
         $migration->up();
         $this->assertSame(1, (int) $this->users->find($this->id)['auth_version']);
     }
 
     public function testVersionMismatchRejectsEvenWithForgedCachedVersion(): void
     {
-        Database::connect()->table('users')->where('id', $this->id)->update(['auth_version' => 2]);
+        Database::connect()->table('user_accounts')->where('id', $this->id)->update(['auth_version' => 2]);
         $user = session('user');
         $user['auth_version'] = 2;
         session()->set('user', $user);
@@ -383,10 +383,10 @@ final class AuthSessionSecurityTest extends CIUnitTestCase
         $this->assertSame(['clinic.queue.read'], (new AuthenticatedUser())->current()['permissions']);
         $db->table('role_permissions')->where('permission_id', $permission)->delete();
         $this->assertSame([], (new AuthenticatedUser())->current()['permissions']);
-        $db->query('CREATE TABLE people (id INTEGER PRIMARY KEY, tenant_id INTEGER, first_name TEXT,
+        $db->query('CREATE TABLE university_users (id INTEGER PRIMARY KEY, branch_id INTEGER, first_name TEXT,
             last_name TEXT, mis_id TEXT, email TEXT, deleted_at TEXT)');
-        $db->query('CREATE TABLE employee_profiles (person_id INTEGER, tenant_id INTEGER, is_teaching INTEGER)');
-        $db->table('people')->insert(['id' => 1, 'tenant_id' => 1, 'first_name' => 'Fresh', 'last_name' => 'Role']);
+        $db->query('CREATE TABLE employee_profiles (person_id INTEGER, branch_id INTEGER, is_teaching INTEGER)');
+        $db->table('university_users')->insert(['id' => 1, 'branch_id' => 1, 'first_name' => 'Fresh', 'last_name' => 'Role']);
         $this->users->update($this->id, ['person_id' => 1, 'role' => 'clinic_admin']);
         $refreshed = (new AuthenticatedUser())->current();
         $this->assertSame('clinic_admin', $refreshed['role']);

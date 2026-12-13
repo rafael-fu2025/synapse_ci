@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-final class ClinicLabResultModel extends TenantModel
+final class ClinicLabResultModel extends BranchModel
 {
     protected $table = 'clinic_lab_results';
     protected $primaryKey = 'id';
@@ -13,7 +13,7 @@ final class ClinicLabResultModel extends TenantModel
     protected $useSoftDeletes = true;
 
     protected $allowedFields = [
-        'tenant_id',
+        'branch_id',
         'person_id',
         'encounter_id',
         'school_year',

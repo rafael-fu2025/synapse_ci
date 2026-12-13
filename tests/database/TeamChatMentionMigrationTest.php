@@ -46,15 +46,15 @@ final class TeamChatMentionMigrationTest extends FreshDatabaseTestCase
         $checks = $this->db->query("SELECT CONSTRAINT_NAME,CHECK_CLAUSE FROM information_schema.CHECK_CONSTRAINTS
             WHERE CONSTRAINT_SCHEMA=DATABASE() ORDER BY CONSTRAINT_NAME")->getResultArray();
         $now = '2026-10-26 00:00:00';
-        $tenant = $this->insert('tenants', ['slug' => 'chat_mentions', 'name' => 'Synthetic chat tenant', 'created_at' => $now, 'updated_at' => $now]);
-        $otherTenant = $this->insert('tenants', ['slug' => 'other_chat', 'name' => 'Other synthetic tenant', 'created_at' => $now, 'updated_at' => $now]);
-        $user = $this->insert('users', ['tenant_id' => $tenant, 'username' => 'chat_admin', 'role' => 'superadmin', 'status' => 'active', 'created_at' => $now, 'updated_at' => $now]);
-        $otherUser = $this->insert('users', ['tenant_id' => $otherTenant, 'username' => 'other_chat_admin', 'role' => 'superadmin', 'status' => 'active', 'created_at' => $now, 'updated_at' => $now]);
-        $message = $this->insert('team_chat_messages', ['tenant_id' => $tenant, 'unit' => 'clinic', 'sender_user_id' => $user,
+        $tenant = $this->insert('branches', ['slug' => 'chat_mentions', 'name' => 'Synthetic chat tenant', 'created_at' => $now, 'updated_at' => $now]);
+        $otherTenant = $this->insert('branches', ['slug' => 'other_chat', 'name' => 'Other synthetic tenant', 'created_at' => $now, 'updated_at' => $now]);
+        $user = $this->insert('users', ['branch_id' => $tenant, 'username' => 'chat_admin', 'role' => 'superadmin', 'status' => 'active', 'created_at' => $now, 'updated_at' => $now]);
+        $otherUser = $this->insert('users', ['branch_id' => $otherTenant, 'username' => 'other_chat_admin', 'role' => 'superadmin', 'status' => 'active', 'created_at' => $now, 'updated_at' => $now]);
+        $message = $this->insert('team_chat_messages', ['branch_id' => $tenant, 'unit' => 'clinic', 'sender_user_id' => $user,
             'client_nonce' => '01234567-89ab-4cde-8fab-0123456789ab', 'body' => 'PRIVATE synthetic message', 'created_at' => $now]);
-        $event = $this->insert('team_events', ['tenant_id' => $tenant, 'unit' => 'clinic', 'title' => 'Synthetic', 'description' => '',
+        $event = $this->insert('team_events', ['branch_id' => $tenant, 'unit' => 'clinic', 'title' => 'Synthetic', 'description' => '',
             'location' => '', 'starts_at' => $now, 'ends_at' => '2026-10-26 01:00:00', 'created_by_user_id' => $user, 'created_at' => $now, 'updated_at' => $now]);
-        $legacy = $this->insert('notifications', ['tenant_id' => $tenant, 'recipient_user_id' => $user,
+        $legacy = $this->insert('notifications', ['branch_id' => $tenant, 'recipient_user_id' => $user,
             'type' => 'team_event_added', 'team_unit' => 'clinic', 'team_event_id' => $event, 'team_version' => 1,
             'read_at' => $now, 'created_at' => $now]);
         $before = $this->db->table('notifications')->where('id', $legacy)->get()->getRowArray();
@@ -72,7 +72,7 @@ final class TeamChatMentionMigrationTest extends FreshDatabaseTestCase
         $newChecks = $this->db->query("SELECT CONSTRAINT_NAME,CHECK_CLAUSE FROM information_schema.CHECK_CONSTRAINTS
             WHERE CONSTRAINT_SCHEMA=DATABASE() ORDER BY CONSTRAINT_NAME")->getResultArray();
         foreach ($checks as $check) $this->assertContains($check, $newChecks, 'Existing Teams/workflow constraints must remain untouched.');
-        $row = ['tenant_id' => $tenant, 'recipient_user_id' => $user, 'type' => 'team_chat_mentioned',
+        $row = ['branch_id' => $tenant, 'recipient_user_id' => $user, 'type' => 'team_chat_mentioned',
             'chat_unit' => 'clinic', 'chat_message_id' => $message, 'created_at' => $now];
         $id = $this->insert('notifications', $row);
         $this->rejected($row);
@@ -84,7 +84,7 @@ final class TeamChatMentionMigrationTest extends FreshDatabaseTestCase
         foreach ([['team_unit' => 'clinic'], ['chat_unit' => null], ['chat_unit' => 'bmg'], ['chat_unit' => 'guidance'],
             ['chat_message_id' => null], ['chat_message_id' => 0], ['chat_message_id' => $message + 10000],
             ['recipient_user_id' => null], ['recipient_user_id' => 0], ['recipient_user_id' => $otherUser],
-            ['tenant_id' => $otherTenant, 'recipient_user_id' => $otherUser], ['type' => 'workflow_alert'], ['type' => 'team_event_added']] as $changes) {
+            ['branch_id' => $otherTenant, 'recipient_user_id' => $otherUser], ['type' => 'workflow_alert'], ['type' => 'team_event_added']] as $changes) {
             $this->rejected(array_replace($row, $changes));
         }
         // An old valid type must reject either chat field, not just the mentioned type.

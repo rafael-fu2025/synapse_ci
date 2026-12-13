@@ -6,7 +6,7 @@ namespace Tests\Unit;
 
 use App\Models\PersonModel;
 use App\Services\Clinic\PatientHistoryService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Test\DatabaseTestTrait;
 use Tests\Support\FreshDatabaseTestCase;
 
@@ -14,8 +14,8 @@ use Tests\Support\FreshDatabaseTestCase;
  * Subject access for the health-profile write path must be enforced in the domain layer.
  *
  * `PatientHistoryService::updateHealthProfile()` used to resolve its subject only through
- * `health_profiles` — `HealthProfileModel::findByPersonId()` scopes *that* table, not `people` — and
- * then wrote `tenant_id => CurrentTenant::id(), person_id => $personId` for whatever id the caller
+ * `health_profiles` — `HealthProfileModel::findByPersonId()` scopes *that* table, not `university_users` — and
+ * then wrote `branch_id => CurrentBranch::id(), person_id => $personId` for whatever id the caller
  * supplied. A holder of `clinic.patients.write` could therefore create or overwrite a health profile
  * for an arbitrary person id, including a person in another tenant or a soft-deleted one.
  *
@@ -40,20 +40,20 @@ final class PatientHealthProfileSubjectAccessTest extends FreshDatabaseTestCase
     {
         parent::setUp();
         $this->db->transBegin();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
     }
 
     protected function tearDown(): void
     {
         $this->db->transRollback();
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         parent::tearDown();
     }
 
     private function person(int $tenant): int
     {
         $id = (new PersonModel($this->db))->insert([
-            'tenant_id'  => $tenant,
+            'branch_id'  => $tenant,
             'kind'       => 'student',
             'mis_id'     => uniqid('health_'),
             'first_name' => 'Synthetic',
@@ -65,12 +65,12 @@ final class PatientHealthProfileSubjectAccessTest extends FreshDatabaseTestCase
     }
 
     /**
-     * A second, unrelated tenant. `people.tenant_id` is a foreign key, so the row must exist before
+     * A second, unrelated tenant. `university_users.branch_id` is a foreign key, so the row must exist before
      * a cross-tenant subject can be created.
      */
     private function foreignTenant(): int
     {
-        $this->db->table('tenants')->insert([
+        $this->db->table('branches')->insert([
             'slug'       => uniqid('health_tenant_'),
             'name'       => 'Synthetic foreign tenant',
             'is_active'  => 1,
@@ -107,7 +107,7 @@ final class PatientHealthProfileSubjectAccessTest extends FreshDatabaseTestCase
     public function testRejectsSoftDeletedPerson(): void
     {
         $personId = $this->person(1);
-        $this->db->table('people')->where('id', $personId)->update(['deleted_at' => gmdate('Y-m-d H:i:s')]);
+        $this->db->table('university_users')->where('id', $personId)->update(['deleted_at' => gmdate('Y-m-d H:i:s')]);
 
         $this->expectException(\InvalidArgumentException::class);
         $this->expectExceptionCode(404);
@@ -123,7 +123,7 @@ final class PatientHealthProfileSubjectAccessTest extends FreshDatabaseTestCase
 
         self::assertIsArray($profile, 'A valid subject must still be writable.');
         self::assertSame($personId, (int) $profile['person_id']);
-        self::assertSame(1, (int) $profile['tenant_id']);
+        self::assertSame(1, (int) $profile['branch_id']);
         self::assertSame('O+', $profile['blood_type']);
     }
 

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit;
 
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Scheduling\QueueService;
 use App\Services\Scheduling\SchedulingClock;
 use CodeIgniter\Database\BaseConnection;
@@ -38,9 +38,9 @@ final class QueueTransitionTest extends TestCase
         $db = \Config\Database::connect();
         \QueueIsolatedSafety::connection($db);
         $this->db = $db;
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         $db->query('CREATE TABLE IF NOT EXISTS appointments (
-            id INT PRIMARY KEY AUTO_INCREMENT, tenant_id INT NOT NULL, unit VARCHAR(20) NOT NULL,
+            id INT PRIMARY KEY AUTO_INCREMENT, branch_id INT NOT NULL, unit VARCHAR(20) NOT NULL,
             person_id INT NOT NULL DEFAULT 1, provider_user_id INT NULL, staff_assignment_id INT NULL,
             starts_at DATETIME NULL, ends_at DATETIME NULL, local_date DATE NULL,
             status VARCHAR(30) NOT NULL, type VARCHAR(30) NOT NULL DEFAULT \'routine\',
@@ -48,14 +48,14 @@ final class QueueTransitionTest extends TestCase
             deleted_at DATETIME NULL
         ) ENGINE=InnoDB');
         $db->query('CREATE TABLE IF NOT EXISTS queue_entries (
-            id INT PRIMARY KEY AUTO_INCREMENT, tenant_id INT NOT NULL, unit VARCHAR(20) NOT NULL,
+            id INT PRIMARY KEY AUTO_INCREMENT, branch_id INT NOT NULL, unit VARCHAR(20) NOT NULL,
             queue_date DATE NOT NULL, ticket_no INT NOT NULL, ticket_code VARCHAR(30) NOT NULL,
             person_id INT NOT NULL DEFAULT 1, appointment_id INT NULL,
             status VARCHAR(30) NOT NULL, priority VARCHAR(20) NOT NULL,
             called_at DATETIME NULL, called_by_user_id INT NULL, started_at DATETIME NULL,
             completed_at DATETIME NULL, skip_until DATETIME NULL,
             created_at DATETIME NULL, updated_at DATETIME NULL,
-            INDEX queue_pick (tenant_id, unit, queue_date, status)
+            INDEX queue_pick (branch_id, unit, queue_date, status)
         ) ENGINE=InnoDB');
         $db->query('DELETE FROM queue_entries');
         $db->query('DELETE FROM appointments');
@@ -72,7 +72,7 @@ final class QueueTransitionTest extends TestCase
             $this->db->query('DROP TRIGGER IF EXISTS queue_transition_fail');
             $this->db->query('DELETE FROM queue_entries');
             $this->db->query('DELETE FROM appointments');
-            CurrentTenant::reset();
+            CurrentBranch::reset();
         }
         parent::tearDown();
     }
@@ -82,7 +82,7 @@ final class QueueTransitionTest extends TestCase
         static $number = 0;
         ++$number;
         $this->assertTrue($this->db->table('queue_entries')->insert(array_replace([
-            'tenant_id' => 1, 'unit' => 'clinic', 'queue_date' => self::DATE,
+            'branch_id' => 1, 'unit' => 'clinic', 'queue_date' => self::DATE,
             'ticket_no' => $number, 'ticket_code' => sprintf('C-%03d', $number),
             'person_id' => 1, 'status' => 'waiting', 'priority' => 'routine',
             'created_at' => self::OLD, 'updated_at' => self::OLD,
@@ -93,7 +93,7 @@ final class QueueTransitionTest extends TestCase
     private function appointment(array $overrides = []): int
     {
         $this->assertTrue($this->db->table('appointments')->insert(array_replace([
-            'tenant_id' => 1, 'unit' => 'clinic', 'person_id' => 1,
+            'branch_id' => 1, 'unit' => 'clinic', 'person_id' => 1,
             'starts_at' => self::DATE . ' 09:00:00', 'ends_at' => self::DATE . ' 09:30:00',
             'local_date' => self::DATE, 'status' => 'checked_in', 'version' => 11,
             'created_at' => self::OLD, 'updated_at' => self::OLD,
@@ -129,7 +129,7 @@ final class QueueTransitionTest extends TestCase
     public function testCallNextUsesPrioritySequenceAndIdAndScopesCandidates(): void
     {
         $excluded = [
-            $this->ticket(['tenant_id' => 2, 'priority' => 'emergency']),
+            $this->ticket(['branch_id' => 2, 'priority' => 'emergency']),
             $this->ticket(['unit' => 'guidance', 'priority' => 'emergency']),
             $this->ticket(['queue_date' => '2037-04-22', 'priority' => 'emergency']),
             $this->ticket(['status' => 'called', 'priority' => 'emergency']),
@@ -228,7 +228,7 @@ final class QueueTransitionTest extends TestCase
                 $state = match ($action) {
                     'call' => 'waiting', 'complete' => 'in_consultation', 'recall' => 'skipped', default => 'called',
                 };
-                $id = $this->ticket(['tenant_id' => $case === 'foreign' ? 2 : 1,
+                $id = $this->ticket(['branch_id' => $case === 'foreign' ? 2 : 1,
                     'unit' => $case === 'wrong-unit' ? 'guidance' : 'clinic', 'status' => $state,
                     'skip_until' => '2099-01-01 00:00:00']);
                 $before = $this->row($id);
@@ -291,7 +291,7 @@ final class QueueTransitionTest extends TestCase
 
     public function testLinkedAppointmentConflictsRollBackWithoutPartialCompletion(): void
     {
-        foreach ([['status' => 'cancelled'], ['tenant_id' => 2], ['unit' => 'guidance'], ['deleted_at' => self::OLD]] as $conflict) {
+        foreach ([['status' => 'cancelled'], ['branch_id' => 2], ['unit' => 'guidance'], ['deleted_at' => self::OLD]] as $conflict) {
             $appointment = $this->appointment($conflict);
             $id = $this->ticket(['status' => 'in_consultation', 'appointment_id' => $appointment]);
             $queue = $this->row($id);

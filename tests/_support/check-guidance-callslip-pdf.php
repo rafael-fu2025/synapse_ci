@@ -93,7 +93,7 @@ namespace {
     foreach (['single', 'quad'] as $layout) {
         $result = $service->issueDocument(['id' => 1], ['internal_key' => 'guidance_call_slip', 'form_code' => 'F-OGC-GSP-CSP-007-00'],
             ['id' => 1], $data, ['signer_role' => 'Synthetic Counselor', 'attested_at' => '2030-01-30', 'snapshot_hash' => str_repeat('a', 64)],
-            ['id' => 1, 'tenant_id' => 1], ['layout' => $layout]);
+            ['id' => 1, 'branch_id' => 1], ['layout' => $layout]);
         if (strlen($result['pdf']) < 1024 || !preg_match('/startxref\s+\d+\s+%%EOF\s*$/s', $result['pdf'])
             || $result['issuance']['pdf_sha256'] !== hash('sha256', $result['pdf'])) {
             throw new RuntimeException('Official print did not return a complete verified PDF.');
@@ -106,7 +106,7 @@ namespace {
         try {
             if ($mode === 'official') {
                 $service->issueDocument(['id' => 1], ['internal_key' => 'guidance_call_slip', 'form_code' => 'F-OGC-GSP-CSP-007-00'],
-                    ['id' => 1], $data, [], ['id' => 1, 'tenant_id' => 1], ['layout' => 'single']);
+                    ['id' => 1], $data, [], ['id' => 1, 'branch_id' => 1], ['layout' => 'single']);
             } else {
                 $service->renderCallSlipPdf(['data' => $data, 'is_draft' => true], ['layout' => 'single']);
             }

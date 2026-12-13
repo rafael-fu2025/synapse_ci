@@ -303,7 +303,7 @@ if ($fieldsToRender === [] && $schemaFields !== []) {
     <div class="ce-patient-top">
       <div class="ce-patient-identity">
         <?php
-          $giwTenantId = function_exists('session') ? (int) (session()->get('user')['tenant_id'] ?? 0) : 0;
+          $giwTenantId = function_exists('session') ? (int) (session()->get('user')['branch_id'] ?? 0) : 0;
           $giwPersonId = (int) ($person['id'] ?? $contextIds['person_id'] ?? 0);
           $giwPhotoUrl = ($giwTenantId > 0 && class_exists(\App\Services\ProfilePhotoService::class))
             ? synapse_person_photo_url($giwTenantId, $giwPersonId)

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-final class GuidanceFollowupModel extends TenantModel
+final class GuidanceFollowupModel extends BranchModel
 {
     protected $table = 'guidance_followups';
     protected $primaryKey = 'id';
@@ -13,7 +13,7 @@ final class GuidanceFollowupModel extends TenantModel
     protected $useSoftDeletes = false;
 
     protected $allowedFields = [
-        'tenant_id',
+        'branch_id',
         'case_id',
         'session_id',
         'due_date',

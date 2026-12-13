@@ -82,7 +82,7 @@ $result = [
     'active' => session_status() === PHP_SESSION_ACTIVE,
     'strict_mode' => ini_get('session.use_strict_mode') === '1',
     'same_id' => session_id() === $incomingId,
-    'authenticated' => $session->get('user') !== null || $session->get('tenant_id') !== null || $auth !== null,
+    'authenticated' => $session->get('user') !== null || $session->get('branch_id') !== null || $auth !== null,
     'bound_to_current_id' => is_array($auth) && ($auth['session_id'] ?? null) === session_id(),
     'same_auth_lifetime' => $lifetime === $input['auth'],
     'marked' => is_int($session->get('_auth_rotated_at')),

@@ -14,7 +14,7 @@ use App\Models\StudentProfileModel;
 use App\Models\UserModel;
 use App\Services\AuthenticatedUser;
 use App\Services\Crypto\EncryptionService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Guidance\FormAttestationService;
 use App\Services\Guidance\GuidanceAccessPolicy;
 use App\Services\Guidance\GuidanceCallSlipService;
@@ -71,7 +71,7 @@ final class GuidanceWorkstationUxFixesTest extends FreshDatabaseTestCase
         $now = gmdate('Y-m-d H:i:s');
         $sfx = bin2hex(random_bytes(4));
 
-        $this->db->table('tenants')->insert([
+        $this->db->table('branches')->insert([
             'slug'       => 'guidance-ux-' . $sfx,
             'name'       => 'Guidance UX Tenant ' . $sfx,
             'is_active'  => 1,
@@ -79,7 +79,7 @@ final class GuidanceWorkstationUxFixesTest extends FreshDatabaseTestCase
             'updated_at' => $now,
         ]);
         $this->tenantId = (int) $this->db->insertID();
-        CurrentTenant::set($this->tenantId);
+        CurrentBranch::set($this->tenantId);
 
         (new PermissionsAndRolesSeeder(config('Database'), $this->db))->run();
         (new GuidanceFormDefinitionService())->syncManifestToDatabase($this->tenantId);
@@ -91,7 +91,7 @@ final class GuidanceWorkstationUxFixesTest extends FreshDatabaseTestCase
         // Student subject
         $this->studentMisId = 'GUX-STU-' . strtoupper($sfx);
         $this->studentPersonId = (int) $personModel->insert([
-            'tenant_id'  => $this->tenantId,
+            'branch_id'  => $this->tenantId,
             'kind'       => 'student',
             'mis_id'     => $this->studentMisId,
             'first_name' => 'Elena',
@@ -99,7 +99,7 @@ final class GuidanceWorkstationUxFixesTest extends FreshDatabaseTestCase
             'email'      => 'stu-' . $sfx . '@example.test',
         ]);
         $studentModel->insert([
-            'tenant_id'  => $this->tenantId,
+            'branch_id'  => $this->tenantId,
             'person_id'  => $this->studentPersonId,
             'program'    => 'BS Psychology',
             'year_level' => 2,
@@ -107,7 +107,7 @@ final class GuidanceWorkstationUxFixesTest extends FreshDatabaseTestCase
             'department' => 'CAS',
         ]);
         $this->studentUserId = (int) $userModel->insert([
-            'tenant_id' => $this->tenantId,
+            'branch_id' => $this->tenantId,
             'person_id' => $this->studentPersonId,
             'username'  => 'gux_stu_' . $sfx,
             'email'     => 'stu-' . $sfx . '@example.test',
@@ -117,7 +117,7 @@ final class GuidanceWorkstationUxFixesTest extends FreshDatabaseTestCase
 
         // Guidance Intern (also a student)
         $this->internPersonId = (int) $personModel->insert([
-            'tenant_id'  => $this->tenantId,
+            'branch_id'  => $this->tenantId,
             'kind'       => 'student',
             'mis_id'     => 'GUX-INT-' . strtoupper($sfx),
             'first_name' => 'Marco',
@@ -125,7 +125,7 @@ final class GuidanceWorkstationUxFixesTest extends FreshDatabaseTestCase
             'email'      => 'int-' . $sfx . '@example.test',
         ]);
         $this->internUserId = (int) $userModel->insert([
-            'tenant_id' => $this->tenantId,
+            'branch_id' => $this->tenantId,
             'person_id' => $this->internPersonId,
             'username'  => 'gux_int_' . $sfx,
             'email'     => 'int-' . $sfx . '@example.test',
@@ -135,7 +135,7 @@ final class GuidanceWorkstationUxFixesTest extends FreshDatabaseTestCase
 
         // Associate Counselor
         $assocPersonId = (int) $personModel->insert([
-            'tenant_id'  => $this->tenantId,
+            'branch_id'  => $this->tenantId,
             'kind'       => 'employee',
             'mis_id'     => 'GUX-ASC-' . strtoupper($sfx),
             'first_name' => 'Ana',
@@ -143,7 +143,7 @@ final class GuidanceWorkstationUxFixesTest extends FreshDatabaseTestCase
             'email'      => 'asc-' . $sfx . '@example.test',
         ]);
         $this->associateUserId = (int) $userModel->insert([
-            'tenant_id' => $this->tenantId,
+            'branch_id' => $this->tenantId,
             'person_id' => $assocPersonId,
             'username'  => 'gux_asc_' . $sfx,
             'email'     => 'asc-' . $sfx . '@example.test',
@@ -153,7 +153,7 @@ final class GuidanceWorkstationUxFixesTest extends FreshDatabaseTestCase
 
         // Licensed Counselor
         $counPersonId = (int) $personModel->insert([
-            'tenant_id'  => $this->tenantId,
+            'branch_id'  => $this->tenantId,
             'kind'       => 'employee',
             'mis_id'     => 'GUX-RGC-' . strtoupper($sfx),
             'first_name' => 'Beto',
@@ -161,7 +161,7 @@ final class GuidanceWorkstationUxFixesTest extends FreshDatabaseTestCase
             'email'      => 'rgc-' . $sfx . '@example.test',
         ]);
         $this->counselorUserId = (int) $userModel->insert([
-            'tenant_id' => $this->tenantId,
+            'branch_id' => $this->tenantId,
             'person_id' => $counPersonId,
             'username'  => 'gux_rgc_' . $sfx,
             'email'     => 'rgc-' . $sfx . '@example.test',
@@ -171,7 +171,7 @@ final class GuidanceWorkstationUxFixesTest extends FreshDatabaseTestCase
 
         // Supervisor A & Supervisor B
         $supAPersonId = (int) $personModel->insert([
-            'tenant_id'  => $this->tenantId,
+            'branch_id'  => $this->tenantId,
             'kind'       => 'employee',
             'mis_id'     => 'GUX-SUPA-' . strtoupper($sfx),
             'first_name' => 'Carla',
@@ -179,7 +179,7 @@ final class GuidanceWorkstationUxFixesTest extends FreshDatabaseTestCase
             'email'      => 'supa-' . $sfx . '@example.test',
         ]);
         $this->supervisorAUserId = (int) $userModel->insert([
-            'tenant_id' => $this->tenantId,
+            'branch_id' => $this->tenantId,
             'person_id' => $supAPersonId,
             'username'  => 'gux_supa_' . $sfx,
             'email'     => 'supa-' . $sfx . '@example.test',
@@ -188,7 +188,7 @@ final class GuidanceWorkstationUxFixesTest extends FreshDatabaseTestCase
         ]);
 
         $supBPersonId = (int) $personModel->insert([
-            'tenant_id'  => $this->tenantId,
+            'branch_id'  => $this->tenantId,
             'kind'       => 'employee',
             'mis_id'     => 'GUX-SUPB-' . strtoupper($sfx),
             'first_name' => 'Dante',
@@ -196,7 +196,7 @@ final class GuidanceWorkstationUxFixesTest extends FreshDatabaseTestCase
             'email'      => 'supb-' . $sfx . '@example.test',
         ]);
         $this->supervisorBUserId = (int) $userModel->insert([
-            'tenant_id' => $this->tenantId,
+            'branch_id' => $this->tenantId,
             'person_id' => $supBPersonId,
             'username'  => 'gux_supb_' . $sfx,
             'email'     => 'supb-' . $sfx . '@example.test',
@@ -206,7 +206,7 @@ final class GuidanceWorkstationUxFixesTest extends FreshDatabaseTestCase
 
         // Faculty A & B
         $facAPersonId = (int) $personModel->insert([
-            'tenant_id'  => $this->tenantId,
+            'branch_id'  => $this->tenantId,
             'kind'       => 'employee',
             'mis_id'     => 'GUX-FACA-' . strtoupper($sfx),
             'first_name' => 'Eva',
@@ -214,7 +214,7 @@ final class GuidanceWorkstationUxFixesTest extends FreshDatabaseTestCase
             'email'      => 'faca-' . $sfx . '@example.test',
         ]);
         $this->facultyAUserId = (int) $userModel->insert([
-            'tenant_id' => $this->tenantId,
+            'branch_id' => $this->tenantId,
             'person_id' => $facAPersonId,
             'username'  => 'gux_faca_' . $sfx,
             'email'     => 'faca-' . $sfx . '@example.test',
@@ -223,7 +223,7 @@ final class GuidanceWorkstationUxFixesTest extends FreshDatabaseTestCase
         ]);
 
         $facBPersonId = (int) $personModel->insert([
-            'tenant_id'  => $this->tenantId,
+            'branch_id'  => $this->tenantId,
             'kind'       => 'employee',
             'mis_id'     => 'GUX-FACB-' . strtoupper($sfx),
             'first_name' => 'Felix',
@@ -231,7 +231,7 @@ final class GuidanceWorkstationUxFixesTest extends FreshDatabaseTestCase
             'email'      => 'facb-' . $sfx . '@example.test',
         ]);
         $this->facultyBUserId = (int) $userModel->insert([
-            'tenant_id' => $this->tenantId,
+            'branch_id' => $this->tenantId,
             'person_id' => $facBPersonId,
             'username'  => 'gux_facb_' . $sfx,
             'email'     => 'facb-' . $sfx . '@example.test',
@@ -242,7 +242,7 @@ final class GuidanceWorkstationUxFixesTest extends FreshDatabaseTestCase
         // Active intern placement
         if ($this->db->tableExists('student_intern_placements')) {
             $this->db->table('student_intern_placements')->insert([
-                'tenant_id'          => $this->tenantId,
+                'branch_id'          => $this->tenantId,
                 'user_id'            => $this->internUserId,
                 'person_id'          => $this->internPersonId,
                 'unit'               => 'guidance',
@@ -268,7 +268,7 @@ final class GuidanceWorkstationUxFixesTest extends FreshDatabaseTestCase
             null,
             null,
             ['psychosocial_support'],
-            ['tenant_id' => $this->tenantId]
+            ['branch_id' => $this->tenantId]
         );
         $practitionerService->registerProfile(
             $this->counselorUserId,
@@ -276,7 +276,7 @@ final class GuidanceWorkstationUxFixesTest extends FreshDatabaseTestCase
             'RGC-GUX-001',
             date('Y-m-d', strtotime('+2 years')),
             ['psychosocial_support', 'counseling'],
-            ['tenant_id' => $this->tenantId]
+            ['branch_id' => $this->tenantId]
         );
         $practitionerService->registerProfile(
             $this->supervisorAUserId,
@@ -284,7 +284,7 @@ final class GuidanceWorkstationUxFixesTest extends FreshDatabaseTestCase
             'RGC-SUP-A',
             date('Y-m-d', strtotime('+2 years')),
             ['psychosocial_support', 'counseling', 'supervision'],
-            ['tenant_id' => $this->tenantId]
+            ['branch_id' => $this->tenantId]
         );
         $practitionerService->registerProfile(
             $this->supervisorBUserId,
@@ -292,32 +292,32 @@ final class GuidanceWorkstationUxFixesTest extends FreshDatabaseTestCase
             'RGC-SUP-B',
             date('Y-m-d', strtotime('+2 years')),
             ['psychosocial_support', 'counseling', 'supervision'],
-            ['tenant_id' => $this->tenantId]
+            ['branch_id' => $this->tenantId]
         );
         $practitionerService->assignSupervisor(
             $this->associateUserId,
             $this->supervisorAUserId,
             true,
-            ['tenant_id' => $this->tenantId]
+            ['branch_id' => $this->tenantId]
         );
     }
 
     protected function tearDown(): void
     {
         AuthenticatedUser::clear();
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         parent::tearDown();
     }
 
     private function signIn(int $userId): array
     {
         AuthenticatedUser::clear();
-        CurrentTenant::set($this->tenantId);
+        CurrentBranch::set($this->tenantId);
         $identity = (new AuthenticatedUser())->forIdentity($userId, $this->tenantId);
         self::assertNotNull($identity);
         $now = time();
         session()->set([
-            'tenant_id' => $this->tenantId,
+            'branch_id' => $this->tenantId,
             'user'      => $identity,
             '_auth'     => [
                 'started_at'   => $now,
@@ -367,7 +367,7 @@ final class GuidanceWorkstationUxFixesTest extends FreshDatabaseTestCase
             actor: $counselor
         );
         $this->db->table('guidance_safety_assessments')
-            ->where('tenant_id', $this->tenantId)
+            ->where('branch_id', $this->tenantId)
             ->where('id', (int) $assessment['id'])
             ->update(['safety_plan_tag' => 'corrupted_tag']);
 
@@ -395,7 +395,7 @@ final class GuidanceWorkstationUxFixesTest extends FreshDatabaseTestCase
         ], $this->tenantId);
         $episodeService->closeEpisode((int) $ep['id'], 'goals_met', 'Confidential closure note', $this->tenantId, $counselor);
         $this->db->table('guidance_episodes')
-            ->where('tenant_id', $this->tenantId)
+            ->where('branch_id', $this->tenantId)
             ->where('id', (int) $ep['id'])
             ->update(['closure_notes_cipher' => json_encode(['cipher' => 'eA==', 'nonce' => 'eA==', 'tag' => 'eA==', 'key_version' => 1])]);
 
@@ -412,7 +412,7 @@ final class GuidanceWorkstationUxFixesTest extends FreshDatabaseTestCase
 
         // Deactivate practitioner profile (is_active = 0)
         $this->db->table('guidance_practitioner_profiles')
-            ->where('tenant_id', $this->tenantId)
+            ->where('branch_id', $this->tenantId)
             ->where('user_id', $this->counselorUserId)
             ->update(['is_active' => 0]);
 
@@ -684,7 +684,7 @@ final class GuidanceWorkstationUxFixesTest extends FreshDatabaseTestCase
         \Config\Services::injectMock('request', $request);
 
         $counselorPolicy = new GuidanceAccessPolicy(
-            identitySource: fn (): array => ['id' => $this->counselorUserId, 'tenant_id' => $this->tenantId],
+            identitySource: fn (): array => ['id' => $this->counselorUserId, 'branch_id' => $this->tenantId],
             db: $this->db
         );
         $counselorCtrl = new GuidanceGovernanceController(
@@ -698,7 +698,7 @@ final class GuidanceWorkstationUxFixesTest extends FreshDatabaseTestCase
         self::assertSame(403, $deniedResp->getStatusCode());
 
         $internPolicy = new GuidanceAccessPolicy(
-            identitySource: fn (): array => ['id' => $this->internUserId, 'tenant_id' => $this->tenantId],
+            identitySource: fn (): array => ['id' => $this->internUserId, 'branch_id' => $this->tenantId],
             db: $this->db
         );
         $internCtrl = new GuidanceGovernanceController(
@@ -712,7 +712,7 @@ final class GuidanceWorkstationUxFixesTest extends FreshDatabaseTestCase
         self::assertSame(403, $internResp->getStatusCode());
 
         $supPolicy = new GuidanceAccessPolicy(
-            identitySource: fn (): array => ['id' => $this->supervisorAUserId, 'tenant_id' => $this->tenantId],
+            identitySource: fn (): array => ['id' => $this->supervisorAUserId, 'branch_id' => $this->tenantId],
             db: $this->db
         );
         $supCtrl = new GuidanceGovernanceController(

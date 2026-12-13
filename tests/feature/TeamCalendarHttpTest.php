@@ -36,17 +36,17 @@ final class TeamCalendarHttpTest extends CIUnitTestCase
         \Tests\Support\TeamsNotificationFixture::install($this->db);
         $this->assertSame(':memory:', $this->db->database);
         $this->db->query('CREATE TABLE calendar_http_tenants (id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT)');
-        $this->db->query('CREATE TABLE calendar_http_people (id INTEGER PRIMARY KEY, tenant_id INTEGER, first_name TEXT, last_name TEXT, mis_id TEXT, email TEXT, deleted_at TEXT)');
-        $this->db->query('CREATE TABLE calendar_http_employee_profiles (person_id INTEGER, tenant_id INTEGER, is_teaching INTEGER)');
-        $this->db->query('CREATE TABLE calendar_http_users (id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, username TEXT, email TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT)');
+        $this->db->query('CREATE TABLE calendar_http_people (id INTEGER PRIMARY KEY, branch_id INTEGER, first_name TEXT, last_name TEXT, mis_id TEXT, email TEXT, deleted_at TEXT)');
+        $this->db->query('CREATE TABLE calendar_http_employee_profiles (person_id INTEGER, branch_id INTEGER, is_teaching INTEGER)');
+        $this->db->query('CREATE TABLE calendar_http_users (id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, username TEXT, email TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT)');
         $this->db->query('CREATE TABLE calendar_http_permissions (id INTEGER PRIMARY KEY, code TEXT)');
         $this->db->query('CREATE TABLE calendar_http_role_permissions (role TEXT, permission_id INTEGER)');
-        $this->db->table('tenants')->insertBatch([['id' => 1, 'is_active' => 1], ['id' => 2, 'is_active' => 1]]);
+        $this->db->table('branches')->insertBatch([['id' => 1, 'is_active' => 1], ['id' => 2, 'is_active' => 1]]);
         foreach ([1 => 'clinic_staff', 2 => 'clinic_staff', 3 => 'clinic_admin', 4 => 'counsellor',
             5 => 'facilities_op', 6 => 'student', 7 => 'superadmin', 8 => 'clinic_staff', 9 => 'clinic_staff'] as $id => $role) {
             $tenant = $id === 8 ? 2 : 1;
-            $this->db->table('people')->insert(['id' => $id, 'tenant_id' => $tenant, 'first_name' => 'Person', 'last_name' => (string) $id]);
-            $this->db->table('users')->insert(['id' => $id, 'tenant_id' => $tenant, 'person_id' => $id,
+            $this->db->table('university_users')->insert(['id' => $id, 'branch_id' => $tenant, 'first_name' => 'Person', 'last_name' => (string) $id]);
+            $this->db->table('user_accounts')->insert(['id' => $id, 'branch_id' => $tenant, 'person_id' => $id,
                 'username' => 'user' . $id, 'role' => $role, 'status' => $id === 9 ? 'suspended' : 'active']);
         }
         require_once APPPATH . 'Database/Migrations/2026-10-18-000002_CreateTeamTasks.php';
@@ -67,7 +67,7 @@ final class TeamCalendarHttpTest extends CIUnitTestCase
     {
         $tenant = $id === 8 ? 2 : 1;
         // Cached privilege is intentionally forged; membership must come from SQL.
-        return ['tenant_id' => $tenant, 'user' => ['id' => $id, 'tenant_id' => $tenant, 'logged_in' => true,
+        return ['branch_id' => $tenant, 'user' => ['id' => $id, 'branch_id' => $tenant, 'logged_in' => true,
             'role' => 'superadmin', 'name' => 'Forged admin', 'permissions' => ['*']],
             '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()]];
     }
@@ -129,11 +129,11 @@ final class TeamCalendarHttpTest extends CIUnitTestCase
             $this->assertStringContainsString('value="2026-10-01T09:00"', $form->getBody());
             $this->assertStringContainsString('value="2026-10-01T10:00"', $form->getBody());
             $json = $this->json($this->requestAs($actor, 'POST', "$base/events/store", $this->input([
-                'tenant_id' => 2, 'unit' => 'other', 'status' => 'cancelled', 'created_by_user_id' => 8,
+                'branch_id' => 2, 'unit' => 'other', 'status' => 'cancelled', 'created_by_user_id' => 8,
             ])), 200);
             $this->assertSame(site_url($base) . '?date=2026-10-01', $json['redirect']);
             $row = $this->db->table('team_events')->where('unit', $unit)->get()->getRowArray();
-            $this->assertSame(1, (int) $row['tenant_id']);
+            $this->assertSame(1, (int) $row['branch_id']);
             $this->assertSame($actor, (int) $row['created_by_user_id']);
             $this->assertSame('scheduled', $row['status']);
             $this->assertSame('2026-10-01 01:00:00', $row['starts_at']);
@@ -214,7 +214,7 @@ final class TeamCalendarHttpTest extends CIUnitTestCase
     public function testRevokedAuthenticationCannotUseCachedAdminSession(): void
     {
         $id = $this->event()['id'];
-        $this->db->table('users')->where('id', 1)->update(['auth_version' => 2]);
+        $this->db->table('user_accounts')->where('id', 1)->update(['auth_version' => 2]);
         foreach (['GET' => ['', '/events/create', "/events/$id", "/events/$id/edit"],
             'POST' => ['/events/store', "/events/$id/update", "/events/$id/cancel"]] as $method => $suffixes) {
             foreach ($suffixes as $suffix) {
@@ -265,8 +265,8 @@ final class TeamCalendarHttpTest extends CIUnitTestCase
         $this->event(['title' => 'Foreign department event'], actor: 4, unit: 'guidance');
         // Simulate historical corrupt children; composite FKs normally prevent these.
         $this->db->disableForeignKeyChecks();
-        $this->db->table('team_event_participants')->insert(['tenant_id' => 2, 'unit' => 'clinic', 'event_id' => $hidden['id'], 'user_id' => 1]);
-        $this->db->table('team_event_participants')->insert(['tenant_id' => 1, 'unit' => 'guidance', 'event_id' => $own['id'], 'user_id' => 4]);
+        $this->db->table('team_event_participants')->insert(['branch_id' => 2, 'unit' => 'clinic', 'event_id' => $hidden['id'], 'user_id' => 1]);
+        $this->db->table('team_event_participants')->insert(['branch_id' => 1, 'unit' => 'guidance', 'event_id' => $own['id'], 'user_id' => 4]);
         $this->db->enableForeignKeyChecks();
         session()->set($this->identity(2));
         (new TeamTaskService())->create('clinic', ['title' => 'Assigned deadline', 'assignee_user_id' => 1, 'due_date' => '2026-10-01']);
@@ -304,7 +304,7 @@ final class TeamCalendarHttpTest extends CIUnitTestCase
     {
         $payload = '<img src=x onerror="window.calendarXss=1">';
         $id = $this->event(['title' => $payload, 'description' => '</textarea>' . $payload, 'location' => $payload, 'participant_ids' => [2]])['id'];
-        $this->db->table('people')->where('id', 2)->update(['first_name' => $payload]);
+        $this->db->table('university_users')->where('id', 2)->update(['first_name' => $payload]);
         foreach ([false, true] as $fragment) {
             foreach (['create', (string) $id, "$id/edit"] as $path) {
                 $result = $this->requestAs(1, 'GET', 'clinic/teams/calendar/events/' . $path . ($fragment ? '?fragment=1' : ''), json: false);

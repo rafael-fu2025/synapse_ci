@@ -10,7 +10,7 @@ use JsonException;
 /**
  * Purpose-specific AES-256-GCM cipher envelope for controlled guidance forms.
  *
- * Cryptographically binds tenant_id, form_instance_id, definition_revision_id,
+ * Cryptographically binds branch_id, form_instance_id, definition_revision_id,
  * revision_number, and schema_version as Additional Authenticated Data (AAD).
  * Any tampering with ciphertext, nonce, tag, or bound context causes decryption failure.
  */

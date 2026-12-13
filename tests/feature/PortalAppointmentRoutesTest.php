@@ -8,7 +8,7 @@ use App\Models\AppointmentModel;
 use App\Models\PersonModel;
 use App\Models\UserModel;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
 use CodeIgniter\Test\FeatureTestTrait;
@@ -31,7 +31,7 @@ final class PortalAppointmentRoutesTest extends CIUnitTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         $this->student = $this->user('student');
         $this->staff = $this->user('clinic_staff');
     }
@@ -40,7 +40,7 @@ final class PortalAppointmentRoutesTest extends CIUnitTestCase
     {
         AuthenticatedUser::clear();
         $this->cleanupAppointmentFixtures();
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         parent::tearDown();
     }
 
@@ -48,14 +48,14 @@ final class PortalAppointmentRoutesTest extends CIUnitTestCase
     {
         $unique = uniqid('portal_fixture_', true);
         $person = (int) (new PersonModel())->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'kind' => $role === 'student' ? 'student' : 'employee',
             'mis_id' => $unique,
             'first_name' => 'Portal',
             'last_name' => 'Fixture',
         ]);
         $id = (int) (new UserModel())->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $person,
             'username' => $unique,
             'role' => $role,
@@ -70,7 +70,7 @@ final class PortalAppointmentRoutesTest extends CIUnitTestCase
     {
         return [
             'user' => $user,
-            'tenant_id' => 1,
+            'branch_id' => 1,
             '_auth' => [
                 'started_at' => time(),
                 'last_seen_at' => time(),
@@ -84,7 +84,7 @@ final class PortalAppointmentRoutesTest extends CIUnitTestCase
     {
         $start = $date . ' 09:00:00';
         return (int) (new AppointmentModel())->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'unit' => $unit,
             'person_id' => $this->student['person_id'],
             'starts_at' => $start,

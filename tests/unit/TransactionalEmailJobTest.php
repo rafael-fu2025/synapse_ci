@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit;
 
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Email\TransactionalEmailService;
 use App\Services\Queue\BackgroundJobQueue;
 use App\Services\Queue\JobInterface;
@@ -36,7 +36,7 @@ final class TransactionalEmailJobTest extends CIUnitTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         $this->overrideEnv('email.notifications.enabled', 'true');
 
         $this->conn = Database::connect([
@@ -52,7 +52,7 @@ final class TransactionalEmailJobTest extends CIUnitTestCase
 
     protected function tearDown(): void
     {
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         foreach ($this->savedEnv as $key => $orig) {
             if ($orig['env'] === null) {
                 unset($_ENV[$key]);
@@ -97,7 +97,7 @@ final class TransactionalEmailJobTest extends CIUnitTestCase
     {
         $db->query('CREATE TABLE background_jobs (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            tenant_id INTEGER NOT NULL,
+            branch_id INTEGER NOT NULL,
             queue TEXT NOT NULL DEFAULT "default",
             job_class TEXT NOT NULL,
             payload_json TEXT NOT NULL,
@@ -109,13 +109,17 @@ final class TransactionalEmailJobTest extends CIUnitTestCase
             reserved_at TEXT NULL,
             completed_at TEXT NULL,
             last_error TEXT NULL,
+            source_job_id INTEGER NULL,
+            error_class TEXT NULL,
+            error_summary TEXT NULL,
+            failed_at TEXT NULL,
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
         )');
 
         $db->query('CREATE TABLE background_jobs_failed (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            tenant_id INTEGER NOT NULL,
+            branch_id INTEGER NOT NULL,
             source_job_id INTEGER NULL,
             queue TEXT NOT NULL,
             job_class TEXT NOT NULL,
@@ -129,18 +133,18 @@ final class TransactionalEmailJobTest extends CIUnitTestCase
 
     private function createIdentityTables(BaseConnection $db): void
     {
-        $db->query('CREATE TABLE people (
+        $db->query('CREATE TABLE university_users (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            tenant_id INTEGER NOT NULL DEFAULT 1,
+            branch_id INTEGER NOT NULL DEFAULT 1,
             first_name TEXT NOT NULL,
             last_name TEXT NOT NULL,
             email TEXT NULL,
             deleted_at TEXT NULL
         )');
 
-        $db->query('CREATE TABLE users (
+        $db->query('CREATE TABLE user_accounts (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            tenant_id INTEGER NOT NULL DEFAULT 1,
+            branch_id INTEGER NOT NULL DEFAULT 1,
             person_id INTEGER NULL,
             username TEXT NOT NULL,
             email TEXT NULL,
@@ -149,27 +153,27 @@ final class TransactionalEmailJobTest extends CIUnitTestCase
             deleted_at TEXT NULL
         )');
 
-        $db->table('people')->insert([
+        $db->table('university_users')->insert([
             'id'         => 101,
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'first_name' => 'Elena',
             'last_name'  => 'Reyes',
             'email'      => 'elena.reyes@foundationu.com',
             'deleted_at' => null,
         ]);
 
-        $db->table('people')->insert([
+        $db->table('university_users')->insert([
             'id'         => 102,
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'first_name' => 'Dr. Ramon',
             'last_name'  => 'Cruz',
             'email'      => 'ramon.cruz@foundationu.com',
             'deleted_at' => null,
         ]);
 
-        $db->table('users')->insert([
+        $db->table('user_accounts')->insert([
             'id'         => 20,
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'person_id'  => 101,
             'username'   => 'ereyes',
             'email'      => 'elena.reyes@foundationu.com',
@@ -178,9 +182,9 @@ final class TransactionalEmailJobTest extends CIUnitTestCase
             'deleted_at' => null,
         ]);
 
-        $db->table('users')->insert([
+        $db->table('user_accounts')->insert([
             'id'         => 21,
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'person_id'  => 102,
             'username'   => 'rcruz',
             'email'      => 'ramon.cruz@foundationu.com',
@@ -508,7 +512,7 @@ final class TransactionalEmailJobTest extends CIUnitTestCase
 
         // Verify persisted background_jobs.payload_json never stores raw PHI.
         $queuedRows = $this->conn->table('background_jobs')
-            ->where('tenant_id', 1)
+            ->where('branch_id', 1)
             ->get()
             ->getResultArray();
         self::assertCount(count($cases), $queuedRows);
@@ -567,7 +571,7 @@ final class TransactionalEmailJobTest extends CIUnitTestCase
         $outcome = $queue->processNext([TransactionalEmailJob::QUEUE], 1);
         self::assertNotNull($outcome);
         self::assertSame('completed', $outcome['outcome']);
-        self::assertSame(0, $this->conn->table('background_jobs_failed')->where('tenant_id', 1)->countAllResults());
+        self::assertSame(0, $this->conn->table('background_jobs_failed')->where('branch_id', 1)->countAllResults());
     }
 
     public function testTransientMailerFailureRetriesAndMovesToDlq(): void
@@ -603,7 +607,7 @@ final class TransactionalEmailJobTest extends CIUnitTestCase
 
         // Advance available_at so attempt 2 runs immediately -> DLQ
         $this->conn->table('background_jobs')
-            ->where('tenant_id', 1)
+            ->where('branch_id', 1)
             ->where('id', $jobId)
             ->update(['available_at' => gmdate('Y-m-d H:i:s', time() - 5)]);
 
@@ -611,8 +615,9 @@ final class TransactionalEmailJobTest extends CIUnitTestCase
         self::assertNotNull($second);
         self::assertSame('dlq', $second['outcome']);
 
-        $dlq = $this->conn->table('background_jobs_failed')
-            ->where('tenant_id', 1)
+        $dlq = $this->conn->table('background_jobs')
+            ->where('branch_id', 1)
+            ->where('status', 'failed_dlq')
             ->where('source_job_id', $jobId)
             ->get()
             ->getRowArray();
@@ -624,12 +629,12 @@ final class TransactionalEmailJobTest extends CIUnitTestCase
     public function testWorkflowNotificationsDispatchEnqueuesPostCommitEmailsOnlyForAllowlistedEvents(): void
     {
         // Minimal schema required by WorkflowNotifications::dispatch() for patient appointment reminder
-        $this->conn->query('CREATE TABLE tenants (id INTEGER PRIMARY KEY, is_active INTEGER NOT NULL DEFAULT 1, deleted_at TEXT NULL)');
-        $this->conn->table('tenants')->insert(['id' => 1, 'is_active' => 1, 'deleted_at' => null]);
+        $this->conn->query('CREATE TABLE branches (id INTEGER PRIMARY KEY, is_active INTEGER NOT NULL DEFAULT 1, deleted_at TEXT NULL)');
+        $this->conn->table('branches')->insert(['id' => 1, 'is_active' => 1, 'deleted_at' => null]);
 
         $this->conn->query('CREATE TABLE appointments (
             id INTEGER PRIMARY KEY,
-            tenant_id INTEGER NOT NULL,
+            branch_id INTEGER NOT NULL,
             unit TEXT NOT NULL,
             person_id INTEGER NOT NULL,
             starts_at TEXT NOT NULL,
@@ -639,7 +644,7 @@ final class TransactionalEmailJobTest extends CIUnitTestCase
         )');
         $this->conn->table('appointments')->insert([
             'id'         => 500,
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'unit'       => 'clinic',
             'person_id'  => 101,
             'starts_at'  => '2026-04-20 14:00:00',
@@ -650,7 +655,7 @@ final class TransactionalEmailJobTest extends CIUnitTestCase
 
         $this->conn->query('CREATE TABLE workflow_events (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            tenant_id INTEGER NOT NULL,
+            branch_id INTEGER NOT NULL,
             event_key TEXT NOT NULL,
             unit TEXT NOT NULL,
             event_kind TEXT NOT NULL,
@@ -668,7 +673,7 @@ final class TransactionalEmailJobTest extends CIUnitTestCase
 
         $this->conn->query('CREATE TABLE notifications (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            tenant_id INTEGER NOT NULL,
+            branch_id INTEGER NOT NULL,
             type TEXT NOT NULL,
             workflow_event_id INTEGER NULL,
             recipient_user_id INTEGER NULL,
@@ -680,7 +685,7 @@ final class TransactionalEmailJobTest extends CIUnitTestCase
         // Fixed UTC clock = 2026-04-20 04:00:00 UTC => 2026-04-20 12:00:00 Asia/Manila (2 hours before 14:00 appointment)
         $nowUtc = new DateTimeImmutable('2026-04-20 04:00:00', new DateTimeZone('UTC'));
         $this->conn->table('workflow_events')->insert([
-            'tenant_id'      => 1,
+            'branch_id'      => 1,
             'event_key'      => hash('sha256', 'reminder-500'),
             'unit'           => 'clinic',
             'event_kind'     => 'appointment_reminder',
@@ -705,7 +710,7 @@ final class TransactionalEmailJobTest extends CIUnitTestCase
         self::assertSame(['processed' => 1, 'failed' => 0], $stats);
 
         $jobs = $this->conn->table('background_jobs')
-            ->where('tenant_id', 1)
+            ->where('branch_id', 1)
             ->where('queue', TransactionalEmailJob::QUEUE)
             ->get()
             ->getResultArray();

@@ -22,8 +22,8 @@ final class ClinicReportInsightsTest extends CIUnitTestCase
             'DBDriver' => 'SQLite3', 'database' => ':memory:', 'DBPrefix' => 'insights_',
             'DBDebug' => true, 'foreignKeys' => true, 'busyTimeout' => 1000,
         ], false);
-        $this->createTable('clinic_encounters', [
-            'id' => 'INTEGER PRIMARY KEY', 'tenant_id' => 'INTEGER', 'status' => 'TEXT',
+        $this->createTable('patient_charts', [
+            'id' => 'INTEGER PRIMARY KEY', 'branch_id' => 'INTEGER', 'status' => 'TEXT',
             'started_at' => 'TEXT', 'chief_complaint' => 'TEXT', 'disposition' => 'TEXT', 'deleted_at' => 'TEXT',
         ]);
     }
@@ -47,8 +47,8 @@ final class ClinicReportInsightsTest extends CIUnitTestCase
 
     private function encounter(array $changes = []): int
     {
-        $this->db->table('clinic_encounters')->insert(array_replace([
-            'tenant_id' => 1, 'status' => 'completed', 'started_at' => '2026-10-19 16:00:00',
+        $this->db->table('patient_charts')->insert(array_replace([
+            'branch_id' => 1, 'status' => 'completed', 'started_at' => '2026-10-19 16:00:00',
             'chief_complaint' => null, 'disposition' => null,
         ], $changes));
         return (int) $this->db->insertID();
@@ -68,13 +68,13 @@ final class ClinicReportInsightsTest extends CIUnitTestCase
     private function ledger(bool $historyMarker = true): void
     {
         $tables = [
-            'clinic_medicines' => 'id tenant_id name generic_name category dosage_form strength unit_of_measure minimum_stock_level total_stock is_active version created_at updated_at',
-            'clinic_medicine_batches' => 'id tenant_id medicine_id batch_number expiration_date initial_quantity remaining_quantity status created_at updated_at',
-            'clinic_dispensations' => 'id tenant_id encounter_id medicine_id batch_id quantity instructions dispensed_by_user_id created_at operation_id snapshot_name snapshot_generic_name snapshot_strength snapshot_dosage_form snapshot_unit snapshot_batch_number snapshot_expiration_date snapshot_reconstructed',
-            'inventory_operations' => 'id tenant_id medicine_id encounter_id actor_id idempotency_key payload_hash type reason supplier reference reversal_of reversal_mode created_at',
-            'stock_movements' => 'id tenant_id medicine_id batch_id operation_id actor_id delta reason original_movement_id created_at',
+            'clinic_medicines' => 'id branch_id name generic_name category dosage_form strength unit_of_measure minimum_stock_level total_stock is_active version created_at updated_at',
+            'clinic_medicine_batches' => 'id branch_id medicine_id batch_number expiration_date initial_quantity remaining_quantity status created_at updated_at',
+            'clinic_dispensations' => 'id branch_id encounter_id medicine_id batch_id quantity instructions dispensed_by_user_id created_at operation_id snapshot_name snapshot_generic_name snapshot_strength snapshot_dosage_form snapshot_unit snapshot_batch_number snapshot_expiration_date snapshot_reconstructed',
+            'clinic_stock_ledger' => 'id branch_id medicine_id encounter_id actor_id idempotency_key payload_hash type reason supplier reference reversal_of reversal_mode created_at',
+            'clinic_stock_ledger' => 'id branch_id medicine_id batch_id operation_id actor_id delta reason original_movement_id created_at',
         ];
-        $integerColumns = ['tenant_id', 'medicine_id', 'encounter_id', 'batch_id', 'quantity', 'operation_id', 'reversal_of'];
+        $integerColumns = ['branch_id', 'medicine_id', 'encounter_id', 'batch_id', 'quantity', 'operation_id', 'reversal_of'];
         foreach ($tables as $table => $names) {
             $columns = [];
             foreach (explode(' ', $names) as $name) {
@@ -91,20 +91,20 @@ final class ClinicReportInsightsTest extends CIUnitTestCase
     private function medicine(int $id, array $changes = []): void
     {
         $this->db->table('clinic_medicines')->insert(array_replace([
-            'id' => $id, 'tenant_id' => 1, 'name' => 'Medicine ' . $id,
+            'id' => $id, 'branch_id' => 1, 'name' => 'Medicine ' . $id,
             'strength' => '500 mg', 'dosage_form' => 'Tablet', 'is_active' => 0,
         ], $changes));
     }
 
     private function dispense(int $encounter, int $medicine, array $operation = [], array $allocation = []): int
     {
-        $this->db->table('inventory_operations')->insert(array_replace([
-            'tenant_id' => 1, 'encounter_id' => $encounter, 'medicine_id' => $medicine,
+        $this->db->table('clinic_stock_ledger')->insert(array_replace([
+            'branch_id' => 1, 'encounter_id' => $encounter, 'medicine_id' => $medicine,
             'type' => 'dispense', 'created_at' => '2026-10-25 00:00:00',
         ], $operation));
         $id = (int) $this->db->insertID();
         $this->db->table('clinic_dispensations')->insert(array_replace([
-            'tenant_id' => 1, 'encounter_id' => $encounter, 'medicine_id' => $medicine,
+            'branch_id' => 1, 'encounter_id' => $encounter, 'medicine_id' => $medicine,
             'operation_id' => $id, 'quantity' => 1,
         ], $allocation));
         return $id;
@@ -120,7 +120,7 @@ final class ClinicReportInsightsTest extends CIUnitTestCase
         $this->encounter(['chief_complaint' => ' HEADACHE ', 'disposition' => 'discharged']);
         $this->encounter(['started_at' => '2026-10-20 15:59:59', 'deleted_at' => '2026-10-21', 'chief_complaint' => 'fever']);
         foreach ([
-            ['tenant_id' => 2], ['status' => 'in_progress'], ['status' => 'referred'],
+            ['branch_id' => 2], ['status' => 'in_progress'], ['status' => 'referred'],
             ['started_at' => '2026-10-19 15:59:59'], ['started_at' => '2026-10-20 16:00:00'],
         ] as $changes) {
             $this->encounter($changes);
@@ -189,12 +189,12 @@ final class ClinicReportInsightsTest extends CIUnitTestCase
     public function testLegacySchemaWithoutOperationColumnRemainsUnavailable(): void
     {
         $this->createTable('clinic_dispensations', [
-            'id' => 'INTEGER PRIMARY KEY', 'tenant_id' => 'INTEGER',
+            'id' => 'INTEGER PRIMARY KEY', 'branch_id' => 'INTEGER',
             'encounter_id' => 'INTEGER', 'medicine_id' => 'INTEGER', 'quantity' => 'INTEGER',
         ]);
         $encounter = $this->encounter();
         $this->db->table('clinic_dispensations')->insert([
-            'tenant_id' => 1, 'encounter_id' => $encounter, 'medicine_id' => 1, 'quantity' => 3,
+            'branch_id' => 1, 'encounter_id' => $encounter, 'medicine_id' => 1, 'quantity' => 3,
         ]);
         $result = $this->collect();
         $this->assertSame('unavailable', $result['medicine_status']);
@@ -224,7 +224,7 @@ final class ClinicReportInsightsTest extends CIUnitTestCase
         }
         $op = $this->dispense($second, 7);
         $this->db->table('clinic_dispensations')->insert([
-            'tenant_id' => 1, 'encounter_id' => $second, 'medicine_id' => 7, 'operation_id' => $op, 'quantity' => 5,
+            'branch_id' => 1, 'encounter_id' => $second, 'medicine_id' => 7, 'operation_id' => $op, 'quantity' => 5,
         ]);
         $this->dispense($second, 7);
         $result = $this->collect();
@@ -241,34 +241,34 @@ final class ClinicReportInsightsTest extends CIUnitTestCase
     {
         $this->ledger();
         $this->medicine(1);
-        $this->medicine(2, ['tenant_id' => 2, 'name' => 'Foreign master']);
+        $this->medicine(2, ['branch_id' => 2, 'name' => 'Foreign master']);
         $valid = $this->encounter();
         $this->dispense($valid, 1);
         foreach (['restore_unissued', 'record_only'] as $mode) {
             $id = $this->dispense($this->encounter(), 1);
-            $this->db->table('inventory_operations')->insert([
-                'tenant_id' => 1, 'type' => 'reversal', 'reversal_of' => $id,
+            $this->db->table('clinic_stock_ledger')->insert([
+                'branch_id' => 1, 'type' => 'reversal', 'reversal_of' => $id,
                 'reversal_mode' => $mode, 'created_at' => '2027-01-01 00:00:00',
             ]);
         }
         $foreignReversal = $this->dispense($valid, 1);
-        $this->db->table('inventory_operations')->insert(['tenant_id' => 2, 'type' => 'reversal', 'reversal_of' => $foreignReversal]);
+        $this->db->table('clinic_stock_ledger')->insert(['branch_id' => 2, 'type' => 'reversal', 'reversal_of' => $foreignReversal]);
         $this->dispense($this->encounter(), 2);
-        $this->dispense($this->encounter(['tenant_id' => 2]), 1);
+        $this->dispense($this->encounter(['branch_id' => 2]), 1);
         $this->dispense($this->encounter(['status' => 'cancelled']), 1);
         $this->dispense($this->encounter(['started_at' => '2026-10-20 16:00:00']), 1);
         $bad = $this->encounter();
-        foreach ([['tenant_id' => 2], ['encounter_id' => $valid], ['medicine_id' => 2], ['type' => 'receipt'], ['reversal_of' => 1]] as $operation) {
+        foreach ([['branch_id' => 2], ['encounter_id' => $valid], ['medicine_id' => 2], ['type' => 'receipt'], ['reversal_of' => 1]] as $operation) {
             $this->dispense($bad, 1, $operation);
         }
-        $this->dispense($bad, 1, [], ['tenant_id' => 2]);
+        $this->dispense($bad, 1, [], ['branch_id' => 2]);
         $this->dispense($bad, 1, [], ['quantity' => 0]);
         $this->dispense($bad, 1, [], ['quantity' => -1]);
-        $this->db->table('clinic_dispensations')->insert(['tenant_id' => 1, 'encounter_id' => $bad, 'medicine_id' => 1, 'operation_id' => 99999, 'quantity' => 1]);
+        $this->db->table('clinic_dispensations')->insert(['branch_id' => 1, 'encounter_id' => $bad, 'medicine_id' => 1, 'operation_id' => 99999, 'quantity' => 1]);
         foreach ([$valid, $valid, $bad] as $encounter) {
-            $this->db->table('clinic_dispensations')->insert(['tenant_id' => 1, 'encounter_id' => $encounter, 'medicine_id' => 1, 'operation_id' => null, 'quantity' => 2]);
+            $this->db->table('clinic_dispensations')->insert(['branch_id' => 1, 'encounter_id' => $encounter, 'medicine_id' => 1, 'operation_id' => null, 'quantity' => 2]);
         }
-        $this->db->table('clinic_dispensations')->insert(['tenant_id' => 2, 'encounter_id' => $this->encounter(), 'medicine_id' => 1, 'quantity' => 2]);
+        $this->db->table('clinic_dispensations')->insert(['branch_id' => 2, 'encounter_id' => $this->encounter(), 'medicine_id' => 1, 'quantity' => 2]);
         $result = $this->collect();
         $this->assertSame(1, $result['medicine_encounters']);
         $this->assertSame([['label' => 'Medicine 1 / 500 mg / Tablet', 'count' => 1]], $result['medicines']);

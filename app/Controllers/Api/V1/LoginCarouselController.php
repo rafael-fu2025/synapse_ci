@@ -6,7 +6,7 @@ namespace App\Controllers\Api\V1;
 
 use App\Services\Carousel\CarouselAssetStore;
 use App\Services\Carousel\CarouselService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Realtime\CarouselTicketIssuer;
 use CodeIgniter\HTTP\ResponseInterface;
 use Config\Realtime;
@@ -49,7 +49,7 @@ final class LoginCarouselController extends ApiV1Controller
 
             // Selectors in request parameters never influence this public-only grant.
             $payload = (new CarouselTicketIssuer(config(Realtime::class)))->issue(
-                CurrentTenant::id(), $this->request->getHeaderLine('Origin')
+                CurrentBranch::id(), $this->request->getHeaderLine('Origin')
             );
 
             return $this->ok(['data' => $payload]);

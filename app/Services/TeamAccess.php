@@ -17,8 +17,8 @@ use RuntimeException;
  *
  * Browser callers use the refreshed session identity by default. Bearer API
  * callers must opt in through bearer(), which reads ApiContext. In both cases
- * only the identity's id and tenant_id select the actor; role and other grants
- * are reloaded from the database. CurrentTenant is never an authority here.
+ * only the identity's id and branch_id select the actor; role and other grants
+ * are reloaded from the database. CurrentBranch is never an authority here.
  */
 final class TeamAccess
 {
@@ -89,18 +89,18 @@ final class TeamAccess
     public function members(string $unit, array $actor): array
     {
         $roles = self::rolesFor($unit);
-        $tenantId = self::positiveId($actor['tenant_id'] ?? null);
+        $tenantId = self::positiveId($actor['branch_id'] ?? null);
         if ($tenantId === null) {
             throw new RuntimeException('Authentication required.', 401);
         }
-        $builder = $this->db->table('users u')->select('u.id,u.username,u.role')
-            ->where('u.tenant_id', $tenantId)->where('u.status', 'active')->where('u.deleted_at', null)
+        $builder = $this->db->table('user_accounts u')->select('u.id,u.username,u.role')
+            ->where('u.branch_id', $tenantId)->where('u.status', 'active')->where('u.deleted_at', null)
             ->whereIn('u.role', $roles);
-        $names = SchemaCapabilities::hasColumns($this->db, 'people', ['id', 'tenant_id', 'first_name', 'last_name', 'deleted_at'])
-            && SchemaCapabilities::fieldExists($this->db, 'person_id', 'users');
+        $names = SchemaCapabilities::hasColumns($this->db, 'university_users', ['id', 'branch_id', 'first_name', 'last_name', 'deleted_at'])
+            && SchemaCapabilities::fieldExists($this->db, 'person_id', 'user_accounts');
         if ($names) {
-            $builder->select('p.first_name,p.last_name')->join('people p',
-                'p.id = u.person_id AND p.tenant_id = u.tenant_id AND p.deleted_at IS NULL', 'left');
+            $builder->select('p.first_name,p.last_name')->join('university_users p',
+                'p.id = u.person_id AND p.branch_id = u.branch_id AND p.deleted_at IS NULL', 'left');
         }
         $members = [];
         foreach ($builder->orderBy('u.id', 'ASC')->get()->getResultArray() as $row) {
@@ -119,8 +119,8 @@ final class TeamAccess
     /** @return array<int,string> Map of user_id => team-scoped photo URL for members with an uploaded photo. */
     public function memberPhotos(string $unit, array $actor, array $extraUserIds = []): array
     {
-        $tenantId = self::positiveId($actor['tenant_id'] ?? null);
-        if ($tenantId === null || !SchemaCapabilities::fieldExists($this->db, 'person_id', 'users')) {
+        $tenantId = self::positiveId($actor['branch_id'] ?? null);
+        if ($tenantId === null || !SchemaCapabilities::fieldExists($this->db, 'person_id', 'user_accounts')) {
             return [];
         }
         $ids = [];
@@ -139,9 +139,9 @@ final class TeamAccess
         }
         $photos = new ProfilePhotoService();
         $map = [];
-        $rows = $this->db->table('users')
+        $rows = $this->db->table('user_accounts')
             ->select('id, person_id')
-            ->where('tenant_id', $tenantId)
+            ->where('branch_id', $tenantId)
             ->where('deleted_at', null)
             ->where('person_id IS NOT NULL', null, false)
             ->whereIn('id', array_keys($ids))
@@ -155,30 +155,30 @@ final class TeamAccess
         return $map;
     }
 
-    /** @return array{tenant_id:int,person_id:int,person:array<string,mixed>}|null */
+    /** @return array{branch_id:int,person_id:int,person:array<string,mixed>}|null */
     public function memberPhotoTarget(string $unit, array $actor, int $userId): ?array
     {
         $roles = self::rolesFor($unit);
-        $tenantId = self::positiveId($actor['tenant_id'] ?? null);
-        if ($tenantId === null || $userId <= 0 || !SchemaCapabilities::fieldExists($this->db, 'person_id', 'users')) {
+        $tenantId = self::positiveId($actor['branch_id'] ?? null);
+        if ($tenantId === null || $userId <= 0 || !SchemaCapabilities::fieldExists($this->db, 'person_id', 'user_accounts')) {
             return null;
         }
-        $builder = $this->db->table('users u')
+        $builder = $this->db->table('user_accounts u')
             ->select('u.id, u.username, u.person_id')
-            ->where('u.tenant_id', $tenantId)
+            ->where('u.branch_id', $tenantId)
             ->where('u.id', $userId)
             ->where('u.deleted_at', null)
             ->whereIn('u.role', $roles);
-        if (SchemaCapabilities::hasColumns($this->db, 'people', ['id', 'tenant_id', 'first_name', 'last_name', 'deleted_at'])) {
+        if (SchemaCapabilities::hasColumns($this->db, 'university_users', ['id', 'branch_id', 'first_name', 'last_name', 'deleted_at'])) {
             $builder->select('p.first_name, p.last_name')
-                ->join('people p', 'p.id = u.person_id AND p.tenant_id = u.tenant_id AND p.deleted_at IS NULL', 'left');
+                ->join('university_users p', 'p.id = u.person_id AND p.branch_id = u.branch_id AND p.deleted_at IS NULL', 'left');
         }
         $row = $builder->get()->getRowArray();
         if ($row === null) {
             return null;
         }
         return [
-            'tenant_id' => $tenantId,
+            'branch_id' => $tenantId,
             'person_id' => (int) ($row['person_id'] ?? 0),
             'person' => $row,
         ];
@@ -233,14 +233,14 @@ final class TeamAccess
             throw new RuntimeException('Authentication required.', 401);
         }
         $id = self::positiveId($source['id'] ?? null);
-        $tenantId = self::positiveId($source['tenant_id'] ?? null);
+        $tenantId = self::positiveId($source['branch_id'] ?? null);
         if ($id === null || $tenantId === null) {
             throw new RuntimeException('Authentication required.', 401);
         }
 
-        $tenant = $this->row($this->db->table('tenants')->where('id', $tenantId)
+        $tenant = $this->row($this->db->table('branches')->where('id', $tenantId)
             ->where('is_active', 1)->where('deleted_at', null), $lock);
-        $user = $this->row($this->db->table('users')->where('id', $id)->where('tenant_id', $tenantId)
+        $user = $this->row($this->db->table('user_accounts')->where('id', $id)->where('branch_id', $tenantId)
             ->where('status', 'active')->where('deleted_at', null), $lock);
         if ($tenant === null || $user === null) {
             throw new RuntimeException('Authentication required.', 401);

@@ -7,7 +7,7 @@ require dirname(__DIR__, 2) . '/vendor/codeigniter4/framework/system/Test/bootst
 
 $job = json_decode((string) fgets(STDIN), true, 512, JSON_THROW_ON_ERROR);
 config('Database')->tests = $job['database'];
-\App\Services\CurrentTenant::set(1);
+\App\Services\CurrentBranch::set(1);
 echo "READY\n";
 flush();
 fgets(STDIN);

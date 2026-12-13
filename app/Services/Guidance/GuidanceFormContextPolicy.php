@@ -7,7 +7,7 @@ namespace App\Services\Guidance;
 use App\Models\GuidancePractitionerProfileModel;
 use App\Models\GuidanceSupervisionAssignmentModel;
 use App\Models\UserModel;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
 use DomainException;
@@ -32,12 +32,12 @@ final class GuidanceFormContextPolicy
         'guidance_call_slip' => 'F-OGC-GSP-CSP-007-00',
     ];
     private const TABLES = [
-        'case' => ['counselling_cases', ['id', 'tenant_id', 'person_id', 'counsellor_user_id', 'deleted_at']],
-        'session' => ['counselling_sessions', ['id', 'tenant_id', 'case_id', 'appointment_id', 'deleted_at']],
-        'episode' => ['guidance_episodes', ['id', 'tenant_id', 'person_id', 'case_id', 'intake_referral_id', 'primary_counselor_user_id', 'deleted_at']],
-        'appointment' => ['guidance_appointments', ['id', 'tenant_id', 'person_id', 'episode_id', 'form_instance_id', 'deleted_at']],
-        'referral' => ['referrals', ['id', 'tenant_id', 'patient_person_id', 'target_case_id', 'source_module', 'target_module', 'deleted_at']],
-        'intake' => ['guidance_intake_referrals', ['id', 'tenant_id', 'subject_person_id', 'linked_case_id', 'clinic_referral_id', 'deleted_at']],
+        'case' => ['counselling_cases', ['id', 'branch_id', 'person_id', 'counsellor_user_id', 'deleted_at']],
+        'session' => ['patient_charts', ['id', 'branch_id', 'case_id', 'appointment_id', 'deleted_at']],
+        'episode' => ['guidance_episodes', ['id', 'branch_id', 'person_id', 'case_id', 'intake_referral_id', 'primary_counselor_user_id', 'deleted_at']],
+        'appointment' => ['guidance_appointments', ['id', 'branch_id', 'person_id', 'episode_id', 'form_instance_id', 'deleted_at']],
+        'referral' => ['referrals', ['id', 'branch_id', 'patient_person_id', 'target_case_id', 'source_module', 'target_module', 'deleted_at']],
+        'intake' => ['referrals', ['id', 'branch_id', 'patient_person_id', 'target_case_id', 'clinic_referral_id', 'deleted_at']],
     ];
 
     public function __construct(?BaseConnection $db = null)
@@ -67,15 +67,15 @@ final class GuidanceFormContextPolicy
         bool $allowSupervisor = false
     ): array {
         $authority = $this->accessPolicy->authorize($authority, lock: false);
-        $tenantId = (int) $authority['tenant_id'];
-        if ((int) ($instance['tenant_id'] ?? 0) !== $tenantId) {
+        $tenantId = (int) $authority['branch_id'];
+        if ((int) ($instance['branch_id'] ?? 0) !== $tenantId) {
             throw new InvalidArgumentException('Form instance not found.', 404);
         }
         $instanceId = $this->id($instance['id'] ?? null, false, true);
         $authorId = $this->id($instance['created_by_user_id'] ?? null, false, true);
         // Historical creators may be inactive/deleted; only the current reader's authority
         // must be active. The creator reference must still belong to this tenant.
-        $this->row('users', $authorId, $tenantId, ['id', 'tenant_id'], false);
+        $this->row('user_accounts', $authorId, $tenantId, ['id', 'branch_id'], false);
         $definition = $this->definition($instance, $tenantId, false);
         $context = $this->graph($instance, $tenantId, false, $instanceId);
         $context['definition'] = $definition;
@@ -119,8 +119,8 @@ final class GuidanceFormContextPolicy
     public function assertCreationAccess(array $links, array $authority): array
     {
         $authority = $this->accessPolicy->authorize($authority, lock: false);
-        $tenantId = (int) $authority['tenant_id'];
-        if (isset($links['tenant_id']) && (int) $links['tenant_id'] !== $tenantId) {
+        $tenantId = (int) $authority['branch_id'];
+        if (isset($links['branch_id']) && (int) $links['branch_id'] !== $tenantId) {
             throw new InvalidArgumentException('Form context not found in active tenant.', 404);
         }
         $definition = $this->definition($links, $tenantId, true);
@@ -153,18 +153,22 @@ final class GuidanceFormContextPolicy
         // Operational services create the form before their appointment/call-slip row.
         // These reverse links therefore validate the stored graph, not creation inputs.
         if ($instanceId !== null) {
-            foreach (['guidance_appointments', 'guidance_call_slips'] as $table) {
+            $apptTable = \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_appointments')
+                ? 'guidance_appointments'
+                : 'appointments';
+            foreach ([$apptTable, 'guidance_call_slips'] as $table) {
                 if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, $table)) continue;
-                $fields = $table === 'guidance_appointments'
+                if ($table === 'appointments' && !\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'form_instance_id', 'appointments')) continue;
+                $fields = $table === $apptTable
                     ? self::TABLES['appointment'][1]
-                    : ['id', 'tenant_id', 'person_id', 'episode_id', 'form_instance_id', 'deleted_at'];
+                    : ['id', 'branch_id', 'person_id', 'episode_id', 'form_instance_id', 'deleted_at'];
                 $rows = $this->db->table($table)->select($this->columns($table, $fields))
                     ->where('form_instance_id', $instanceId)->get()->getResultArray();
                 foreach ($rows as $row) {
                     $this->assertRow($row, $tenantId);
                     $this->mergeId($ids, 'person_id', $this->id($row['person_id'] ?? null, $creation, true));
                     $this->mergeId($ids, 'episode_id', $this->id($row['episode_id'] ?? null, $creation));
-                    if ($table === 'guidance_appointments') {
+                    if ($table === $apptTable) {
                         $this->mergeId($ids, 'appointment_id', (int) $row['id']);
                     } else {
                         if ($context['call_slip'] !== null && (int) $context['call_slip']['id'] !== (int) $row['id']) {
@@ -194,7 +198,7 @@ final class GuidanceFormContextPolicy
                         // Sessions use shared appointments, not guidance_appointments.
                         // Equal numeric IDs across those two tables are not the same link.
                         $shared = $this->row('appointments', $sharedId, $tenantId,
-                            ['id', 'tenant_id', 'person_id', 'unit', 'deleted_at']);
+                            ['id', 'branch_id', 'person_id', 'unit', 'deleted_at']);
                         if (($shared['unit'] ?? '') !== 'guidance') {
                             throw new InvalidArgumentException('Session appointment context is inconsistent.', 404);
                         }
@@ -216,8 +220,8 @@ final class GuidanceFormContextPolicy
                     $this->mergeId($ids, 'person_id', $this->id($row['patient_person_id'] ?? null, $creation, true));
                     $this->mergeId($ids, 'case_id', $this->id($row['target_case_id'] ?? null, $creation));
                 } elseif ($kind === 'intake') {
-                    $this->mergeId($ids, 'person_id', $this->id($row['subject_person_id'] ?? null, $creation, true));
-                    $this->mergeId($ids, 'case_id', $this->id($row['linked_case_id'] ?? null, $creation));
+                    $this->mergeId($ids, 'person_id', $this->id($row['patient_person_id'] ?? $row['subject_person_id'] ?? null, $creation, true));
+                    $this->mergeId($ids, 'case_id', $this->id($row['target_case_id'] ?? $row['linked_case_id'] ?? null, $creation));
                     $this->mergeId($ids, 'referral_id', $this->id($row['clinic_referral_id'] ?? null, $creation));
                 }
             }
@@ -226,7 +230,7 @@ final class GuidanceFormContextPolicy
         if ($ids['person_id'] === null) {
             throw new InvalidArgumentException('Person ID is required for form instance.', $creation ? 422 : 404);
         }
-        $context['person'] = $this->row('people', $ids['person_id'], $tenantId, ['id', 'tenant_id', 'deleted_at']);
+        $context['person'] = $this->row('university_users', $ids['person_id'], $tenantId, ['id', 'branch_id', 'deleted_at']);
         return array_merge($context, $ids, ['effective_case_id' => $ids['case_id']]);
     }
 
@@ -239,16 +243,16 @@ final class GuidanceFormContextPolicy
         $actorId = (int) $authority['id'];
         if ($ownerId === $actorId) return;
         if (!$write && in_array('guidance.cases.read_any', $authority['permissions'] ?? [], true)) return;
-        $supervision = $ownerId > 0 ? $this->currentSupervision($ownerId, (int) $authority['tenant_id']) : null;
+        $supervision = $ownerId > 0 ? $this->currentSupervision($ownerId, (int) $authority['branch_id']) : null;
         if ($supervision !== null && (int) $supervision['supervisor_user_id'] === $actorId
-            && $this->accessPolicy->canFinalizeDirectly($actorId, (int) $authority['tenant_id'])) return;
+            && $this->accessPolicy->canFinalizeDirectly($actorId, (int) $authority['branch_id'])) return;
         throw new DomainException('Linked episode access forbidden.', 403);
     }
 
     /** Return only the current, not an expired/revoked/replaced snapshot assignment. */
     private function currentSupervision(int $authorId, int $tenantId): ?array
     {
-        if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_supervision_assignments')) return null;
+        if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_case_assignments')) return null;
         $supervision = $this->practitionerService->getActiveSupervision($authorId, $tenantId);
         if ($supervision === null) return null;
         $now = time();
@@ -265,11 +269,11 @@ final class GuidanceFormContextPolicy
     {
         $definitionId = $this->id($links['form_definition_id'] ?? null, $creation, true);
         $definition = $this->row('guidance_form_definitions', $definitionId, $tenantId,
-            ['id', 'tenant_id', 'internal_key', 'form_code', 'canonical_title', 'is_active']);
+            ['id', 'branch_id', 'internal_key', 'form_code', 'canonical_title', 'is_active']);
         $revisionId = $this->id($links['definition_revision_id'] ?? null, $creation, true);
-        $revision = $this->row('guidance_form_definition_revisions', $revisionId, $tenantId,
-            ['id', 'tenant_id', 'form_definition_id']);
-        if ((int) ($revision['form_definition_id'] ?? 0) !== $definitionId) {
+        $revision = $this->row('guidance_form_definitions', $revisionId, $tenantId,
+            ['id', 'branch_id']);
+        if ((int) ($revision['id'] ?? 0) !== $definitionId) {
             throw new InvalidArgumentException('Form definition revision context is inconsistent.', 404);
         }
         return $definition;
@@ -307,9 +311,9 @@ final class GuidanceFormContextPolicy
             throw new InvalidArgumentException('Linked form context not found.', 404);
         }
         $row = $this->db->table($table)->select($this->columns($table, $fields))
-            ->where('id', $id)->where('tenant_id', $tenantId)->get()->getRowArray();
+            ->where('id', $id)->where('branch_id', $tenantId)->get()->getRowArray();
         if ($row === null) {
-            $message = $table === 'people' ? 'Person not found in active tenant.' : 'Linked form context not found.';
+            $message = $table === 'university_users' ? 'Person not found in active tenant.' : 'Linked form context not found.';
             throw new InvalidArgumentException($message, 404);
         }
         $this->assertRow($row, $tenantId, $active);
@@ -325,7 +329,7 @@ final class GuidanceFormContextPolicy
 
     private function assertRow(array $row, int $tenantId, bool $active = true): void
     {
-        if ((int) ($row['tenant_id'] ?? 0) !== $tenantId || $tenantId !== CurrentTenant::id()
+        if ((int) ($row['branch_id'] ?? 0) !== $tenantId || $tenantId !== CurrentBranch::id()
             || ($active && ($row['deleted_at'] ?? null) !== null)) {
             throw new InvalidArgumentException('Linked form context not found.', 404);
         }

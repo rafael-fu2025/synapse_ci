@@ -10,7 +10,7 @@ use App\Models\GuidanceServiceEvaluationModel;
 use App\Models\PersonModel;
 use App\Services\AuthenticatedUser;
 use App\Services\Crypto\EncryptionService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Guidance\GuidanceServiceEvaluationService;
 use CodeIgniter\Test\DatabaseTestTrait;
 use DomainException;
@@ -44,7 +44,7 @@ final class GuidanceServiceEvaluationTest extends FreshDatabaseTestCase
     {
         parent::setUp();
         AuthenticatedUser::clear();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
 
         (new PermissionsAndRolesSeeder(config('Database'), $this->db))->run();
 
@@ -66,7 +66,7 @@ final class GuidanceServiceEvaluationTest extends FreshDatabaseTestCase
         $this->studentPersonIds = [];
         for ($i = 1; $i <= 7; $i++) {
             $this->studentPersonIds[$i] = (int) $this->personModel->insert([
-                'tenant_id'  => 1,
+                'branch_id'  => 1,
                 'kind'       => 'student',
                 'mis_id'     => "STU_{$i}_{$unique}",
                 'first_name' => "Student{$i}",
@@ -76,7 +76,7 @@ final class GuidanceServiceEvaluationTest extends FreshDatabaseTestCase
         }
 
         $counselorAPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => "CNSA_{$unique}",
             'first_name' => 'Counselor',
@@ -85,7 +85,7 @@ final class GuidanceServiceEvaluationTest extends FreshDatabaseTestCase
         ]);
 
         $counselorBPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => "CNSB_{$unique}",
             'first_name' => 'Counselor',
@@ -94,7 +94,7 @@ final class GuidanceServiceEvaluationTest extends FreshDatabaseTestCase
         ]);
 
         $supervisorPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => "SUP_{$unique}",
             'first_name' => 'Guidance',
@@ -103,7 +103,7 @@ final class GuidanceServiceEvaluationTest extends FreshDatabaseTestCase
         ]);
 
         $adminPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => "ADM_{$unique}",
             'first_name' => 'Guidance',
@@ -112,7 +112,7 @@ final class GuidanceServiceEvaluationTest extends FreshDatabaseTestCase
         ]);
 
         $nursePersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => "NRS_{$unique}",
             'first_name' => 'Clinic',
@@ -130,8 +130,8 @@ final class GuidanceServiceEvaluationTest extends FreshDatabaseTestCase
 
     private function insertUser(int $personId, string $username, string $role, string $now): int
     {
-        $this->db->table('users')->insert([
-            'tenant_id'     => 1,
+        $this->db->table('user_accounts')->insert([
+            'branch_id'     => 1,
             'person_id'     => $personId,
             'username'      => $username,
             'email'         => "{$username}@example.com",
@@ -193,7 +193,7 @@ final class GuidanceServiceEvaluationTest extends FreshDatabaseTestCase
 
         $tokenFields = $this->db->getFieldNames('guidance_evaluation_tokens');
         self::assertContains('id', $tokenFields);
-        self::assertContains('tenant_id', $tokenFields);
+        self::assertContains('branch_id', $tokenFields);
         self::assertContains('episode_id', $tokenFields);
         self::assertContains('session_id', $tokenFields);
         self::assertContains('appointment_id', $tokenFields);
@@ -209,7 +209,7 @@ final class GuidanceServiceEvaluationTest extends FreshDatabaseTestCase
 
         $evalFields = $this->db->getFieldNames('guidance_service_evaluations');
         self::assertContains('id', $evalFields);
-        self::assertContains('tenant_id', $evalFields);
+        self::assertContains('branch_id', $evalFields);
         self::assertContains('evaluation_type', $evalFields);
         self::assertContains('form_code', $evalFields);
         self::assertContains('provider_user_id', $evalFields);
@@ -471,8 +471,8 @@ final class GuidanceServiceEvaluationTest extends FreshDatabaseTestCase
 
     public function testThresholdSuppressionAndCohortUnlockAtFiveResponses(): void
     {
-        $supervisorActor = ['id' => $this->supervisorUserId, 'tenant_id' => 1];
-        $counselorAActor = ['id' => $this->counselorAUserId, 'tenant_id' => 1];
+        $supervisorActor = ['id' => $this->supervisorUserId, 'branch_id' => 1];
+        $counselorAActor = ['id' => $this->counselorAUserId, 'branch_id' => 1];
 
         // 0 evaluations -> suppressed
         $agg0 = $this->service->getProviderAggregates(
@@ -595,8 +595,8 @@ final class GuidanceServiceEvaluationTest extends FreshDatabaseTestCase
 
     public function testCommentModerationGatingOnlyReturnsApprovedComments(): void
     {
-        $supervisorActor = ['id' => $this->supervisorUserId, 'tenant_id' => 1];
-        $counselorAActor = ['id' => $this->counselorAUserId, 'tenant_id' => 1];
+        $supervisorActor = ['id' => $this->supervisorUserId, 'branch_id' => 1];
+        $counselorAActor = ['id' => $this->counselorAUserId, 'branch_id' => 1];
 
         $evalIds = [];
         for ($i = 1; $i <= 5; $i++) {
@@ -648,12 +648,12 @@ final class GuidanceServiceEvaluationTest extends FreshDatabaseTestCase
 
     public function testAccessControlForViewingAggregatesAndModeratingComments(): void
     {
-        $counselorAActor = ['id' => $this->counselorAUserId, 'tenant_id' => 1];
-        $counselorBActor = ['id' => $this->counselorBUserId, 'tenant_id' => 1];
-        $supervisorActor = ['id' => $this->supervisorUserId, 'tenant_id' => 1];
-        $adminActor      = ['id' => $this->adminUserId, 'tenant_id' => 1];
-        $studentActor    = ['id' => $this->studentUserId, 'tenant_id' => 1];
-        $nurseActor      = ['id' => $this->nurseUserId, 'tenant_id' => 1];
+        $counselorAActor = ['id' => $this->counselorAUserId, 'branch_id' => 1];
+        $counselorBActor = ['id' => $this->counselorBUserId, 'branch_id' => 1];
+        $supervisorActor = ['id' => $this->supervisorUserId, 'branch_id' => 1];
+        $adminActor      = ['id' => $this->adminUserId, 'branch_id' => 1];
+        $studentActor    = ['id' => $this->studentUserId, 'branch_id' => 1];
+        $nurseActor      = ['id' => $this->nurseUserId, 'branch_id' => 1];
 
         // Create 1 evaluation for Counselor A
         $tok = $this->service->issueEvaluationToken(
@@ -748,7 +748,7 @@ final class GuidanceServiceEvaluationTest extends FreshDatabaseTestCase
     {
         $studentId = $this->studentPersonIds[1];
         $episodeId = $this->createEpisode($studentId);
-        $counsellorActor = ['id' => $this->counselorAUserId, 'tenant_id' => 1, 'role' => 'counsellor'];
+        $counsellorActor = ['id' => $this->counselorAUserId, 'branch_id' => 1, 'role' => 'counsellor'];
 
         // 1. Issue token -> must emit guidance.evaluation.token_issued with zero raw token / person_id
         $issued = $this->service->issueEvaluationToken(
@@ -760,8 +760,8 @@ final class GuidanceServiceEvaluationTest extends FreshDatabaseTestCase
             $counsellorActor
         );
 
-        $issuedAudit = $this->db->table('audit_events')
-            ->where('tenant_id', 1)
+        $issuedAudit = $this->db->table('audit_logs')
+            ->where('branch_id', 1)
             ->where('event_type', 'guidance.evaluation.token_issued')
             ->where('entity_id', (string) $issued['id'])
             ->get()
@@ -776,8 +776,8 @@ final class GuidanceServiceEvaluationTest extends FreshDatabaseTestCase
         $payload = $this->validPsychosocialPayload(['comments' => 'Very private confidential student comment XYZ.']);
         $submitted = $this->service->submitEvaluation($issued['token'], $payload);
 
-        $submitAudit = $this->db->table('audit_events')
-            ->where('tenant_id', 1)
+        $submitAudit = $this->db->table('audit_logs')
+            ->where('branch_id', 1)
             ->where('event_type', 'guidance.evaluation.submitted')
             ->where('entity_id', (string) $submitted['id'])
             ->get()
@@ -791,11 +791,11 @@ final class GuidanceServiceEvaluationTest extends FreshDatabaseTestCase
         self::assertStringNotContainsString('person_id', (string) ($submitAudit['payload_json'] ?? ''));
 
         // 3. Moderate comment -> must emit guidance.evaluation.comment_moderated attributed to moderator
-        $supervisorActor = ['id' => $this->supervisorUserId, 'tenant_id' => 1, 'role' => 'guidance_supervisor'];
+        $supervisorActor = ['id' => $this->supervisorUserId, 'branch_id' => 1, 'role' => 'guidance_supervisor'];
         $this->service->moderateComment((int) $submitted['id'], 'approved', 1, $supervisorActor);
 
-        $modAudit = $this->db->table('audit_events')
-            ->where('tenant_id', 1)
+        $modAudit = $this->db->table('audit_logs')
+            ->where('branch_id', 1)
             ->where('event_type', 'guidance.evaluation.comment_moderated')
             ->where('entity_id', (string) $submitted['id'])
             ->get()
@@ -809,7 +809,7 @@ final class GuidanceServiceEvaluationTest extends FreshDatabaseTestCase
     {
         $now = date('Y-m-d H:i:s');
         $this->db->table('guidance_episodes')->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $personId,
             'status'    => 'active',
             'opened_at' => $now,
@@ -824,7 +824,7 @@ final class GuidanceServiceEvaluationTest extends FreshDatabaseTestCase
     {
         $now = date('Y-m-d H:i:s');
         $this->db->table('counselling_cases')->insert([
-            'tenant_id'          => 1,
+            'branch_id'          => 1,
             'person_id'          => $personId,
             'counsellor_user_id' => $counsellorUserId,
             'case_number'        => 'EVAL-' . strtoupper(bin2hex(random_bytes(5))),
@@ -835,8 +835,8 @@ final class GuidanceServiceEvaluationTest extends FreshDatabaseTestCase
         ]);
         $caseId = (int) $this->db->insertID();
 
-        $this->db->table('counselling_sessions')->insert([
-            'tenant_id'          => 1,
+        $this->db->table('patient_charts')->insert([
+            'branch_id'          => 1,
             'case_id'            => $caseId,
             'counsellor_user_id' => $counsellorUserId,
             'session_number'     => 1,

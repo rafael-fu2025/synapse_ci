@@ -13,7 +13,7 @@ use App\Models\PersonModel;
 use App\Services\Access\InternRecordGuard;
 use App\Services\Audit\AuditService;
 use App\Services\Crypto\EncryptionService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\WorkflowNotifications;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
@@ -158,7 +158,7 @@ class GuidanceSafetyService
 
         // 3. Resolve actor and enforce guidance.safety.triage permission
         $authority = $this->resolveActor($actor, 'guidance.safety.triage');
-        $tenantId = (int) $authority['tenant_id'];
+        $tenantId = (int) $authority['branch_id'];
         $assessorUserId = (int) $authority['id'];
 
         // 4. Enforce professional eligibility (requires qualified practitioner, not general staff / admin)
@@ -228,7 +228,7 @@ class GuidanceSafetyService
             );
             $now = date('Y-m-d H:i:s');
             $data = [
-                'tenant_id'                => $tenantId,
+                'branch_id'                => $tenantId,
                 'intake_referral_id'       => $intakeReferralId,
                 'case_id'                  => $caseId,
                 'person_id'                => $personId,
@@ -314,7 +314,7 @@ class GuidanceSafetyService
 
         // 3. Resolve actor with guidance.safety.triage permission
         $authority = $this->resolveActor($actor, 'guidance.safety.triage');
-        $tenantId = (int) $authority['tenant_id'];
+        $tenantId = (int) $authority['branch_id'];
         $escalatedByUserId = (int) $authority['id'];
 
         // 4. Verify linked assessment exists in this tenant
@@ -343,7 +343,7 @@ class GuidanceSafetyService
             );
             $now = date('Y-m-d H:i:s');
             $data = [
-                'tenant_id'                  => $tenantId,
+                'branch_id'                  => $tenantId,
                 'safety_assessment_id'       => $safetyAssessmentId,
                 'escalated_by_user_id'       => $escalatedByUserId,
                 'escalation_channel'         => $channel,
@@ -407,7 +407,7 @@ class GuidanceSafetyService
         }
 
         $authority = $this->resolveActor($actor, 'guidance.safety.triage');
-        $tenantId = (int) $authority['tenant_id'];
+        $tenantId = (int) $authority['branch_id'];
 
         $escalation = $this->safetyEscalationModel->scoped($tenantId)->find($escalationId);
         if ($escalation === null) {
@@ -450,7 +450,7 @@ class GuidanceSafetyService
     public function getSafetyHistory(int $personId, ?array $actor = null): array
     {
         $authority = $this->resolveActor($actor);
-        $tenantId = (int) $authority['tenant_id'];
+        $tenantId = (int) $authority['branch_id'];
 
         // Enforce guidance permissions for accessing confidential safety history
         $hasPermission = in_array('guidance.safety.triage', $authority['permissions'] ?? [], true)
@@ -541,7 +541,7 @@ class GuidanceSafetyService
     public function getSafetyAssessment(int $safetyAssessmentId, ?array $actor = null): array
     {
         $authority = $this->resolveActor($actor);
-        $tenantId = (int) $authority['tenant_id'];
+        $tenantId = (int) $authority['branch_id'];
 
         $hasPermission = in_array('guidance.safety.triage', $authority['permissions'] ?? [], true)
             || in_array('guidance.cases.read_any', $authority['permissions'] ?? [], true)
@@ -598,11 +598,11 @@ class GuidanceSafetyService
      */
     public function assertProfessionalEligibility(int $userId, ?int $tenantId = null): array
     {
-        $tenantId ??= CurrentTenant::id();
-        $table = $this->db->protectIdentifiers($this->db->prefixTable('guidance_practitioner_profiles'));
+        $tenantId ??= CurrentBranch::id();
+        $table = $this->db->protectIdentifiers($this->db->prefixTable('unit_staff'));
 
         $profile = $this->db->query(
-            "SELECT * FROM {$table} WHERE user_id = ? AND tenant_id = ? AND is_active = 1",
+            "SELECT * FROM {$table} WHERE user_id = ? AND branch_id = ? AND is_active = 1",
             [$userId, $tenantId]
         )->getRowArray();
 
@@ -641,29 +641,29 @@ class GuidanceSafetyService
      */
     public function hasUnacknowledgedEscalationsForCase(int $caseId, ?int $tenantId = null): bool
     {
-        $tid = $tenantId ?? CurrentTenant::id();
+        $tid = $tenantId ?? CurrentBranch::id();
         if ($caseId <= 0 || $tid <= 0
-            || !\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_safety_escalations')
             || !\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_safety_assessments')) {
             return false;
         }
 
         $linkedIntakeIds = [];
-        if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_intake_referrals')) {
+        if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'referrals')) {
             $linkedIntakeIds = array_values(array_filter(array_map('intval', array_column(
-                $this->db->table('guidance_intake_referrals')
+                $this->db->table('referrals')
                     ->select('id')
-                    ->where('tenant_id', $tid)
-                    ->where('linked_case_id', $caseId)
+                    ->where('branch_id', $tid)
+                    ->where('referral_scope', 'guidance_intake')
+                    ->where('target_case_id', $caseId)
                     ->get()->getResultArray(),
                 'id'
             ))));
         }
 
-        $builder = $this->db->table('guidance_safety_escalations e')
-            ->join('guidance_safety_assessments a', 'a.id = e.safety_assessment_id AND a.tenant_id = e.tenant_id')
-            ->where('e.tenant_id', $tid)
-            ->where('e.acknowledged_at', null)
+        $builder = $this->db->table('guidance_safety_assessments a')
+            ->where('a.branch_id', $tid)
+            ->where('a.escalated_at IS NOT NULL', null, false)
+            ->where('a.escalation_acknowledged_at', null)
             ->groupStart()
                 ->where('a.case_id', $caseId);
         if ($linkedIntakeIds !== []) {
@@ -679,24 +679,23 @@ class GuidanceSafetyService
      */
     public function hasUnacknowledgedEscalationsForIntake(int $intakeReferralId, ?int $tenantId = null): bool
     {
-        $tid = $tenantId ?? CurrentTenant::id();
+        $tid = $tenantId ?? CurrentBranch::id();
         if ($intakeReferralId <= 0 || $tid <= 0
-            || !\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_safety_escalations')
             || !\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_safety_assessments')) {
             return false;
         }
 
-        return $this->db->table('guidance_safety_escalations e')
-            ->join('guidance_safety_assessments a', 'a.id = e.safety_assessment_id AND a.tenant_id = e.tenant_id')
-            ->where('e.tenant_id', $tid)
-            ->where('e.acknowledged_at', null)
+        return $this->db->table('guidance_safety_assessments a')
+            ->where('a.branch_id', $tid)
+            ->where('a.escalated_at IS NOT NULL', null, false)
+            ->where('a.escalation_acknowledged_at', null)
             ->where('a.intake_referral_id', $intakeReferralId)
             ->countAllResults() > 0;
     }
 
     private function decryptEscalationRow(array $row): array
     {
-        $tenantId = (int) ($row['tenant_id'] ?? CurrentTenant::id());
+        $tenantId = (int) ($row['branch_id'] ?? CurrentBranch::id());
         $assessmentId = (int) ($row['safety_assessment_id'] ?? 0);
         $decoded = SafetyNarrativeCodec::decrypt(
             $this->encryptionService,
@@ -714,7 +713,7 @@ class GuidanceSafetyService
 
     private function decryptAssessmentRow(array $row): array
     {
-        $tenantId = (int) ($row['tenant_id'] ?? CurrentTenant::id());
+        $tenantId = (int) ($row['branch_id'] ?? CurrentBranch::id());
         $personId = (int) ($row['person_id'] ?? 0);
         $decryptionFailed = false;
 
@@ -815,10 +814,10 @@ class GuidanceSafetyService
             throw $e;
         } catch (RuntimeException $e) {
             if ($actor !== null && isset($actor['id'])) {
-                $tenantId = (int) ($actor['tenant_id'] ?? CurrentTenant::id());
+                $tenantId = (int) ($actor['branch_id'] ?? CurrentBranch::id());
                 return $this->accessPolicy->authorize([
                     'id'        => (int) $actor['id'],
-                    'tenant_id' => $tenantId,
+                    'branch_id' => $tenantId,
                 ], $permission, $expectedActorId, $lock);
             }
             throw new DomainException('An authenticated guidance account is required.', 403, $e);

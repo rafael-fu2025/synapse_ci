@@ -82,9 +82,9 @@ final class EvaluationTokenIntegrityTest extends CIUnitTestCase
             'DBDebug'  => true,
         ], false);
 
-        $this->conn->query('CREATE TABLE people (
+        $this->conn->query('CREATE TABLE university_users (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            tenant_id INTEGER NOT NULL DEFAULT 1,
+            branch_id INTEGER NOT NULL DEFAULT 1,
             first_name TEXT NOT NULL,
             last_name TEXT NOT NULL,
             email TEXT NULL
@@ -92,29 +92,41 @@ final class EvaluationTokenIntegrityTest extends CIUnitTestCase
 
         // Present but empty: authorizeActor() queries it when actor.id > 0, and falls through to the
         // actor-supplied permissions branch when no row matches.
-        $this->conn->query('CREATE TABLE users (
+        $this->conn->query('CREATE TABLE user_accounts (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            tenant_id INTEGER NOT NULL DEFAULT 1,
+            branch_id INTEGER NOT NULL DEFAULT 1,
             person_id INTEGER NULL,
             role TEXT NULL,
             status TEXT NULL,
             deleted_at TEXT NULL
         )');
 
-        $this->conn->query('CREATE TABLE guidance_evaluation_tokens (
+        $this->conn->query('CREATE TABLE guidance_service_evaluations (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            tenant_id INTEGER NOT NULL DEFAULT 1,
+            branch_id INTEGER NOT NULL DEFAULT 1,
+            record_kind TEXT NOT NULL DEFAULT "response",
+            evaluation_type TEXT NOT NULL,
+            form_code TEXT NULL,
+            provider_user_id INTEGER NOT NULL,
+            academic_term TEXT NULL,
+            academic_year TEXT NULL,
+            visit_type TEXT NULL,
+            ratings_json TEXT NULL,
+            boolean_response INTEGER NULL,
+            comments_cipher TEXT NULL,
+            comment_moderation_status TEXT NOT NULL DEFAULT "pending_review",
+            moderated_by_user_id INTEGER NULL,
+            moderated_at TEXT NULL,
+            submitted_date TEXT NULL,
             episode_id INTEGER NULL,
             session_id INTEGER NULL,
             appointment_id INTEGER NULL,
             person_id INTEGER NULL,
-            evaluation_type TEXT NOT NULL,
-            provider_user_id INTEGER NOT NULL,
-            eligibility_hmac TEXT NOT NULL,
-            token_hash TEXT NOT NULL,
+            eligibility_hmac TEXT NULL,
+            token_hash TEXT NULL,
             encrypted_token TEXT NULL,
-            status TEXT NOT NULL DEFAULT "issued",
-            issued_at TEXT NOT NULL,
+            token_status TEXT NULL,
+            issued_at TEXT NULL,
             email_sent_at TEXT NULL,
             redeemed_at TEXT NULL,
             expires_at TEXT NULL,
@@ -122,30 +134,10 @@ final class EvaluationTokenIntegrityTest extends CIUnitTestCase
             updated_at TEXT NULL
         )');
 
-        $this->conn->query('CREATE TABLE guidance_service_evaluations (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            tenant_id INTEGER NOT NULL DEFAULT 1,
-            evaluation_type TEXT NOT NULL,
-            form_code TEXT NOT NULL,
-            provider_user_id INTEGER NOT NULL,
-            academic_term TEXT NULL,
-            academic_year TEXT NULL,
-            visit_type TEXT NOT NULL,
-            ratings_json TEXT NOT NULL,
-            boolean_response INTEGER NOT NULL,
-            comments_cipher TEXT NULL,
-            comment_moderation_status TEXT NOT NULL DEFAULT "pending_review",
-            moderated_by_user_id INTEGER NULL,
-            moderated_at TEXT NULL,
-            submitted_date TEXT NOT NULL,
-            created_at TEXT NULL,
-            updated_at TEXT NULL
-        )');
-
         foreach ([self::STUDENT_PERSON_ID, self::OTHER_PERSON_ID] as $personId) {
-            $this->conn->table('people')->insert([
+            $this->conn->table('university_users')->insert([
                 'id'         => $personId,
-                'tenant_id'  => 1,
+                'branch_id'  => 1,
                 'first_name' => 'Student',
                 'last_name'  => (string) $personId,
                 'email'      => 'student' . $personId . '@example.test',
@@ -191,7 +183,7 @@ final class EvaluationTokenIntegrityTest extends CIUnitTestCase
     {
         return [
             'id'          => $userId,
-            'tenant_id'   => 1,
+            'branch_id'   => 1,
             'person_id'   => $personId,
             'role'        => 'student',
             'permissions' => ['guidance.evaluations.submit'],
@@ -200,13 +192,15 @@ final class EvaluationTokenIntegrityTest extends CIUnitTestCase
 
     private function tokenRow(string $rawToken): array
     {
-        $row = $this->conn->table('guidance_evaluation_tokens')
-            ->where('tenant_id', 1)
+        $row = $this->conn->table('guidance_service_evaluations')
+            ->where('branch_id', 1)
+            ->where('record_kind', 'token')
             ->where('token_hash', hash('sha256', $rawToken))
             ->get()
             ->getRowArray();
 
         self::assertNotNull($row, 'Token row should exist.');
+        $row['status'] = $row['token_status'] ?? null;
 
         return $row;
     }
@@ -316,7 +310,8 @@ final class EvaluationTokenIntegrityTest extends CIUnitTestCase
         $this->service()->submitEvaluation($rawToken, $this->payload(), 1, $actor);
 
         $count = $this->conn->table('guidance_service_evaluations')
-            ->where('tenant_id', 1)
+            ->where('branch_id', 1)
+            ->where('record_kind', 'response')
             ->countAllResults();
 
         self::assertSame(1, $count, 'A single-use token must yield exactly one evaluation row.');

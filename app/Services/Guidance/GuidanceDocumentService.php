@@ -5,8 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Guidance;
 
 use App\Models\GuidanceDocumentIssuanceModel;
-use App\Models\GuidanceDocumentJobModel;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Reporting\GuidanceFormLatex;
 use App\Services\Reporting\GuidanceMultipleIntelligenceLatex;
 use App\Services\Reporting\LatexReportCompiler;
@@ -18,61 +17,19 @@ use Throwable;
 
 class GuidanceDocumentService
 {
-    private GuidanceDocumentJobModel $jobModel;
     private GuidanceDocumentIssuanceModel $issuanceModel;
     private BaseConnection $db;
 
     public function __construct(
-        ?GuidanceDocumentJobModel $jobModel = null,
+        ?object $retiredJobModel = null,
         ?GuidanceDocumentIssuanceModel $issuanceModel = null,
         ?BaseConnection $db = null
     ) {
-        // Resolve the connection first and build both models on it: the issuance insert and the
+        // Resolve the connection first and build the issuance model on it: the issuance insert and the
         // supersede UPDATE must run on the SAME connection or the transaction below would not
         // actually cover them.
         $this->db = $db ?? Database::connect();
-        $this->jobModel = $jobModel ?? new GuidanceDocumentJobModel($this->db);
         $this->issuanceModel = $issuanceModel ?? new GuidanceDocumentIssuanceModel($this->db);
-    }
-
-    /**
-     * Enqueues a document compilation job.
-     *
-     * @deprecated Retired: official PDFs are compiled on demand by issueDocument().
-     */
-    public function queueJob(
-        int $formInstanceId,
-        ?int $formRevisionId,
-        string $jobType,
-        string $idempotencyKey,
-        ?int $tenantId = null
-    ): array {
-        $tid = $tenantId ?? CurrentTenant::id();
-
-        $existing = $this->jobModel->scoped($tid)
-            ->where('idempotency_key', $idempotencyKey)
-            ->first();
-
-        if ($existing !== null) {
-            return $existing;
-        }
-
-        $id = $this->jobModel->insert([
-            'tenant_id' => $tid,
-            'form_instance_id' => $formInstanceId,
-            'form_revision_id' => $formRevisionId,
-            'job_type' => $jobType,
-            'status' => 'queued',
-            'idempotency_key' => $idempotencyKey,
-            'renderer_version' => '1.0.0',
-            'attempts' => 0,
-        ]);
-
-        if ($id === false) {
-            throw new RuntimeException('Failed to enqueue guidance document job.', 500);
-        }
-
-        return $this->jobModel->find((int) $id);
     }
 
     /**
@@ -109,7 +66,7 @@ class GuidanceDocumentService
         array $actor,
         array $options = []
     ): array {
-        $tid = (int) ($actor['tenant_id'] ?? CurrentTenant::id());
+        $tid = (int) ($actor['branch_id'] ?? CurrentBranch::id());
         $instanceId = (int) $formInstance['id'];
         $revisionId = $this->resolveFormRevisionId($tid, $instanceId, $formInstance, $revision, $attestation, $options);
         $userId = (int) ($actor['id'] ?? 0);
@@ -244,7 +201,7 @@ class GuidanceDocumentService
             // supersede 0 rows and each insert an 'active' verification code.
             if ($db->DBDriver === 'MySQLi') {
                 $db->query(
-                    'SELECT id FROM guidance_form_instances WHERE tenant_id = ? AND id = ? FOR UPDATE',
+                    'SELECT id FROM guidance_form_instances WHERE branch_id = ? AND id = ? FOR UPDATE',
                     [$tid, $instanceId]
                 );
             }
@@ -252,16 +209,17 @@ class GuidanceDocumentService
             // A repeated download must never leave two conflicting publicly verifiable 'active'
             // verification codes for the same revision: supersede the previous active row in the
             // same transaction that registers the new one, so exactly one is ever active.
-            $db->table('guidance_document_issuances')
-                ->where('tenant_id', $tid)
-                ->where('form_instance_id', $instanceId)
+            $db->table('guidance_form_instances')
+                ->where('branch_id', $tid)
+                ->where('record_kind', 'document_issuance')
+                ->where('parent_instance_id', $instanceId)
                 ->where('form_revision_id', $revisionId)
                 ->where('status', 'active')
                 ->update(['status' => 'superseded']);
 
             // Register issuance
             $issuanceId = $this->issuanceModel->insert([
-                'tenant_id' => $tid,
+                'branch_id' => $tid,
                 'form_instance_id' => $instanceId,
                 'form_revision_id' => $revisionId,
                 'verification_code' => $verificationCode,
@@ -327,7 +285,7 @@ class GuidanceDocumentService
 
         $builder = $this->db->table('guidance_form_revisions')
             ->select('id')
-            ->where('tenant_id', $tenantId)
+            ->where('branch_id', $tenantId)
             ->where('form_instance_id', $instanceId);
 
         $currentRevNum = (int) ($formInstance['current_revision_number'] ?? 0);
@@ -648,7 +606,7 @@ class GuidanceDocumentService
     public function verifyCode(string $code): ?array
     {
         $code = trim(strtoupper($code));
-        $issuance = $this->issuanceModel->withoutTenantScope()->where('verification_code', $code)->first();
+        $issuance = $this->issuanceModel->withoutBranchScope()->where('verification_code', $code)->first();
         if ($issuance === null) {
             return null;
         }

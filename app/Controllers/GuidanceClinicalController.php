@@ -52,7 +52,7 @@ final class GuidanceClinicalController extends BaseController
         $this->response->setHeader('Cache-Control', 'private, no-store');
         try {
             $actor = $this->resolveStaffActor();
-            $tenantId = (int) $actor['tenant_id'];
+            $tenantId = (int) $actor['branch_id'];
             $actorId = (int) $actor['id'];
             $page = TablePage::forList($this->request->getGet());
 
@@ -70,13 +70,13 @@ final class GuidanceClinicalController extends BaseController
                 ->select('p.first_name AS client_first_name, p.last_name AS client_last_name, p.mis_id AS client_mis_id')
                 ->select('au.username AS author_username, ap.first_name AS author_first_name, ap.last_name AS author_last_name')
                 ->select('su.username AS supervisor_username, sp.first_name AS supervisor_first_name, sp.last_name AS supervisor_last_name')
-                ->join('guidance_form_definitions gfd', 'gfd.id = gfi.form_definition_id AND gfd.tenant_id = gfi.tenant_id')
-                ->join('people p', 'p.id = gfi.person_id AND p.tenant_id = gfi.tenant_id', 'left')
-                ->join('users au', 'au.id = gfi.created_by_user_id AND au.tenant_id = gfi.tenant_id', 'left')
-                ->join('people ap', 'ap.id = au.person_id AND ap.tenant_id = au.tenant_id', 'left')
-                ->join('users su', 'su.id = gfi.assigned_supervisor_user_id AND su.tenant_id = gfi.tenant_id', 'left')
-                ->join('people sp', 'sp.id = su.person_id AND sp.tenant_id = su.tenant_id', 'left')
-                ->where('gfi.tenant_id', $tenantId)
+                ->join('guidance_form_definitions gfd', 'gfd.id = gfi.form_definition_id AND gfd.branch_id = gfi.branch_id')
+                ->join('university_users p', 'p.id = gfi.person_id AND p.branch_id = gfi.branch_id', 'left')
+                ->join('user_accounts au', 'au.id = gfi.created_by_user_id AND au.branch_id = gfi.branch_id', 'left')
+                ->join('university_users ap', 'ap.id = au.person_id AND ap.branch_id = au.branch_id', 'left')
+                ->join('user_accounts su', 'su.id = gfi.assigned_supervisor_user_id AND su.branch_id = gfi.branch_id', 'left')
+                ->join('university_users sp', 'sp.id = su.person_id AND sp.branch_id = su.branch_id', 'left')
+                ->where('gfi.branch_id', $tenantId)
                 ->where('gfi.status', 'pending_cosign')
                 ->whereIn('gfd.internal_key', [
                     GuidanceClinicalFormService::FORM_PSYCHOSOCIAL_INTERVIEW,
@@ -132,7 +132,7 @@ final class GuidanceClinicalController extends BaseController
         $this->response->setHeader('Cache-Control', 'private, no-store');
         try {
             $actor = $this->resolveStaffActor();
-            $tenantId = (int) $actor['tenant_id'];
+            $tenantId = (int) $actor['branch_id'];
             $actorId = (int) $actor['id'];
 
             $canonicalKey = $this->clinicalFormService->resolveCanonicalKey($formKey);
@@ -150,7 +150,7 @@ final class GuidanceClinicalController extends BaseController
             if ($caseId > 0) {
                 $caseRow = $db->table('counselling_cases')
                     ->where('id', $caseId)
-                    ->where('tenant_id', $tenantId)
+                    ->where('branch_id', $tenantId)
                     ->where('deleted_at', null)
                     ->get()->getRowArray();
                 if ($caseRow !== null) {
@@ -160,7 +160,7 @@ final class GuidanceClinicalController extends BaseController
                     if ($episodeId <= 0) {
                         $epRow = $db->table('guidance_episodes')
                             ->where('case_id', $caseId)
-                            ->where('tenant_id', $tenantId)
+                            ->where('branch_id', $tenantId)
                             ->where('deleted_at', null)
                             ->orderBy('id', 'DESC')
                             ->get()->getRowArray();
@@ -236,7 +236,7 @@ final class GuidanceClinicalController extends BaseController
         $this->response->setHeader('Cache-Control', 'private, no-store');
         try {
             $actor = $this->resolveStaffActor();
-            $tenantId = (int) $actor['tenant_id'];
+            $tenantId = (int) $actor['branch_id'];
             $actorId = (int) $actor['id'];
 
             [$instance, $definition, $defRevision] = $this->loadInstanceAndDefinition($instanceId, $tenantId);
@@ -385,7 +385,7 @@ final class GuidanceClinicalController extends BaseController
         $fallback = $fallbackCaseId > 0 ? site_url('/guidance/cases/' . $fallbackCaseId) : site_url('/guidance');
 
         return $this->mutate(function (array $actor): array {
-            $tenantId = (int) $actor['tenant_id'];
+            $tenantId = (int) $actor['branch_id'];
             $formKeyInput = trim((string) ($this->request->getPost('form_key') ?? ''));
             $canonicalKey = $this->clinicalFormService->resolveCanonicalKey($formKeyInput);
 
@@ -426,7 +426,7 @@ final class GuidanceClinicalController extends BaseController
     public function saveDraft(int $instanceId)
     {
         return $this->mutate(function (array $actor) use ($instanceId): array {
-            $tenantId = (int) $actor['tenant_id'];
+            $tenantId = (int) $actor['branch_id'];
             [$instance, $definition] = $this->loadInstanceAndDefinition($instanceId, $tenantId);
             $formKey = (string) ($definition['form_key'] ?? '');
 
@@ -451,7 +451,7 @@ final class GuidanceClinicalController extends BaseController
     public function submitForCoSign(int $instanceId)
     {
         return $this->mutate(function (array $actor) use ($instanceId): array {
-            $tenantId = (int) $actor['tenant_id'];
+            $tenantId = (int) $actor['branch_id'];
             [$instance, $definition] = $this->loadInstanceAndDefinition($instanceId, $tenantId);
             $formKey = (string) ($definition['form_key'] ?? '');
 
@@ -482,7 +482,7 @@ final class GuidanceClinicalController extends BaseController
     public function recallPending(int $instanceId)
     {
         return $this->mutate(function (array $actor) use ($instanceId): array {
-            $tenantId = (int) $actor['tenant_id'];
+            $tenantId = (int) $actor['branch_id'];
             $reason = trim((string) ($this->request->getPost('reason') ?? ''));
             $this->clinicalFormService->recallPendingCoSign(
                 $instanceId,
@@ -504,7 +504,7 @@ final class GuidanceClinicalController extends BaseController
     public function returnForRevision(int $instanceId)
     {
         return $this->mutate(function (array $actor) use ($instanceId): array {
-            $tenantId = (int) $actor['tenant_id'];
+            $tenantId = (int) $actor['branch_id'];
             $reason = trim((string) ($this->request->getPost('reason') ?? $this->request->getPost('supervisor_notes') ?? ''));
             $this->clinicalFormService->returnForRevision($instanceId, $reason, $tenantId, $actor);
 
@@ -521,7 +521,7 @@ final class GuidanceClinicalController extends BaseController
     public function reassignSupervisor(int $instanceId)
     {
         return $this->mutate(function (array $actor) use ($instanceId): array {
-            $tenantId = (int) $actor['tenant_id'];
+            $tenantId = (int) $actor['branch_id'];
             $newSupervisorId = (int) ($this->request->getPost('supervisor_user_id') ?? 0);
             $reason = trim((string) ($this->request->getPost('reason') ?? ''));
             if ($newSupervisorId <= 0) {
@@ -549,7 +549,7 @@ final class GuidanceClinicalController extends BaseController
     public function coSignFinalize(int $instanceId)
     {
         return $this->mutate(function (array $actor) use ($instanceId): array {
-            $tenantId = (int) $actor['tenant_id'];
+            $tenantId = (int) $actor['branch_id'];
             [$instance, $definition] = $this->loadInstanceAndDefinition($instanceId, $tenantId);
 
             $confirmed = (string) ($this->request->getPost('attestation_confirmed') ?? '1');
@@ -584,7 +584,7 @@ final class GuidanceClinicalController extends BaseController
     public function finalizeDirect(int $instanceId)
     {
         return $this->mutate(function (array $actor) use ($instanceId): array {
-            $tenantId = (int) $actor['tenant_id'];
+            $tenantId = (int) $actor['branch_id'];
             [$instance, $definition] = $this->loadInstanceAndDefinition($instanceId, $tenantId);
             $formKey = (string) ($definition['form_key'] ?? '');
 
@@ -620,7 +620,7 @@ final class GuidanceClinicalController extends BaseController
     {
         try {
             $actor = $this->resolveStaffActor();
-            $tenantId = (int) $actor['tenant_id'];
+            $tenantId = (int) $actor['branch_id'];
             $mode = strtolower(trim((string) ($this->request->getGet('mode') ?? 'preview')));
             if (!in_array($mode, ['preview', 'issue'], true)) {
                 $mode = 'preview';
@@ -790,7 +790,7 @@ final class GuidanceClinicalController extends BaseController
         $db = Database::connect();
         $instance = $db->table('guidance_form_instances')
             ->where('id', $instanceId)
-            ->where('tenant_id', $tenantId)
+            ->where('branch_id', $tenantId)
             ->get()->getRowArray();
 
         if ($instance === null) {
@@ -799,7 +799,7 @@ final class GuidanceClinicalController extends BaseController
 
         $definition = $db->table('guidance_form_definitions')
             ->where('id', (int) $instance['form_definition_id'])
-            ->where('tenant_id', $tenantId)
+            ->where('branch_id', $tenantId)
             ->get()->getRowArray();
 
         if ($definition === null) {
@@ -812,9 +812,9 @@ final class GuidanceClinicalController extends BaseController
         $definition['title'] = (string) ($definition['canonical_title'] ?? $definition['title'] ?? '');
 
         $defRevId = (int) ($instance['definition_revision_id'] ?? $instance['form_definition_revision_id'] ?? 0);
-        $defRevision = $db->table('guidance_form_definition_revisions')
+        $defRevision = $db->table('guidance_form_definitions')
             ->where('id', $defRevId)
-            ->where('tenant_id', $tenantId)
+            ->where('branch_id', $tenantId)
             ->get()->getRowArray();
 
         if ($defRevision === null) {
@@ -831,12 +831,12 @@ final class GuidanceClinicalController extends BaseController
     private function loadSubjectPerson(int $personId, int $tenantId): ?array
     {
         $db = Database::connect();
-        return $db->table('people p')
+        return $db->table('university_users p')
             ->select('p.*, sp.program, sp.year_level, sp.section, ep.department, ep.position')
-            ->join('student_profiles sp', 'sp.person_id = p.id', 'left')
-            ->join('employee_profiles ep', 'ep.person_id = p.id', 'left')
+            ->join('university_users sp', 'sp.id = p.id', 'left')
+            ->join('university_users ep', 'ep.id = p.id', 'left')
             ->where('p.id', $personId)
-            ->where('p.tenant_id', $tenantId)
+            ->where('p.branch_id', $tenantId)
             ->where('p.deleted_at', null)
             ->get()->getRowArray();
     }
@@ -844,12 +844,12 @@ final class GuidanceClinicalController extends BaseController
     private function loadUserSummary(int $userId, int $tenantId): ?array
     {
         $db = Database::connect();
-        return $db->table('users u')
+        return $db->table('user_accounts u')
             ->select('u.id, u.username, u.role, p.first_name, p.last_name, gpp.credential_tier, gpp.license_number')
-            ->join('people p', 'p.id = u.person_id AND p.tenant_id = u.tenant_id', 'left')
-            ->join('guidance_practitioner_profiles gpp', 'gpp.user_id = u.id AND gpp.tenant_id = u.tenant_id', 'left')
+            ->join('university_users p', 'p.id = u.person_id AND p.branch_id = u.branch_id', 'left')
+            ->join('unit_staff gpp', 'gpp.user_id = u.id AND gpp.branch_id = u.branch_id', 'left')
             ->where('u.id', $userId)
-            ->where('u.tenant_id', $tenantId)
+            ->where('u.branch_id', $tenantId)
             ->where('u.deleted_at', null)
             ->get()->getRowArray();
     }
@@ -1040,7 +1040,7 @@ final class GuidanceClinicalController extends BaseController
             }
             $actor = $this->accessPolicy->authorize([
                 'id'        => (int) $user['id'],
-                'tenant_id' => (int) $user['tenant_id'],
+                'branch_id' => (int) $user['branch_id'],
             ]);
         }
 

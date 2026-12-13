@@ -17,7 +17,7 @@ use App\Services\Clinic\InventoryService;
 use App\Services\Clinic\IsolationTrackingService;
 use App\Services\Clinic\PatientDirectoryService;
 use App\Services\Clinic\PatientHistoryService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Reporting\ClinicMedicalCertificateLatex;
 use App\Services\Reporting\ClinicSummaryReportLatex;
 use App\Services\Reporting\ClinicSummaryReportService;
@@ -43,12 +43,12 @@ final class ClinicTranscriptEnhancementsTest extends FreshDatabaseTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        CurrentTenant::set($this->tenantId);
+        CurrentBranch::set($this->tenantId);
         AuthenticatedUser::clear();
 
         (new PermissionsAndRolesSeeder(config('Database'), $this->db))->run();
-        if ($this->db->table('tenants')->where('id', $this->tenantId)->countAllResults() === 0) {
-            $this->db->table('tenants')->insert([
+        if ($this->db->table('branches')->where('id', $this->tenantId)->countAllResults() === 0) {
+            $this->db->table('branches')->insert([
                 'id'        => $this->tenantId,
                 'slug'      => 'fu-main',
                 'name'      => 'Foundation University',
@@ -61,7 +61,7 @@ final class ClinicTranscriptEnhancementsTest extends FreshDatabaseTestCase
         $suffix      = bin2hex(random_bytes(4));
 
         $this->studentId = (int) $personModel->insert([
-            'tenant_id'     => $this->tenantId,
+            'branch_id'     => $this->tenantId,
             'kind'          => 'student',
             'mis_id'        => 'CL-2026-' . $suffix,
             'first_name'    => 'Marco',
@@ -71,14 +71,14 @@ final class ClinicTranscriptEnhancementsTest extends FreshDatabaseTestCase
             'date_of_birth' => '2004-03-15',
         ]);
         (new StudentProfileModel($this->db))->insert([
-            'tenant_id'  => $this->tenantId,
+            'branch_id'  => $this->tenantId,
             'person_id'  => $this->studentId,
             'program'    => 'BS Nursing',
             'year_level' => 3,
         ]);
 
         $this->secondStudentId = (int) $personModel->insert([
-            'tenant_id'     => $this->tenantId,
+            'branch_id'     => $this->tenantId,
             'kind'          => 'student',
             'mis_id'        => 'CL2-2026-' . $suffix,
             'first_name'    => 'Lia',
@@ -88,7 +88,7 @@ final class ClinicTranscriptEnhancementsTest extends FreshDatabaseTestCase
             'date_of_birth' => '2005-07-22',
         ]);
         (new StudentProfileModel($this->db))->insert([
-            'tenant_id'  => $this->tenantId,
+            'branch_id'  => $this->tenantId,
             'person_id'  => $this->secondStudentId,
             'program'    => 'BS Nursing',
             'year_level' => 2,
@@ -96,7 +96,7 @@ final class ClinicTranscriptEnhancementsTest extends FreshDatabaseTestCase
 
         $hash = password_hash('SecretPass123!', PASSWORD_BCRYPT);
         $this->internUserId = (int) $userModel->insert([
-            'tenant_id'     => $this->tenantId,
+            'branch_id'     => $this->tenantId,
             'username'      => 'intern_' . $suffix,
             'email'         => "intern.{$suffix}@foundationu.edu",
             'password_hash' => $hash,
@@ -104,7 +104,7 @@ final class ClinicTranscriptEnhancementsTest extends FreshDatabaseTestCase
             'status'        => 'active',
         ]);
         $this->physicianUserId = (int) $userModel->insert([
-            'tenant_id'     => $this->tenantId,
+            'branch_id'     => $this->tenantId,
             'username'      => 'doc_' . $suffix,
             'email'         => "doc.{$suffix}@foundationu.edu",
             'password_hash' => $hash,
@@ -112,7 +112,7 @@ final class ClinicTranscriptEnhancementsTest extends FreshDatabaseTestCase
             'status'        => 'active',
         ]);
         $staffPersonId = (int) $personModel->insert([
-            'tenant_id'  => $this->tenantId,
+            'branch_id'  => $this->tenantId,
             'kind'       => 'employee',
             'mis_id'     => 'EMP-2026-' . $suffix,
             'first_name' => 'Elena',
@@ -120,7 +120,7 @@ final class ClinicTranscriptEnhancementsTest extends FreshDatabaseTestCase
             'email'      => "elena.{$suffix}@foundationu.edu",
         ]);
         $this->clinicAdminUserId = (int) $userModel->insert([
-            'tenant_id'     => $this->tenantId,
+            'branch_id'     => $this->tenantId,
             'person_id'     => $staffPersonId,
             'username'      => 'cadmin_' . $suffix,
             'email'         => "cadmin.{$suffix}@foundationu.edu",
@@ -129,7 +129,7 @@ final class ClinicTranscriptEnhancementsTest extends FreshDatabaseTestCase
             'status'        => 'active',
         ]);
         $this->studentUserId = (int) $userModel->insert([
-            'tenant_id'     => $this->tenantId,
+            'branch_id'     => $this->tenantId,
             'person_id'     => $this->studentId,
             'username'      => 'stu_' . $suffix,
             'email'         => "stu.{$suffix}@foundationu.edu",
@@ -333,7 +333,7 @@ final class ClinicTranscriptEnhancementsTest extends FreshDatabaseTestCase
         );
         $now = time();
         session()->set([
-            'tenant_id' => $this->tenantId,
+            'branch_id' => $this->tenantId,
             '_auth'     => [
                 'started_at'   => $now - 10,
                 'last_seen_at' => $now,
@@ -342,7 +342,7 @@ final class ClinicTranscriptEnhancementsTest extends FreshDatabaseTestCase
             ],
             'user' => [
                 'id'          => (int) $adminUser['id'],
-                'tenant_id'   => $this->tenantId,
+                'branch_id'   => $this->tenantId,
                 'person_id'   => (int) $adminUser['person_id'],
                 'username'    => $adminUser['username'],
                 'role'        => 'clinic_admin',
@@ -362,7 +362,7 @@ final class ClinicTranscriptEnhancementsTest extends FreshDatabaseTestCase
 
         $stuUser = (new UserModel($this->db))->find($this->studentUserId);
         session()->set([
-            'tenant_id' => $this->tenantId,
+            'branch_id' => $this->tenantId,
             '_auth'     => [
                 'started_at'   => $now - 10,
                 'last_seen_at' => $now,
@@ -371,7 +371,7 @@ final class ClinicTranscriptEnhancementsTest extends FreshDatabaseTestCase
             ],
             'user' => [
                 'id'          => (int) $stuUser['id'],
-                'tenant_id'   => $this->tenantId,
+                'branch_id'   => $this->tenantId,
                 'person_id'   => $this->studentId,
                 'username'    => $stuUser['username'],
                 'role'        => 'student',
@@ -466,7 +466,7 @@ final class ClinicTranscriptEnhancementsTest extends FreshDatabaseTestCase
             'is_active' => 1,
         ], $this->clinicAdminUserId, 'exp-med-' . bin2hex(random_bytes(4)));
         $this->db->table('clinic_medicine_batches')->insert([
-            'tenant_id' => $this->tenantId,
+            'branch_id' => $this->tenantId,
             'medicine_id' => (int) $expiredOnly['id'],
             'batch_number' => 'LOT-OLD-01',
             'expiration_date' => $expiredDate,

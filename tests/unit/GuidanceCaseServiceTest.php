@@ -11,7 +11,7 @@ use App\Models\GuidanceFollowupModel;
 use App\Models\PersonModel;
 use App\Models\UserModel;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Guidance\GuidanceCaseService;
 use Tests\Support\FreshDatabaseTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
@@ -40,7 +40,7 @@ final class GuidanceCaseServiceTest extends FreshDatabaseTestCase
     {
         parent::setUp();
         AuthenticatedUser::clear();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
 
         $this->caseModel = new CounsellingCaseModel();
         $this->sessionModel = new CounsellingSessionModel();
@@ -59,7 +59,7 @@ final class GuidanceCaseServiceTest extends FreshDatabaseTestCase
 
         $unique = uniqid();
         $counsellorPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'GC_EMP_' . $unique,
             'first_name' => 'Synthetic',
@@ -67,7 +67,7 @@ final class GuidanceCaseServiceTest extends FreshDatabaseTestCase
         ]);
         $userModel = new UserModel();
         $this->counsellorUserId = (int) $userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $counsellorPersonId,
             'username'  => 'counsellor_' . $unique,
             'role'      => 'counsellor',
@@ -75,7 +75,7 @@ final class GuidanceCaseServiceTest extends FreshDatabaseTestCase
         ]);
 
         $this->studentPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'student',
             'mis_id'     => 'GC_STU_' . $unique,
             'first_name' => 'Carla',
@@ -122,7 +122,7 @@ final class GuidanceCaseServiceTest extends FreshDatabaseTestCase
         $this->assertContains('guidance.cases.read', $identity['permissions']);
         $this->assertContains('guidance.cases.write', $identity['permissions']);
         $now = time();
-        session()->set(['user' => $identity, 'tenant_id' => $identity['tenant_id'], '_auth' => [
+        session()->set(['user' => $identity, 'branch_id' => $identity['branch_id'], '_auth' => [
             'started_at' => $now, 'last_seen_at' => $now,
             'version' => $identity['auth_version'], 'session_id' => session_id(),
         ]]);
@@ -219,7 +219,7 @@ final class GuidanceCaseServiceTest extends FreshDatabaseTestCase
             $this->assertSame(401, $error->getCode());
             $this->assertSame('Please sign in to continue.', $error->getMessage());
         }
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         $unchanged = $this->followupModel->scoped()->find((int) $followup['id']);
         $this->assertSame('pending', $unchanged['status']);
         $this->assertNull($unchanged['completed_at']);
@@ -271,12 +271,12 @@ final class GuidanceCaseServiceTest extends FreshDatabaseTestCase
 
     private function guidanceTicket(string $queueDate, string $status): int
     {
-        // uniq_unit_day_ticket is unique on (tenant_id, unit, queue_date, ticket_no) and rows persist
+        // uniq_unit_day_ticket is unique on (branch_id, unit, queue_date, ticket_no) and rows persist
         // across tests in this class, so the number must be derived from the table, not a per-instance
         // counter.
         $max = $this->db->table('queue_entries')
             ->selectMax('ticket_no', 'max_no')
-            ->where('tenant_id', 1)
+            ->where('branch_id', 1)
             ->where('unit', 'guidance')
             ->where('queue_date', $queueDate)
             ->get()
@@ -284,7 +284,7 @@ final class GuidanceCaseServiceTest extends FreshDatabaseTestCase
         $nextNo = (int) ($max['max_no'] ?? 0) + 1;
 
         $id = (new \App\Models\QueueEntryModel())->insert([
-            'tenant_id'   => 1,
+            'branch_id'   => 1,
             'unit'        => 'guidance',
             'queue_date'  => $queueDate,
             'ticket_no'   => $nextNo,
@@ -343,14 +343,14 @@ final class GuidanceCaseServiceTest extends FreshDatabaseTestCase
         $this->signInCounsellor();
 
         $otherPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'GC_OTHER_' . uniqid(),
             'first_name' => 'Other',
             'last_name'  => 'Counsellor',
         ]);
         $otherUserId = (int) (new UserModel())->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $otherPersonId,
             'username'  => 'other_counsellor_' . uniqid(),
             'role'      => 'counsellor',
@@ -359,7 +359,7 @@ final class GuidanceCaseServiceTest extends FreshDatabaseTestCase
         self::assertGreaterThan(0, $otherUserId, 'Fixture counsellor must insert.');
 
         $caseId = (int) $this->caseModel->insert([
-            'tenant_id'          => 1,
+            'branch_id'          => 1,
             'person_id'          => $this->studentPersonId,
             'counsellor_user_id' => $otherUserId,
             'case_number'        => 'GC-OTHER-' . uniqid(),

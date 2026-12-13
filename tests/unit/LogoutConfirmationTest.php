@@ -39,7 +39,7 @@ final class LogoutConfirmationTest extends CIUnitTestCase
         $request->setGlobal('get', ['return' => 'https://evil.invalid', 'next' => '//evil.invalid']);
         Services::injectMock('request', $request);
         Services::injectMock('response', new Response($app));
-        session()->set(['user' => ['id' => 42], '_auth' => ['version' => 7], 'tenant_id' => 3]);
+        session()->set(['user' => ['id' => 42], '_auth' => ['version' => 7], 'branch_id' => 3]);
         if ($warning) session()->setFlashdata('logout_warning', 'Sign out was not completed. <script>unsafe</script>');
         session()->getFlashdata('logout_warning'); // Initialize framework flashdata bookkeeping before the snapshot.
         $before = $_SESSION;

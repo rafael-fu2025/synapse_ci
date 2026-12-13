@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\DashboardCache;
 use App\Services\Scheduling\SchedulingClock;
 use CodeIgniter\Test\CIUnitTestCase;
@@ -20,14 +20,14 @@ final class DashboardCacheTest extends CIUnitTestCase
 {
     protected function tearDown(): void
     {
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         DashboardCache::enable(null);
         parent::tearDown();
     }
 
     public function testTheKeyIsNamespacedByTenantAndManilaBusinessDate(): void
     {
-        CurrentTenant::set(7);
+        CurrentBranch::set(7);
         $key = DashboardCache::key('clinic.dashboard');
 
         $this->assertStringStartsWith('dashboard.7.', $key);
@@ -37,7 +37,7 @@ final class DashboardCacheTest extends CIUnitTestCase
 
     public function testTwoCounsellorsNeverShareAKey(): void
     {
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
 
         $this->assertNotSame(
             DashboardCache::key('guidance.dashboard.14'),
@@ -47,16 +47,16 @@ final class DashboardCacheTest extends CIUnitTestCase
 
     public function testTheSameScopeInTwoTenantsNeverSharesAKey(): void
     {
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         $first = DashboardCache::key('clinic.dashboard');
 
-        CurrentTenant::set(2);
+        CurrentBranch::set(2);
         $this->assertNotSame($first, DashboardCache::key('clinic.dashboard'));
     }
 
     public function testRememberServesASecondCallFromTheCacheAndForgetDropsIt(): void
     {
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         DashboardCache::enable(true);
         $scope = 'contract.' . bin2hex(random_bytes(8));
         $calls = 0;
@@ -88,7 +88,7 @@ final class DashboardCacheTest extends CIUnitTestCase
 
     public function testForgetGroupInvalidatesAllVariantsInThatGroupWithoutAffectingOtherGroups(): void
     {
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         DashboardCache::enable(true);
 
         $tag = bin2hex(random_bytes(4));
@@ -114,7 +114,7 @@ final class DashboardCacheTest extends CIUnitTestCase
 
     public function testStampedeLockDoubleChecksCacheBeforeInvokingProducer(): void
     {
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         DashboardCache::enable(true);
 
         $cacheConfig = config(\Config\Cache::class);

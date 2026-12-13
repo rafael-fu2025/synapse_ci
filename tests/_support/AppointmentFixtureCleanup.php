@@ -30,15 +30,15 @@ trait AppointmentFixtureCleanup
                     $this->db->table('workflow_events')->whereIn('id', $ids)->delete();
                 }
             }
-            $this->db->table('availability_exceptions')->whereIn('provider_user_id', $this->appointmentFixtureUsers)->delete();
             $this->db->table('provider_availability')->whereIn('provider_user_id', $this->appointmentFixtureUsers)->delete();
-            $this->db->table('users')->whereIn('id', $this->appointmentFixtureUsers)->delete();
+            $this->db->table('provider_availability')->whereIn('provider_user_id', $this->appointmentFixtureUsers)->delete();
+            $this->db->table('user_accounts')->whereIn('id', $this->appointmentFixtureUsers)->delete();
         }
         if ($this->appointmentFixturePeople !== []) {
-            $this->db->table('people')->whereIn('id', $this->appointmentFixturePeople)->delete();
+            $this->db->table('university_users')->whereIn('id', $this->appointmentFixturePeople)->delete();
         }
         if ($this->appointmentFixtureTenants !== []) {
-            $this->db->table('tenants')->whereIn('id', $this->appointmentFixtureTenants)->delete();
+            $this->db->table('branches')->whereIn('id', $this->appointmentFixtureTenants)->delete();
         }
     }
 }

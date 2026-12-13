@@ -14,7 +14,7 @@ use RuntimeException;
  */
 final class PushTokenServiceTest extends CIUnitTestCase
 {
-    private const IDENTITY = ['id' => 5, 'tenant_id' => 7];
+    private const IDENTITY = ['id' => 5, 'branch_id' => 7];
 
     public function testAMalformedDeviceTokenIsRejectedBeforeAnyStorage(): void
     {
@@ -45,7 +45,7 @@ final class PushTokenServiceTest extends CIUnitTestCase
     public function testAnUnauthenticatedCallerCannotRegisterOrRevokeAToken(): void
     {
         $service = new PushTokenService();
-        foreach ([[], ['id' => 0, 'tenant_id' => 7], ['id' => 5, 'tenant_id' => 0]] as $identity) {
+        foreach ([[], ['id' => 0, 'branch_id' => 7], ['id' => 5, 'branch_id' => 0]] as $identity) {
             try {
                 $service->register($identity, str_repeat('t', 40), 'android', null, null);
                 self::fail('An unauthenticated caller must not register a token.');

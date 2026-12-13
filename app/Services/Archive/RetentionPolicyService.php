@@ -39,12 +39,12 @@ final class RetentionPolicyService
             return [];
         }
 
-        $tenantId = (int) $actor['tenant_id'];
+        $tenantId = (int) $actor['branch_id'];
         $scope = $this->policy->allowedScope($actor);
         $modules = array_unique(array_merge(['all'], $scope['modules']));
 
         return $this->db->table('archive_retention_policies')
-            ->where('tenant_id', $tenantId)
+            ->where('branch_id', $tenantId)
             ->whereIn('module', $modules)
             ->orderBy('is_active', 'DESC')
             ->orderBy('module', 'ASC')
@@ -61,7 +61,7 @@ final class RetentionPolicyService
         }
 
         $candidates = $this->db->table('archive_retention_policies')
-            ->where('tenant_id', $tenantId)
+            ->where('branch_id', $tenantId)
             ->where('is_active', 1)
             ->whereIn('module', [$module, 'all'])
             ->whereIn('entity_type', [$entityType, '*'])
@@ -109,7 +109,7 @@ final class RetentionPolicyService
     public function savePolicy(?int $id, array $input): array
     {
         $actor = $this->policy->requireActor('archive.policies.manage');
-        $tenantId = (int) $actor['tenant_id'];
+        $tenantId = (int) $actor['branch_id'];
 
         $code = strtoupper(trim((string) ($input['policy_code'] ?? '')));
         if (preg_match('/\A[A-Z0-9_-]{3,64}\z/D', $code) !== 1) {
@@ -166,7 +166,7 @@ final class RetentionPolicyService
         ): array {
             $now = gmdate('Y-m-d H:i:s');
             $duplicate = $this->db->table('archive_retention_policies')
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
                 ->where('policy_code', $code);
             if ($id !== null) {
                 $duplicate->where('id !=', $id);
@@ -191,7 +191,7 @@ final class RetentionPolicyService
 
             if ($id === null) {
                 $this->db->table('archive_retention_policies')->insert($payload + [
-                    'tenant_id'          => $tenantId,
+                    'branch_id'          => $tenantId,
                     'created_by_user_id' => (int) $actor['id'],
                     'created_at'         => $now,
                 ]);
@@ -199,7 +199,7 @@ final class RetentionPolicyService
                 $action = 'policy_created';
             } else {
                 $existing = $this->db->table('archive_retention_policies')
-                    ->where('tenant_id', $tenantId)
+                    ->where('branch_id', $tenantId)
                     ->where('id', $id)
                     ->get()
                     ->getRowArray();
@@ -207,7 +207,7 @@ final class RetentionPolicyService
                     throw new RuntimeException('Retention policy not found.', 404);
                 }
                 $this->db->table('archive_retention_policies')
-                    ->where('tenant_id', $tenantId)
+                    ->where('branch_id', $tenantId)
                     ->where('id', $id)
                     ->update($payload);
                 $savedId = $id;
@@ -231,7 +231,7 @@ final class RetentionPolicyService
             );
 
             return $this->db->table('archive_retention_policies')
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
                 ->where('id', $savedId)
                 ->get()
                 ->getRowArray();
@@ -241,11 +241,11 @@ final class RetentionPolicyService
     public function togglePolicy(int $id): array
     {
         $actor = $this->policy->requireActor('archive.policies.manage');
-        $tenantId = (int) $actor['tenant_id'];
+        $tenantId = (int) $actor['branch_id'];
 
         return $this->inTransaction($tenantId, function () use ($tenantId, $actor, $id): array {
             $existing = $this->db->table('archive_retention_policies')
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
                 ->where('id', $id)
                 ->get()
                 ->getRowArray();
@@ -256,7 +256,7 @@ final class RetentionPolicyService
             $nextActive = ((int) $existing['is_active'] === 1) ? 0 : 1;
             $now = gmdate('Y-m-d H:i:s');
             $this->db->table('archive_retention_policies')
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
                 ->where('id', $id)
                 ->update([
                     'is_active'          => $nextActive,
@@ -276,7 +276,7 @@ final class RetentionPolicyService
             );
 
             return $this->db->table('archive_retention_policies')
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
                 ->where('id', $id)
                 ->get()
                 ->getRowArray();

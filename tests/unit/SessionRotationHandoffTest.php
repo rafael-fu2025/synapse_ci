@@ -54,8 +54,8 @@ final class SessionRotationHandoffTest extends CIUnitTestCase
         Services::injectMock('session', $this->secureSession);
         $now = time();
         $this->secureSession->set([
-            'user' => ['id' => 1, 'tenant_id' => 1, 'logged_in' => true],
-            'tenant_id' => 1,
+            'user' => ['id' => 1, 'branch_id' => 1, 'logged_in' => true],
+            'branch_id' => 1,
             '_auth' => ['session_id' => session_id(), 'started_at' => $now - 100, 'last_seen_at' => $now - 10, 'version' => 1],
             '_ci_old_input' => ['post' => ['mutation' => 'must-not-replay']],
             '__ci_last_regenerate' => $now - 100,
@@ -85,7 +85,7 @@ final class SessionRotationHandoffTest extends CIUnitTestCase
 
     private function assertAnonymous(): void
     {
-        foreach (['user', 'tenant_id', '_auth', '_ci_old_input'] as $key) {
+        foreach (['user', 'branch_id', '_auth', '_ci_old_input'] as $key) {
             self::assertTrue($this->secureSession->get($key) === null, $key . ' must not survive on a predecessor.');
         }
         self::assertSame('dark', $this->secureSession->get('theme'));
@@ -106,7 +106,7 @@ final class SessionRotationHandoffTest extends CIUnitTestCase
             self::assertSame($auth[$key], $this->secureSession->get('_auth')[$key]);
         }
         self::assertSame($identity, $this->secureSession->get('user'));
-        self::assertSame(1, $this->secureSession->get('tenant_id'));
+        self::assertSame(1, $this->secureSession->get('branch_id'));
         self::assertNull($this->secureSession->get('_auth_rotated_at'));
         self::assertNull($this->secureSession->get('_ci_old_input'));
         $this->reopen($oldId);
@@ -181,7 +181,7 @@ final class SessionRotationHandoffTest extends CIUnitTestCase
     #[DataProvider('recentRequests')]
     public function testRecentPredecessorDenialIsRetryableWithoutAuthFailureNotice(bool $xhr, string $method, int $age): void
     {
-        $this->secureSession->remove(['user', 'tenant_id', '_auth', '_ci_old_input']);
+        $this->secureSession->remove(['user', 'branch_id', '_auth', '_ci_old_input']);
         // Retry the boundary observation only if the wall clock ticks during denied().
         for ($attempt = 0; $attempt < 3; $attempt++) {
             $request = $this->request($xhr, $method);
@@ -225,7 +225,7 @@ final class SessionRotationHandoffTest extends CIUnitTestCase
     #[DataProvider('expiredRequests')]
     public function testSixteenSecondOldMarkerFallsBackToNormalLoginFailure(bool $xhr): void
     {
-        $this->secureSession->remove(['user', 'tenant_id', '_auth', '_ci_old_input']);
+        $this->secureSession->remove(['user', 'branch_id', '_auth', '_ci_old_input']);
         $this->secureSession->set('_auth_rotated_at', time() - 16);
         self::assertNull((new AuthenticatedUser())->current());
         $response = AuthenticatedUser::denied($this->request($xhr, 'GET'), false, AuthenticatedUser::AUTHENTICATION_MESSAGE, '/auth/login');
@@ -254,7 +254,7 @@ final class SessionRotationHandoffTest extends CIUnitTestCase
     #[DataProvider('invalidMarkers')]
     public function testInvalidMarkerCannotClaimRetryableRotation(?string $marker): void
     {
-        $this->secureSession->remove(['user', 'tenant_id', '_auth', '_ci_old_input']);
+        $this->secureSession->remove(['user', 'branch_id', '_auth', '_ci_old_input']);
         $this->secureSession->set('_auth_rotated_at', match ($marker) {
             'recent-string' => (string) time(),
             'future' => time() + 60,

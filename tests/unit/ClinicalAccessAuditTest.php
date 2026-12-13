@@ -35,43 +35,41 @@ final class ClinicalAccessAuditTest extends CIUnitTestCase
         $instances->setValue(null, ['tests' => $this->fixture, 'default' => $this->fixture]);
         self::assertSame($this->fixture, Database::connect());
         foreach ([
-            'tenants' => 'id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT',
-            'people' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, kind TEXT, mis_id TEXT, first_name TEXT, middle_name TEXT, last_name TEXT, email TEXT, deleted_at TEXT',
-            'users' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, username TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT',
-            'employee_profiles' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, is_teaching INTEGER, department TEXT, employment_status TEXT',
+            'branches' => 'id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT',
+            'university_users' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, kind TEXT, mis_id TEXT, first_name TEXT, middle_name TEXT, last_name TEXT, email TEXT, deleted_at TEXT, program TEXT, year_level INTEGER, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, position TEXT, employment_status TEXT, is_teaching INTEGER, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, medical_history_notes TEXT, surgical_history TEXT, immunization_notes TEXT, family_history TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT',
+            'user_accounts' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, username TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT',
+            'employee_profiles' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, is_teaching INTEGER, department TEXT, employment_status TEXT',
             'permissions' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, name TEXT, module TEXT',
             'role_permissions' => 'role TEXT, permission_id INTEGER',
-            'counselling_cases' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, counsellor_user_id INTEGER, status TEXT, deleted_at TEXT',
-            'counselling_sessions' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, case_id INTEGER, status TEXT, deleted_at TEXT',
-            'guidance_followups' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, case_id INTEGER',
-            'clinic_encounters' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, attending_user_id INTEGER, status TEXT, deleted_at TEXT',
-            'department_staff' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, unit TEXT, status TEXT',
-            'provider_availability' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, staff_assignment_id INTEGER, unit TEXT, day_of_week INTEGER, start_time TEXT, end_time TEXT, slot_duration_minutes INTEGER, is_active INTEGER',
-            'availability_exceptions' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, staff_assignment_id INTEGER, exception_date TEXT, is_unavailable INTEGER, custom_start_time TEXT, custom_end_time TEXT',
-            'appointments' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, staff_assignment_id INTEGER, provider_user_id INTEGER, status TEXT, starts_at TEXT, ends_at TEXT, deleted_at TEXT',
+            'counselling_cases' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, counsellor_user_id INTEGER, status TEXT, deleted_at TEXT',
+            'patient_charts' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, unit_id INTEGER, chart_type TEXT DEFAULT "clinic_encounter", entry_type TEXT DEFAULT "encounter", person_id INTEGER, case_id INTEGER, appointment_id INTEGER, queue_entry_id INTEGER, attending_user_id INTEGER, encoded_by_user_id INTEGER, counsellor_user_id INTEGER, session_number INTEGER, session_type TEXT DEFAULT "regular", status TEXT, chief_complaint TEXT, complaint_category TEXT, complaint_qualifier TEXT, assessment_notes TEXT, disposition TEXT, disposition_notes TEXT, follow_up_date TEXT, started_at TEXT, visited_at TEXT, ended_at TEXT, completed_at TEXT, due_date TEXT, action_plan TEXT, completed_by INTEGER, parent_session_id INTEGER, completion_notes_cipher BLOB, completion_notes_nonce BLOB, completion_notes_tag BLOB, completion_notes_key_version INTEGER, bp_systolic INTEGER, bp_diastolic INTEGER, pulse_bpm INTEGER, temp_c REAL, spo2_pct INTEGER, weight_kg REAL, height_cm REAL, bmi REAL, vitals_recorded_by_user_id INTEGER, vitals_recorded_at TEXT, diagnosis TEXT, treatment_plan TEXT, services_rendered TEXT, addenda_json TEXT, review_requested_at TEXT, review_requested_by_user_id INTEGER, created_at TEXT, updated_at TEXT, deleted_at TEXT',
+            'guidance_followups' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, case_id INTEGER',
+            'department_staff' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, unit TEXT, status TEXT',
+            'provider_availability' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, staff_assignment_id INTEGER, unit TEXT, day_of_week INTEGER, start_time TEXT, end_time TEXT, slot_duration_minutes INTEGER, is_active INTEGER, entry_type TEXT DEFAULT "weekly", exception_date TEXT, is_unavailable INTEGER DEFAULT 0, custom_start_time TEXT, custom_end_time TEXT, reason TEXT',
+            'appointments' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, staff_assignment_id INTEGER, provider_user_id INTEGER, status TEXT, starts_at TEXT, ends_at TEXT, deleted_at TEXT',
 
         ] as $table => $columns) {
             $this->fixture->query('CREATE TABLE ' . $table . ' (' . $columns . ')');
         }
         (new PermissionsAndRolesSeeder(config('Database'), $this->fixture))->run();
         foreach ([1, 2] as $tenant) {
-            $this->fixture->table('tenants')->insert(['id' => $tenant, 'is_active' => 1]);
+            $this->fixture->table('branches')->insert(['id' => $tenant, 'is_active' => 1]);
         }
         foreach ([[1, 1], [2, 1], [3, 2]] as [$id, $tenant]) {
-            $this->fixture->table('people')->insert(['id' => $id, 'tenant_id' => $tenant, 'kind' => 'employee',
+            $this->fixture->table('university_users')->insert(['id' => $id, 'branch_id' => $tenant, 'kind' => 'employee',
                 'mis_id' => 'AUDIT-' . $id, 'first_name' => 'Synthetic', 'last_name' => 'Person']);
         }
         foreach ([[1, 1, 1, 'counsellor'], [2, 1, 2, 'counsellor'], [3, 2, 3, 'counsellor']] as [$id, $tenant, $person, $role]) {
-            $this->fixture->table('users')->insert(['id' => $id, 'tenant_id' => $tenant, 'person_id' => $person,
+            $this->fixture->table('user_accounts')->insert(['id' => $id, 'branch_id' => $tenant, 'person_id' => $person,
                 'username' => 'audit-' . $id, 'role' => $role, 'status' => 'active']);
         }
         foreach ([[11, 1, 1, 1], [12, 1, 2, 2], [13, 2, 3, 3]] as [$id, $tenant, $person, $owner]) {
-            $this->fixture->table('counselling_cases')->insert(['id' => $id, 'tenant_id' => $tenant,
+            $this->fixture->table('counselling_cases')->insert(['id' => $id, 'branch_id' => $tenant,
                 'person_id' => $person, 'counsellor_user_id' => $owner, 'status' => 'open']);
-            $this->fixture->table('counselling_sessions')->insert(['id' => $id, 'tenant_id' => $tenant,
+            $this->fixture->table('patient_charts')->insert(['id' => $id, 'branch_id' => $tenant,
                 'case_id' => $id, 'status' => 'in_progress']);
-            $this->fixture->table('guidance_followups')->insert(['id' => $id, 'tenant_id' => $tenant, 'case_id' => $id]);
-            $this->fixture->table('clinic_encounters')->insert(['id' => $id, 'tenant_id' => $tenant,
+            $this->fixture->table('guidance_followups')->insert(['id' => $id, 'branch_id' => $tenant, 'case_id' => $id]);
+            $this->fixture->table('patient_charts')->insert(['id' => $id, 'branch_id' => $tenant,
                 'person_id' => $person, 'attending_user_id' => $owner, 'status' => 'in_progress']);
         }
         foreach (['COUNSELLING_KEY' => str_repeat('cd', 32), 'COUNSELLING_KEY_VERSION' => '1'] as $name => $value) {
@@ -101,8 +99,8 @@ final class ClinicalAccessAuditTest extends CIUnitTestCase
 
     private function signIn(string $role): void
     {
-        $this->fixture->table('users')->where('id', 1)->update(['role' => $role]);
-        session()->set(['tenant_id' => 1, 'user' => ['id' => 1, 'tenant_id' => 1, 'logged_in' => true],
+        $this->fixture->table('user_accounts')->where('id', 1)->update(['role' => $role]);
+        session()->set(['branch_id' => 1, 'user' => ['id' => 1, 'branch_id' => 1, 'logged_in' => true],
             '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()]]);
     }
 
@@ -163,13 +161,13 @@ final class ClinicalAccessAuditTest extends CIUnitTestCase
     {
         // Keep the photo path synthetic and assert absence before the controller can read it.
         $personId = 2147483001;
-        $patient = ['id' => $personId, 'tenant_id' => 1, 'kind' => 'employee', 'mis_id' => 'AUDIT-PHOTO-ONLY',
+        $patient = ['id' => $personId, 'branch_id' => 1, 'kind' => 'employee', 'mis_id' => 'AUDIT-PHOTO-ONLY',
             'first_name' => 'Unauthorized', 'last_name' => 'Synthetic'];
         self::assertFalse(is_file((new \App\Services\ProfilePhotoService())->path(1, $personId)));
-        $this->fixture->table('people')->insert($patient);
+        $this->fixture->table('university_users')->insert($patient);
         $this->fixture->table('counselling_cases')->where('id', 12)->update(['person_id' => $personId]);
-        $this->fixture->query('ALTER TABLE counselling_sessions ADD COLUMN counsellor_user_id INTEGER');
-        $this->fixture->query('ALTER TABLE counselling_sessions ADD COLUMN session_number INTEGER');
+        $this->fixture->query('ALTER TABLE patient_charts ADD COLUMN counsellor_user_id INTEGER');
+        $this->fixture->query('ALTER TABLE patient_charts ADD COLUMN session_number INTEGER');
         $this->fixture->query('ALTER TABLE guidance_followups ADD COLUMN due_date TEXT');
         $this->signIn('counsellor');
 
@@ -229,7 +227,7 @@ final class ClinicalAccessAuditTest extends CIUnitTestCase
         foreach (['student', 'employee', 'bmg_admin', 'facilities_op', 'audit_reader', 'report_viewer', 'clinic_staff'] as $role) {
             $this->signIn($role);
             self::assertSame(403, $this->gate('guidance/cases/11'));
-            self::assertSame(403, $this->gate('guidance/sessions/11/notes', 'POST', ['case_id' => 12, 'tenant_id' => 2]));
+            self::assertSame(403, $this->gate('guidance/sessions/11/notes', 'POST', ['case_id' => 12, 'branch_id' => 2]));
         }
         $this->signIn('counsellor');
         $this->revoke('counsellor', 'guidance.cases.write');
@@ -262,7 +260,7 @@ final class ClinicalAccessAuditTest extends CIUnitTestCase
             self::assertSame(403, $controller->search()->getStatusCode());
         }
         $this->signIn('counsellor');
-        $this->fixture->table('people')->where('id', 2)->update(['deleted_at' => '2026-01-01']);
+        $this->fixture->table('university_users')->where('id', 2)->update(['deleted_at' => '2026-01-01']);
         $request = $this->request('api/patients/search', get: ['q' => 'Synthetic']);
         $controller = new PatientLookupController();
         $controller->initController($request, service('response'), new \Psr\Log\NullLogger());
@@ -276,13 +274,13 @@ final class ClinicalAccessAuditTest extends CIUnitTestCase
         $service = new \App\Services\Referrals\ReferralService();
         foreach (['student', 'employee', 'bmg_admin', 'audit_reader', 'report_viewer'] as $role) {
             $this->signIn($role);
-            $this->expectDenied(fn () => $service->authorize(['id' => 1, 'tenant_id' => 1, 'role' => 'superadmin', 'permissions' => ['*']], 'referrals.read'), 403);
+            $this->expectDenied(fn () => $service->authorize(['id' => 1, 'branch_id' => 1, 'role' => 'superadmin', 'permissions' => ['*']], 'referrals.read'), 403);
         }
         $this->signIn('counsellor');
         $actor = (new AuthenticatedUser())->current();
         self::assertSame('guidance', $service->context($actor, 'guidance'));
         $this->expectDenied(fn () => $service->context($actor, 'clinic'), 403);
-        $this->expectDenied(fn () => $service->authorize(array_replace($actor, ['tenant_id' => 2]), 'referrals.read'), 403);
+        $this->expectDenied(fn () => $service->authorize(array_replace($actor, ['branch_id' => 2]), 'referrals.read'), 403);
         $this->revoke('counsellor', 'referrals.review');
         $this->expectDenied(fn () => $service->authorize($actor, 'referrals.review'), 403);
     }
@@ -343,14 +341,14 @@ final class ClinicalAccessAuditTest extends CIUnitTestCase
             $this->fixture->table('department_staff')->emptyTable();
             $this->fixture->table('provider_availability')->emptyTable();
             $this->fixture->table('appointments')->emptyTable();
-            $this->fixture->table('employee_profiles')->insert(['tenant_id' => 1, 'person_id' => 2,
+            $this->fixture->table('employee_profiles')->insert(['branch_id' => 1, 'person_id' => 2,
                 'department' => $unit === 'clinic' ? 'Health Services' : 'Guidance', 'employment_status' => 'active']);
-            $this->fixture->table('department_staff')->insert(['id' => 21, 'tenant_id' => 1, 'person_id' => 2, 'unit' => $unit, 'status' => 'active']);
+            $this->fixture->table('department_staff')->insert(['id' => 21, 'branch_id' => 1, 'person_id' => 2, 'unit' => $unit, 'status' => 'active']);
             $date = '2099-01-05';
-            $this->fixture->table('provider_availability')->insert(['tenant_id' => 1, 'staff_assignment_id' => 21,
+            $this->fixture->table('provider_availability')->insert(['branch_id' => 1, 'staff_assignment_id' => 21,
                 'unit' => $unit, 'day_of_week' => (int) (new \DateTimeImmutable($date))->format('w'),
                 'start_time' => '09:00', 'end_time' => '10:00', 'slot_duration_minutes' => 30, 'is_active' => 1]);
-            $this->fixture->table('appointments')->insert(['tenant_id' => 1, 'person_id' => 1, 'staff_assignment_id' => 21,
+            $this->fixture->table('appointments')->insert(['branch_id' => 1, 'person_id' => 1, 'staff_assignment_id' => 21,
                 'status' => 'confirmed', 'starts_at' => $date . ' 09:00:00', 'ends_at' => $date . ' 09:30:00']);
             $request = $this->request('api/appointments/slots', get: ['unit' => $unit, 'staff_assignment_id' => '21', 'date' => $date]);
             self::assertNull((new WebAccessFilter())->before($request));

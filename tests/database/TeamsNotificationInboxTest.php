@@ -53,7 +53,7 @@ final class TeamsNotificationInboxTest extends FreshDatabaseTestCase
 
     private function newTenant(): int
     {
-        return $this->insert('tenants', ['slug' => 'teams_inbox_' . bin2hex(random_bytes(8)), 'name' => 'Synthetic Teams inbox',
+        return $this->insert('branches', ['slug' => 'teams_inbox_' . bin2hex(random_bytes(8)), 'name' => 'Synthetic Teams inbox',
             'created_at' => self::NOW, 'updated_at' => self::NOW]);
     }
 
@@ -61,11 +61,11 @@ final class TeamsNotificationInboxTest extends FreshDatabaseTestCase
     {
         $tenant ??= $this->tenant;
         $nonce = bin2hex(random_bytes(8));
-        $person = $personless ? null : $this->insert('people', ['tenant_id' => $tenant, 'kind' => 'employee',
+        $person = $personless ? null : $this->insert('people', ['branch_id' => $tenant, 'kind' => 'employee',
             'mis_id' => $nonce, 'first_name' => 'SECRET', 'last_name' => 'PRIVATE', 'created_at' => self::NOW, 'updated_at' => self::NOW]);
-        $id = $this->insert('users', ['tenant_id' => $tenant, 'person_id' => $person, 'username' => 'teams_' . $nonce,
+        $id = $this->insert('users', ['branch_id' => $tenant, 'person_id' => $person, 'username' => 'teams_' . $nonce,
             'role' => $role, 'status' => 'active', 'created_at' => self::NOW, 'updated_at' => self::NOW]);
-        return ['id' => $id, 'tenant_id' => $tenant, 'person_id' => $person, 'role' => $role];
+        return ['id' => $id, 'branch_id' => $tenant, 'person_id' => $person, 'role' => $role];
     }
 
     private function crew(string $unit): array
@@ -80,8 +80,8 @@ final class TeamsNotificationInboxTest extends FreshDatabaseTestCase
 
     private function login(array $actor): void
     {
-        session()->set(['tenant_id' => $actor['tenant_id'],
-            'user' => ['id' => $actor['id'], 'tenant_id' => $actor['tenant_id'], 'logged_in' => true,
+        session()->set(['branch_id' => $actor['branch_id'],
+            'user' => ['id' => $actor['id'], 'branch_id' => $actor['branch_id'], 'logged_in' => true,
                 'role' => 'superadmin', 'permissions' => ['*']],
             '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()]]);
     }
@@ -99,7 +99,7 @@ final class TeamsNotificationInboxTest extends FreshDatabaseTestCase
 
     private function notices(?int $recipient = null): array
     {
-        $query = $this->db->table('notifications')->where('tenant_id', $this->tenant);
+        $query = $this->db->table('notifications')->where('branch_id', $this->tenant);
         if ($recipient !== null) $query->where('recipient_user_id', $recipient);
         return $query->orderBy('id')->get()->getResultArray();
     }
@@ -173,7 +173,7 @@ final class TeamsNotificationInboxTest extends FreshDatabaseTestCase
         $this->bell->markAllRead();
         $this->assertSame(0, $this->bell->ownPage(2, 'unread')['total']);
         $this->assertSame(25, $this->bell->ownPage()['total']);
-        $this->db->table('users')->where('id', $member['id'])->update(['role' => 'student']);
+        $this->db->table('user_accounts')->where('id', $member['id'])->update(['role' => 'student']);
         $this->assertSame(0, $this->bell->ownPage()['total']);
     }
 
@@ -321,21 +321,21 @@ final class TeamsNotificationInboxTest extends FreshDatabaseTestCase
         $this->login($owner);
         (new TeamCalendarService())->create($unit, $this->eventInput(['participant_ids' => [$member['id']]]));
         $id = (int) $this->notices($member['id'])[0]['id'];
-        $this->db->table('users')->where('id', $member['id'])->update(['role' => $unit === 'clinic' ? 'counsellor' : 'clinic_staff']);
+        $this->db->table('user_accounts')->where('id', $member['id'])->update(['role' => $unit === 'clinic' ? 'counsellor' : 'clinic_staff']);
         $this->login($member);
         $this->assertSame(['items' => [], 'unread_count' => 0], $this->bell->ownInbox());
         $this->assertFalse($this->bell->canReceiveInvalidation($this->tenant, $member['id'], [$id]));
         $this->rejected(404, fn () => $this->bell->markRead($id));
         $this->bell->markAllRead();
         $this->assertNull($this->notices($member['id'])[0]['read_at']);
-        $this->db->table('users')->where('id', $member['id'])->update(['role' => $member['role']]);
+        $this->db->table('user_accounts')->where('id', $member['id'])->update(['role' => $member['role']]);
         $this->assertSame(1, $this->bell->ownInbox()['unread_count']);
-        $this->db->table('users')->where('id', $member['id'])->update(['status' => 'suspended']);
+        $this->db->table('user_accounts')->where('id', $member['id'])->update(['status' => 'suspended']);
         $this->assertFalse($this->bell->canReceiveInvalidation($this->tenant, $member['id'], [$id]));
         $this->rejected(401, fn () => $this->bell->ownInbox());
-        $this->db->table('users')->where('id', $member['id'])->update(['status' => 'active']);
+        $this->db->table('user_accounts')->where('id', $member['id'])->update(['status' => 'active']);
         $this->login($member);
-        $this->db->table('tenants')->where('id', $this->tenant)->update(['is_active' => 0]);
+        $this->db->table('branches')->where('id', $this->tenant)->update(['is_active' => 0]);
         $this->assertFalse($this->bell->canReceiveInvalidation($this->tenant, $member['id'], [$id]));
         $this->rejected(401, fn () => $this->bell->markRead($id));
     }
@@ -369,7 +369,7 @@ final class TeamsNotificationInboxTest extends FreshDatabaseTestCase
         $this->bell->markAllRead();
         $this->assertNull($this->notices($member['id'])[0]['read_at']);
         $this->assertFalse($this->bell->canReceiveInvalidation($this->tenant, $foreign['id'], [$id]));
-        $this->assertFalse($this->bell->canReceiveInvalidation($foreign['tenant_id'], $member['id'], [$id]));
+        $this->assertFalse($this->bell->canReceiveInvalidation($foreign['branch_id'], $member['id'], [$id]));
         $this->assertFalse($this->bell->canReceiveInvalidation($this->tenant, $member['id'], []));
     }
 
@@ -384,7 +384,7 @@ final class TeamsNotificationInboxTest extends FreshDatabaseTestCase
         $legacy = [];
         foreach (['appointment_confirmed', 'referral_received', 'announcement_published', 'survey_published'] as $type) {
             // Legacy nullable polymorphic fields may contain malformed rows; null is never a recipient wildcard.
-            $legacy[] = $this->insert('notifications', ['tenant_id' => $this->tenant, 'type' => $type, 'created_at' => self::NOW]);
+            $legacy[] = $this->insert('notifications', ['branch_id' => $this->tenant, 'type' => $type, 'created_at' => self::NOW]);
         }
         $this->login($admin);
         $inbox = $this->bell->ownInbox();
@@ -404,12 +404,12 @@ final class TeamsNotificationInboxTest extends FreshDatabaseTestCase
         [$owner, $member] = $this->crew('clinic');
         $this->login($owner);
         $this->trigger = 'teams_inbox_fail_' . bin2hex(random_bytes(8));
-        $this->db->query('CREATE TRIGGER ' . $this->trigger . ' BEFORE INSERT ON notifications FOR EACH ROW BEGIN IF NEW.tenant_id='
+        $this->db->query('CREATE TRIGGER ' . $this->trigger . ' BEFORE INSERT ON notifications FOR EACH ROW BEGIN IF NEW.branch_id='
             . $this->tenant . " THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Synthetic fixture failure'; END IF; END");
         $this->rejected(503, fn () => (new TeamCalendarService())->create('clinic', $this->eventInput(['participant_ids' => [$member['id']]])));
         $this->rejected(503, fn () => (new TeamTaskService())->create('clinic', ['title' => 'Synthetic task', 'assignee_user_id' => $member['id']]));
         foreach (['team_events', 'team_event_participants', 'team_tasks', 'team_task_activity', 'notifications'] as $table) {
-            $this->assertSame(0, $this->db->table($table)->where('tenant_id', $this->tenant)->countAllResults());
+            $this->assertSame(0, $this->db->table($table)->where('branch_id', $this->tenant)->countAllResults());
         }
         $this->login($member);
         $this->assertSame(['items' => [], 'unread_count' => 0], $this->bell->ownInbox());
@@ -441,7 +441,7 @@ final class TeamsNotificationInboxTest extends FreshDatabaseTestCase
         foreach ($sent as $hint) $this->assertSame(['notifications.changed', []], array_slice($hint, 1));
         $this->assertFalse($this->bell->canReceiveInvalidation($this->tenant, $spectator['id'], $ids));
         $this->db->transBegin();
-        $record = ['id' => $event['id'], 'tenant_id' => $this->tenant, 'unit' => 'clinic', 'version' => 2];
+        $record = ['id' => $event['id'], 'branch_id' => $this->tenant, 'unit' => 'clinic', 'version' => 2];
         // A future version is not readable; its rollback must not authorize any later hint either.
         (new TeamsNotifications($this->db))->enqueue($record, $owner, [$member['id'] => 'team_event_updated']);
         $rolledBack = (int) $this->db->insertID();
@@ -457,7 +457,7 @@ final class TeamsNotificationInboxTest extends FreshDatabaseTestCase
         $event = (new TeamCalendarService())->create('clinic', $this->eventInput(['participant_ids' => [$member['id']]]));
         $this->db->table('team_events')->where('id', $event['id'])->update(['version' => 105]);
         for ($version = 2; $version <= 105; ++$version) {
-            $this->insert('notifications', ['tenant_id' => $this->tenant, 'recipient_user_id' => $member['id'],
+            $this->insert('notifications', ['branch_id' => $this->tenant, 'recipient_user_id' => $member['id'],
                 'type' => 'team_event_updated', 'team_unit' => 'clinic', 'team_event_id' => $event['id'],
                 'team_version' => $version, 'created_at' => self::NOW]);
         }
@@ -467,7 +467,7 @@ final class TeamsNotificationInboxTest extends FreshDatabaseTestCase
         $this->assertSame(100, $inbox['unread_count']);
         $this->bell->markAllRead();
         $this->assertSame(0, $this->bell->ownInbox()['unread_count']);
-        $this->assertSame(105, $this->db->table('notifications')->where('tenant_id', $this->tenant)->where('read_at IS NOT NULL', null, false)->countAllResults());
+        $this->assertSame(105, $this->db->table('notifications')->where('branch_id', $this->tenant)->where('read_at IS NOT NULL', null, false)->countAllResults());
     }
 
     public function testPersonalReferralAndPublicationNotificationsStillCoexistWithTeams(): void
@@ -475,10 +475,10 @@ final class TeamsNotificationInboxTest extends FreshDatabaseTestCase
         [$owner, $member] = $this->crew('clinic');
         $this->login($owner);
         (new TeamCalendarService())->create('clinic', $this->eventInput(['participant_ids' => [$member['id']]]));
-        $appointment = $this->insert('appointments', ['tenant_id' => $this->tenant, 'unit' => 'clinic', 'person_id' => $member['person_id'],
+        $appointment = $this->insert('appointments', ['branch_id' => $this->tenant, 'unit' => 'clinic', 'person_id' => $member['person_id'],
             'starts_at' => self::NOW, 'ends_at' => '2026-10-23 01:00:00', 'local_date' => '2026-10-23',
             'created_at' => self::NOW, 'updated_at' => self::NOW]);
-        $referral = $this->insert('referrals', ['tenant_id' => $this->tenant, 'referral_code' => 'TEAMS-MIXED',
+        $referral = $this->insert('referrals', ['branch_id' => $this->tenant, 'referral_code' => 'TEAMS-MIXED',
             'patient_person_id' => $member['person_id'], 'source_module' => 'guidance', 'target_module' => 'clinic',
             'issuer_user_id' => $owner['id'], 'reason_code' => 'synthetic', 'created_at' => self::NOW, 'updated_at' => self::NOW]);
         $permission = $this->db->table('permissions')->where('code', 'referrals.read')->get()->getRowArray();
@@ -486,12 +486,12 @@ final class TeamsNotificationInboxTest extends FreshDatabaseTestCase
         if ($this->db->table('role_permissions')->where('role', 'clinic_staff')->where('permission_id', $permissionId)->countAllResults() === 0) {
             $this->insert('role_permissions', ['role' => 'clinic_staff', 'permission_id' => $permissionId]);
         }
-        $this->insert('employee_profiles', ['tenant_id' => $this->tenant, 'person_id' => $member['person_id'],
+        $this->insert('employee_profiles', ['branch_id' => $this->tenant, 'person_id' => $member['person_id'],
             'created_at' => self::NOW, 'updated_at' => self::NOW]);
-        $announcement = $this->insert('announcements', ['tenant_id' => $this->tenant, 'unit' => 'clinic', 'title' => 'SECRET announcement',
+        $announcement = $this->insert('announcements', ['branch_id' => $this->tenant, 'unit' => 'clinic', 'title' => 'SECRET announcement',
             'body' => 'SECRET announcement body', 'audience' => 'employees', 'status' => 'published', 'published_at' => self::NOW,
             'created_by' => $owner['id'], 'created_at' => self::NOW, 'updated_at' => self::NOW]);
-        $survey = $this->insert('surveys', ['tenant_id' => $this->tenant, 'title' => 'SECRET survey', 'description' => 'SECRET survey body',
+        $survey = $this->insert('surveys', ['branch_id' => $this->tenant, 'title' => 'SECRET survey', 'description' => 'SECRET survey body',
             'audience' => 'employees', 'status' => 'published', 'published_at' => self::NOW, 'questions_json' => '[]',
             'created_by' => $owner['id'], 'created_at' => self::NOW, 'updated_at' => self::NOW]);
         foreach ([
@@ -499,7 +499,7 @@ final class TeamsNotificationInboxTest extends FreshDatabaseTestCase
             ['type' => 'referral_received', 'recipient_user_id' => $member['id'], 'referral_id' => $referral],
             ['type' => 'announcement_published', 'recipient_person_id' => $member['person_id'], 'announcement_id' => $announcement],
             ['type' => 'survey_published', 'recipient_person_id' => $member['person_id'], 'survey_id' => $survey],
-        ] as $row) $this->insert('notifications', $row + ['tenant_id' => $this->tenant, 'created_at' => self::NOW]);
+        ] as $row) $this->insert('notifications', $row + ['branch_id' => $this->tenant, 'created_at' => self::NOW]);
         $this->login($member);
         $inbox = $this->bell->ownInbox();
         $this->assertSame(5, $inbox['unread_count']);
@@ -508,7 +508,7 @@ final class TeamsNotificationInboxTest extends FreshDatabaseTestCase
         foreach ($inbox['items'] as $item) $this->assertTrue($this->bell->canReceiveInvalidation($this->tenant, $member['id'], [$item['id']]));
         $this->bell->markAllRead();
         $this->assertSame(0, $this->bell->ownInbox()['unread_count']);
-        $this->assertSame(5, $this->db->table('notifications')->where('tenant_id', $this->tenant)->where('read_at IS NOT NULL', null, false)->countAllResults());
+        $this->assertSame(5, $this->db->table('notifications')->where('branch_id', $this->tenant)->where('read_at IS NOT NULL', null, false)->countAllResults());
     }
 
     public function testExactDestinationKeysAndPortalAwareRoutes(): void

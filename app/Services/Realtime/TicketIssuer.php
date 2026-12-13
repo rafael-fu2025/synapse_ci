@@ -18,7 +18,7 @@ final class TicketIssuer
     {
         if (($actor['logged_in'] ?? null) !== true
             || ! is_int($actor['id'] ?? null) || $actor['id'] < 1
-            || ! is_int($actor['tenant_id'] ?? null) || $actor['tenant_id'] < 1) {
+            || ! is_int($actor['branch_id'] ?? null) || $actor['branch_id'] < 1) {
             throw new RuntimeException('Authentication required.', 401);
         }
         if (! $this->config->enabled) {
@@ -34,7 +34,7 @@ final class TicketIssuer
         }
         $now = time();
         // No role wildcard or client-selected channels, including for superadmin.
-        $channels = [Channel::user($actor['tenant_id'], $actor['id']), ...AiInsightTopics::grants($actor)];
+        $channels = [Channel::user($actor['branch_id'], $actor['id']), ...AiInsightTopics::grants($actor)];
         return [
             'enabled' => true,
             'url' => $url,

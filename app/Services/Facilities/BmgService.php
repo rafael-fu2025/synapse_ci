@@ -50,12 +50,12 @@ final class BmgService
             if ($this->cents($input) > $this->cents($this->weight($unit['drum_capacity_kg'], false))) {
                 throw new InvalidArgumentException('Input weight exceeds drum capacity.');
             }
-            if ($this->batches((int) $actor['tenant_id'], $unitId)->whereIn('status', self::ACTIVE_STATUSES)->countAllResults() > 0) {
+            if ($this->batches((int) $actor['branch_id'], $unitId)->whereIn('status', self::ACTIVE_STATUSES)->countAllResults() > 0) {
                 throw new RuntimeException('Unit is already running an active batch.', 409);
             }
             $now = date('Y-m-d H:i:s');
             $values = [
-                'tenant_id' => (int) $actor['tenant_id'],
+                'branch_id' => (int) $actor['branch_id'],
                 'unit_id' => $unitId,
                 'batch_code' => 'BATCH-' . date('Y') . '-' . bin2hex(random_bytes(10)),
                 'status' => 'processing',
@@ -74,7 +74,7 @@ final class BmgService
                 'unit' => $unit['unit_code'], 'batch_code' => $values['batch_code'],
                 'input_kg' => $input, 'notes' => $notes,
             ]);
-            return $this->findBatch((int) $actor['tenant_id'], $id);
+            return $this->findBatch((int) $actor['branch_id'], $id);
         });
     }
 
@@ -111,7 +111,7 @@ final class BmgService
     public function batchOverview(int $unitId): array
     {
         $actor = $this->actor('facilities.read');
-        $tenant = (int) $actor['tenant_id'];
+        $tenant = (int) $actor['branch_id'];
         $this->findUnit($tenant, $unitId);
         return [
             'activeBatch' => $this->batches($tenant, $unitId)->whereIn('status', self::ACTIVE_STATUSES)
@@ -125,7 +125,7 @@ final class BmgService
     public function batchOverviewPage(int $unitId, array $query = []): array
     {
         $actor = $this->actor('facilities.read');
-        $tenant = (int) $actor['tenant_id'];
+        $tenant = (int) $actor['branch_id'];
         $this->findUnit($tenant, $unitId);
         $page = TablePage::forList($query, 'batches_page', 'batches_per_page', 50);
         $history = $this->batches($tenant, $unitId)->whereNotIn('status', self::ACTIVE_STATUSES);
@@ -143,8 +143,8 @@ final class BmgService
     public function getUnitsOverview(): array
     {
         $actor = $this->actor('facilities.read');
-        $tenant = (int) $actor['tenant_id'];
-        $units = $this->db->table('bmg_units')->where('tenant_id', $tenant)->where('deleted_at', null)
+        $tenant = (int) $actor['branch_id'];
+        $units = $this->db->table('bmg_units')->where('branch_id', $tenant)->where('deleted_at', null)
             ->orderBy('unit_code')->get()->getResultArray();
         foreach ($units as &$unit) {
             $unit['active_batch'] = $this->batches($tenant, (int) $unit['id'])->whereIn('status', self::ACTIVE_STATUSES)
@@ -155,7 +155,7 @@ final class BmgService
 
     private function finish(array $actor, int $batchId, string $status, ?string $output, ?string $notes): array
     {
-        $tenant = (int) $actor['tenant_id'];
+        $tenant = (int) $actor['branch_id'];
         $batch = $this->findBatch($tenant, $batchId);
         return $this->locked($actor, (int) $batch['unit_id'], function (array $unit) use ($actor, $tenant, $batchId, $status, $output, $notes): array {
             // Re-read after the unit lock: another operator may already have finished it.
@@ -191,7 +191,7 @@ final class BmgService
             $actor = $this->bearerActor;
             $permissions = is_array($actor['permissions'] ?? null) ? $actor['permissions'] : [];
             $role = (string) ($actor['role'] ?? '');
-            if ((int) ($actor['id'] ?? 0) <= 0 || (int) ($actor['tenant_id'] ?? 0) <= 0) {
+            if ((int) ($actor['id'] ?? 0) <= 0 || (int) ($actor['branch_id'] ?? 0) <= 0) {
                 throw new RuntimeException('Authentication required.', 401);
             }
             if (!PortalContext::isRolePermitted($role, PortalContext::PORTAL_BMG)
@@ -218,7 +218,7 @@ final class BmgService
     {
         $table = $this->db->protectIdentifiers($this->db->prefixTable('bmg_units'));
         $suffix = $lock && $this->db->DBDriver !== 'SQLite3' ? ' FOR UPDATE' : '';
-        $unit = $this->db->query('SELECT * FROM ' . $table . ' WHERE tenant_id = ? AND id = ? AND deleted_at IS NULL' . $suffix, [$tenant, $id])->getRowArray();
+        $unit = $this->db->query('SELECT * FROM ' . $table . ' WHERE branch_id = ? AND id = ? AND deleted_at IS NULL' . $suffix, [$tenant, $id])->getRowArray();
         if ($unit === null) {
             throw new RuntimeException('Unit not found.', 404);
         }
@@ -227,7 +227,7 @@ final class BmgService
 
     private function findBatch(int $tenant, int $id): array
     {
-        $batch = $this->db->table('bmg_batches')->where('tenant_id', $tenant)->where('id', $id)->get()->getRowArray();
+        $batch = $this->db->table('bmg_batches')->where('branch_id', $tenant)->where('id', $id)->get()->getRowArray();
         if ($batch === null) {
             throw new RuntimeException('Batch not found.', 404);
         }
@@ -236,7 +236,7 @@ final class BmgService
 
     private function batches(int $tenant, int $unitId): \CodeIgniter\Database\BaseBuilder
     {
-        return $this->db->table('bmg_batches')->where('tenant_id', $tenant)->where('unit_id', $unitId);
+        return $this->db->table('bmg_batches')->where('branch_id', $tenant)->where('unit_id', $unitId);
     }
 
     private function locked(array $actor, int $unitId, callable $operation): array
@@ -246,17 +246,17 @@ final class BmgService
         }
         try {
             // Tenant first matches rotation operations' lock order and serializes the audit chain.
-            $table = $this->db->protectIdentifiers($this->db->prefixTable('tenants'));
+            $table = $this->db->protectIdentifiers($this->db->prefixTable('branches'));
             if ($this->db->DBDriver === 'SQLite3') {
                 // SQLite has no row locks: acquire its writer lock before reading batch state.
-                $this->db->query('UPDATE ' . $table . ' SET id = id WHERE id = ?', [$actor['tenant_id']]);
+                $this->db->query('UPDATE ' . $table . ' SET id = id WHERE id = ?', [$actor['branch_id']]);
             }
             $suffix = $this->db->DBDriver === 'SQLite3' ? '' : ' FOR UPDATE';
-            $tenant = $this->db->query('SELECT id FROM ' . $table . ' WHERE id = ? AND is_active = 1 AND deleted_at IS NULL' . $suffix, [$actor['tenant_id']])->getRowArray();
+            $tenant = $this->db->query('SELECT id FROM ' . $table . ' WHERE id = ? AND is_active = 1 AND deleted_at IS NULL' . $suffix, [$actor['branch_id']])->getRowArray();
             if ($tenant === null) {
                 throw new RuntimeException('Tenant unavailable.', 401);
             }
-            $result = $operation($this->findUnit((int) $actor['tenant_id'], $unitId, true));
+            $result = $operation($this->findUnit((int) $actor['branch_id'], $unitId, true));
             if (!$this->db->transStatus() || !$this->db->transCommit()) {
                 throw new RuntimeException('Batch transaction could not be committed.', 503);
             }

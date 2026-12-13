@@ -323,7 +323,7 @@ $days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Satu
             <div class="av-weekly-empty">No recurring windows match this view. Use Department setup to add missing weekdays or reset your filters.</div>
           <?php else: ?>
             <?php
-              $avPhotoTenantId = (int) (session()->get('user')['tenant_id'] ?? 0);
+              $avPhotoTenantId = (int) (session()->get('user')['branch_id'] ?? 0);
             ?>
             <?php foreach ($staffGroups as $group): ?>
               <?php

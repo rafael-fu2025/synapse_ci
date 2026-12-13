@@ -72,7 +72,7 @@ final class AuthService
         if ($ambiguousEmail) {
             return null;
         }
-        if ($localUser !== null && (new AuthenticatedUser())->forIdentity((int) $localUser['id'], CurrentTenant::id()) === null) {
+        if ($localUser !== null && (new AuthenticatedUser())->forIdentity((int) $localUser['id'], CurrentBranch::id()) === null) {
             return null;
         }
         if ($localUser !== null && !empty($localUser['password_hash'])) {
@@ -168,11 +168,11 @@ final class AuthService
         }
 
         $db = \Config\Database::connect();
-        if (!\App\Services\Database\SchemaCapabilities::tableExists($db, 'student_intern_placements')) {
+        if (!\App\Services\Database\SchemaCapabilities::tableExists($db, 'unit_staff')) {
             return false;
         }
 
-        $tenantId = CurrentTenant::id();
+        $tenantId = CurrentBranch::id();
         $userId = null;
         if ($localUser !== null && !empty($localUser['id']) && !empty($localUser['person_id'])) {
             $person = $this->personModel->scoped($tenantId)->where('id', (int) $localUser['person_id'])->first();
@@ -255,7 +255,7 @@ final class AuthService
     /** Identity payload with the same credential-version binding the session layer enforces. */
     private function identityFor(array $user): ?array
     {
-        $identity = (new AuthenticatedUser())->forIdentity((int) $user['id'], CurrentTenant::id());
+        $identity = (new AuthenticatedUser())->forIdentity((int) $user['id'], CurrentBranch::id());
         if ($identity === null || (int) ($user['auth_version'] ?? 0) !== $identity['auth_version']) {
             return null;
         }
@@ -274,7 +274,7 @@ final class AuthService
 
         $studentProfile = $this->studentProfileModel->findByPersonId($personId);
         $spData = $this->provided([
-            'tenant_id'   => CurrentTenant::id(),
+            'branch_id'   => CurrentBranch::id(),
             'person_id'   => $personId,
             'program'     => $this->clip($profile['program'], 100),
             'year_level'  => $profile['year_level'],
@@ -310,7 +310,7 @@ final class AuthService
 
         $empProfile = $this->employeeProfileModel->findByPersonId($personId);
         $epData = $this->provided([
-            'tenant_id'         => CurrentTenant::id(),
+            'branch_id'         => CurrentBranch::id(),
             'person_id'         => $personId,
             'department'        => $this->clip($profile['department'], 100),
             'position'          => $this->clip($profile['position'], 100),
@@ -346,7 +346,7 @@ final class AuthService
         $persistedEmail = $this->clip($misEmail, 150);
 
         $personData = $this->provided([
-            'tenant_id'        => CurrentTenant::id(),
+            'branch_id'        => CurrentBranch::id(),
             'kind'             => $kind,
             'mis_id'           => $profile['mis_id'],
             'first_name'       => $this->clip($profile['first_name'], 100),
@@ -420,7 +420,7 @@ final class AuthService
         }
 
         $userId = (int) $this->userModel->insert([
-            'tenant_id' => CurrentTenant::id(),
+            'branch_id' => CurrentBranch::id(),
             'person_id' => $personId,
             'username'  => $this->availableUsername($misId, $defaultRole),
             'email'     => $email,
@@ -581,7 +581,7 @@ final class AuthService
         }
         $user = $this->userModel->withDeleted()->scoped()->where('person_id', $person['id'])->first();
         if (!empty($person['deleted_at']) || ($user !== null
-            && (new AuthenticatedUser())->forIdentity((int) $user['id'], CurrentTenant::id()) === null)) {
+            && (new AuthenticatedUser())->forIdentity((int) $user['id'], CurrentBranch::id()) === null)) {
             throw new \DomainException('This account is not available for sign in.');
         }
         return $person;
@@ -603,7 +603,7 @@ final class AuthService
             $user = $kind === 'student'
                 ? $this->provisionStudent($profile, $misEmail)
                 : $this->provisionEmployee($profile, $misEmail);
-            if ((new AuthenticatedUser())->forIdentity((int) $user['id'], CurrentTenant::id()) === null) {
+            if ((new AuthenticatedUser())->forIdentity((int) $user['id'], CurrentBranch::id()) === null) {
                 throw new \DomainException('Invalid provisioned identity.');
             }
             if (!$db->transStatus()) {
@@ -631,7 +631,7 @@ final class AuthService
     private function establishUserSession(array $sessionData): ?array
     {
         // Do not upgrade credentials verified before a concurrent password/access change.
-        $fresh = (new AuthenticatedUser())->forIdentity((int) $sessionData['id'], (int) $sessionData['tenant_id']);
+        $fresh = (new AuthenticatedUser())->forIdentity((int) $sessionData['id'], (int) $sessionData['branch_id']);
         if ($fresh === null || !isset($sessionData['auth_version']) || (int) $sessionData['auth_version'] !== $fresh['auth_version']) {
             return null;
         }
@@ -646,9 +646,9 @@ final class AuthService
             'version' => $sessionData['auth_version'], 'session_id' => session_id(),
         ]);
         session()->set('user', $sessionData);
-        session()->set('tenant_id', $sessionData['tenant_id']);
+        session()->set('branch_id', $sessionData['branch_id']);
         session()->remove('_ci_old_input');
-        CurrentTenant::set($sessionData['tenant_id']);
+        CurrentBranch::set($sessionData['branch_id']);
 
         return $sessionData;
     }

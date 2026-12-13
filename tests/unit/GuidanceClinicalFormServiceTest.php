@@ -23,7 +23,7 @@ use App\Models\UserModel;
 use App\Services\AuthenticatedUser;
 use App\Services\Crypto\EncryptionService;
 use App\Services\Crypto\GuidanceFormCipher;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Guidance\GuidanceAccessPolicy;
 use App\Services\Guidance\GuidanceClinicalFormService;
 use App\Services\Guidance\GuidanceFormDefinitionService;
@@ -74,7 +74,7 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
     {
         parent::setUp();
         AuthenticatedUser::clear();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
 
         (new PermissionsAndRolesSeeder(config('Database'), $this->db))->run();
 
@@ -132,14 +132,14 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
 
         // 1. Student
         $this->studentPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'student',
             'mis_id'     => 'STU_' . $unique,
             'first_name' => 'Maria',
             'last_name'  => 'Santos',
         ]);
         $this->studentModel->insert([
-            'tenant_id'   => 1,
+            'branch_id'   => 1,
             'person_id'   => $this->studentPersonId,
             'student_id'  => '2026-STU-' . $unique,
             'course'      => 'BS Computer Science',
@@ -148,21 +148,21 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
 
         // 2. Associate Counselor
         $assocPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'EMP_ASC_' . $unique,
             'first_name' => 'Alex',
             'last_name'  => 'Associate',
         ]);
         $this->associateUserId = (int) $this->userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $assocPersonId,
             'username'  => 'assoc_' . $unique,
             'role'      => 'counsellor',
             'status'    => 'active',
         ]);
         $this->profileModel->insert([
-            'tenant_id'             => 1,
+            'branch_id'             => 1,
             'person_id'             => $assocPersonId,
             'user_id'               => $this->associateUserId,
             'credential_tier'       => 'counselor_associate',
@@ -175,21 +175,21 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
 
         // 3. Assigned Supervisor
         $supPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'EMP_SUP_' . $unique,
             'first_name' => 'Sarah',
             'last_name'  => 'Supervisor',
         ]);
         $this->supervisorUserId = (int) $this->userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $supPersonId,
             'username'  => 'sup_' . $unique,
             'role'      => 'guidance_supervisor',
             'status'    => 'active',
         ]);
         $this->profileModel->insert([
-            'tenant_id'             => 1,
+            'branch_id'             => 1,
             'person_id'             => $supPersonId,
             'user_id'               => $this->supervisorUserId,
             'credential_tier'       => 'guidance_supervisor',
@@ -202,7 +202,7 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
 
         // Supervision assignment: Supervisor supervises Associate
         $this->supervisionModel->insert([
-            'tenant_id'          => 1,
+            'branch_id'          => 1,
             'associate_user_id'  => $this->associateUserId,
             'supervisor_user_id' => $this->supervisorUserId,
             'status'             => 'active',
@@ -212,21 +212,21 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
 
         // 4. Other Supervisor (not assigned to this associate)
         $othPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'EMP_OTH_' . $unique,
             'first_name' => 'Oliver',
             'last_name'  => 'OtherSupervisor',
         ]);
         $this->otherSupervisorUserId = (int) $this->userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $othPersonId,
             'username'  => 'oth_sup_' . $unique,
             'role'      => 'guidance_supervisor',
             'status'    => 'active',
         ]);
         $this->profileModel->insert([
-            'tenant_id'             => 1,
+            'branch_id'             => 1,
             'person_id'             => $othPersonId,
             'user_id'               => $this->otherSupervisorUserId,
             'credential_tier'       => 'guidance_supervisor',
@@ -239,21 +239,21 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
 
         // 5. Licensed Counselor
         $licPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'EMP_LIC_' . $unique,
             'first_name' => 'Laura',
             'last_name'  => 'Licensed',
         ]);
         $this->licensedCounselorUserId = (int) $this->userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $licPersonId,
             'username'  => 'lic_' . $unique,
             'role'      => 'counsellor',
             'status'    => 'active',
         ]);
         $this->profileModel->insert([
-            'tenant_id'             => 1,
+            'branch_id'             => 1,
             'person_id'             => $licPersonId,
             'user_id'               => $this->licensedCounselorUserId,
             'credential_tier'       => 'licensed_counselor',
@@ -266,21 +266,21 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
 
         // 6. Expired Practitioner
         $expPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'EMP_EXP_' . $unique,
             'first_name' => 'Edward',
             'last_name'  => 'Expired',
         ]);
         $this->expiredPractitionerUserId = (int) $this->userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $expPersonId,
             'username'  => 'exp_' . $unique,
             'role'      => 'counsellor',
             'status'    => 'active',
         ]);
         $this->profileModel->insert([
-            'tenant_id'             => 1,
+            'branch_id'             => 1,
             'person_id'             => $expPersonId,
             'user_id'               => $this->expiredPractitionerUserId,
             'credential_tier'       => 'licensed_counselor',
@@ -293,14 +293,14 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
 
         // 7. Superadmin without clinical practitioner profile
         $adminPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'EMP_ADM_' . $unique,
             'first_name' => 'Adam',
             'last_name'  => 'Admin',
         ]);
         $this->superadminUserId = (int) $this->userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $adminPersonId,
             'username'  => 'superadmin_' . $unique,
             'role'      => 'superadmin',
@@ -310,7 +310,7 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
 
     public function testCreateClinicalDraftForThreeControlledForms(): void
     {
-        $actor = ['id' => $this->associateUserId, 'tenant_id' => 1];
+        $actor = ['id' => $this->associateUserId, 'branch_id' => 1];
 
         // 1. Psychosocial Support Interview
         $interviewDraft = $this->clinicalService->createClinicalDraft(
@@ -369,11 +369,11 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
 
     public function testLinkagesAreStoredAndAppointmentLinked(): void
     {
-        $actor = ['id' => $this->licensedCounselorUserId, 'tenant_id' => 1];
+        $actor = ['id' => $this->licensedCounselorUserId, 'branch_id' => 1];
 
         // Create episode
         $episodeId = (int) $this->episodeModel->insert([
-            'tenant_id'                  => 1,
+            'branch_id'                  => 1,
             'person_id'                  => $this->studentPersonId,
             'primary_counselor_user_id'  => $this->licensedCounselorUserId,
             'status'                     => 'active',
@@ -382,7 +382,7 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
 
         // Create case
         $caseId = (int) $this->caseModel->insert([
-            'tenant_id'          => 1,
+            'branch_id'          => 1,
             'person_id'          => $this->studentPersonId,
             'counsellor_user_id' => $this->licensedCounselorUserId,
             'case_number'        => 'CASE-' . bin2hex(random_bytes(3)),
@@ -394,7 +394,7 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
 
         // Create session
         $sessionId = (int) $this->sessionModel->insert([
-            'tenant_id'          => 1,
+            'branch_id'          => 1,
             'case_id'            => $caseId,
             'counsellor_user_id' => $this->licensedCounselorUserId,
             'session_number'     => 1,
@@ -405,7 +405,7 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
 
         // Create appointment
         $appointmentId = (int) $this->appointmentModel->insert([
-            'tenant_id'          => 1,
+            'branch_id'          => 1,
             'episode_id'         => $episodeId,
             'person_id'          => $this->studentPersonId,
             'counselor_user_id'  => $this->licensedCounselorUserId,
@@ -441,7 +441,7 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
 
     public function testNonClinicalSuperadminCannotBypassPractitionerRequirement(): void
     {
-        $superadminActor = ['id' => $this->superadminUserId, 'tenant_id' => 1];
+        $superadminActor = ['id' => $this->superadminUserId, 'branch_id' => 1];
 
         $this->expectException(DomainException::class);
         $this->expectExceptionCode(403);
@@ -457,8 +457,8 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
 
     public function testNonClinicalSuperadminCannotBypassPractitionerRequirementToFinalize(): void
     {
-        $licActor = ['id' => $this->licensedCounselorUserId, 'tenant_id' => 1];
-        $superadminActor = ['id' => $this->superadminUserId, 'tenant_id' => 1];
+        $licActor = ['id' => $this->licensedCounselorUserId, 'branch_id' => 1];
+        $superadminActor = ['id' => $this->superadminUserId, 'branch_id' => 1];
 
         $draft = $this->clinicalService->createClinicalDraft(
             GuidanceClinicalFormService::FORM_PSYCHOSOCIAL_INTERVIEW,
@@ -481,7 +481,7 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
 
     public function testExpiredPractitionerCannotAuthorClinicalDraft(): void
     {
-        $expiredActor = ['id' => $this->expiredPractitionerUserId, 'tenant_id' => 1];
+        $expiredActor = ['id' => $this->expiredPractitionerUserId, 'branch_id' => 1];
 
         $this->expectException(DomainException::class);
         $this->expectExceptionCode(403);
@@ -497,7 +497,7 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
 
     public function testAssociateCounselorCannotDirectlyFinalize(): void
     {
-        $actor = ['id' => $this->associateUserId, 'tenant_id' => 1];
+        $actor = ['id' => $this->associateUserId, 'branch_id' => 1];
 
         $draft = $this->clinicalService->createClinicalDraft(
             GuidanceClinicalFormService::FORM_PSYCHOSOCIAL_INTERVIEW,
@@ -520,7 +520,7 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
 
     public function testEncryptedClinicalStorageInspectionRawDbRowsContainNoPlaintext(): void
     {
-        $licActor = ['id' => $this->licensedCounselorUserId, 'tenant_id' => 1];
+        $licActor = ['id' => $this->licensedCounselorUserId, 'branch_id' => 1];
 
         $secretConcerns = 'CONFIDENTIAL_PRESENTING_CONCERN_XYZ_987';
         $secretCause = 'CONFIDENTIAL_PERCEIVED_CAUSE_ABC_654';
@@ -598,9 +598,9 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
 
     public function testAssociateWorkflowSubmitCoSignAndSupervisorFinalization(): void
     {
-        $assocActor = ['id' => $this->associateUserId, 'tenant_id' => 1];
-        $supActor = ['id' => $this->supervisorUserId, 'tenant_id' => 1];
-        $otherSupActor = ['id' => $this->otherSupervisorUserId, 'tenant_id' => 1];
+        $assocActor = ['id' => $this->associateUserId, 'branch_id' => 1];
+        $supActor = ['id' => $this->supervisorUserId, 'branch_id' => 1];
+        $otherSupActor = ['id' => $this->otherSupervisorUserId, 'branch_id' => 1];
 
         // 1. Create draft
         $draft = $this->clinicalService->createClinicalDraft(
@@ -666,7 +666,7 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
 
     public function testLicensedCounselorDirectFinalization(): void
     {
-        $licActor = ['id' => $this->licensedCounselorUserId, 'tenant_id' => 1];
+        $licActor = ['id' => $this->licensedCounselorUserId, 'branch_id' => 1];
 
         // 1. Create draft
         $draft = $this->clinicalService->createClinicalDraft(
@@ -702,11 +702,11 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
 
     public function testClinicalHistoryForCaseMergesControlledFormsAndLegacyNotes(): void
     {
-        $licActor = ['id' => $this->licensedCounselorUserId, 'tenant_id' => 1];
+        $licActor = ['id' => $this->licensedCounselorUserId, 'branch_id' => 1];
 
         // Create case
         $caseId = (int) $this->caseModel->insert([
-            'tenant_id'          => 1,
+            'branch_id'          => 1,
             'person_id'          => $this->studentPersonId,
             'counsellor_user_id' => $this->licensedCounselorUserId,
             'case_number'        => 'CASE-HIST-' . bin2hex(random_bytes(3)),
@@ -718,7 +718,7 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
 
         // 1. Legacy session and notes
         $sessionId = (int) $this->sessionModel->insert([
-            'tenant_id'          => 1,
+            'branch_id'          => 1,
             'case_id'            => $caseId,
             'counsellor_user_id' => $this->licensedCounselorUserId,
             'session_number'     => 1,
@@ -730,7 +730,7 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
 
         $enc = $this->encryptionService->encrypt('Legacy session note: Student discussed family relationships.');
         $this->noteModel->insert([
-            'tenant_id'           => 1,
+            'branch_id'           => 1,
             'session_id'          => $sessionId,
             'version'             => 1,
             'is_draft'            => 0,
@@ -786,11 +786,11 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
 
     public function testAttachContactSheetToSessionClosesSessionAndPreventsDuplicateData(): void
     {
-        $licActor = ['id' => $this->licensedCounselorUserId, 'tenant_id' => 1];
+        $licActor = ['id' => $this->licensedCounselorUserId, 'branch_id' => 1];
 
         // Create case
         $caseId = (int) $this->caseModel->insert([
-            'tenant_id'          => 1,
+            'branch_id'          => 1,
             'person_id'          => $this->studentPersonId,
             'counsellor_user_id' => $this->licensedCounselorUserId,
             'case_number'        => 'CASE-ATTACH-' . bin2hex(random_bytes(3)),
@@ -802,7 +802,7 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
 
         // Open in-progress session
         $sessionId = (int) $this->sessionModel->insert([
-            'tenant_id'          => 1,
+            'branch_id'          => 1,
             'case_id'            => $caseId,
             'counsellor_user_id' => $this->licensedCounselorUserId,
             'session_number'     => 1,
@@ -814,7 +814,7 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
         // Save legacy note in session
         $enc = $this->encryptionService->encrypt('Pre-existing session notes about time management.');
         $this->noteModel->insert([
-            'tenant_id'          => 1,
+            'branch_id'          => 1,
             'session_id'         => $sessionId,
             'version'            => 1,
             'is_draft'           => 1,
@@ -853,7 +853,7 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
 
     public function testInvalidClinicalFormKeyThrowsException(): void
     {
-        $actor = ['id' => $this->licensedCounselorUserId, 'tenant_id' => 1];
+        $actor = ['id' => $this->licensedCounselorUserId, 'branch_id' => 1];
 
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Invalid clinical form key');
@@ -868,7 +868,7 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
 
     public function testPersonNotFoundThrowsException(): void
     {
-        $actor = ['id' => $this->licensedCounselorUserId, 'tenant_id' => 1];
+        $actor = ['id' => $this->licensedCounselorUserId, 'branch_id' => 1];
 
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Person not found in active tenant.');
@@ -886,21 +886,21 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
         // Create an associate without supervisor
         $unique = bin2hex(random_bytes(4));
         $unsupervisedPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'EMP_UNSUP_' . $unique,
             'first_name' => 'Unsupervised',
             'last_name'  => 'Associate',
         ]);
         $unsupervisedUserId = (int) $this->userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $unsupervisedPersonId,
             'username'  => 'unsup_' . $unique,
             'role'      => 'counsellor',
             'status'    => 'active',
         ]);
         $this->profileModel->insert([
-            'tenant_id'             => 1,
+            'branch_id'             => 1,
             'person_id'             => $unsupervisedPersonId,
             'user_id'               => $unsupervisedUserId,
             'credential_tier'       => 'counselor_associate',
@@ -911,7 +911,7 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
             'is_active'             => 1,
         ]);
 
-        $actor = ['id' => $unsupervisedUserId, 'tenant_id' => 1];
+        $actor = ['id' => $unsupervisedUserId, 'branch_id' => 1];
 
         $draft = $this->clinicalService->createClinicalDraft(
             GuidanceClinicalFormService::FORM_PSYCHOSOCIAL_INTERVIEW,
@@ -928,7 +928,7 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
 
     public function testCipherTamperingCausesDecryptionFailure(): void
     {
-        $actor = ['id' => $this->licensedCounselorUserId, 'tenant_id' => 1];
+        $actor = ['id' => $this->licensedCounselorUserId, 'branch_id' => 1];
 
         $draft = $this->clinicalService->createClinicalDraft(
             GuidanceClinicalFormService::FORM_PSYCHOSOCIAL_INTERVIEW,
@@ -949,7 +949,7 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
 
     public function testCannotFinalizeAlreadyFinalizedInstance(): void
     {
-        $actor = ['id' => $this->licensedCounselorUserId, 'tenant_id' => 1];
+        $actor = ['id' => $this->licensedCounselorUserId, 'branch_id' => 1];
 
         $draft = $this->clinicalService->createClinicalDraft(
             GuidanceClinicalFormService::FORM_PSYCHOSOCIAL_CONTACT,
@@ -969,10 +969,10 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
 
     public function testGetClinicalHistoryForCaseBatchesLegacySessionNotes(): void
     {
-        $actor = ['id' => $this->licensedCounselorUserId, 'tenant_id' => 1];
+        $actor = ['id' => $this->licensedCounselorUserId, 'branch_id' => 1];
 
         $caseId = (int) $this->caseModel->insert([
-            'tenant_id'          => 1,
+            'branch_id'          => 1,
             'person_id'          => $this->studentPersonId,
             'counsellor_user_id' => $this->licensedCounselorUserId,
             'case_number'        => 'GC-CLIN-' . uniqid(),
@@ -986,7 +986,7 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
         $sessionIds = [];
         for ($s = 1; $s <= 5; $s++) {
             $sid = (int) $this->sessionModel->insert([
-                'tenant_id'          => 1,
+                'branch_id'          => 1,
                 'case_id'            => $caseId,
                 'session_number'     => $s,
                 'session_type'       => 'regular',
@@ -1001,7 +1001,7 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
             foreach ($versions as $ver) {
                 $enc = $this->encryptionService->encrypt("Session {$s} v{$ver}");
                 $this->noteModel->insert([
-                    'tenant_id'          => 1,
+                    'branch_id'          => 1,
                     'session_id'         => $sid,
                     'version'            => $ver,
                     'is_draft'           => 0,
@@ -1044,10 +1044,10 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
         $this->assertStringContainsString('IN (', $noteQueries[0]);
 
         // Per-session read audit events must still be recorded for all 5 sessions with plaintext notes.
-        $auditCount = $this->db->table('audit_events')
-            ->where('tenant_id', 1)
+        $auditCount = $this->db->table('audit_logs')
+            ->where('branch_id', 1)
             ->where('event_type', 'guidance.session.note_history_read')
-            ->where('entity_type', 'counselling_sessions')
+            ->where('entity_type', 'patient_charts')
             ->whereIn('entity_id', array_map('strval', $sessionIds))
             ->countAllResults();
         $this->assertSame(5, $auditCount);

@@ -18,9 +18,9 @@ final class TeamWorkspaceInvalidationTest extends TestCase
                 static fn (int $tenant, array $roles): array => [['id' => 1], ['id' => 2], ['id' => 3], ['id' => 4]],
                 static fn (int $id, int $tenant): ?array => match ($id) {
                     2 => null,
-                    3 => ['id' => 3, 'tenant_id' => 99, 'logged_in' => true, 'role' => 'clinic_staff'],
-                    4 => ['id' => 4, 'tenant_id' => $tenant, 'logged_in' => true, 'role' => 'employee'],
-                    default => ['id' => $id, 'tenant_id' => $tenant, 'logged_in' => true, 'role' => 'clinic_staff'],
+                    3 => ['id' => 3, 'branch_id' => 99, 'logged_in' => true, 'role' => 'clinic_staff'],
+                    4 => ['id' => 4, 'branch_id' => $tenant, 'logged_in' => true, 'role' => 'employee'],
+                    default => ['id' => $id, 'branch_id' => $tenant, 'logged_in' => true, 'role' => 'clinic_staff'],
                 },
                 static function (...$args) use (&$sent): bool { $sent[] = $args; return true; },
                 true
@@ -37,7 +37,7 @@ final class TeamWorkspaceInvalidationTest extends TestCase
         $publisher = new TeamWorkspaceInvalidation(
             static fn (): array => array_map(static fn (int $id): array => ['id' => $id], range(1, 100)),
             static fn (int $id, int $tenant): array => [
-                'id' => $id, 'tenant_id' => $tenant, 'logged_in' => true, 'role' => 'guidance_admin',
+                'id' => $id, 'branch_id' => $tenant, 'logged_in' => true, 'role' => 'guidance_admin',
             ],
             static function (...$args) use (&$sent): bool { $sent[] = $args; return true; },
             true,
@@ -52,7 +52,7 @@ final class TeamWorkspaceInvalidationTest extends TestCase
             static fn (): array => [['id' => 1], ['id' => 2]],
             static function (int $id, int $tenant) use (&$now): array {
                 $now += 0.8;
-                return ['id' => $id, 'tenant_id' => $tenant, 'logged_in' => true, 'role' => 'facilities_op'];
+                return ['id' => $id, 'branch_id' => $tenant, 'logged_in' => true, 'role' => 'facilities_op'];
             },
             static function (...$args) use (&$sent): bool { $sent[] = $args; return true; },
             true,

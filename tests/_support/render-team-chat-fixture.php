@@ -18,7 +18,7 @@ $request = new \CodeIgniter\HTTP\IncomingRequest($app, new \CodeIgniter\HTTP\Sit
 \Config\Services::injectMock('request', $request);
 \Config\Services::injectMock('uri', $request->getUri());
 helper(['url', 'form']);
-session()->set(['tenant_id' => 1, 'user' => ['id' => 1, 'name' => 'Chat Fixture', 'username' => 'fixture', 'role' => 'superadmin', 'logged_in' => true]]);
+session()->set(['branch_id' => 1, 'user' => ['id' => 1, 'name' => 'Chat Fixture', 'username' => 'fixture', 'role' => 'superadmin', 'logged_in' => true]]);
 $unit = explode('/', trim(parse_url($fixture['path'], PHP_URL_PATH), '/'))[0];
 if (!in_array($unit, ['clinic', 'guidance', 'facilities'], true)) {
     throw new InvalidArgumentException('Unknown chat fixture unit');
@@ -26,7 +26,7 @@ if (!in_array($unit, ['clinic', 'guidance', 'facilities'], true)) {
 echo view('teams/chat', [
     'title' => ucfirst($unit) . ' Team Chat', 'unit' => $unit,
     'baseUrl' => site_url($unit . '/teams/chat'), 'teamsUrl' => site_url($unit . '/teams'),
-    'actor' => ['id' => 1, 'tenant_id' => 1, 'role' => 'superadmin'], 'canManage' => true,
+    'actor' => ['id' => 1, 'branch_id' => 1, 'role' => 'superadmin'], 'canManage' => true,
     'members' => [['id' => 1, 'name' => 'Chat Fixture'], ['id' => 2, 'name' => 'Other member']],
     'history' => $fixture['history'], 'afterMode' => $fixture['afterMode'] ?? false,
     'browsingHistory' => $fixture['browsingHistory'] ?? false,

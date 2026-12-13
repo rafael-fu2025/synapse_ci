@@ -91,7 +91,7 @@ final class ReportExportAuditUnitsTest extends CIUnitTestCase
                 $expected[] = ['2026-10-01', 'clinic', 'completed_clinic_encounters_started', 7];
             }
             if (in_array('guidance', $units, true)) {
-                $db->table('counselling_cases')->insertBatch([['id' => 1, 'tenant_id' => 37], ['id' => 2, 'tenant_id' => 38]]);
+                $db->table('counselling_cases')->insertBatch([['id' => 1, 'branch_id' => 37], ['id' => 2, 'branch_id' => 38]]);
                 $expected[] = ['2026-10-01', 'guidance', 'completed_guidance_sessions_started', 7];
             }
             if (in_array('bmg', $units, true)) {
@@ -101,29 +101,29 @@ final class ReportExportAuditUnitsTest extends CIUnitTestCase
             }
             for ($index = 0; $index < 7; $index++) {
                 if (in_array('clinic', $units, true)) {
-                    $db->table('clinic_encounters')->insert(['tenant_id' => 37, 'status' => 'completed', 'started_at' => '2026-09-30 16:00:00']);
+                    $db->table('patient_charts')->insert(['branch_id' => 37, 'status' => 'completed', 'started_at' => '2026-09-30 16:00:00']);
                 }
                 if (in_array('guidance', $units, true)) {
-                    $db->table('counselling_sessions')->insert(['tenant_id' => 37, 'case_id' => 1, 'status' => 'completed', 'started_at' => '2026-09-30 16:00:00']);
+                    $db->table('patient_charts')->insert(['branch_id' => 37, 'chart_type' => 'counselling_session', 'case_id' => 1, 'status' => 'completed', 'started_at' => '2026-09-30 16:00:00']);
                 }
                 if (in_array('bmg', $units, true)) {
-                    $db->table('bmg_batches')->insert(['tenant_id' => 37, 'status' => 'released',
+                    $db->table('bmg_batches')->insert(['branch_id' => 37, 'status' => 'released',
                         'started_at' => '2026-09-30 16:00:00', 'completed_at' => '2026-09-30 16:00:00']);
-                    $db->table('bmg_batches')->insert(['tenant_id' => 37, 'status' => 'voided',
+                    $db->table('bmg_batches')->insert(['branch_id' => 37, 'status' => 'voided',
                         'started_at' => null, 'completed_at' => '2026-09-30 16:00:00']);
                 }
             }
             foreach ([38, 37] as $tenant) {
                 $time = $tenant === 38 ? '2026-09-30 16:00:00' : '2026-10-01 16:00:00';
                 if (in_array('clinic', $units, true)) {
-                    $db->table('clinic_encounters')->insert(['tenant_id' => $tenant, 'status' => 'completed', 'started_at' => $time]);
+                    $db->table('patient_charts')->insert(['branch_id' => $tenant, 'status' => 'completed', 'started_at' => $time]);
                 }
                 if (in_array('guidance', $units, true)) {
-                    $db->table('counselling_sessions')->insert(['tenant_id' => $tenant, 'case_id' => $tenant === 37 ? 1 : 2,
+                    $db->table('patient_charts')->insert(['branch_id' => $tenant, 'chart_type' => 'counselling_session', 'case_id' => $tenant === 37 ? 1 : 2,
                         'status' => 'completed', 'started_at' => $time]);
                 }
                 if (in_array('bmg', $units, true)) {
-                    $db->table('bmg_batches')->insert(['tenant_id' => $tenant, 'status' => 'released', 'started_at' => $time, 'completed_at' => $time]);
+                    $db->table('bmg_batches')->insert(['branch_id' => $tenant, 'status' => 'released', 'started_at' => $time, 'completed_at' => $time]);
                 }
             }
             $selected = ExportAccess::selectUnits($this->actor($role), $selection);
@@ -154,15 +154,15 @@ final class ReportExportAuditUnitsTest extends CIUnitTestCase
     private function fixture(array $units): Connection
     {
         $db = new Connection(['database' => ':memory:', 'DBPrefix' => '', 'DBDebug' => true]);
+        $pcCols = '(id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, unit_id INTEGER, chart_type TEXT DEFAULT "clinic_encounter", entry_type TEXT DEFAULT "encounter", person_id INTEGER, case_id INTEGER, appointment_id INTEGER, queue_entry_id INTEGER, attending_user_id INTEGER, encoded_by_user_id INTEGER, counsellor_user_id INTEGER, session_number INTEGER, session_type TEXT DEFAULT "regular", status TEXT, chief_complaint TEXT, complaint_category TEXT, complaint_qualifier TEXT, assessment_notes TEXT, disposition TEXT, disposition_notes TEXT, follow_up_date TEXT, started_at TEXT, visited_at TEXT, ended_at TEXT, completed_at TEXT, due_date TEXT, action_plan TEXT, completed_by INTEGER, parent_session_id INTEGER, completion_notes_cipher BLOB, completion_notes_nonce BLOB, completion_notes_tag BLOB, completion_notes_key_version INTEGER, bp_systolic INTEGER, bp_diastolic INTEGER, pulse_bpm INTEGER, temp_c REAL, spo2_pct INTEGER, weight_kg REAL, height_cm REAL, bmi REAL, vitals_recorded_by_user_id INTEGER, vitals_recorded_at TEXT, diagnosis TEXT, treatment_plan TEXT, services_rendered TEXT, addenda_json TEXT, review_requested_at TEXT, review_requested_by_user_id INTEGER, created_at TEXT, updated_at TEXT, deleted_at TEXT)';
         $definitions = [
-            'clinic' => ['clinic_encounters' => '(tenant_id INTEGER, status TEXT, started_at TEXT)'],
-            'guidance' => ['counselling_cases' => '(id INTEGER PRIMARY KEY, tenant_id INTEGER)',
-                'counselling_sessions' => '(tenant_id INTEGER, case_id INTEGER, status TEXT, started_at TEXT)'],
-            'bmg' => ['bmg_batches' => '(tenant_id INTEGER, status TEXT, started_at TEXT, completed_at TEXT)'],
+            'clinic' => ['patient_charts' => $pcCols],
+            'guidance' => ['counselling_cases' => '(id INTEGER PRIMARY KEY, branch_id INTEGER)', 'patient_charts' => $pcCols],
+            'bmg' => ['bmg_batches' => '(branch_id INTEGER, status TEXT, started_at TEXT, completed_at TEXT)'],
         ];
         foreach ($units as $unit) {
             foreach ($definitions[$unit] as $table => $columns) {
-                $db->query('CREATE TABLE ' . $db->escapeIdentifiers($table) . ' ' . $columns);
+                $db->query('CREATE TABLE IF NOT EXISTS ' . $db->escapeIdentifiers($table) . ' ' . $columns);
             }
         }
         return $db;

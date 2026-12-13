@@ -7,7 +7,7 @@ namespace Tests\Feature;
 use App\Models\PersonModel;
 use App\Models\UserModel;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Guidance\SurveyService;
 use App\Services\NotificationService;
 use Tests\Support\FreshDatabaseTestCase;
@@ -46,10 +46,10 @@ abstract class SurveyTestCase extends FreshDatabaseTestCase
         $this->environment('SURVEY_KEY', str_repeat('a1', 32));
         $this->environment('SURVEY_KEY_VERSION', '1');
         $now = date('Y-m-d H:i:s');
-        $this->db->table('tenants')->insert(['slug' => uniqid('survey_test_'), 'name' => 'Survey fixtures',
+        $this->db->table('branches')->insert(['slug' => uniqid('survey_test_'), 'name' => 'Survey fixtures',
             'is_active' => 1, 'created_at' => $now, 'updated_at' => $now]);
         $this->tenant = (int) $this->db->insertID();
-        CurrentTenant::set($this->tenant);
+        CurrentBranch::set($this->tenant);
         $this->admin = $this->account('superadmin', 'employee');
         $this->student = $this->account('student', 'student');
         $this->surveys = new SurveyService();
@@ -62,7 +62,7 @@ abstract class SurveyTestCase extends FreshDatabaseTestCase
         // Retain append-only audit history and identities until the runner drops the schema.
         if (isset($this->tenant)) {
             foreach (['notifications', 'survey_responses', 'surveys'] as $table) {
-                $this->db->table($table)->where('tenant_id', $this->tenant)->delete();
+                $this->db->table($table)->where('branch_id', $this->tenant)->delete();
             }
         }
         foreach ($this->environment as $key => [$process, $env, $server]) {
@@ -84,15 +84,15 @@ abstract class SurveyTestCase extends FreshDatabaseTestCase
 
     protected function account(string $role, string $kind = 'student'): array
     {
-        $person = (int) (new PersonModel())->insert(['tenant_id' => $this->tenant, 'kind' => $kind,
+        $person = (int) (new PersonModel())->insert(['branch_id' => $this->tenant, 'kind' => $kind,
             'mis_id' => uniqid('survey_'), 'first_name' => 'Survey', 'last_name' => 'Person']);
         $now = date('Y-m-d H:i:s');
         $profile = $kind === 'student' ? 'student_profiles' : 'employee_profiles';
-        $this->db->table($profile)->insert(['tenant_id' => $this->tenant, 'person_id' => $person, 'created_at' => $now, 'updated_at' => $now]);
-        $id = (int) (new UserModel())->insert(['tenant_id' => $this->tenant, 'person_id' => $person,
+        $this->db->table($profile)->insert(['branch_id' => $this->tenant, 'person_id' => $person, 'created_at' => $now, 'updated_at' => $now]);
+        $id = (int) (new UserModel())->insert(['branch_id' => $this->tenant, 'person_id' => $person,
             'username' => uniqid('survey_user_'), 'role' => $role, 'status' => 'active']);
         // Forged cached privileges must never grant access.
-        return ['id' => $id, 'tenant_id' => $this->tenant, 'person_id' => $person, 'role' => 'superadmin',
+        return ['id' => $id, 'branch_id' => $this->tenant, 'person_id' => $person, 'role' => 'superadmin',
             'permissions' => ['*'], 'logged_in' => true];
     }
 
@@ -150,21 +150,21 @@ final class SurveyWorkflowTest extends SurveyTestCase
         $reviewedDraft = $this->surveys->update($id, $this->payload(['audience' => $audience, 'version' => $draft['version'],
             'title' => 'SYNTHETIC PRIVATE PUBLICATION', 'description' => 'SYNTHETIC PRIVATE CONTENT']));
         $this->surveys->listing();
-        $this->assertSame(0, $this->db->table('notifications')->where('tenant_id', $this->tenant)->countAllResults(),
+        $this->assertSame(0, $this->db->table('notifications')->where('branch_id', $this->tenant)->countAllResults(),
             'Draft/edit/list must remain quiet.');
         $this->surveys->publish($id, $reviewedDraft['version']);
         $this->assertPublicationRecipientMatrix('survey', $id, $audience, $cases,
             fn (array $actor) => $this->login($actor), fn () => $this->surveys->form($id));
-        $this->assertSame(0, $this->db->table('survey_responses')->where('tenant_id', $this->tenant)->countAllResults(),
+        $this->assertSame(0, $this->db->table('survey_responses')->where('branch_id', $this->tenant)->countAllResults(),
             'Viewing a form or reading its bell must not submit a response.');
         $this->login($this->admin);
-        $count = $this->db->table('notifications')->where('tenant_id', $this->tenant)->countAllResults();
+        $count = $this->db->table('notifications')->where('branch_id', $this->tenant)->countAllResults();
         $this->rejected(fn () => $this->surveys->publish($id, $reviewedDraft['version']), 409);
         // A fresh review permits an explicit published-state no-op and subsequent close.
         $published = $this->surveys->get($id);
         $this->surveys->publish($id, $published['version']);
         $this->surveys->close($id, $published['version']);
-        $this->assertSame($count, $this->db->table('notifications')->where('tenant_id', $this->tenant)->countAllResults(),
+        $this->assertSame($count, $this->db->table('notifications')->where('branch_id', $this->tenant)->countAllResults(),
             'Publish retry and closure must not fan out new notices.');
     }
 
@@ -185,7 +185,7 @@ final class SurveyWorkflowTest extends SurveyTestCase
         $this->assertNull($item['read_at']);
         $this->assertStringNotContainsString('PRIVATE SURVEY', json_encode($inbox));
         $stored = $this->db->table('notifications')->where('id', $item['id'])->get()->getRowArray();
-        $this->assertSame($this->tenant, (int) $stored['tenant_id']);
+        $this->assertSame($this->tenant, (int) $stored['branch_id']);
         $this->assertSame((int) $this->student['person_id'], (int) $stored['recipient_person_id']);
         $this->assertSame($id, (int) $stored['survey_id']);
         $this->assertSame('survey_published', $stored['type']);
@@ -212,9 +212,9 @@ final class SurveyWorkflowTest extends SurveyTestCase
         $reviewed = $this->surveys->get($closed);
         $this->surveys->close($closed, $reviewed['version']);
         $expired = $this->published();
-        $this->db->table('surveys')->where('tenant_id', $this->tenant)->where('id', $expired)
+        $this->db->table('surveys')->where('branch_id', $this->tenant)->where('id', $expired)
             ->update(['ends_at' => '2000-01-01 00:00:00']);
-        $rows = $this->db->table('notifications')->where('tenant_id', $this->tenant)
+        $rows = $this->db->table('notifications')->where('branch_id', $this->tenant)
             ->where('recipient_person_id', $this->student['person_id'])->whereIn('survey_id', [$future, $closed, $expired])
             ->get()->getResultArray();
         $this->assertCount(3, $rows, 'Fanout exists; current availability must hide it rather than delete it.');
@@ -223,7 +223,7 @@ final class SurveyWorkflowTest extends SurveyTestCase
         $this->assertSame(['items' => [], 'unread_count' => 0], $notices->ownInbox());
         foreach ($rows as $row) {
             $this->rejected(fn () => $notices->markRead((int) $row['id']), 404);
-            $this->assertNull($this->db->table('notifications')->where('tenant_id', $this->tenant)
+            $this->assertNull($this->db->table('notifications')->where('branch_id', $this->tenant)
                 ->where('id', $row['id'])->get()->getRow('read_at'));
         }
     }
@@ -236,10 +236,10 @@ final class SurveyWorkflowTest extends SurveyTestCase
         $inbox = $notices->ownInbox();
         $this->assertCount(1, $inbox['items']);
         $noticeId = $inbox['items'][0]['id'];
-        $profile = $this->db->table('student_profiles')->where('tenant_id', $this->tenant)
+        $profile = $this->db->table('student_profiles')->where('branch_id', $this->tenant)
             ->where('person_id', $this->student['person_id'])->get()->getRowArray();
         $this->assertNotNull($profile);
-        $this->db->table('student_profiles')->where('tenant_id', $this->tenant)->where('id', $profile['id'])->delete();
+        $this->db->table('student_profiles')->where('branch_id', $this->tenant)->where('id', $profile['id'])->delete();
         try {
             $this->assertSame(['items' => [], 'unread_count' => 0], $notices->ownInbox());
             $this->rejected(fn () => $notices->markRead($noticeId), 404);
@@ -247,7 +247,7 @@ final class SurveyWorkflowTest extends SurveyTestCase
         $this->assertSame($inbox, $notices->ownInbox(), 'Restoring membership restores the same still-unread notice.');
         $original = $this->tenant;
         $now = date('Y-m-d H:i:s');
-        $this->db->table('tenants')->insert(['slug' => uniqid('survey_notice_foreign_'), 'name' => 'Foreign notice fixture',
+        $this->db->table('branches')->insert(['slug' => uniqid('survey_notice_foreign_'), 'name' => 'Foreign notice fixture',
             'is_active' => 1, 'created_at' => $now, 'updated_at' => $now]);
         $foreign = (int) $this->db->insertID();
         try {
@@ -256,13 +256,13 @@ final class SurveyWorkflowTest extends SurveyTestCase
             $this->login($foreignStudent);
             $this->assertSame(['items' => [], 'unread_count' => 0], $notices->ownInbox());
             $this->rejected(fn () => $notices->markRead($noticeId), 404);
-            $this->assertSame(0, $this->db->table('notifications')->where('tenant_id', $foreign)->where('survey_id', $id)->countAllResults());
-            $this->assertNull($this->db->table('notifications')->where('tenant_id', $original)->where('id', $noticeId)->get()->getRow('read_at'));
+            $this->assertSame(0, $this->db->table('notifications')->where('branch_id', $foreign)->where('survey_id', $id)->countAllResults());
+            $this->assertNull($this->db->table('notifications')->where('branch_id', $original)->where('id', $noticeId)->get()->getRow('read_at'));
         } finally {
             foreach (['student_profiles', 'users', 'people'] as $table) {
-                $this->db->table($table)->where('tenant_id', $foreign)->delete();
+                $this->db->table($table)->where('branch_id', $foreign)->delete();
             }
-            $this->db->table('tenants')->where('id', $foreign)->delete();
+            $this->db->table('branches')->where('id', $foreign)->delete();
             $this->tenant = $original;
             $this->login($this->student);
         }
@@ -293,7 +293,7 @@ final class SurveyWorkflowTest extends SurveyTestCase
             $this->rejected(fn () => $this->surveys->create($this->payload()), 409);
             $this->assertSame(1, $this->db->transDepth);
             $this->assertTrue($this->db->transStatus());
-            $this->assertSame(0, $this->db->table('surveys')->where('tenant_id', $this->tenant)->countAllResults());
+            $this->assertSame(0, $this->db->table('surveys')->where('branch_id', $this->tenant)->countAllResults());
         } finally { $this->db->transRollback(); $this->db->resetTransStatus(); }
         $this->assertSame('draft', $this->surveys->create($this->payload())['status']);
     }
@@ -412,13 +412,13 @@ final class SurveyWorkflowTest extends SurveyTestCase
         $draft = $this->surveys->create($this->payload());
         $id = (int) $draft['id'];
         $this->surveys->publish($id, $draft['version']);
-        $count = $this->db->table('notifications')->where('tenant_id', $this->tenant)->where('survey_id', $id)->countAllResults();
+        $count = $this->db->table('notifications')->where('branch_id', $this->tenant)->where('survey_id', $id)->countAllResults();
         $this->assertGreaterThan(0, $count);
         $this->rejected(fn () => $this->surveys->publish($id, $draft['version']), 409);
         // Only a fresh review of the final version may be treated as an idempotent publish.
         $published = $this->surveys->get($id);
         $this->surveys->publish($id, $published['version']);
-        $this->assertSame($count, $this->db->table('notifications')->where('tenant_id', $this->tenant)->where('survey_id', $id)->countAllResults());
+        $this->assertSame($count, $this->db->table('notifications')->where('branch_id', $this->tenant)->where('survey_id', $id)->countAllResults());
         $this->rejected(fn () => $this->surveys->update($id, $this->payload()), 409);
         $this->surveys->close($id, $published['version']);
         $closed = $this->surveys->get($id);
@@ -432,7 +432,7 @@ final class SurveyWorkflowTest extends SurveyTestCase
     public function testResponseIsEncryptedIdentifiedAndAuditedWithoutPlaintextProjection(): void
     {
         $id = $this->published();
-        $notifications = $this->db->table('notifications')->where('tenant_id', $this->tenant)->orderBy('id')->get()->getResultArray();
+        $notifications = $this->db->table('notifications')->where('branch_id', $this->tenant)->orderBy('id')->get()->getResultArray();
         $this->login($this->student);
         $responseId = $this->surveys->submit($id, $this->validAnswers());
         $stored = $this->db->table('survey_responses')->where('id', $responseId)->get()->getRowArray();
@@ -445,10 +445,10 @@ final class SurveyWorkflowTest extends SurveyTestCase
         $this->assertSame('PRIVATE SURVEY ANSWER', $detail['answers'][0]['value']);
         $this->assertSame('First', $detail['answers'][1]['value']);
         $this->assertSame(['A', 'B'], $detail['answers'][2]['value']);
-        $audit = $this->db->table('audit_events')->where('tenant_id', $this->tenant)->get()->getResultArray();
+        $audit = $this->db->table('audit_logs')->where('branch_id', $this->tenant)->get()->getResultArray();
         $this->assertStringNotContainsString('PRIVATE SURVEY ANSWER', json_encode($audit));
         $this->assertContains('guidance.survey.response_read', array_column($audit, 'event_type'));
-        $this->assertSame($notifications, $this->db->table('notifications')->where('tenant_id', $this->tenant)
+        $this->assertSame($notifications, $this->db->table('notifications')->where('branch_id', $this->tenant)
             ->orderBy('id')->get()->getResultArray(), 'Submission, form GET and results read must not mutate the bell.');
     }
 
@@ -464,7 +464,7 @@ final class SurveyWorkflowTest extends SurveyTestCase
             array_replace($this->validAnswers(), [3 => true])] as $answers) {
             $this->rejected(fn () => $this->surveys->submit($id, $answers), 422);
         }
-        $this->assertSame(0, $this->db->table('survey_responses')->where('tenant_id', $this->tenant)->countAllResults());
+        $this->assertSame(0, $this->db->table('survey_responses')->where('branch_id', $this->tenant)->countAllResults());
     }
 
     public function testEveryRequiredAnswerTypeRejectsOmittedAndEmptyValues(): void
@@ -483,7 +483,7 @@ final class SurveyWorkflowTest extends SurveyTestCase
             }
         }
         $this->rejected(fn () => $this->surveys->submit($id, array_replace($this->validAnswers(), [0 => '   '])), 422);
-        $this->assertSame(0, $this->db->table('survey_responses')->where('tenant_id', $this->tenant)->countAllResults());
+        $this->assertSame(0, $this->db->table('survey_responses')->where('branch_id', $this->tenant)->countAllResults());
         $response = $this->surveys->submit($id, $this->validAnswers());
         $this->assertGreaterThan(0, $response, 'Single/multiple option index zero must count as answered.');
     }
@@ -528,9 +528,9 @@ try {
         $_ENV[$name] = $_SERVER[$name] = $value;
     }
     \Config\Database::connect()->query('SET SESSION innodb_lock_wait_timeout=10');
-    $identity = (new \App\Services\AuthenticatedUser())->forIdentity((int) $job['actor']['id'], (int) $job['actor']['tenant_id']);
+    $identity = (new \App\Services\AuthenticatedUser())->forIdentity((int) $job['actor']['id'], (int) $job['actor']['branch_id']);
     if ($identity === null) { throw new RuntimeException('Worker identity not active.'); }
-    session()->set(['user' => $job['actor'], 'tenant_id' => $identity['tenant_id'], '_auth' => [
+    session()->set(['user' => $job['actor'], 'branch_id' => $identity['branch_id'], '_auth' => [
         'started_at' => time(), 'last_seen_at' => time(), 'version' => $identity['auth_version'], 'session_id' => session_id(),
     ]]);
     \App\Services\EngagementAccess::actor();
@@ -546,7 +546,7 @@ PHP;
         $this->assertTrue($this->db->transBegin());
         try {
             $table = $this->db->protectIdentifiers($this->db->prefixTable('surveys'));
-            $this->db->query('SELECT id FROM ' . $table . ' WHERE tenant_id=? AND id=? FOR UPDATE', [$this->tenant, $id]);
+            $this->db->query('SELECT id FROM ' . $table . ' WHERE branch_id=? AND id=? FOR UPDATE', [$this->tenant, $id]);
             for ($worker = 0; $worker < 2; $worker++) {
                 $process = proc_open([PHP_BINARY, '-r', $code], [['pipe', 'r'], ['pipe', 'w'], ['pipe', 'w']], $pipes, ROOTPATH);
                 $this->assertIsResource($process);
@@ -571,8 +571,8 @@ PHP;
             $codes = array_column($results, 'code');
             sort($codes);
             $this->assertSame([200, 409], $codes, json_encode($results));
-            $this->assertSame(1, $this->db->table('survey_responses')->where('tenant_id', $this->tenant)->where('survey_id', $id)->countAllResults());
-            $this->assertSame(1, $this->db->table('audit_events')->where('tenant_id', $this->tenant)->where('entity_id', (string) $id)
+            $this->assertSame(1, $this->db->table('survey_responses')->where('branch_id', $this->tenant)->where('survey_id', $id)->countAllResults());
+            $this->assertSame(1, $this->db->table('audit_logs')->where('branch_id', $this->tenant)->where('entity_id', (string) $id)
                 ->where('event_type', 'guidance.survey.submitted')->countAllResults());
         } finally {
             if ($this->db->transDepth > 0) { $this->db->transRollback(); }
@@ -630,7 +630,7 @@ PHP;
             ['questions' => [['type' => 'text', 'label' => 'Text', 'required' => false, 'options' => ['not allowed']]]],
             ['questions' => [['type' => 'single', 'label' => 'Choice', 'options' => ['same', 'same']]]],
             ['questions' => [['type' => 'single', 'label' => 'Choice', 'options' => array_fill(0, 11, 'x')]]],
-            ['tenant_id' => 999]] as $override) {
+            ['branch_id' => 999]] as $override) {
             $this->rejected(fn () => $this->surveys->create($this->payload($override)), 422);
         }
     }
@@ -650,7 +650,7 @@ PHP;
         $this->db->table('surveys')->where('id', $id)->update(['ends_at' => '2000-01-01 00:00:00']);
         $this->login($this->student);
         $this->rejected(fn () => $this->surveys->form($id), 404);
-        $this->db->table('users')->where('id', $this->student['id'])->update(['status' => 'suspended']);
+        $this->db->table('user_accounts')->where('id', $this->student['id'])->update(['status' => 'suspended']);
         $this->rejected(fn () => $this->surveys->available(), 401);
     }
 
@@ -671,8 +671,8 @@ PHP;
         $this->login($this->student);
         $this->surveys->submit($id, $this->validAnswers());
         // The current schema allows one login per person. Re-provision that login without changing the respondent identity.
-        $this->db->table('users')->where('id', $this->student['id'])->update(['person_id' => null, 'status' => 'suspended']);
-        $second = (int) (new UserModel())->insert(['tenant_id' => $this->tenant, 'person_id' => $this->student['person_id'],
+        $this->db->table('user_accounts')->where('id', $this->student['id'])->update(['person_id' => null, 'status' => 'suspended']);
+        $second = (int) (new UserModel())->insert(['branch_id' => $this->tenant, 'person_id' => $this->student['person_id'],
             'username' => uniqid('survey_second_'), 'role' => 'student', 'status' => 'active']);
         $this->login(array_replace($this->student, ['id' => $second]));
         $this->rejected(fn () => $this->surveys->submit($id, $this->validAnswers()), 409);
@@ -685,7 +685,7 @@ PHP;
         $this->assertCount(1, $this->surveys->listing(['page' => '2'])['items']);
         $id = (int) $this->surveys->listing()['items'][0]['id'];
         $now = date('Y-m-d H:i:s');
-        $this->db->table('tenants')->insert(['slug' => uniqid('survey_foreign_'), 'name' => 'Foreign survey fixture',
+        $this->db->table('branches')->insert(['slug' => uniqid('survey_foreign_'), 'name' => 'Foreign survey fixture',
             'is_active' => 1, 'created_at' => $now, 'updated_at' => $now]);
         $foreign = (int) $this->db->insertID();
         $original = $this->tenant;
@@ -699,9 +699,9 @@ PHP;
             $this->rejected(fn () => $this->surveys->submit($id, $this->validAnswers()), 404);
         } finally {
             foreach (['employee_profiles', 'users', 'people'] as $table) {
-                $this->db->table($table)->where('tenant_id', $foreign)->delete();
+                $this->db->table($table)->where('branch_id', $foreign)->delete();
             }
-            $this->db->table('tenants')->where('id', $foreign)->delete();
+            $this->db->table('branches')->where('id', $foreign)->delete();
             $this->tenant = $original;
             $this->login($this->admin);
         }

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit;
 
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\WorkflowNotificationScanner;
 use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\Test\CIUnitTestCase;
@@ -25,22 +25,22 @@ final class WorkflowNotificationScannerTest extends CIUnitTestCase
         parent::setUp();
         $this->db = Database::connect(['DBDriver' => 'SQLite3', 'database' => ':memory:', 'DBPrefix' => '', 'DBDebug' => true], false);
         $definitions = [
-            'tenants' => 'id INTEGER PRIMARY KEY, is_active INTEGER DEFAULT 1, deleted_at TEXT',
-            'people' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, deleted_at TEXT',
-            'counselling_cases' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER DEFAULT 1, status TEXT DEFAULT "open", deleted_at TEXT',
-            'appointments' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER DEFAULT 1, unit TEXT DEFAULT "clinic", status TEXT DEFAULT "confirmed", starts_at TEXT, version INTEGER DEFAULT 1, deleted_at TEXT',
-            'guidance_followups' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, case_id INTEGER DEFAULT 1, due_date TEXT, status TEXT DEFAULT "pending"',
-            'clinic_medicines' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, minimum_stock_level INTEGER DEFAULT 5, is_active INTEGER DEFAULT 1',
-            'clinic_medicine_batches' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, medicine_id INTEGER, remaining_quantity INTEGER DEFAULT 1, status TEXT DEFAULT "active", expiration_date TEXT',
-            'bmg_units' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, status TEXT DEFAULT "active", deleted_at TEXT',
-            'bmg_devices' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, unit_id INTEGER, status TEXT DEFAULT "active", revoked_at TEXT, rotation_bound_at TEXT DEFAULT "2026-10-23 22:00:00", created_at TEXT DEFAULT "2026-10-23 22:00:00", last_seen_at TEXT, rtc_valid INTEGER, rtc_reported_at TEXT',
-            'bmg_rotation_commands' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, status TEXT DEFAULT "pending", expires_at TEXT',
-            'workflow_alert_states' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, event_kind TEXT, subject_id INTEGER, active INTEGER, episode_number INTEGER, started_at TEXT, resolved_at TEXT, UNIQUE(tenant_id,event_kind,subject_id)',
-            'workflow_events' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, event_kind TEXT, unit TEXT, subject_id INTEGER, occurrence_key TEXT, event_key TEXT UNIQUE',
+            'branches' => 'id INTEGER PRIMARY KEY, is_active INTEGER DEFAULT 1, deleted_at TEXT',
+            'university_users' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, deleted_at TEXT, program TEXT, year_level INTEGER, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, position TEXT, employment_status TEXT, is_teaching INTEGER, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, medical_history_notes TEXT, surgical_history TEXT, immunization_notes TEXT, family_history TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT',
+            'counselling_cases' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER DEFAULT 1, status TEXT DEFAULT "open", deleted_at TEXT',
+            'appointments' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER DEFAULT 1, unit TEXT DEFAULT "clinic", status TEXT DEFAULT "confirmed", starts_at TEXT, version INTEGER DEFAULT 1, deleted_at TEXT',
+            'guidance_followups' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, case_id INTEGER DEFAULT 1, due_date TEXT, status TEXT DEFAULT "pending"',
+            'clinic_medicines' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, minimum_stock_level INTEGER DEFAULT 5, is_active INTEGER DEFAULT 1',
+            'clinic_medicine_batches' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, medicine_id INTEGER, remaining_quantity INTEGER DEFAULT 1, status TEXT DEFAULT "active", expiration_date TEXT',
+            'bmg_units' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, status TEXT DEFAULT "active", deleted_at TEXT',
+            'bmg_devices' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, unit_id INTEGER, status TEXT DEFAULT "active", revoked_at TEXT, rotation_bound_at TEXT DEFAULT "2026-10-23 22:00:00", created_at TEXT DEFAULT "2026-10-23 22:00:00", last_seen_at TEXT, rtc_valid INTEGER, rtc_reported_at TEXT',
+            'bmg_rotation_commands' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, status TEXT DEFAULT "pending", expires_at TEXT',
+            'workflow_alert_states' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, event_kind TEXT, subject_id INTEGER, active INTEGER, episode_number INTEGER, started_at TEXT, resolved_at TEXT, UNIQUE(branch_id,event_kind,subject_id)',
+            'workflow_events' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, event_kind TEXT, unit TEXT, subject_id INTEGER, occurrence_key TEXT, event_key TEXT UNIQUE',
         ];
         foreach ($definitions as $table => $columns) $this->db->query('CREATE TABLE ' . $table . ' (' . $columns . ')');
-        $this->db->table('tenants')->insertBatch([['id' => 1], ['id' => 2]]);
-        CurrentTenant::set(1);
+        $this->db->table('branches')->insertBatch([['id' => 1], ['id' => 2]]);
+        CurrentBranch::set(1);
         $this->put('people', 1);
         $this->put('counselling_cases', 1);
         $this->alerts = new WorkflowAlerts();
@@ -49,24 +49,24 @@ final class WorkflowNotificationScannerTest extends CIUnitTestCase
 
     protected function tearDown(): void
     {
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         $this->db->close();
         parent::tearDown();
     }
 
     private function put(string $table, int $id, array $values = []): void
     {
-        $this->db->table($table)->insert(['id' => $id, 'tenant_id' => 1] + $values);
+        $this->db->table($table)->insert(['id' => $id, 'branch_id' => 1] + $values);
     }
 
     private function scanner(string $now = self::NOW, bool $fail = false): WorkflowNotificationScanner
     {
         return new WorkflowNotificationScanner($this->db, $this->alerts, new DateTimeImmutable($now),
             static function (BaseConnection $db, string $kind, string $unit, int $id, string $occurrence) use ($fail): void {
-                $tenant = CurrentTenant::id();
+                $tenant = CurrentBranch::id();
                 $key = hash('sha256', implode('|', [$tenant, $kind, $unit, $id, $occurrence]));
                 if ($db->table('workflow_events')->where('event_key', $key)->countAllResults() === 0) {
-                    $db->table('workflow_events')->insert(['tenant_id' => $tenant, 'event_kind' => $kind, 'unit' => $unit,
+                    $db->table('workflow_events')->insert(['branch_id' => $tenant, 'event_kind' => $kind, 'unit' => $unit,
                         'subject_id' => $id, 'occurrence_key' => $occurrence, 'event_key' => $key]);
                 }
                 if ($fail) throw new RuntimeException('PRIVATE medical details must never escape');
@@ -237,19 +237,19 @@ final class WorkflowNotificationScannerTest extends CIUnitTestCase
         $this->put('guidance_followups', 1, ['due_date' => '2026-10-24']);
         $this->put('appointments', 1, ['starts_at' => '2026-10-24 01:00:00']);
         foreach ([['status' => 'closed'], ['status' => 'open', 'deleted_at' => '2026-10-23'],
-            ['deleted_at' => null, 'tenant_id' => 2], ['tenant_id' => 1, 'person_id' => 99]] as $values) {
+            ['deleted_at' => null, 'branch_id' => 2], ['branch_id' => 1, 'person_id' => 99]] as $values) {
             $this->db->table('counselling_cases')->where('id', 1)->update($values);
             $this->scanner()->scan();
             self::assertCount(0, $this->events('guidance_followup_due'));
         }
         $this->db->table('counselling_cases')->where('id', 1)->update(['person_id' => 1]);
         $this->db->table('workflow_events')->where('id >', 0)->delete();
-        foreach ([['deleted_at' => '2026-10-23'], ['deleted_at' => null, 'tenant_id' => 2]] as $values) {
-            $this->db->table('people')->where('id', 1)->update($values);
+        foreach ([['deleted_at' => '2026-10-23'], ['deleted_at' => null, 'branch_id' => 2]] as $values) {
+            $this->db->table('university_users')->where('id', 1)->update($values);
             $this->scanner()->scan();
             self::assertCount(0, $this->events());
         }
-        $this->db->table('people')->where('id', 1)->update(['tenant_id' => 1]);
+        $this->db->table('university_users')->where('id', 1)->update(['branch_id' => 1]);
         $this->scanner()->scan();
         self::assertCount(2, $this->events());
     }
@@ -290,15 +290,15 @@ final class WorkflowNotificationScannerTest extends CIUnitTestCase
     public function testChunkSweepDoesNotStarveAfterDedupedRowsAndIsTenantScoped(): void
     {
         for ($i = 1; $i <= 7; $i++) $this->put('appointments', $i, ['starts_at' => '2026-10-24 01:00:00']);
-        $this->db->table('appointments')->insert(['id' => 8, 'tenant_id' => 2, 'starts_at' => '2026-10-24 01:00:00']);
+        $this->db->table('appointments')->insert(['id' => 8, 'branch_id' => 2, 'starts_at' => '2026-10-24 01:00:00']);
         $this->scanner()->scan();
         $this->put('appointments', 9, ['starts_at' => '2026-10-24 01:00:00']);
         $this->scanner()->scan();
         self::assertCount(8, $this->events());
-        self::assertSame([1], array_values(array_unique(array_column($this->events(), 'tenant_id'))));
-        $this->db->table('tenants')->where('id', 1)->update(['is_active' => 0]);
+        self::assertSame([1], array_values(array_unique(array_column($this->events(), 'branch_id'))));
+        $this->db->table('branches')->where('id', 1)->update(['is_active' => 0]);
         self::assertSame(['scanned' => 0, 'recorded' => 0, 'failed' => 0], $this->scanner()->scan());
-        $this->db->table('tenants')->where('id', 1)->update(['is_active' => 1, 'deleted_at' => '2026-10-23']);
+        $this->db->table('branches')->where('id', 1)->update(['is_active' => 1, 'deleted_at' => '2026-10-23']);
         self::assertSame(0, $this->scanner()->scan()['scanned']);
     }
 

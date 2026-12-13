@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Test\FeatureTestTrait;
 use CodeIgniter\View\View;
 use Config\Services;
@@ -67,8 +67,8 @@ final class InventoryRoutesTest extends InventoryDatabaseTestCase
 
     private function actorSession(?int $id = null, string $role = 'superadmin', ?int $tenant = null): array
     {
-        return ['tenant_id' => $tenant ?? $this->tenantId, '_auth' => $this->authMeta(), 'user' => [
-            'id' => $id ?? $this->actorId, 'tenant_id' => $tenant ?? $this->tenantId, 'role' => $role, 'name' => 'Inventory HTTP tester',
+        return ['branch_id' => $tenant ?? $this->tenantId, '_auth' => $this->authMeta(), 'user' => [
+            'id' => $id ?? $this->actorId, 'branch_id' => $tenant ?? $this->tenantId, 'role' => $role, 'name' => 'Inventory HTTP tester',
             'logged_in' => true, 'permissions' => ['clinic.inventory.read', 'clinic.inventory.write'],
         ]];
     }
@@ -186,8 +186,8 @@ final class InventoryRoutesTest extends InventoryDatabaseTestCase
 
     public function testCatalogCreateRejectsMissingAndMalformedKeysWithoutCreatingMedicine(): void
     {
-        $before = $this->db->table('clinic_medicines')->where('tenant_id', $this->tenantId)->countAllResults();
-        $beforeOperations = $this->db->table('inventory_operations')->where('tenant_id', $this->tenantId)->countAllResults();
+        $before = $this->db->table('clinic_medicines')->where('branch_id', $this->tenantId)->countAllResults();
+        $beforeOperations = $this->db->table('clinic_stock_ledger')->where('branch_id', $this->tenantId)->countAllResults();
         $data = $this->catalogData();
         unset($data['idempotency_key']);
         $json = $this->json($this->submit('clinic/inventory/store', $data), 422);
@@ -195,8 +195,8 @@ final class InventoryRoutesTest extends InventoryDatabaseTestCase
         foreach (['', ' ', 'with space', 'slash/key', "line\nbreak", "null\0byte", 'nonascii-é', str_repeat('x', 129), ['key']] as $key) {
             $this->json($this->submit('clinic/inventory/store', $data + ['idempotency_key' => $key]), 422);
         }
-        $this->assertSame($before, $this->db->table('clinic_medicines')->where('tenant_id', $this->tenantId)->countAllResults());
-        $this->assertSame($beforeOperations, $this->db->table('inventory_operations')->where('tenant_id', $this->tenantId)->countAllResults());
+        $this->assertSame($before, $this->db->table('clinic_medicines')->where('branch_id', $this->tenantId)->countAllResults());
+        $this->assertSame($beforeOperations, $this->db->table('clinic_stock_ledger')->where('branch_id', $this->tenantId)->countAllResults());
     }
 
     public function testCatalogRetryRetainsFormKeyAndLostResponseReplayCreatesOnlyOneMedicine(): void
@@ -204,7 +204,7 @@ final class InventoryRoutesTest extends InventoryDatabaseTestCase
         $this->withSession($this->actorSession())->get('clinic/inventory/create')->assertStatus(200);
         $key = $this->viewData['idempotencyKey'];
         $payload = $this->catalogData($key);
-        $before = $this->db->table('clinic_medicines')->where('tenant_id', $this->tenantId)->countAllResults();
+        $before = $this->db->table('clinic_medicines')->where('branch_id', $this->tenantId)->countAllResults();
         $this->submit('clinic/inventory/store', array_replace($payload, ['name' => '']), null, false)
             ->assertRedirectTo('/clinic/inventory/create');
         $this->assertSame($key, old('idempotency_key', null, false));
@@ -215,16 +215,16 @@ final class InventoryRoutesTest extends InventoryDatabaseTestCase
         $replay = $this->json($this->submit('clinic/inventory/store', $payload));
         $this->assertSame($first['medicine']['id'], $replay['medicine']['id']);
         $this->assertSame($first['redirect'], $replay['redirect']);
-        $this->assertSame($before + 1, $this->db->table('clinic_medicines')->where('tenant_id', $this->tenantId)->countAllResults());
-        $operation = $this->db->table('inventory_operations')->where('tenant_id', $this->tenantId)->where('idempotency_key', $key)->get()->getResultArray();
+        $this->assertSame($before + 1, $this->db->table('clinic_medicines')->where('branch_id', $this->tenantId)->countAllResults());
+        $operation = $this->db->table('clinic_stock_ledger')->where('branch_id', $this->tenantId)->where('idempotency_key', $key)->get()->getResultArray();
         $this->assertCount(1, $operation);
         $this->assertSame('catalog', $operation[0]['type']);
         $this->assertSame((int) $first['medicine']['id'], (int) $operation[0]['medicine_id']);
-        $this->assertSame(0, $this->db->table('stock_movements')->where('tenant_id', $this->tenantId)->where('medicine_id', $first['medicine']['id'])->countAllResults());
+        $this->assertSame(0, $this->db->table('clinic_stock_ledger')->where('branch_id', $this->tenantId)->where('medicine_id', $first['medicine']['id'])->countAllResults());
         $this->json($this->submit('clinic/inventory/store', array_replace($payload, ['name' => 'Different medicine'])), 409);
         $other = $this->user('superadmin');
         $this->json($this->submit('clinic/inventory/store', $payload, $this->actorSession($other)), 409);
-        $this->assertSame($before + 1, $this->db->table('clinic_medicines')->where('tenant_id', $this->tenantId)->countAllResults());
+        $this->assertSame($before + 1, $this->db->table('clinic_medicines')->where('branch_id', $this->tenantId)->countAllResults());
     }
 
     public function testReceiptReplayConflictAndRawQuantityValidationRotateTokens(): void
@@ -273,7 +273,7 @@ final class InventoryRoutesTest extends InventoryDatabaseTestCase
         $this->receipt();
         $operation = $this->dispense()['operation'];
         $path = 'clinic/inventory/operations/' . $operation['id'] . '/reverse';
-        $before = $this->db->table('inventory_operations')->where('tenant_id', $this->tenantId)->countAllResults();
+        $before = $this->db->table('clinic_stock_ledger')->where('branch_id', $this->tenantId)->countAllResults();
         foreach (['record_only', 'restore_unissued'] as $mode) {
             $payload = ['mode' => $mode, 'reason' => 'Review correction', 'idempotency_key' => 'http-reviewed-correction'];
             $this->json($this->submit($path, $payload), 422);
@@ -288,7 +288,7 @@ final class InventoryRoutesTest extends InventoryDatabaseTestCase
         $this->assertSame($payload['reason'], old('reason', null, false));
         $this->withSession($_SESSION)->withHeaders([])->get($path)->assertStatus(200);
         $this->assertSame($payload['idempotency_key'], $this->viewData['idempotencyKey']);
-        $this->assertSame($before, $this->db->table('inventory_operations')->where('tenant_id', $this->tenantId)->countAllResults());
+        $this->assertSame($before, $this->db->table('clinic_stock_ledger')->where('branch_id', $this->tenantId)->countAllResults());
         $this->assertBalanced(7);
         $this->json($this->submit($path, $payload + ['review_confirmed' => '1']));
         $this->assertBalanced(10);
@@ -332,10 +332,10 @@ final class InventoryRoutesTest extends InventoryDatabaseTestCase
         foreach (['demoted', 'suspended', 'deleted', 'missing'] as $state) {
             $id = $this->user('clinic_staff');
             match ($state) {
-                'demoted' => $this->db->table('users')->where('id', $id)->update(['role' => 'student']),
-                'suspended' => $this->db->table('users')->where('id', $id)->update(['status' => 'suspended']),
-                'deleted' => $this->db->table('users')->where('id', $id)->update(['deleted_at' => date('Y-m-d H:i:s')]),
-                'missing' => $this->db->table('users')->where('id', $id)->delete(),
+                'demoted' => $this->db->table('user_accounts')->where('id', $id)->update(['role' => 'student']),
+                'suspended' => $this->db->table('user_accounts')->where('id', $id)->update(['status' => 'suspended']),
+                'deleted' => $this->db->table('user_accounts')->where('id', $id)->update(['deleted_at' => date('Y-m-d H:i:s')]),
+                'missing' => $this->db->table('user_accounts')->where('id', $id)->delete(),
             };
             foreach (['clinic/inventory', 'clinic/inventory/create', 'clinic/inventory/' . $this->medicineId,
                 'clinic/inventory/' . $this->medicineId . '/receive', 'clinic/inventory/batches/1/adjust',
@@ -351,7 +351,7 @@ final class InventoryRoutesTest extends InventoryDatabaseTestCase
             $probeComplete = $this->submit('clinic/encounters/' . $this->encounterId . '/complete',
                 ['disposition' => 'discharged'], $this->actorSession($id));
             $probeComplete->assertStatus($state === 'demoted' ? 403 : 401);
-            $this->assertSame('in_progress', $this->db->table('clinic_encounters')->where('id', $this->encounterId)->get()->getRow()->status);
+            $this->assertSame('in_progress', $this->db->table('patient_charts')->where('id', $this->encounterId)->get()->getRow()->status);
         }
     }
 
@@ -361,7 +361,7 @@ final class InventoryRoutesTest extends InventoryDatabaseTestCase
         $batch = $this->inventory->details($this->medicineId)['batches'][0];
         $operation = $this->dispense()['operation'];
         $now = date('Y-m-d H:i:s');
-        $this->db->table('tenants')->insert(['slug' => uniqid('http_other_'), 'name' => 'Other tenant', 'is_active' => 1, 'created_at' => $now, 'updated_at' => $now]);
+        $this->db->table('branches')->insert(['slug' => uniqid('http_other_'), 'name' => 'Other tenant', 'is_active' => 1, 'created_at' => $now, 'updated_at' => $now]);
         $tenant = (int) $this->db->insertID();
         $other = $this->user('superadmin', $tenant);
         $session = $this->actorSession($other, 'superadmin', $tenant);
@@ -374,7 +374,7 @@ final class InventoryRoutesTest extends InventoryDatabaseTestCase
             'clinic/inventory/batches/' . $batch['id'] . '/status', 'clinic/inventory/operations/' . $operation['id'] . '/reverse'] as $path) {
             $this->json($this->submit($path, [], $session), 404);
         }
-        CurrentTenant::set($this->tenantId);
+        CurrentBranch::set($this->tenantId);
         $this->assertBalanced(7);
     }
 
@@ -401,7 +401,7 @@ final class InventoryRoutesTest extends InventoryDatabaseTestCase
         $this->db->table('role_permissions')->where('role', 'clinic_staff')->where('permission_id', $encounterRead)->delete();
         // Read denials are never rendered as error pages; the browser is redirected.
         $this->withSession($session)->get($path)->assertRedirectTo('/portal');
-        $this->db->table('clinic_encounters')->where('id', $this->encounterId)->update(['status' => 'completed']);
+        $this->db->table('patient_charts')->where('id', $this->encounterId)->update(['status' => 'completed']);
         $this->withSession($this->actorSession())->get($path)->assertStatus(200);
         $this->assertFalse($this->viewData['canDispense']);
     }
@@ -419,7 +419,7 @@ final class InventoryRoutesTest extends InventoryDatabaseTestCase
         // Sessions are rebuilt per request: a denial rotates the session id.
         $response = $this->submit($path, $payload, $this->actorSession($staff), false);
         $response->assertStatus(403);
-        $this->assertSame('in_progress', $this->db->table('clinic_encounters')->where('id', $this->encounterId)->get()->getRow()->status);
+        $this->assertSame('in_progress', $this->db->table('patient_charts')->where('id', $this->encounterId)->get()->getRow()->status);
         // A superadmin session claiming a nonexistent tenant is not an identity at all:
         // guest denial, and the encounter stays untouched.
         $this->json($this->submit($path, $payload, $this->actorSession($staff, 'superadmin', $this->tenantId + 1)), 401);
@@ -431,7 +431,7 @@ final class InventoryRoutesTest extends InventoryDatabaseTestCase
         $this->withSession($this->actorSession($staff))->withHeaders([])->get('clinic/encounters/' . $this->encounterId)->assertStatus(200);
         $this->assertFalse($this->viewData['canDispense']);
         $this->json($this->submit($path, $payload, $this->actorSession($staff)));
-        $this->assertSame('completed', $this->db->table('clinic_encounters')->where('id', $this->encounterId)->get()->getRow()->status);
+        $this->assertSame('completed', $this->db->table('patient_charts')->where('id', $this->encounterId)->get()->getRow()->status);
     }
 
     public function testDispenseStrictInputsReplayAndCompletionConflict(): void

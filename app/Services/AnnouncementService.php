@@ -53,7 +53,7 @@ final class AnnouncementService
 
         $base = $this->db->table('announcements')
             ->select('id,unit,title,body,audience,target_year_levels,target_student_categories,status,is_pinned_advisory,starts_at,ends_at,published_at,version')
-            ->where('tenant_id', $actor['tenant_id'])
+            ->where('branch_id', $actor['branch_id'])
             ->where('unit', $unit);
         $totalUnfiltered = (clone $base)->countAllResults();
 
@@ -113,8 +113,8 @@ final class AnnouncementService
         $actor = $this->manager($unit);
         $row = $this->record($id, $actor, $unit);
         $result = $this->paginate($this->db->table('announcements_reads r')
-            ->join('people p', 'p.tenant_id = r.tenant_id AND p.id = r.person_id')
-            ->where('r.tenant_id', $actor['tenant_id'])->where('r.announcement_id', $id)
+            ->join('university_users p', 'p.branch_id = r.branch_id AND p.id = r.person_id')
+            ->where('r.branch_id', $actor['branch_id'])->where('r.announcement_id', $id)
             ->select('r.id,r.read_at,p.first_name,p.last_name'), $page, 'r');
         return ['announcement' => $row, 'reads' => $result['announcements'], 'pagination' => $result['pagination']];
     }
@@ -134,11 +134,11 @@ final class AnnouncementService
             $data = $this->validate($input);
             $now = gmdate('Y-m-d H:i:s');
             $this->must($this->db->table('announcements')->insert($data + [
-                'tenant_id' => $actor['tenant_id'], 'unit' => $unit, 'status' => 'draft',
+                'branch_id' => $actor['branch_id'], 'unit' => $unit, 'status' => 'draft',
                 'created_by' => $actor['id'], 'created_at' => $now, 'updated_at' => $now, 'version' => 1,
             ]));
             $announcementId = (int) $this->db->insertID();
-            EngagementAudience::syncTargets($this->db, 'announcements', (int) $actor['tenant_id'], $announcementId, $data);
+            EngagementAudience::syncTargets($this->db, 'announcements', (int) $actor['branch_id'], $announcementId, $data);
             $row = $this->record($announcementId, $actor, $unit);
             $this->audit('created', $row, $actor);
             return $row;
@@ -153,9 +153,9 @@ final class AnnouncementService
             $this->requireDraft($row);
             $this->version($row, $input['version'] ?? null);
             $data = $this->validate($input);
-            $this->must($this->db->table('announcements')->where('tenant_id', $actor['tenant_id'])->where('id', $id)
+            $this->must($this->db->table('announcements')->where('branch_id', $actor['branch_id'])->where('id', $id)
                 ->update($data + ['version' => (int) $row['version'] + 1, 'updated_at' => gmdate('Y-m-d H:i:s')]));
-            EngagementAudience::syncTargets($this->db, 'announcements', (int) $actor['tenant_id'], $id, $data);
+            EngagementAudience::syncTargets($this->db, 'announcements', (int) $actor['branch_id'], $id, $data);
             $row = $this->record($id, $actor, $unit);
             $this->audit('updated', $row, $actor);
             return $row;
@@ -182,7 +182,7 @@ final class AnnouncementService
                 throw new RuntimeException('Announcement is not archived.', 409);
             }
             $now = gmdate('Y-m-d H:i:s');
-            $this->must($this->db->table('announcements')->where('tenant_id', $actor['tenant_id'])->where('id', $id)->update([
+            $this->must($this->db->table('announcements')->where('branch_id', $actor['branch_id'])->where('id', $id)->update([
                 'status'       => 'draft',
                 'published_at' => null,
                 'updated_at'   => $now,
@@ -190,7 +190,7 @@ final class AnnouncementService
             ]));
             $row = $this->record($id, $actor, $unit);
             (new \App\Services\Archive\ArchiveService($this->db, new AuditService(db: $this->db)))
-                ->recordExternalRestore((int) $actor['tenant_id'], 'announcement', $id, $row, (int) $actor['id'], $reason);
+                ->recordExternalRestore((int) $actor['branch_id'], 'announcement', $id, $row, (int) $actor['id'], $reason);
             $this->audit('restored', $row, $actor);
             return $row;
         });
@@ -213,15 +213,15 @@ final class AnnouncementService
             }
             if ($status === 'archived') {
                 (new \App\Services\Archive\ArchiveService($this->db, new AuditService(db: $this->db)))
-                    ->recordExternalArchive((int) $actor['tenant_id'], 'announcement', $id, $row, (int) $actor['id'], 'Archived from announcements workspace');
+                    ->recordExternalArchive((int) $actor['branch_id'], 'announcement', $id, $row, (int) $actor['id'], 'Archived from announcements workspace');
             }
             $now = gmdate('Y-m-d H:i:s');
             $changes = ['status' => $status, 'updated_at' => $now, 'version' => (int) $row['version'] + 1];
             if ($status === 'published') { $changes['published_at'] = $now; }
-            $this->must($this->db->table('announcements')->where('tenant_id', $actor['tenant_id'])->where('id', $id)->update($changes));
+            $this->must($this->db->table('announcements')->where('branch_id', $actor['branch_id'])->where('id', $id)->update($changes));
             $row = $this->record($id, $actor, $unit);
             if ($status === 'published') {
-                $notifications[(int) $actor['tenant_id']] = EngagementNotifications::publish('announcement', $id, $actor);
+                $notifications[(int) $actor['branch_id']] = EngagementNotifications::publish('announcement', $id, $actor);
             }
             $this->audit($status, $row, $actor);
             return $row;
@@ -262,7 +262,7 @@ final class AnnouncementService
             $row = $this->portalRecord($id, $actor);
             if ($row['read_at'] === null) {
                 $this->must($this->db->table('announcements_reads')->insert([
-                    'tenant_id' => $actor['tenant_id'], 'announcement_id' => $id,
+                    'branch_id' => $actor['branch_id'], 'announcement_id' => $id,
                     'person_id' => $actor['person_id'], 'read_at' => gmdate('Y-m-d H:i:s'),
                 ]));
                 $this->audit('read', $row, $actor);
@@ -274,7 +274,7 @@ final class AnnouncementService
     private function visible(array $actor): BaseBuilder
     {
         $now = gmdate('Y-m-d H:i:s');
-        $builder = $this->db->table('announcements a')->where('a.tenant_id', $actor['tenant_id'])
+        $builder = $this->db->table('announcements a')->where('a.branch_id', $actor['branch_id'])
             ->whereIn('a.unit', ['clinic', 'guidance'])->where('a.status', 'published')->where('a.published_at IS NOT NULL', null, false)
             ->groupStart()->where('a.starts_at', null)->orWhere('a.starts_at <=', $now)->groupEnd()
             ->groupStart()->where('a.ends_at', null)->orWhere('a.ends_at >', $now)->groupEnd();
@@ -284,7 +284,7 @@ final class AnnouncementService
     private function withRead(BaseBuilder $builder, array $actor): void
     {
         $person = (int) ($actor['person_id'] ?? 0);
-        $builder->join('announcements_reads r', 'r.tenant_id = a.tenant_id AND r.announcement_id = a.id AND r.person_id = ' . $person, 'left');
+        $builder->join('announcements_reads r', 'r.branch_id = a.branch_id AND r.announcement_id = a.id AND r.person_id = ' . $person, 'left');
     }
 
     private function portalRecord(int $id, array $actor): array
@@ -298,7 +298,7 @@ final class AnnouncementService
 
     private function record(int $id, array $actor, ?string $unit = null, bool $lock = false): array
     {
-        $builder = $this->db->table('announcements')->where('tenant_id', $actor['tenant_id'])->where('id', $id);
+        $builder = $this->db->table('announcements')->where('branch_id', $actor['branch_id'])->where('id', $id);
         if ($unit !== null) { $builder->where('unit', $unit); }
         $row = $lock ? $this->db->query($builder->getCompiledSelect() . ' FOR UPDATE')->getRowArray() : $builder->get()->getRowArray();
         if ($row === null) { throw new RuntimeException('Announcement not found.', 404); }
@@ -397,7 +397,7 @@ final class AnnouncementService
         $notifications = [];
         try {
             // Lock before business inserts/FK checks, not by upgrading their shared tenant locks.
-            (new AuditService(null, $this->db))->lockTenant((int) $actor['tenant_id']);
+            (new AuditService(null, $this->db))->lockTenant((int) $actor['branch_id']);
             $result = $operation($notifications);
             if (!$this->db->transStatus() || !$this->db->transCommit()) { throw new RuntimeException('Announcement transaction failed.', 503); }
         } catch (Throwable $e) {

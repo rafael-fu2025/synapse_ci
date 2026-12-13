@@ -83,9 +83,9 @@ $request->setMethod('GET')->setGlobal('get', $query);
 \Config\Services::injectMock('uri', $uri);
 helper(['url', 'form']);
 \App\Services\AuthenticatedUser::clear();
-$actor = ['id' => 93999, 'tenant_id' => 93999, 'username' => 'synthetic_registry_actor',
+$actor = ['id' => 93999, 'branch_id' => 93999, 'username' => 'synthetic_registry_actor',
     'name' => 'Synthetic Registry Reviewer', 'role' => 'guidance_supervisor', 'permissions' => [], 'logged_in' => true];
-session()->set(['tenant_id' => 93999, 'user' => $actor]);
+session()->set(['branch_id' => 93999, 'user' => $actor]);
 
 $renderer = new class(config('View'), APPPATH . 'Views') extends \CodeIgniter\View\View {
     public function render(string $view, ?array $options = null, ?bool $saveData = null): string

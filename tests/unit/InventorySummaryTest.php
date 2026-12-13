@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit;
 
 use App\Services\Clinic\InventoryService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Database\BaseBuilder;
 use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\Database\BaseResult;
@@ -23,11 +23,11 @@ final class InventorySummaryTest extends CIUnitTestCase
         $batchRows = $this->createMock(BaseResult::class);
         $catalogRows->method('getResultArray')->willReturn($medicines);
         $batchRows->method('getResultArray')->willReturn($totals);
-        $catalog->expects($this->once())->method('where')->with('tenant_id', CurrentTenant::id())->willReturnSelf();
+        $catalog->expects($this->once())->method('where')->with('branch_id', CurrentBranch::id())->willReturnSelf();
         $catalog->method('orderBy')->willReturnSelf();
         $catalog->expects($this->once())->method('get')->willReturn($catalogRows);
         $batches->method('select')->willReturnSelf();
-        $batches->expects($medicines === [] ? $this->never() : $this->once())->method('where')->with('tenant_id', CurrentTenant::id())->willReturnSelf();
+        $batches->expects($medicines === [] ? $this->never() : $this->once())->method('where')->with('branch_id', CurrentBranch::id())->willReturnSelf();
         $batches->method('groupBy')->willReturnSelf();
         $batches->expects($medicines === [] ? $this->never() : $this->once())->method('get')->willReturn($batchRows);
         $db->method('escape')->willReturnCallback(static fn ($value) => "'" . $value . "'");
@@ -118,7 +118,7 @@ final class InventorySummaryTest extends CIUnitTestCase
         try {
             $db->query('CREATE TABLE inv_cnt_clinic_medicines (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                tenant_id INTEGER NOT NULL,
+                branch_id INTEGER NOT NULL,
                 name TEXT NOT NULL,
                 generic_name TEXT NULL,
                 is_active INTEGER NOT NULL DEFAULT 1,
@@ -126,7 +126,7 @@ final class InventorySummaryTest extends CIUnitTestCase
             )');
             $db->query('CREATE TABLE inv_cnt_clinic_medicine_batches (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                tenant_id INTEGER NOT NULL,
+                branch_id INTEGER NOT NULL,
                 medicine_id INTEGER NOT NULL,
                 batch_number TEXT NOT NULL,
                 expiration_date TEXT NOT NULL,
@@ -143,24 +143,24 @@ final class InventorySummaryTest extends CIUnitTestCase
             // Tenant 2:
             // 5) Foreign tenant medicine with 0 stock -> must NOT be counted
             $db->table('clinic_medicines')->insertBatch([
-                ['id' => 1, 'tenant_id' => 1, 'name' => 'Healthy Med', 'is_active' => 1, 'minimum_stock_level' => 5],
-                ['id' => 2, 'tenant_id' => 1, 'name' => 'Borderline Med', 'is_active' => 1, 'minimum_stock_level' => 5],
-                ['id' => 3, 'tenant_id' => 1, 'name' => 'Expired Only Med', 'is_active' => 1, 'minimum_stock_level' => 5],
-                ['id' => 4, 'tenant_id' => 1, 'name' => 'Archived Med', 'is_active' => 0, 'minimum_stock_level' => 5],
-                ['id' => 5, 'tenant_id' => 2, 'name' => 'Foreign Med', 'is_active' => 1, 'minimum_stock_level' => 5],
+                ['id' => 1, 'branch_id' => 1, 'name' => 'Healthy Med', 'is_active' => 1, 'minimum_stock_level' => 5],
+                ['id' => 2, 'branch_id' => 1, 'name' => 'Borderline Med', 'is_active' => 1, 'minimum_stock_level' => 5],
+                ['id' => 3, 'branch_id' => 1, 'name' => 'Expired Only Med', 'is_active' => 1, 'minimum_stock_level' => 5],
+                ['id' => 4, 'branch_id' => 1, 'name' => 'Archived Med', 'is_active' => 0, 'minimum_stock_level' => 5],
+                ['id' => 5, 'branch_id' => 2, 'name' => 'Foreign Med', 'is_active' => 1, 'minimum_stock_level' => 5],
             ]);
             $future = date('Y-m-d', strtotime('+60 days'));
             $past   = date('Y-m-d', strtotime('-5 days'));
             $db->table('clinic_medicine_batches')->insertBatch([
-                ['tenant_id' => 1, 'medicine_id' => 1, 'batch_number' => 'B1', 'expiration_date' => $future, 'remaining_quantity' => 10, 'status' => 'active'],
-                ['tenant_id' => 1, 'medicine_id' => 2, 'batch_number' => 'B2', 'expiration_date' => $future, 'remaining_quantity' => 5, 'status' => 'active'],
-                ['tenant_id' => 1, 'medicine_id' => 3, 'batch_number' => 'B3E', 'expiration_date' => $past, 'remaining_quantity' => 50, 'status' => 'active'],
-                ['tenant_id' => 1, 'medicine_id' => 3, 'batch_number' => 'B3Q', 'expiration_date' => $future, 'remaining_quantity' => 50, 'status' => 'quarantined'],
-                ['tenant_id' => 1, 'medicine_id' => 4, 'batch_number' => 'B4', 'expiration_date' => $future, 'remaining_quantity' => 20, 'status' => 'active'],
-                ['tenant_id' => 2, 'medicine_id' => 5, 'batch_number' => 'B5', 'expiration_date' => $future, 'remaining_quantity' => 0, 'status' => 'active'],
+                ['branch_id' => 1, 'medicine_id' => 1, 'batch_number' => 'B1', 'expiration_date' => $future, 'remaining_quantity' => 10, 'status' => 'active'],
+                ['branch_id' => 1, 'medicine_id' => 2, 'batch_number' => 'B2', 'expiration_date' => $future, 'remaining_quantity' => 5, 'status' => 'active'],
+                ['branch_id' => 1, 'medicine_id' => 3, 'batch_number' => 'B3E', 'expiration_date' => $past, 'remaining_quantity' => 50, 'status' => 'active'],
+                ['branch_id' => 1, 'medicine_id' => 3, 'batch_number' => 'B3Q', 'expiration_date' => $future, 'remaining_quantity' => 50, 'status' => 'quarantined'],
+                ['branch_id' => 1, 'medicine_id' => 4, 'batch_number' => 'B4', 'expiration_date' => $future, 'remaining_quantity' => 20, 'status' => 'active'],
+                ['branch_id' => 2, 'medicine_id' => 5, 'batch_number' => 'B5', 'expiration_date' => $future, 'remaining_quantity' => 0, 'status' => 'active'],
             ]);
 
-            CurrentTenant::set(1);
+            CurrentBranch::set(1);
             $service = new InventoryService($db);
 
             $queries = [];
@@ -180,7 +180,7 @@ final class InventorySummaryTest extends CIUnitTestCase
             $this->assertCount(1, $queries, 'countLowStock() must execute in 1 scalar SQL query.');
             $this->assertStringStartsWith('SELECT COUNT(*)', $queries[0]);
         } finally {
-            CurrentTenant::reset();
+            CurrentBranch::reset();
             $db->close();
         }
     }

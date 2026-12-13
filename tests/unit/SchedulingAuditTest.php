@@ -191,7 +191,7 @@ final class SchedulingAuditTest extends CIUnitTestCase
 
     public function testSnapshotTokenDetectsEveryPersistedExceptionChange(): void
     {
-        $row = ['id' => 1, 'tenant_id' => 2, 'staff_assignment_id' => 3, 'exception_date' => '2026-10-19',
+        $row = ['id' => 1, 'branch_id' => 2, 'staff_assignment_id' => 3, 'exception_date' => '2026-10-19',
             'is_unavailable' => 1, 'custom_start_time' => null, 'custom_end_time' => null, 'reason' => 'Leave', 'updated_at' => '2026-10-19 08:00:00'];
         $token = AvailabilityExceptionModel::snapshotToken($row);
         foreach ($row as $key => $value) {

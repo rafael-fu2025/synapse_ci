@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Audit;
 
 use App\Models\AuditEventModel;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Database\BaseConnection;
 use RuntimeException;
 use Throwable;
@@ -44,7 +44,7 @@ final class AuditService
         ?string $actorIp = null
     ): array {
         $this->assertAvailable();
-        $tenantId = CurrentTenant::id();
+        $tenantId = CurrentBranch::id();
         // Reject encoding failures before modifying either audit or caller-owned state.
         $jsonPayload = $payload === [] ? null : json_encode($payload, JSON_THROW_ON_ERROR);
         $ip = $actorIp ?? (service('request')->getIPAddress() ?: '127.0.0.1');
@@ -53,11 +53,11 @@ final class AuditService
             $jsonPayload, $actorUserId, $actorRole, $ip): array {
             $this->lockTenant($tenantId);
             $this->assertAvailable();
-            $auditTable = $this->db->protectIdentifiers($this->db->prefixTable('audit_events'));
+            $auditTable = $this->db->protectIdentifiers($this->db->prefixTable('audit_logs'));
             $lock = $this->db->DBDriver === 'SQLite3' ? '' : ' FOR UPDATE';
 
             // A locking/current read avoids stale REPEATABLE READ snapshots in caller transactions.
-            $result = $this->db->query("SELECT * FROM {$auditTable} WHERE tenant_id = ? ORDER BY id DESC LIMIT 1{$lock}", [$tenantId]);
+            $result = $this->db->query("SELECT * FROM {$auditTable} WHERE branch_id = ? ORDER BY id DESC LIMIT 1{$lock}", [$tenantId]);
             if ($result === false) {
                 throw new RuntimeException('Unable to read audit head.', 503);
             }
@@ -66,7 +66,7 @@ final class AuditService
                 throw new RuntimeException('Audit head integrity check failed. Append refused.', 503);
             }
             $event = [
-                'tenant_id' => $tenantId,
+                'branch_id' => $tenantId,
                 'event_type' => $eventType,
                 'entity_type' => $entityType,
                 'entity_id' => $entityId,
@@ -80,7 +80,7 @@ final class AuditService
                 'occurred_at' => date('Y-m-d H:i:s'),
             ];
             $event['curr_hash'] = AuditHash::compute($event);
-            if (!$this->db->table('audit_events')->insert($event) || !$this->db->transStatus()) {
+            if (!$this->db->table('audit_logs')->insert($event) || !$this->db->transStatus()) {
                 throw new RuntimeException('Unable to persist audit event.', 503);
             }
             // CI's MySQLi insertID(): int cannot represent the full BIGINT UNSIGNED domain.
@@ -113,7 +113,7 @@ final class AuditService
      */
     public function verifyChain(?int $tenantId = null): array
     {
-        $tenantId ??= CurrentTenant::id();
+        $tenantId ??= CurrentBranch::id();
 
         return AuditHash::verify($this->streamTenantEvents($tenantId), $tenantId);
     }
@@ -129,8 +129,8 @@ final class AuditService
         $lastId = '0';
 
         while (true) {
-            $rows = $this->db->table('audit_events')
-                ->where('tenant_id', $tenantId)
+            $rows = $this->db->table('audit_logs')
+                ->where('branch_id', $tenantId)
                 ->where('id >', $lastId)
                 ->orderBy('id', 'ASC')
                 ->limit($chunkSize)
@@ -162,7 +162,7 @@ final class AuditService
             || !in_array($this->db->DBDriver, ['MySQLi', 'SQLite3'], true)) {
             throw new RuntimeException('Audit tenant locking requires an active supported transaction.', 503);
         }
-        $table = $this->db->protectIdentifiers($this->db->prefixTable('tenants'));
+        $table = $this->db->protectIdentifiers($this->db->prefixTable('branches'));
         $sqlite = $this->db->DBDriver === 'SQLite3';
         if ($sqlite && !$this->db->query("UPDATE {$table} SET id = id WHERE id = ?", [$tenantId])) {
             throw new RuntimeException('Unable to lock audit tenant.', 503);

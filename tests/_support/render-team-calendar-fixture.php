@@ -20,7 +20,7 @@ $request->setGlobal('get', $_GET);
 \Config\Services::injectMock('request', $request);
 \Config\Services::injectMock('uri', $request->getUri());
 helper(['url', 'form']);
-session()->set(['tenant_id' => 1, 'user' => ['id' => 1, 'name' => 'Calendar Fixture', 'username' => 'fixture', 'role' => 'superadmin', 'logged_in' => true]]);
+session()->set(['branch_id' => 1, 'user' => ['id' => 1, 'name' => 'Calendar Fixture', 'username' => 'fixture', 'role' => 'superadmin', 'logged_in' => true]]);
 $path = parse_url($fixture['path'], PHP_URL_PATH);
 $unit = explode('/', trim($path, '/'))[0];
 if (!in_array($unit, ['clinic', 'guidance', 'facilities'], true)) {
@@ -30,7 +30,7 @@ $base = site_url($unit . '/teams/calendar');
 $payload = '<img src=x onerror="window.calendarXss=1">';
 $members = [['id' => 1, 'name' => 'Fixture Organizer', 'role' => 'superadmin'],
     ['id' => 2, 'name' => 'Fixture Participant', 'role' => 'superadmin']];
-$event = ['id' => 41, 'tenant_id' => 1, 'unit' => $unit, 'title' => 'Fixture event ' . $payload,
+$event = ['id' => 41, 'branch_id' => 1, 'unit' => $unit, 'title' => 'Fixture event ' . $payload,
     'description' => 'Stored description ' . $payload, 'location' => 'Meeting room ' . $payload,
     'starts_at' => '2026-10-01 01:15:00', 'ends_at' => '2026-10-02 16:00:00',
     'status' => 'scheduled', 'version' => 3, 'created_by_user_id' => 1,
@@ -40,7 +40,7 @@ $startLocal = (new DateTimeImmutable($event['starts_at'], new DateTimeZone('UTC'
 $endLocal = (new DateTimeImmutable($event['ends_at'], new DateTimeZone('UTC')))->setTimezone($zone);
 $data = ['unit' => $unit, 'baseUrl' => $base, 'teamsUrl' => site_url($unit . '/teams'), 'cancelUrl' => $base,
     'members' => $members, 'memberNames' => array_column($members, 'name', 'id'),
-    'actor' => ['id' => 1, 'tenant_id' => 1, 'role' => 'superadmin'], 'canManage' => true];
+    'actor' => ['id' => 1, 'branch_id' => 1, 'role' => 'superadmin'], 'canManage' => true];
 if (str_ends_with($path, '/create') || str_ends_with($path, '/edit')) {
     $edit = str_ends_with($path, '/edit');
     $date = $_GET['date'] ?? '2026-10-01';

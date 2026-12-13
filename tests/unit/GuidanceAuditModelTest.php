@@ -6,7 +6,7 @@ namespace Tests\Unit;
 
 use App\Models\CounsellingCaseModel;
 use App\Models\CounsellingNoteModel;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\Test\CIUnitTestCase;
 
@@ -25,14 +25,14 @@ final class GuidanceAuditModelTest extends CIUnitTestCase
             'DBDriver' => 'SQLite3', 'database' => ':memory:', 'DBPrefix' => '',
             'DBDebug' => true, 'foreignKeys' => true, 'busyTimeout' => 1000,
         ], false);
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         foreach ([
-            'people' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, first_name TEXT, last_name TEXT, mis_id TEXT, kind TEXT, deleted_at TEXT',
-            'users' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, username TEXT',
-            'student_profiles' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, program TEXT, year_level TEXT',
-            'employee_profiles' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, department TEXT, position TEXT',
-            'counselling_cases' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, counsellor_user_id INTEGER, case_number TEXT, title TEXT, status TEXT, category TEXT, opened_at TEXT, deleted_at TEXT',
-            'counselling_notes' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, session_id INTEGER, version INTEGER, is_draft INTEGER, created_by_user_id INTEGER, notes_cipher BLOB',
+            'university_users' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, first_name TEXT, last_name TEXT, mis_id TEXT, kind TEXT, deleted_at TEXT, program TEXT, year_level INTEGER, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, position TEXT, employment_status TEXT, is_teaching INTEGER, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, medical_history_notes TEXT, surgical_history TEXT, immunization_notes TEXT, family_history TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT',
+            'user_accounts' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, username TEXT',
+            'student_profiles' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, program TEXT, year_level TEXT',
+            'employee_profiles' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, department TEXT, position TEXT',
+            'counselling_cases' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, counsellor_user_id INTEGER, case_number TEXT, title TEXT, status TEXT, category TEXT, opened_at TEXT, deleted_at TEXT',
+            'counselling_notes' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, session_id INTEGER, version INTEGER, is_draft INTEGER, created_by_user_id INTEGER, notes_cipher BLOB',
         ] as $table => $columns) {
             $this->fixture->query('CREATE TABLE ' . $table . ' (' . $columns . ')');
         }
@@ -41,24 +41,24 @@ final class GuidanceAuditModelTest extends CIUnitTestCase
     protected function tearDown(): void
     {
         $this->fixture?->close();
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         parent::tearDown();
     }
 
     public function testRegistryPaginationCountsAndPagesUseSameOwnershipAndTenantScope(): void
     {
         foreach ([[1, 1, null], [2, 2, null], [3, 1, '2026-01-01']] as [$id, $tenant, $deleted]) {
-            $this->fixture->table('people')->insert([
-                'id' => $id, 'tenant_id' => $tenant, 'first_name' => 'Private', 'last_name' => 'Fixture',
+            $this->fixture->table('university_users')->insert([
+                'id' => $id, 'branch_id' => $tenant, 'first_name' => 'Private', 'last_name' => 'Fixture',
                 'mis_id' => 'FIXTURE-' . $id, 'kind' => 'student', 'deleted_at' => $deleted,
             ]);
         }
         foreach ([[7, 1], [8, 1], [9, 2]] as [$id, $tenant]) {
-            $this->fixture->table('users')->insert(['id' => $id, 'tenant_id' => $tenant, 'username' => 'fixture-' . $id]);
+            $this->fixture->table('user_accounts')->insert(['id' => $id, 'branch_id' => $tenant, 'username' => 'fixture-' . $id]);
         }
         for ($id = 1; $id <= 66; ++$id) {
             $this->fixture->table('counselling_cases')->insert([
-                'id' => $id, 'tenant_id' => $id === 65 ? 2 : 1,
+                'id' => $id, 'branch_id' => $id === 65 ? 2 : 1,
                 'person_id' => $id === 65 ? 2 : ($id === 66 ? 3 : 1),
                 'counsellor_user_id' => $id === 64 ? 8 : ($id === 65 ? 9 : 7),
                 'case_number' => 'FIXTURE-' . $id, 'title' => 'Synthetic case',
@@ -83,13 +83,13 @@ final class GuidanceAuditModelTest extends CIUnitTestCase
 
     public function testHistoryExcludesDraftOtherSessionsAndTenantsButKeepsMissingAuthors(): void
     {
-        $this->fixture->table('users')->insert(['id' => 7, 'tenant_id' => 1, 'username' => 'Fixture author']);
+        $this->fixture->table('user_accounts')->insert(['id' => 7, 'branch_id' => 1, 'username' => 'Fixture author']);
         foreach ([
             [1, 1, 10, 2, 0, 99], [2, 1, 10, 1, 0, 7], [3, 1, 10, 0, 1, 7],
             [4, 2, 10, 3, 0, 7], [5, 1, 11, 1, 0, 7],
         ] as [$id, $tenant, $session, $version, $draft, $author]) {
             $this->fixture->table('counselling_notes')->insert([
-                'id' => $id, 'tenant_id' => $tenant, 'session_id' => $session, 'version' => $version,
+                'id' => $id, 'branch_id' => $tenant, 'session_id' => $session, 'version' => $version,
                 'is_draft' => $draft, 'created_by_user_id' => $author, 'notes_cipher' => 'synthetic-ciphertext',
             ]);
         }

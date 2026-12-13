@@ -364,7 +364,7 @@ final class TransactionalEmailService
             );
         } catch (Throwable $e) {
             SafeExceptionLogger::log($e, 'email.transactional.enqueue', [
-                'tenant_id'  => $tenantId,
+                'branch_id'  => $tenantId,
                 'event_kind' => $eventKind,
                 'subject_id' => $subjectId,
             ], 'warning');
@@ -423,7 +423,7 @@ final class TransactionalEmailService
                 ];
             } catch (Throwable $e) {
                 SafeExceptionLogger::log($e, 'email.transactional.mailer_exception', [
-                    'tenant_id'  => $tenantId,
+                    'branch_id'  => $tenantId,
                     'event_kind' => $eventKind,
                 ], 'warning');
 
@@ -452,7 +452,7 @@ final class TransactionalEmailService
                     new \RuntimeException('SMTP send returned false.'),
                     'email.transactional.smtp_failed',
                     [
-                        'tenant_id'  => $tenantId,
+                        'branch_id'  => $tenantId,
                         'event_kind' => $eventKind,
                     ],
                     'warning'
@@ -464,7 +464,7 @@ final class TransactionalEmailService
             return ['sent' => true, 'reason' => 'sent', 'recipient' => $recipient['email']];
         } catch (Throwable $e) {
             SafeExceptionLogger::log($e, 'email.transactional.smtp_exception', [
-                'tenant_id'  => $tenantId,
+                'branch_id'  => $tenantId,
                 'event_kind' => $eventKind,
             ], 'warning');
 
@@ -473,7 +473,7 @@ final class TransactionalEmailService
     }
 
     /**
-     * Resolve a tenant-scoped recipient from `people` / `users` with `UniversityEmail::derive()` fallback.
+     * Resolve a tenant-scoped recipient from `university_users` / `user_accounts` with `UniversityEmail::derive()` fallback.
      *
      * @param array<string, mixed> $payload
      * @return array{email: string, name: string}|null
@@ -502,16 +502,16 @@ final class TransactionalEmailService
      */
     public function resolvePersonRecipient(int $tenantId, int $personId): ?array
     {
-        if ($tenantId < 1 || $personId < 1 || ! SchemaCapabilities::tableExists($this->db, 'people')) {
+        if ($tenantId < 1 || $personId < 1 || ! SchemaCapabilities::tableExists($this->db, 'university_users')) {
             return null;
         }
 
-        $builder = $this->db->table('people')
+        $builder = $this->db->table('university_users')
             ->select('first_name, last_name, email')
-            ->where('tenant_id', $tenantId)
+            ->where('branch_id', $tenantId)
             ->where('id', $personId);
 
-        if (SchemaCapabilities::fieldExists($this->db, 'deleted_at', 'people')) {
+        if (SchemaCapabilities::fieldExists($this->db, 'deleted_at', 'university_users')) {
             $builder->where('deleted_at', null);
         }
 
@@ -534,20 +534,20 @@ final class TransactionalEmailService
      */
     public function resolveUserRecipient(int $tenantId, int $userId): ?array
     {
-        if ($tenantId < 1 || $userId < 1 || ! SchemaCapabilities::tableExists($this->db, 'users')) {
+        if ($tenantId < 1 || $userId < 1 || ! SchemaCapabilities::tableExists($this->db, 'user_accounts')) {
             return null;
         }
 
-        $hasUserEmail = SchemaCapabilities::fieldExists($this->db, 'email', 'users');
+        $hasUserEmail = SchemaCapabilities::fieldExists($this->db, 'email', 'user_accounts');
         $select = $hasUserEmail ? 'id, person_id, status, email' : 'id, person_id, status';
 
-        $builder = $this->db->table('users')
+        $builder = $this->db->table('user_accounts')
             ->select($select)
-            ->where('tenant_id', $tenantId)
+            ->where('branch_id', $tenantId)
             ->where('id', $userId)
             ->where('status', 'active');
 
-        if (SchemaCapabilities::fieldExists($this->db, 'deleted_at', 'users')) {
+        if (SchemaCapabilities::fieldExists($this->db, 'deleted_at', 'user_accounts')) {
             $builder->where('deleted_at', null);
         }
 
@@ -559,13 +559,13 @@ final class TransactionalEmailService
         $userEmail = $hasUserEmail ? trim((string) ($user['email'] ?? '')) : '';
         $personId = ! empty($user['person_id']) ? (int) $user['person_id'] : 0;
 
-        if ($personId > 0 && SchemaCapabilities::tableExists($this->db, 'people')) {
-            $personBuilder = $this->db->table('people')
+        if ($personId > 0 && SchemaCapabilities::tableExists($this->db, 'university_users')) {
+            $personBuilder = $this->db->table('university_users')
                 ->select('first_name, last_name, email')
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
                 ->where('id', $personId);
 
-            if (SchemaCapabilities::fieldExists($this->db, 'deleted_at', 'people')) {
+            if (SchemaCapabilities::fieldExists($this->db, 'deleted_at', 'university_users')) {
                 $personBuilder->where('deleted_at', null);
             }
 

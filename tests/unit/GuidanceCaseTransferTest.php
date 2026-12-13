@@ -11,7 +11,7 @@ use App\Models\GuidanceCaseTransferModel;
 use App\Models\PersonModel;
 use App\Models\UserModel;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Guidance\GuidanceAccessPolicy;
 use App\Services\Guidance\GuidanceTransferService;
 use CodeIgniter\Test\DatabaseTestTrait;
@@ -45,7 +45,7 @@ final class GuidanceCaseTransferTest extends FreshDatabaseTestCase
     {
         parent::setUp();
         AuthenticatedUser::clear();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
 
         (new PermissionsAndRolesSeeder(config('Database'), $this->db))->run();
 
@@ -69,14 +69,14 @@ final class GuidanceCaseTransferTest extends FreshDatabaseTestCase
 
         // Counselor A
         $empAPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'EMP_TA_' . $unique,
             'first_name' => 'Alice',
             'last_name'  => 'Counselor',
         ]);
         $this->counsellorAUserId = (int) $this->userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $empAPersonId,
             'username'  => 'counsellor_a_' . $unique,
             'role'      => 'counsellor',
@@ -85,14 +85,14 @@ final class GuidanceCaseTransferTest extends FreshDatabaseTestCase
 
         // Counselor B
         $empBPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'EMP_TB_' . $unique,
             'first_name' => 'Bob',
             'last_name'  => 'Counselor',
         ]);
         $this->counsellorBUserId = (int) $this->userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $empBPersonId,
             'username'  => 'counsellor_b_' . $unique,
             'role'      => 'counsellor',
@@ -101,14 +101,14 @@ final class GuidanceCaseTransferTest extends FreshDatabaseTestCase
 
         // Counselor C
         $empCPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'EMP_TC_' . $unique,
             'first_name' => 'Charlie',
             'last_name'  => 'Counselor',
         ]);
         $this->counsellorCUserId = (int) $this->userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $empCPersonId,
             'username'  => 'counsellor_c_' . $unique,
             'role'      => 'counsellor',
@@ -117,14 +117,14 @@ final class GuidanceCaseTransferTest extends FreshDatabaseTestCase
 
         // Guidance Supervisor
         $supPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'EMP_TSUP_' . $unique,
             'first_name' => 'Sarah',
             'last_name'  => 'Supervisor',
         ]);
         $this->supervisorUserId = (int) $this->userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $supPersonId,
             'username'  => 'supervisor_t_' . $unique,
             'role'      => 'guidance_supervisor',
@@ -133,7 +133,7 @@ final class GuidanceCaseTransferTest extends FreshDatabaseTestCase
 
         // Student
         $this->studentPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'student',
             'mis_id'     => 'STU_T_' . $unique,
             'first_name' => 'Danilo',
@@ -149,7 +149,7 @@ final class GuidanceCaseTransferTest extends FreshDatabaseTestCase
 
     private function signInUser(int $userId, int $tenantId = 1): array
     {
-        CurrentTenant::set($tenantId);
+        CurrentBranch::set($tenantId);
         $authority = new AuthenticatedUser();
         $identity = $authority->forIdentity($userId, $tenantId);
         $this->assertNotNull($identity, 'User identity must exist.');
@@ -157,7 +157,7 @@ final class GuidanceCaseTransferTest extends FreshDatabaseTestCase
         $now = time();
         session()->set([
             'user' => $identity,
-            'tenant_id' => $identity['tenant_id'],
+            'branch_id' => $identity['branch_id'],
             '_auth' => [
                 'started_at' => $now,
                 'last_seen_at' => $now,
@@ -173,7 +173,7 @@ final class GuidanceCaseTransferTest extends FreshDatabaseTestCase
     {
         $now = date('Y-m-d H:i:s');
         $caseId = (int) $this->caseModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $this->studentPersonId,
             'counsellor_user_id' => $counsellorUserId,
             'case_number' => 'GC-CASE-' . bin2hex(random_bytes(3)),
@@ -187,7 +187,7 @@ final class GuidanceCaseTransferTest extends FreshDatabaseTestCase
 
         // Record initial assignment
         $this->assignmentModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'case_id' => $caseId,
             'counsellor_user_id' => $counsellorUserId,
             'assigned_by_user_id' => $counsellorUserId,
@@ -430,7 +430,7 @@ final class GuidanceCaseTransferTest extends FreshDatabaseTestCase
 
         // 1. Case without any assignment rows
         $legacyCaseId1 = (int) $this->caseModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $this->studentPersonId,
             'counsellor_user_id' => $this->counsellorAUserId,
             'case_number' => 'GC-LEGACY-01',
@@ -444,7 +444,7 @@ final class GuidanceCaseTransferTest extends FreshDatabaseTestCase
 
         // 2. Second case without any assignment rows
         $legacyCaseId2 = (int) $this->caseModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $this->studentPersonId,
             'counsellor_user_id' => $this->counsellorBUserId,
             'case_number' => 'GC-LEGACY-02',

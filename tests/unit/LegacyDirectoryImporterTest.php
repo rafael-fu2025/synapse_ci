@@ -13,7 +13,7 @@ final class LegacyDirectoryImporterTest extends TestCase
     private function student(array $overrides = []): array
     {
         return array_replace([
-            'id' => '999', 'tenant_id' => '1', 'kind' => 'student',
+            'id' => '999', 'branch_id' => '1', 'kind' => 'student',
             'student_number' => ' 0000123 ', 'first_name' => ' Ada ', 'last_name' => ' Lovelace ',
             'middle_name' => null, 'archived_at' => null, 'deleted_at' => null, 'date_of_birth' => '2000-02-29',
             'gender' => 'female', 'course' => 'BSIT', 'section' => 'A', 'year_level' => '3',
@@ -64,13 +64,13 @@ final class LegacyDirectoryImporterTest extends TestCase
         $mapped = $this->map($row);
         self::assertNull($mapped['reason']);
         self::assertSame([
-            'tenant_id' => 1, 'kind' => 'student', 'mis_id' => '0000123',
+            'branch_id' => 1, 'kind' => 'student', 'mis_id' => '0000123',
             'first_name' => 'Ada', 'last_name' => 'Lovelace', 'email' => null, 'phone' => null,
             'middle_name' => null, 'address' => 'Local address', 'gender' => 'female',
             'date_of_birth' => '2000-02-29',
         ], $mapped['person']);
         self::assertSame([
-                    'tenant_id' => 1, 'program' => 'BSIT', 'section' => 'A',
+                    'branch_id' => 1, 'program' => 'BSIT', 'section' => 'A',
                     'department' => 'Academic department', 'year_level' => 3,
                 ], $mapped['profile']);
         self::assertSame([], $mapped['warnings']);
@@ -104,7 +104,7 @@ final class LegacyDirectoryImporterTest extends TestCase
         self::assertNull($mapped['reason']);
         self::assertSame('000007', $mapped['person']['mis_id']);
         self::assertSame([
-            'tenant_id' => 1, 'department' => 'College', 'position' => 'Staff',
+            'branch_id' => 1, 'department' => 'College', 'position' => 'Staff',
             'employment_status' => 'unknown', 'is_teaching' => 0,
         ], $mapped['profile']);
         self::assertSame(['employment_status_unknown', 'is_teaching_defaulted'], $mapped['warnings']);

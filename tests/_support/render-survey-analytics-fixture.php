@@ -24,7 +24,7 @@ $request = new \CodeIgniter\HTTP\IncomingRequest($app, new \CodeIgniter\HTTP\Sit
 \Config\Services::injectMock('request', $request);
 \Config\Services::injectMock('uri', $request->getUri());
 helper(['url', 'form']);
-session()->set(['tenant_id' => 0, 'user' => ['id' => 0, 'name' => 'Synthetic Admin', 'username' => 'fixture', 'role' => 'superadmin']]);
+session()->set(['branch_id' => 0, 'user' => ['id' => 0, 'name' => 'Synthetic Admin', 'username' => 'fixture', 'role' => 'superadmin']]);
 
 $singleOptions = [
     'An individual appointment with a guidance counsellor to discuss study habits and planning for the next semester',

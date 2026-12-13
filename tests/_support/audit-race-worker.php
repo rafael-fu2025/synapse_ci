@@ -71,7 +71,7 @@ try {
         || !in_array($job['label'] ?? null, ['worker-a', 'worker-b'], true)) {
         throw new RuntimeException('Invalid audit race job.');
     }
-    \App\Services\CurrentTenant::set($job['tenant']);
+    \App\Services\CurrentBranch::set($job['tenant']);
     $append = static function () use ($db, $job): array {
         return (new \App\Services\Audit\AuditService(null, $db))->log(
             'isolation.race', 'synthetic', $job['label'], 'create', ['worker' => $job['label']],
@@ -83,8 +83,8 @@ try {
     } else {
         // Cached identity deliberately lacks real authority: the wrapper must refresh it from DB.
         session()->set([
-            'tenant_id' => $job['tenant'],
-            'user' => ['id' => 7, 'tenant_id' => $job['tenant'], 'logged_in' => true,
+            'branch_id' => $job['tenant'],
+            'user' => ['id' => 7, 'branch_id' => $job['tenant'], 'logged_in' => true,
                 'role' => 'student', 'permissions' => ['cached.fake']],
             '_auth' => ['started_at' => time(), 'last_seen_at' => time(),
                 'version' => 3, 'session_id' => session_id()],
@@ -107,7 +107,7 @@ try {
             echo json_encode(['callback_entered' => $mode, 'actor' => $actor['id']], JSON_THROW_ON_ERROR) . "\n";
             flush();
             if (!$db->table('audit_isolation_business')->insert([
-                'tenant_id' => $job['tenant'], 'label' => $job['label'], 'wrapper' => $mode,
+                'branch_id' => $job['tenant'], 'label' => $job['label'], 'wrapper' => $mode,
             ])) {
                 throw new RuntimeException('Synthetic business FK insert failed.');
             }

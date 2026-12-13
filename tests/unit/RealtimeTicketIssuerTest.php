@@ -30,7 +30,7 @@ final class RealtimeTicketIssuerTest extends CIUnitTestCase
     {
         $config = $this->settings();
         $payload = (new TicketIssuer($config))->issue([
-            'id' => 8, 'tenant_id' => 2, 'logged_in' => true, 'role' => 'superadmin',
+            'id' => 8, 'branch_id' => 2, 'logged_in' => true, 'role' => 'superadmin',
             'channels' => ['private.tenant.1.user.1', 'private.bmg.unit.1'],
         ], 'https://portal.example.test');
         $claims = (new TicketSigner($config->signingKey))->verify($payload['ticket'], 'https://portal.example.test');
@@ -44,11 +44,11 @@ final class RealtimeTicketIssuerTest extends CIUnitTestCase
     public static function invalidActors(): iterable
     {
         yield [[]];
-        yield [['id' => 1, 'tenant_id' => 2]];
-        yield [['id' => 0, 'tenant_id' => 2, 'logged_in' => true]];
-        yield [['id' => '1', 'tenant_id' => 2, 'logged_in' => true]];
-        yield [['id' => 1, 'tenant_id' => 0, 'logged_in' => true]];
-        yield [['id' => 1, 'tenant_id' => 2, 'logged_in' => false]];
+        yield [['id' => 1, 'branch_id' => 2]];
+        yield [['id' => 0, 'branch_id' => 2, 'logged_in' => true]];
+        yield [['id' => '1', 'branch_id' => 2, 'logged_in' => true]];
+        yield [['id' => 1, 'branch_id' => 0, 'logged_in' => true]];
+        yield [['id' => 1, 'branch_id' => 2, 'logged_in' => false]];
     }
 
     #[DataProvider('invalidActors')]
@@ -64,7 +64,7 @@ final class RealtimeTicketIssuerTest extends CIUnitTestCase
         $config = new Realtime();
         $config->enabled = false;
         $this->assertSame(['enabled' => false], (new TicketIssuer($config))->issue([
-            'id' => 1, 'tenant_id' => 2, 'logged_in' => true,
+            'id' => 1, 'branch_id' => 2, 'logged_in' => true,
         ], 'https://portal.example.test'));
     }
 
@@ -73,7 +73,7 @@ final class RealtimeTicketIssuerTest extends CIUnitTestCase
         $this->expectException(RuntimeException::class);
         $this->expectExceptionCode(403);
         (new TicketIssuer($this->settings()))->issue([
-            'id' => 1, 'tenant_id' => 2, 'logged_in' => true,
+            'id' => 1, 'branch_id' => 2, 'logged_in' => true,
         ], 'https://attacker.example.test');
     }
 
@@ -84,7 +84,7 @@ final class RealtimeTicketIssuerTest extends CIUnitTestCase
         $this->expectException(RuntimeException::class);
         $this->expectExceptionCode(503);
         (new TicketIssuer($config))->issue([
-            'id' => 1, 'tenant_id' => 2, 'logged_in' => true,
+            'id' => 1, 'branch_id' => 2, 'logged_in' => true,
         ], 'https://portal.example.test');
     }
 
@@ -95,7 +95,7 @@ final class RealtimeTicketIssuerTest extends CIUnitTestCase
         $config->publicUrl = '';
         $config->listen = 'websocket://0.0.0.0:8081';
         $payload = (new TicketIssuer($config))->issue([
-            'id' => 1, 'tenant_id' => 2, 'logged_in' => true,
+            'id' => 1, 'branch_id' => 2, 'logged_in' => true,
         ], 'http://192.168.1.8:8080');
         $this->assertSame('ws://192.168.1.8:8081', $payload['url']);
     }

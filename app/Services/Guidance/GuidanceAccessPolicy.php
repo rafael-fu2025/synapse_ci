@@ -7,7 +7,7 @@ namespace App\Services\Guidance;
 use App\Services\Access\InternRecordGuard;
 use App\Services\Api\ApiContext;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\PortalContext;
 use Closure;
 use CodeIgniter\Database\BaseConnection;
@@ -58,10 +58,10 @@ final class GuidanceAccessPolicy
         $transport = $this->transportIdentity();
         if ($identity !== null) {
             $id = self::positiveId($identity['id'] ?? null);
-            $tenantId = self::positiveId($identity['tenant_id'] ?? null);
+            $tenantId = self::positiveId($identity['branch_id'] ?? null);
             if ($id === null || $tenantId === null
                 || $id !== self::positiveId($transport['id'] ?? null)
-                || $tenantId !== self::positiveId($transport['tenant_id'] ?? null)) {
+                || $tenantId !== self::positiveId($transport['branch_id'] ?? null)) {
                 throw new DomainException('Guidance actor impersonation forbidden.', 403);
             }
         }
@@ -71,7 +71,7 @@ final class GuidanceAccessPolicy
 
     /**
      * Reload an explicit identity on this connection. Caller-provided roles and
-     * permissions are ignored; only id and tenant_id select the account.
+     * permissions are ignored; only id and branch_id select the account.
      */
     public function authorize(
         array $identity,
@@ -80,11 +80,11 @@ final class GuidanceAccessPolicy
         bool $lock = false
     ): array {
         $id = self::positiveId($identity['id'] ?? null);
-        $tenantId = self::positiveId($identity['tenant_id'] ?? null);
+        $tenantId = self::positiveId($identity['branch_id'] ?? null);
         if ($id === null || $tenantId === null) {
             throw new DomainException('An authenticated guidance account is required.', 403);
         }
-        if ($tenantId !== CurrentTenant::id()) {
+        if ($tenantId !== CurrentBranch::id()) {
             throw new DomainException('Guidance tenant forbidden.', 403);
         }
         if ($expectedActorId !== null && ($expectedActorId <= 0 || $expectedActorId !== $id)) {
@@ -94,24 +94,24 @@ final class GuidanceAccessPolicy
             throw new RuntimeException('Guidance authority locking requires an active transaction.', 503);
         }
 
-        $tenants = $this->tableName('tenants');
-        $users = $this->tableName('users');
-        $people = $this->tableName('people');
+        $tenants = $this->tableName('branches');
+        $users = $this->tableName('user_accounts');
+        $people = $this->tableName('university_users');
         $rolePermissions = $this->tableName('role_permissions');
         $permissionsTable = $this->tableName('permissions');
         $tenant = $this->first("SELECT * FROM {$tenants} WHERE id = ? AND is_active = 1 AND deleted_at IS NULL",
             [$tenantId], $lock);
-        $user = $this->first("SELECT * FROM {$users} WHERE id = ? AND tenant_id = ? AND status = 'active' AND deleted_at IS NULL",
+        $user = $this->first("SELECT * FROM {$users} WHERE id = ? AND branch_id = ? AND status = 'active' AND deleted_at IS NULL",
             [$id, $tenantId], $lock);
         if ($tenant === null || $user === null
             || !PortalContext::isRolePermitted((string) ($user['role'] ?? ''), PortalContext::PORTAL_GUIDANCE)) {
             throw new DomainException('An active same-tenant guidance account is required.', 403);
         }
 
-        if (($user['role'] ?? '') === 'guidance_intern' && \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'student_intern_placements')) {
+        if (($user['role'] ?? '') === 'guidance_intern' && \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'unit_staff')) {
             if (!$lock) {
                 (new \App\Services\StudentInternService($this->db))->reconcileForUser((int) $user['id'], $tenantId);
-                $user = $this->first("SELECT * FROM {$users} WHERE id = ? AND tenant_id = ? AND status = 'active' AND deleted_at IS NULL",
+                $user = $this->first("SELECT * FROM {$users} WHERE id = ? AND branch_id = ? AND status = 'active' AND deleted_at IS NULL",
                     [$id, $tenantId], false);
                 if ($user === null || ($user['role'] ?? '') !== 'guidance_intern') {
                     throw new DomainException('Active Guidance intern placement required.', 403);
@@ -125,7 +125,7 @@ final class GuidanceAccessPolicy
 
         $person = null;
         if (($user['person_id'] ?? null) !== null) {
-            $person = $this->first("SELECT * FROM {$people} WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL",
+            $person = $this->first("SELECT * FROM {$people} WHERE id = ? AND branch_id = ? AND deleted_at IS NULL",
                 [$user['person_id'], $tenantId], $lock);
             if ($person === null) {
                 throw new DomainException('A linked active guidance account is required.', 403);
@@ -147,7 +147,7 @@ final class GuidanceAccessPolicy
             'id' => (int) $user['id'],
             'auth_version' => (int) ($user['auth_version'] ?? 1),
             'person_id' => $person === null ? null : (int) $person['id'],
-            'tenant_id' => $tenantId,
+            'branch_id' => $tenantId,
             'username' => (string) $user['username'],
             'email' => $user['email'] ?? ($person['email'] ?? null),
             'name' => $person === null ? (string) $user['username']
@@ -187,7 +187,7 @@ final class GuidanceAccessPolicy
             'Student interns cannot access their own guidance records on staff workstations.'
         );
         if (($actor['role'] ?? '') === 'guidance_intern') {
-            $placement = (new \App\Services\StudentInternService($this->db))->activePlacementForUser((int) ($actor['id'] ?? 0), (int) ($actor['tenant_id'] ?? 0));
+            $placement = (new \App\Services\StudentInternService($this->db))->activePlacementForUser((int) ($actor['id'] ?? 0), (int) ($actor['branch_id'] ?? 0));
             $supervisorId = (int) ($placement['supervisor_user_id'] ?? 0);
             if ($supervisorId > 0 && (int) ($case['counsellor_user_id'] ?? 0) === $supervisorId) {
                 return;
@@ -196,7 +196,7 @@ final class GuidanceAccessPolicy
         $perms = $actor['permissions'] ?? [];
         if ((int) ($case['counsellor_user_id'] ?? 0) !== (int) ($actor['id'] ?? 0)
             && !in_array('guidance.cases.read_any', $perms, true)
-            && !$this->hasAcceptedConsultationAccess((int) ($actor['tenant_id'] ?? 0), (int) ($case['id'] ?? 0), (int) ($actor['id'] ?? 0))) {
+            && !$this->hasAcceptedConsultationAccess((int) ($actor['branch_id'] ?? 0), (int) ($case['id'] ?? 0), (int) ($actor['id'] ?? 0))) {
             throw new DomainException('This case is assigned to another counselor.', 403);
         }
     }
@@ -230,7 +230,7 @@ final class GuidanceAccessPolicy
         }
 
         return $this->hasAcceptedConsultationAccess(
-            (int) ($actor['tenant_id'] ?? $case['tenant_id'] ?? 0),
+            (int) ($actor['branch_id'] ?? $case['branch_id'] ?? 0),
             (int) ($case['id'] ?? 0),
             (int) ($actor['id'] ?? 0)
         );
@@ -238,16 +238,30 @@ final class GuidanceAccessPolicy
 
     private function hasAcceptedConsultationAccess(int $tenantId, int $caseId, int $userId): bool
     {
-        if ($tenantId <= 0 || $caseId <= 0 || $userId <= 0 || !\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_case_transfers')) {
+        if ($tenantId <= 0 || $caseId <= 0 || $userId <= 0) {
             return false;
         }
 
-        return $this->db->table('guidance_case_transfers')
-            ->where('tenant_id', $tenantId)
+        if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_case_transfers')) {
+            return $this->db->table('guidance_case_transfers')
+                ->where('branch_id', $tenantId)
+                ->where('case_id', $caseId)
+                ->where('to_counsellor_user_id', $userId)
+                ->where('transfer_type', 'consultation')
+                ->where('status', 'accepted')
+                ->countAllResults() > 0;
+        }
+
+        if (!\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'transfer_type', 'guidance_case_assignments')) {
+            return false;
+        }
+
+        return $this->db->table('guidance_case_assignments')
+            ->where('branch_id', $tenantId)
             ->where('case_id', $caseId)
-            ->where('to_counsellor_user_id', $userId)
+            ->where('counsellor_user_id', $userId)
             ->where('transfer_type', 'consultation')
-            ->where('status', 'accepted')
+            ->where('status', 'active')
             ->countAllResults() > 0;
     }
 
@@ -282,10 +296,10 @@ final class GuidanceAccessPolicy
         $counsellorId = (int) ($case['counsellor_user_id'] ?? 0);
         $actorId = (int) ($actor['id'] ?? 0);
         if ($counsellorId !== $actorId) {
-            $tenantId = (int) ($actor['tenant_id'] ?? 0);
-            $supTable = $this->tableName('guidance_supervision_assignments');
-            $supervision = ($counsellorId > 0 && \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_supervision_assignments')) ? $this->first(
-                "SELECT * FROM {$supTable} WHERE tenant_id = ? AND associate_user_id = ? AND supervisor_user_id = ? AND status = 'active'",
+            $tenantId = (int) ($actor['branch_id'] ?? 0);
+            $supTable = $this->tableName('guidance_case_assignments');
+            $supervision = ($counsellorId > 0 && \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_case_assignments')) ? $this->first(
+                "SELECT * FROM {$supTable} WHERE branch_id = ? AND assignment_scope = 'supervision' AND counsellor_user_id = ? AND supervisor_user_id = ? AND status = 'active'",
                 [$tenantId, $counsellorId, $actorId],
                 false
             ) : null;
@@ -321,18 +335,18 @@ final class GuidanceAccessPolicy
      */
     public function canFinalizeDirectly(int $userId, ?int $tenantId = null): bool
     {
-        $tenantId ??= CurrentTenant::id();
-        $usersTable = $this->tableName('users');
-        $userRow = $this->first("SELECT role FROM {$usersTable} WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL", [$userId, $tenantId], false);
+        $tenantId ??= CurrentBranch::id();
+        $usersTable = $this->tableName('user_accounts');
+        $userRow = $this->first("SELECT role FROM {$usersTable} WHERE id = ? AND branch_id = ? AND deleted_at IS NULL", [$userId, $tenantId], false);
         if (($userRow['role'] ?? '') === 'guidance_intern') {
             return false;
         }
-        if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_practitioner_profiles')) {
+        if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'unit_staff')) {
             return false;
         }
-        $table = $this->tableName('guidance_practitioner_profiles');
+        $table = $this->tableName('unit_staff');
         $profile = $this->first(
-            "SELECT * FROM {$table} WHERE user_id = ? AND tenant_id = ? AND is_active = 1",
+            "SELECT * FROM {$table} WHERE user_id = ? AND branch_id = ? AND staff_kind = 'practitioner' AND is_active = 1",
             [$userId, $tenantId],
             false
         );
@@ -364,10 +378,10 @@ final class GuidanceAccessPolicy
      */
     public function assertEligibilityForService(int $userId, string $serviceCapability, ?int $tenantId = null): void
     {
-        $tenantId ??= CurrentTenant::id();
-        $table = $this->tableName('guidance_practitioner_profiles');
+        $tenantId ??= CurrentBranch::id();
+        $table = $this->tableName('unit_staff');
         $profile = $this->first(
-            "SELECT * FROM {$table} WHERE user_id = ? AND tenant_id = ? AND is_active = 1",
+            "SELECT * FROM {$table} WHERE user_id = ? AND branch_id = ? AND staff_kind = 'practitioner' AND is_active = 1",
             [$userId, $tenantId],
             false
         );
@@ -387,7 +401,7 @@ final class GuidanceAccessPolicy
         if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_practitioner_scopes') && ! empty($profile['id'])) {
             $scopeRows = $this->db->table('guidance_practitioner_scopes')
                 ->select('scope_code')
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
                 ->where('profile_id', (int) $profile['id'])
                 ->get()->getResultArray();
             $scopes = array_values(array_map(static fn (array $r): string => (string) $r['scope_code'], $scopeRows));
@@ -411,12 +425,12 @@ final class GuidanceAccessPolicy
     public function assertCanFinalizeNote(?array $identity, int $authorUserId, ?int $tenantId = null): array
     {
         $actor = $this->resolveSafe($identity);
-        $tenantId ??= (int) $actor['tenant_id'];
+        $tenantId ??= (int) $actor['branch_id'];
         $actorId = (int) $actor['id'];
 
-        $pTable = $this->tableName('guidance_practitioner_profiles');
+        $pTable = $this->tableName('unit_staff');
         $authorProfile = $this->first(
-            "SELECT * FROM {$pTable} WHERE user_id = ? AND tenant_id = ?",
+            "SELECT * FROM {$pTable} WHERE user_id = ? AND branch_id = ? AND staff_kind = 'practitioner'",
             [$authorUserId, $tenantId],
             false
         );
@@ -446,9 +460,9 @@ final class GuidanceAccessPolicy
                 throw new DomainException('Co-signing actor must have active supervisor or licensed counselor standing.', 403);
             }
 
-            $supTable = $this->tableName('guidance_supervision_assignments');
+            $supTable = $this->tableName('guidance_case_assignments');
             $supervision = $this->first(
-                "SELECT * FROM {$supTable} WHERE tenant_id = ? AND associate_user_id = ? AND supervisor_user_id = ? AND status = 'active'",
+                "SELECT * FROM {$supTable} WHERE branch_id = ? AND assignment_scope = 'supervision' AND counsellor_user_id = ? AND supervisor_user_id = ? AND status = 'active'",
                 [$tenantId, $authorUserId, $actorId],
                 false
             );
@@ -487,7 +501,7 @@ final class GuidanceAccessPolicy
     public function validateNoteFinalization(?array $identity, int $authorUserId, ?int $tenantId = null): array
     {
         $actor = $this->assertCanFinalizeNote($identity, $authorUserId, $tenantId);
-        $tenantId ??= (int) $actor['tenant_id'];
+        $tenantId ??= (int) $actor['branch_id'];
 
         return [
             'actor' => $actor,
@@ -502,7 +516,7 @@ final class GuidanceAccessPolicy
         try {
             return $this->resolve($identity);
         } catch (RuntimeException $e) {
-            if ($identity !== null && isset($identity['id'], $identity['tenant_id'])) {
+            if ($identity !== null && isset($identity['id'], $identity['branch_id'])) {
                 return $this->authorize($identity);
             }
             throw $e;
@@ -521,8 +535,8 @@ final class GuidanceAccessPolicy
 
     private function assertCaseTenant(array $case, array $actor): void
     {
-        if ((int) ($case['tenant_id'] ?? 0) !== CurrentTenant::id()
-            || (int) ($case['tenant_id'] ?? 0) !== (int) $actor['tenant_id']) {
+        if ((int) ($case['branch_id'] ?? 0) !== CurrentBranch::id()
+            || (int) ($case['branch_id'] ?? 0) !== (int) $actor['branch_id']) {
             throw new InvalidArgumentException('Counseling case not found.', 404);
         }
     }

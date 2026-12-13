@@ -23,7 +23,7 @@ $request->setGlobal('get', $_GET);
 \Config\Services::injectMock('uri', $request->getUri());
 helper(['url', 'form']);
 session()->set(['user' => ['id' => 1, 'name' => 'Fixture Admin', 'username' => 'fixture-admin',
-    'role' => 'superadmin', 'logged_in' => true], 'tenant_id' => 1]);
+    'role' => 'superadmin', 'logged_in' => true], 'branch_id' => 1]);
 $slide = $edit ? ['id' => 23, 'title' => 'Existing slide', 'subtitle' => '',
     'light_image' => 'fuel-bg.jpg', 'dark_image' => 'fuel-bg.jpg',
     'fit_mode' => 'cover', 'is_active' => 1, 'sort_order' => 1] : null;

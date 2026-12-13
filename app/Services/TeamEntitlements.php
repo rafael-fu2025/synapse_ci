@@ -29,9 +29,9 @@ final class TeamEntitlements
     private function personalEnabled(array $identity): bool
     {
         $personId = (int) ($identity['person_id'] ?? 0);
-        $tenantId = (int) ($identity['tenant_id'] ?? 0);
+        $tenantId = (int) ($identity['branch_id'] ?? 0);
         return $personId > 0 && $tenantId > 0
-            && $this->db->table('people')->where('id', $personId)->where('tenant_id', $tenantId)
+            && $this->db->table('university_users')->where('id', $personId)->where('branch_id', $tenantId)
                 ->whereIn('kind', ['student', 'employee'])->where('deleted_at', null)->countAllResults() === 1;
     }
 

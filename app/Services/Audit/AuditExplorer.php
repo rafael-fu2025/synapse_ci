@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Audit;
 
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Database\BaseBuilder;
 use CodeIgniter\Database\BaseConnection;
 use InvalidArgumentException;
@@ -24,10 +24,10 @@ final class AuditExplorer
         if ($query->errors !== []) {
             throw new InvalidArgumentException('Cannot query audit events with invalid filters.');
         }
-        $tenantId = CurrentTenant::id();
+        $tenantId = CurrentBranch::id();
         $builder = $this->filtered($query, $tenantId)
             ->select('ae.*, u.username AS actor_name')
-            ->join('users u', 'u.id = ae.actor_user_id AND u.tenant_id = ae.tenant_id', 'left');
+            ->join('user_accounts u', 'u.id = ae.actor_user_id AND u.branch_id = ae.branch_id', 'left');
         $newer = $query->direction === 'newer';
         if ($query->cursor !== null) {
             $builder->where($newer ? 'ae.id >' : 'ae.id <', $query->cursor);
@@ -57,7 +57,7 @@ final class AuditExplorer
 
     private function filtered(AuditExplorerQuery $query, int $tenantId): BaseBuilder
     {
-        $builder = $this->db->table('audit_events ae')->where('ae.tenant_id', $tenantId);
+        $builder = $this->db->table('audit_logs ae')->where('ae.branch_id', $tenantId);
         foreach (['event_type', 'action', 'entity_type', 'entity_id', 'actor_user_id'] as $key) {
             if (($query->filters[$key] ?? '') !== '') {
                 $builder->where('ae.' . $key, $query->filters[$key]);

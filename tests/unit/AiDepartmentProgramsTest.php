@@ -330,7 +330,7 @@ final class AiDepartmentProgramsTest extends TestCase
                 self::assertSame(['id', 'title', 'objective', 'eligible_evidence_ids'], array_keys($candidate));
                 self::assertNotEmpty($candidate['eligible_evidence_ids']);
             }
-            foreach (['SYNTHETIC-PRIVATE-KEY', 'patient_id', 'tenant_id', 'actor_id', 'snapshot_id',
+            foreach (['SYNTHETIC-PRIVATE-KEY', 'patient_id', 'branch_id', 'actor_id', 'snapshot_id',
                 'contributors', '__personal', '__crisis', 'reference_id', 'https://www.who.int/', 'resource_assumptions', 'activities'] as $private) {
                 self::assertStringNotContainsString($private, $messages[1]['content']);
             }

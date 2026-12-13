@@ -7,7 +7,7 @@ namespace Tests\Feature;
 use App\Models\PersonModel;
 use App\Models\ProviderAvailabilityModel;
 use App\Models\UserModel;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Scheduling\AppointmentService;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
@@ -34,7 +34,7 @@ final class AppointmentAvailabilityTest extends CIUnitTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         $this->admin = $this->user('clinic_admin');
         $this->clinical = $this->user('clinic_staff');
         $this->guidanceAdmin = $this->user('guidance_supervisor');
@@ -46,16 +46,16 @@ final class AppointmentAvailabilityTest extends CIUnitTestCase
     {
         Services::resetSingle('renderer');
         $this->cleanupAppointmentFixtures();
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         parent::tearDown();
     }
 
     private function user(string $role, int $tenant = 1): array
     {
         $unique = uniqid('availability_', true);
-        $person = (int) (new PersonModel())->insert(['tenant_id' => $tenant, 'kind' => 'employee',
+        $person = (int) (new PersonModel())->insert(['branch_id' => $tenant, 'kind' => 'employee',
             'mis_id' => $unique, 'first_name' => 'Availability', 'last_name' => 'Test']);
-        $id = (int) (new UserModel())->insert(['tenant_id' => $tenant, 'person_id' => $person,
+        $id = (int) (new UserModel())->insert(['branch_id' => $tenant, 'person_id' => $person,
             'username' => $unique, 'role' => $role, 'status' => 'active']);
         $this->appointmentFixtureUsers[] = $id;
         $this->appointmentFixturePeople[] = $person;
@@ -64,7 +64,7 @@ final class AppointmentAvailabilityTest extends CIUnitTestCase
 
     private function sessionFor(array $user): array
     {
-        return ['user' => $user, 'tenant_id' => 1];
+        return ['user' => $user, 'branch_id' => 1];
     }
 
     private function payload(?array $provider = null): array
@@ -133,7 +133,7 @@ final class AppointmentAvailabilityTest extends CIUnitTestCase
             $this->postAvailability($superadmin, $this->payload($provider))->assertStatus(422);
         }
         // Legacy availability rows must not turn a management-only role into a clinician.
-        (new ProviderAvailabilityModel())->insert(['tenant_id' => 1, 'unit' => 'clinic',
+        (new ProviderAvailabilityModel())->insert(['branch_id' => 1, 'unit' => 'clinic',
             'provider_user_id' => $this->admin['id'], 'day_of_week' => (int) date('w'),
             'start_time' => '09:00:00', 'end_time' => '11:00:00', 'slot_duration_minutes' => 30, 'is_active' => 1]);
         $service = new AppointmentService();
@@ -162,7 +162,7 @@ final class AppointmentAvailabilityTest extends CIUnitTestCase
     public function testMultipleExistingWindowsArePreservedAndRejectedInsteadOfCollapsed(): void
     {
         $this->postAvailability($this->admin, $this->payload())->assertStatus(200);
-        (new ProviderAvailabilityModel())->insert(['tenant_id' => 1, 'unit' => 'clinic',
+        (new ProviderAvailabilityModel())->insert(['branch_id' => 1, 'unit' => 'clinic',
             'provider_user_id' => $this->clinical['id'], 'day_of_week' => (int) $this->payload()['day_of_week'],
             'start_time' => '13:00:00', 'end_time' => '15:00:00', 'slot_duration_minutes' => 30, 'is_active' => 1]);
         $service = new AppointmentService();
@@ -183,19 +183,19 @@ final class AppointmentAvailabilityTest extends CIUnitTestCase
         (new UserModel())->delete($this->clinical['id']);
         $this->postAvailability($this->admin, $this->payload())->assertStatus(422);
         $now = date('Y-m-d H:i:s');
-        $this->db->table('tenants')->insert(['slug' => uniqid('availability_tenant_'), 'name' => 'Availability Isolation',
+        $this->db->table('branches')->insert(['slug' => uniqid('availability_tenant_'), 'name' => 'Availability Isolation',
             'is_active' => 1, 'created_at' => $now, 'updated_at' => $now]);
         $tenant = (int) $this->db->insertID();
         $this->appointmentFixtureTenants[] = $tenant;
         $foreign = $this->user('clinic_staff', $tenant);
         $this->postAvailability($this->admin, $this->payload($foreign))->assertStatus(422);
-        (new ProviderAvailabilityModel())->insert(['tenant_id' => $tenant, 'unit' => 'clinic',
+        (new ProviderAvailabilityModel())->insert(['branch_id' => $tenant, 'unit' => 'clinic',
             'provider_user_id' => $foreign['id'], 'day_of_week' => 0, 'start_time' => '09:00:00',
             'end_time' => '11:00:00', 'slot_duration_minutes' => 30, 'is_active' => 1]);
         $service = new AppointmentService();
         $this->assertNotContains((int) $foreign['id'], array_column($service->providers('clinic'), 'id'));
         foreach ($service->getAvailability('clinic', $this->admin) as $row) {
-            $this->assertSame(1, (int) $row['tenant_id']);
+            $this->assertSame(1, (int) $row['branch_id']);
             $this->assertSame('clinic', $row['unit']);
         }
     }

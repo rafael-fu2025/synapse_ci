@@ -13,7 +13,7 @@ use App\Models\PersonModel;
 use App\Models\UserModel;
 use App\Services\AuthenticatedUser;
 use App\Services\Crypto\EncryptionService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Guidance\GuidanceCaseService;
 use CodeIgniter\Test\DatabaseTestTrait;
 use DomainException;
@@ -53,7 +53,7 @@ final class GuidanceWriteAuthorizationTest extends FreshDatabaseTestCase
     {
         parent::setUp();
         AuthenticatedUser::clear();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
 
         $this->caseModel = new CounsellingCaseModel();
         $this->sessionModel = new CounsellingSessionModel();
@@ -75,10 +75,10 @@ final class GuidanceWriteAuthorizationTest extends FreshDatabaseTestCase
         (new PermissionsAndRolesSeeder(config('Database'), $this->db))->run();
 
         // Ensure tenant 2 exists
-        $tenant2 = $this->db->table('tenants')->where('id', 2)->get()->getRowArray();
+        $tenant2 = $this->db->table('branches')->where('id', 2)->get()->getRowArray();
         if ($tenant2 === null) {
             $now = date('Y-m-d H:i:s');
-            $this->db->table('tenants')->insert([
+            $this->db->table('branches')->insert([
                 'id' => 2,
                 'slug' => 'tenant-2',
                 'name' => 'Synthetic Tenant 2',
@@ -92,14 +92,14 @@ final class GuidanceWriteAuthorizationTest extends FreshDatabaseTestCase
 
         // Counselor A (Tenant 1)
         $empAPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'EMP_A_' . $unique,
             'first_name' => 'Counselor',
             'last_name'  => 'Alpha',
         ]);
         $this->counsellorAUserId = (int) $this->userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $empAPersonId,
             'username'  => 'counsellor_a_' . $unique,
             'role'      => 'counsellor',
@@ -108,14 +108,14 @@ final class GuidanceWriteAuthorizationTest extends FreshDatabaseTestCase
 
         // Counselor B (Tenant 1)
         $empBPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'EMP_B_' . $unique,
             'first_name' => 'Counselor',
             'last_name'  => 'Beta',
         ]);
         $this->counsellorBUserId = (int) $this->userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $empBPersonId,
             'username'  => 'counsellor_b_' . $unique,
             'role'      => 'counsellor',
@@ -124,14 +124,14 @@ final class GuidanceWriteAuthorizationTest extends FreshDatabaseTestCase
 
         // Supervisor (Tenant 1 - has guidance.cases.read_any)
         $supPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'employee',
             'mis_id'     => 'EMP_SUP_' . $unique,
             'first_name' => 'Supervisor',
             'last_name'  => 'Gamma',
         ]);
         $this->supervisorUserId = (int) $this->userModel->insert([
-            'tenant_id' => 1,
+            'branch_id' => 1,
             'person_id' => $supPersonId,
             'username'  => 'supervisor_' . $unique,
             'role'      => 'guidance_supervisor',
@@ -140,14 +140,14 @@ final class GuidanceWriteAuthorizationTest extends FreshDatabaseTestCase
 
         // Counselor (Tenant 2)
         $t2EmpPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 2,
+            'branch_id'  => 2,
             'kind'       => 'employee',
             'mis_id'     => 'EMP_T2_' . $unique,
             'first_name' => 'Counselor',
             'last_name'  => 'Delta',
         ]);
         $this->tenant2CounsellorUserId = (int) $this->userModel->insert([
-            'tenant_id' => 2,
+            'branch_id' => 2,
             'person_id' => $t2EmpPersonId,
             'username'  => 'counsellor_t2_' . $unique,
             'role'      => 'counsellor',
@@ -156,7 +156,7 @@ final class GuidanceWriteAuthorizationTest extends FreshDatabaseTestCase
 
         // Student (Tenant 1)
         $this->studentPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'kind'       => 'student',
             'mis_id'     => 'STU_1_' . $unique,
             'first_name' => 'Carla',
@@ -165,7 +165,7 @@ final class GuidanceWriteAuthorizationTest extends FreshDatabaseTestCase
 
         // Student (Tenant 2)
         $this->tenant2StudentPersonId = (int) $this->personModel->insert([
-            'tenant_id'  => 2,
+            'branch_id'  => 2,
             'kind'       => 'student',
             'mis_id'     => 'STU_2_' . $unique,
             'first_name' => 'Marco',
@@ -181,7 +181,7 @@ final class GuidanceWriteAuthorizationTest extends FreshDatabaseTestCase
 
     private function signInUser(int $userId, int $tenantId = 1): array
     {
-        CurrentTenant::set($tenantId);
+        CurrentBranch::set($tenantId);
         $authority = new AuthenticatedUser();
         $identity = $authority->forIdentity($userId, $tenantId);
         $this->assertNotNull($identity, 'User identity must exist.');
@@ -189,7 +189,7 @@ final class GuidanceWriteAuthorizationTest extends FreshDatabaseTestCase
         $now = time();
         session()->set([
             'user' => $identity,
-            'tenant_id' => $identity['tenant_id'],
+            'branch_id' => $identity['branch_id'],
             '_auth' => [
                 'started_at' => $now,
                 'last_seen_at' => $now,
@@ -431,7 +431,7 @@ final class GuidanceWriteAuthorizationTest extends FreshDatabaseTestCase
         $identity = $this->signInUser($this->counsellorAUserId, 1);
 
         // Deactivate Tenant 1 in database
-        $this->db->table('tenants')->where('id', 1)->update(['is_active' => 0]);
+        $this->db->table('branches')->where('id', 1)->update(['is_active' => 0]);
 
         try {
             // Without hint: transport session re-check fails (401)
@@ -460,7 +460,7 @@ final class GuidanceWriteAuthorizationTest extends FreshDatabaseTestCase
             }
         } finally {
             // Restore tenant 1 active status
-            $this->db->table('tenants')->where('id', 1)->update(['is_active' => 1]);
+            $this->db->table('branches')->where('id', 1)->update(['is_active' => 1]);
         }
     }
 

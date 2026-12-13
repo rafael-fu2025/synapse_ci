@@ -19,7 +19,7 @@ use RuntimeException;
  *
  * IMPORTANT — read the assertion types honestly:
  *  - The MI ownership guard is exercised BEHAVIOURALLY (reflection into the private guard, real DB rows).
- *  - The MI wiring, the SurveyController logging change, and the counselling_sessions table fix are
+ *  - The MI wiring, the SurveyController logging change, and the patient_charts table fix are
  *    covered by STATIC SOURCE ASSERTIONS. These execute and fail without the fix, but they prove the
  *    code shape, not end-to-end behaviour. End-to-end coverage for those paths needs the portal and
  *    issuance harnesses that are skipped under phpunit.dist.xml.
@@ -43,7 +43,7 @@ final class GuidanceRegressionGuardTest extends CIUnitTestCase
 
         $this->conn->query('CREATE TABLE guidance_mi_assignments (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            tenant_id INTEGER NOT NULL DEFAULT 1,
+            branch_id INTEGER NOT NULL DEFAULT 1,
             person_id INTEGER NOT NULL,
             status TEXT NOT NULL DEFAULT "assigned",
             deleted_at TEXT NULL
@@ -112,7 +112,7 @@ final class GuidanceRegressionGuardTest extends CIUnitTestCase
     public function testMiGuardAllowsTheAssignmentOwner(): void
     {
         $this->conn->table('guidance_mi_assignments')->insert([
-            'id' => 10, 'tenant_id' => 1, 'person_id' => 101, 'status' => 'assigned',
+            'id' => 10, 'branch_id' => 1, 'person_id' => 101, 'status' => 'assigned',
         ]);
 
         $this->invokeGuard(10, ['id' => 5, 'person_id' => 101]);
@@ -123,7 +123,7 @@ final class GuidanceRegressionGuardTest extends CIUnitTestCase
     public function testMiGuardRejectsAnActorWithoutPersonId(): void
     {
         $this->conn->table('guidance_mi_assignments')->insert([
-            'id' => 11, 'tenant_id' => 1, 'person_id' => 101, 'status' => 'assigned',
+            'id' => 11, 'branch_id' => 1, 'person_id' => 101, 'status' => 'assigned',
         ]);
 
         $this->expectException(DomainException::class);
@@ -135,7 +135,7 @@ final class GuidanceRegressionGuardTest extends CIUnitTestCase
     public function testMiGuardRejectsADifferentStudent(): void
     {
         $this->conn->table('guidance_mi_assignments')->insert([
-            'id' => 12, 'tenant_id' => 1, 'person_id' => 101, 'status' => 'assigned',
+            'id' => 12, 'branch_id' => 1, 'person_id' => 101, 'status' => 'assigned',
         ]);
 
         $this->expectException(DomainException::class);
@@ -179,7 +179,7 @@ final class GuidanceRegressionGuardTest extends CIUnitTestCase
         );
     }
 
-    /** STATIC: the issuance path must query the real counselling_sessions table. */
+    /** STATIC: the issuance path must query the real patient_charts table. */
     public function testEvaluationIssuanceQueriesTheRealSessionsTable(): void
     {
         $source = file_get_contents(APPPATH . 'Controllers/GuidanceEvaluationController.php');
@@ -188,12 +188,12 @@ final class GuidanceRegressionGuardTest extends CIUnitTestCase
         self::assertStringNotContainsString(
             'guidance_sessions',
             $source,
-            'guidance_sessions does not exist; the query must use counselling_sessions.'
+            'guidance_sessions does not exist; the query must use patient_charts.'
         );
         self::assertStringContainsString(
-            'counselling_sessions',
+            'patient_charts',
             $source,
-            'The session ownership check must query counselling_sessions.'
+            'The session ownership check must query patient_charts.'
         );
     }
 }

@@ -4,17 +4,19 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-final class HealthProfileModel extends TenantModel
+/**
+ * Facade over health profile columns consolidated directly on `university_users`.
+ */
+final class HealthProfileModel extends BranchModel
 {
-    protected $table = 'health_profiles';
+    protected $table = 'university_users';
     protected $primaryKey = 'id';
     protected $useAutoIncrement = true;
     protected $returnType = 'array';
-    protected $useSoftDeletes = false;
+    protected $useSoftDeletes = true;
 
     protected $allowedFields = [
-        'tenant_id',
-        'person_id',
+        'branch_id',
         'blood_type',
         'allergies',
         'chronic_conditions',
@@ -30,9 +32,44 @@ final class HealthProfileModel extends TenantModel
     protected $useTimestamps = true;
     protected $createdField = 'created_at';
     protected $updatedField = 'updated_at';
+    protected $deletedField = 'deleted_at';
 
     public function findByPersonId(int $personId): ?array
     {
-        return $this->scoped()->where('person_id', $personId)->first();
+        $row = $this->scoped()->where('id', $personId)->first();
+        if ($row === null) {
+            return null;
+        }
+        $hasHealth = ($row['blood_type'] ?? null) !== null || ($row['allergies'] ?? null) !== null
+            || ($row['chronic_conditions'] ?? null) !== null || ($row['medical_history_notes'] ?? null) !== null
+            || ($row['surgical_history'] ?? null) !== null || ($row['immunization_notes'] ?? null) !== null
+            || ($row['family_history'] ?? null) !== null || ($row['emergency_contact_name'] ?? null) !== null
+            || ($row['emergency_contact_phone'] ?? null) !== null || ($row['emergency_contact_relationship'] ?? null) !== null;
+        if (! $hasHealth) {
+            return null;
+        }
+        $row['person_id'] = (int) $row['id'];
+        return $row;
+    }
+
+    public function insert($row = null, bool $returnID = true)
+    {
+        if (is_array($row) && isset($row['person_id'])) {
+            $personId = (int) $row['person_id'];
+            unset($row['person_id']);
+            if ($row !== []) {
+                $this->scoped()->update($personId, $row);
+            }
+            return $returnID ? $personId : true;
+        }
+        return parent::insert($row, $returnID);
+    }
+
+    public function update($id = null, $row = null): bool
+    {
+        if (is_array($row)) {
+            unset($row['person_id']);
+        }
+        return parent::update($id, $row);
     }
 }

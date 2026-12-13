@@ -62,7 +62,7 @@ final class GuidanceFormsController extends BaseController
     {
         try {
             $actor = $this->freshActor('guidance.surveys.manage');
-            $result = $this->definitionService->syncManifestToDatabase((int) $actor['tenant_id']);
+            $result = $this->definitionService->syncManifestToDatabase((int) $actor['branch_id']);
             return $this->response->setJSON([
                 'status' => 'success',
                 'message' => 'Manifest synchronized successfully.',
@@ -80,11 +80,11 @@ final class GuidanceFormsController extends BaseController
     {
         try {
             $actor = $this->freshActor('guidance.cases.read');
-            $tid = (int) $actor['tenant_id'];
+            $tid = (int) $actor['branch_id'];
             $db = \Config\Database::connect();
 
             $defs = $db->table('guidance_form_definitions')
-                ->where('tenant_id', $tid)
+                ->where('branch_id', $tid)
                 ->where('is_active', 1)
                 ->get()->getResultArray();
 
@@ -232,7 +232,7 @@ final class GuidanceFormsController extends BaseController
             $draftBundle = $this->formService->getDraft($instanceId, $actor);
 
             $inst = $draftBundle['instance'];
-            $defBundle = $this->definitionService->getActiveDefinition((string) $inst['form_definition_id'], (int) $actor['tenant_id']);
+            $defBundle = $this->definitionService->getActiveDefinition((string) $inst['form_definition_id'], (int) $actor['branch_id']);
             $layout = (string) ($this->request->getGet('layout') ?? $this->request->getVar('layout') ?? 'single');
 
             $preview = $this->documentService->generateDraftPreview(
@@ -264,7 +264,7 @@ final class GuidanceFormsController extends BaseController
             $bundle = $this->formService->getFinalizedRevision($instanceId, 1, $actor);
 
             $inst = $bundle['instance'];
-            $defBundle = $this->definitionService->getActiveDefinition((string) $inst['form_definition_id'], (int) $actor['tenant_id']);
+            $defBundle = $this->definitionService->getActiveDefinition((string) $inst['form_definition_id'], (int) $actor['branch_id']);
             $layout = (string) ($this->request->getGet('layout') ?? $this->request->getVar('layout') ?? 'single');
 
             $issued = $this->documentService->issueDocument(
@@ -361,12 +361,13 @@ final class GuidanceFormsController extends BaseController
     private function resolveNonPiiFormMetadata(string $verificationCode): array
     {
         try {
-            $row = \Config\Database::connect()->table('guidance_document_issuances i')
+            $row = \Config\Database::connect()->table('guidance_form_instances i')
                 ->select('d.form_code, dr.revision_number AS def_revision, r.revision_number AS inst_revision')
-                ->join('guidance_form_instances fi', 'fi.id = i.form_instance_id', 'left')
+                ->join('guidance_form_instances fi', 'fi.id = i.parent_instance_id', 'left')
                 ->join('guidance_form_definitions d', 'd.id = fi.form_definition_id', 'left')
-                ->join('guidance_form_definition_revisions dr', 'dr.id = fi.definition_revision_id', 'left')
+                ->join('guidance_form_definitions dr', 'dr.id = fi.definition_revision_id', 'left')
                 ->join('guidance_form_revisions r', 'r.id = i.form_revision_id', 'left')
+                ->where('i.record_kind', 'document_issuance')
                 ->where('i.verification_code', trim(strtoupper($verificationCode)))
                 ->get()
                 ->getRowArray();

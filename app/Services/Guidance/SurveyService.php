@@ -38,7 +38,7 @@ final class SurveyService
         $actor = $this->staff();
         $db = Database::connect();
         $archived = ($query['view'] ?? '') === 'archived' || ($query['archived'] ?? '') === '1';
-        $builder = $db->table('surveys s')->where('s.tenant_id', $actor['tenant_id']);
+        $builder = $db->table('surveys s')->where('s.branch_id', $actor['branch_id']);
         if (\App\Services\Database\SchemaCapabilities::fieldExists($db, 'deleted_at', 'surveys')) {
             if ($archived) {
                 $builder->where('s.deleted_at !=', null);
@@ -64,11 +64,11 @@ final class SurveyService
             $fields = $this->validate($input);
             $db = Database::connect();
             $this->must($db->table('surveys')->insert($fields + [
-                'tenant_id' => $actor['tenant_id'], 'status' => 'draft', 'created_by' => $actor['id'],
+                'branch_id' => $actor['branch_id'], 'status' => 'draft', 'created_by' => $actor['id'],
                 'created_at' => $this->now(), 'updated_at' => $this->now(),
             ]));
             $id = (int) $db->insertID();
-            \App\Services\EngagementAudience::syncTargets($db, 'surveys', (int) $actor['tenant_id'], $id, $fields);
+            \App\Services\EngagementAudience::syncTargets($db, 'surveys', (int) $actor['branch_id'], $id, $fields);
             $this->audit('created', $id, $actor);
             return $this->hydrate($this->record($id, $actor));
         });
@@ -89,10 +89,10 @@ final class SurveyService
                 throw new RuntimeException('Survey draft changed. Reload before saving your changes.', 409);
             }
             $fields = $this->validate($input, json_decode($row['questions_json'], true, 512, JSON_THROW_ON_ERROR));
-            $this->must(Database::connect()->table('surveys')->where('tenant_id', $actor['tenant_id'])
+            $this->must(Database::connect()->table('surveys')->where('branch_id', $actor['branch_id'])
                 ->where('id', $id)->where('version', $row['version'])
                 ->update($fields + ['version' => (int) $row['version'] + 1, 'updated_at' => $this->now()]));
-            \App\Services\EngagementAudience::syncTargets(Database::connect(), 'surveys', (int) $actor['tenant_id'], $id, $fields);
+            \App\Services\EngagementAudience::syncTargets(Database::connect(), 'surveys', (int) $actor['branch_id'], $id, $fields);
             $this->audit('updated', $id, $actor);
             return $this->hydrate($this->record($id, $actor));
         });
@@ -127,14 +127,14 @@ final class SurveyService
                 throw new RuntimeException('The survey closing time must be in the future.', 422);
             }
             $db = Database::connect();
-            $this->must($db->table('surveys')->where('tenant_id', $actor['tenant_id'])->where('id', $id)
+            $this->must($db->table('surveys')->where('branch_id', $actor['branch_id'])->where('id', $id)
                 ->where('version', $version)
                 ->update(['status' => 'published', 'version' => (int) $row['version'] + 1,
                     'published_at' => $this->now(), 'updated_at' => $this->now()]));
             if ($db->affectedRows() !== 1) {
                 throw new RuntimeException('Survey changed. Reload before changing its state.', 409);
             }
-            $notifications[(int) $actor['tenant_id']] = EngagementNotifications::publish('survey', $id, $actor);
+            $notifications[(int) $actor['branch_id']] = EngagementNotifications::publish('survey', $id, $actor);
             $this->audit('published', $id, $actor);
         });
     }
@@ -148,7 +148,7 @@ final class SurveyService
             if ($row['status'] === 'closed') { return; }
             if ($row['status'] !== 'published') { throw new RuntimeException('Only published surveys can be closed.', 409); }
             $db = Database::connect();
-            $this->must($db->table('surveys')->where('tenant_id', $actor['tenant_id'])->where('id', $id)
+            $this->must($db->table('surveys')->where('branch_id', $actor['branch_id'])->where('id', $id)
                 ->where('version', $version)
                 ->update(['status' => 'closed', 'version' => (int) $row['version'] + 1,
                     'closed_at' => $this->now(), 'updated_at' => $this->now()]));
@@ -171,7 +171,7 @@ final class SurveyService
         }
         $db = Database::connect();
         $builder = EngagementAudience::apply($db->table('surveys s')
-            ->where('s.tenant_id', $actor['tenant_id'])->whereIn('s.status', ['published', 'closed'])
+            ->where('s.branch_id', $actor['branch_id'])->whereIn('s.status', ['published', 'closed'])
             ->where('s.published_at IS NOT NULL', null, false), $actor, 's');
         if (\App\Services\Database\SchemaCapabilities::fieldExists($db, 'deleted_at', 'surveys')) {
             $builder->where('s.deleted_at', null);
@@ -181,7 +181,7 @@ final class SurveyService
         if ($filters['q'] !== '') LikePattern::applyGroup($builder, ['s.title', 's.description'], $filters['q']);
         $table = $db->protectIdentifiers($db->prefixTable('survey_responses'));
         $person = (int) $actor['person_id'];
-        $submitted = "EXISTS(SELECT 1 FROM {$table} r WHERE r.tenant_id=s.tenant_id AND r.survey_id=s.id AND r.person_id={$person})";
+        $submitted = "EXISTS(SELECT 1 FROM {$table} r WHERE r.branch_id=s.branch_id AND r.survey_id=s.id AND r.person_id={$person})";
         $open = "(s.status='published' AND (s.ends_at IS NULL OR s.ends_at > " . $db->escape($now) . '))';
         $conditions = ['available' => $open . ' AND NOT ' . $submitted, 'submitted' => $submitted, 'closed' => 'NOT ' . $open];
         $counts['all'] = (clone $builder)->countAllResults();
@@ -216,8 +216,8 @@ final class SurveyService
         $this->eligible($row, $actor);
         $row = $this->hydrate($row);
         $responseRow = Database::connect()->table('survey_responses')->where([
-            'tenant_id' => $actor['tenant_id'], 'survey_id' => $id, 'person_id' => $actor['person_id'],
-        ])->select('id, tenant_id, survey_id, person_id, submitted_at, payload_cipher, payload_nonce, payload_tag, payload_key_version')
+            'branch_id' => $actor['branch_id'], 'survey_id' => $id, 'person_id' => $actor['person_id'],
+        ])->select('id, branch_id, survey_id, person_id, submitted_at, payload_cipher, payload_nonce, payload_tag, payload_key_version')
           ->get()->getRowArray();
         $row['submitted'] = $responseRow !== null;
         $row['submitted_at'] = $responseRow['submitted_at'] ?? null;
@@ -251,7 +251,7 @@ final class SurveyService
             $row = $this->record($id, $actor, true);
             $this->eligible($row, $actor);
             $db = Database::connect();
-            $scope = ['tenant_id' => $actor['tenant_id'], 'survey_id' => $id, 'person_id' => $actor['person_id']];
+            $scope = ['branch_id' => $actor['branch_id'], 'survey_id' => $id, 'person_id' => $actor['person_id']];
             if ($db->table('survey_responses')->where($scope)->countAllResults() > 0) {
                 throw new RuntimeException('You have already submitted this survey.', 409);
             }
@@ -289,12 +289,12 @@ final class SurveyService
         $select = 'r.id,r.submitted_at,p.first_name,p.last_name'
             . ($hasInterviewCols ? ',r.interviewed_by_user_id,r.interviewed_at' : '');
         $builder = $db->table('survey_responses r')
-            ->join('people p', 'p.tenant_id=r.tenant_id AND p.id=r.person_id')
-            ->where('r.tenant_id', $actor['tenant_id'])->where('r.survey_id', $id)
+            ->join('university_users p', 'p.branch_id=r.branch_id AND p.id=r.person_id')
+            ->where('r.branch_id', $actor['branch_id'])->where('r.survey_id', $id)
             ->select($select);
         $result = $this->page($builder, $query, 'r.id');
         if ($hasInterviewCols && !empty($result['items'])) {
-            $directory = (new GuidancePractitionerService(db: $db))->getPractitionerDirectory((int) $actor['tenant_id']);
+            $directory = (new GuidancePractitionerService(db: $db))->getPractitionerDirectory((int) $actor['branch_id']);
             foreach ($result['items'] as &$item) {
                 $iid = (int) ($item['interviewed_by_user_id'] ?? 0);
                 $info = $iid > 0 ? ($directory[$iid] ?? null) : null;
@@ -314,9 +314,9 @@ final class SurveyService
     {
         $db = Database::connect();
         $responses = $db->table('survey_responses')
-            ->where('tenant_id', $actor['tenant_id'])
+            ->where('branch_id', $actor['branch_id'])
             ->where('survey_id', $id)
-            ->select('id, person_id, tenant_id, survey_id, payload_cipher, payload_nonce, payload_tag, payload_key_version, submitted_at')
+            ->select('id, person_id, branch_id, survey_id, payload_cipher, payload_nonce, payload_tag, payload_key_version, submitted_at')
             ->get()->getResultArray();
 
         $totalSubmissions = count($responses);
@@ -470,8 +470,8 @@ final class SurveyService
         $survey = $this->record($id, $actor);
         $db = Database::connect();
         $row = $db->table('survey_responses r')
-            ->join('people p', 'p.tenant_id=r.tenant_id AND p.id=r.person_id')
-            ->where('r.tenant_id', $actor['tenant_id'])->where('r.survey_id', $id)->where('r.id', $responseId)
+            ->join('university_users p', 'p.branch_id=r.branch_id AND p.id=r.person_id')
+            ->where('r.branch_id', $actor['branch_id'])->where('r.survey_id', $id)->where('r.id', $responseId)
             ->select('r.*,p.first_name,p.last_name')->get()->getRowArray();
         if ($row === null) { throw new RuntimeException('Response not found.', 404); }
         $answers = $this->decryptResponse($row);
@@ -480,7 +480,7 @@ final class SurveyService
         $interviewerName = null;
         $interviewerTier = null;
         if ($interviewerId > 0) {
-            $directory = (new GuidancePractitionerService(db: $db))->getPractitionerDirectory((int) $actor['tenant_id']);
+            $directory = (new GuidancePractitionerService(db: $db))->getPractitionerDirectory((int) $actor['branch_id']);
             $info = $directory[$interviewerId] ?? null;
             $interviewerName = $info['name'] ?? ('Staff #' . $interviewerId);
             $interviewerTier = $info['tier_label'] ?? null;
@@ -554,7 +554,7 @@ final class SurveyService
         return $this->transaction(function () use ($id, $responseId, $actor, $db, $remarks, $interviewedAtUtc): array {
             $this->record($id, $actor);
             $row = $db->table('survey_responses')
-                ->where('tenant_id', $actor['tenant_id'])
+                ->where('branch_id', $actor['branch_id'])
                 ->where('survey_id', $id)
                 ->where('id', $responseId)
                 ->get()
@@ -596,7 +596,7 @@ final class SurveyService
             }
 
             $this->must($db->table('survey_responses')
-                ->where('tenant_id', $actor['tenant_id'])
+                ->where('branch_id', $actor['branch_id'])
                 ->where('survey_id', $id)
                 ->where('id', $responseId)
                 ->update($update));
@@ -621,10 +621,10 @@ final class SurveyService
         $survey = $this->hydrate($this->record($id, $actor));
         [$from, $until] = $range->bounds();
         $rows = Database::connect()->table('survey_responses r')
-            ->join('people p', 'p.tenant_id=r.tenant_id AND p.id=r.person_id')
-            ->where('r.tenant_id', $actor['tenant_id'])->where('r.survey_id', $id)
+            ->join('university_users p', 'p.branch_id=r.branch_id AND p.id=r.person_id')
+            ->where('r.branch_id', $actor['branch_id'])->where('r.survey_id', $id)
             ->where('r.submitted_at >=', $from)->where('r.submitted_at <', $until)
-            ->select('r.id,r.tenant_id,r.survey_id,r.person_id,r.submitted_at,r.payload_cipher,r.payload_nonce,r.payload_tag,r.payload_key_version,p.first_name,p.last_name')
+            ->select('r.id,r.branch_id,r.survey_id,r.person_id,r.submitted_at,r.payload_cipher,r.payload_nonce,r.payload_tag,r.payload_key_version,p.first_name,p.last_name')
             ->orderBy('r.id', 'ASC')->limit(501)->get()->getResultArray();
         $csv = $this->responseCsv($survey, $rows);
         $this->audit('responses_exported', $id, $actor, null,
@@ -693,8 +693,8 @@ final class SurveyService
         $db = Database::connect();
         $table = $db->protectIdentifiers($db->prefixTable('surveys'));
         $deletedClause = \App\Services\Database\SchemaCapabilities::fieldExists($db, 'deleted_at', 'surveys') ? ' AND deleted_at IS NULL' : '';
-        $row = $db->query("SELECT * FROM {$table} WHERE tenant_id=? AND id=?{$deletedClause}" . ($lock && $db->DBDriver === 'MySQLi' ? ' FOR UPDATE' : ''),
-            [$actor['tenant_id'], $id])->getRowArray();
+        $row = $db->query("SELECT * FROM {$table} WHERE branch_id=? AND id=?{$deletedClause}" . ($lock && $db->DBDriver === 'MySQLi' ? ' FOR UPDATE' : ''),
+            [$actor['branch_id'], $id])->getRowArray();
         if ($row === null) { throw new RuntimeException('Survey not found.', 404); }
         return $row;
     }
@@ -934,7 +934,7 @@ final class SurveyService
 
     private function aad(array $row): string
     {
-        return 'humus:survey:v1:' . (int) $row['tenant_id'] . ':' . (int) $row['survey_id'] . ':' . (int) $row['person_id'];
+        return 'humus:survey:v1:' . (int) $row['branch_id'] . ':' . (int) $row['survey_id'] . ':' . (int) $row['person_id'];
     }
 
     private function staffRemarksAad(array $row): string
@@ -980,7 +980,7 @@ final class SurveyService
         $notifications = [];
         try {
             // Keep the tenant-first lock order shared by all audit writers, including BMG.
-            (new AuditService(null, $db))->lockTenant((int) $actor['tenant_id']);
+            (new AuditService(null, $db))->lockTenant((int) $actor['branch_id']);
             $result = $callback($notifications);
             if (!$db->transStatus() || !$db->transCommit()) { throw new RuntimeException('Unable to save survey.', 503); }
         } catch (Throwable $e) {

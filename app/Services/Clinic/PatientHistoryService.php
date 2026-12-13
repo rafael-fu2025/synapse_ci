@@ -16,7 +16,7 @@ use App\Models\EmployeeProfileModel;
 use App\Models\HealthProfileModel;
 use App\Models\PersonModel;
 use App\Models\StudentProfileModel;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Scheduling\SchedulingClock;
 use CodeIgniter\Database\BaseBuilder;
 use CodeIgniter\Database\BaseConnection;
@@ -71,7 +71,7 @@ final class PatientHistoryService
         $healthProfile = $this->healthModel->findByPersonId($personId);
 
         $db = $this->db ?? \Config\Database::connect();
-        $tenant = CurrentTenant::id();
+        $tenant = CurrentBranch::id();
         $historyPages = [];
         $historyPagination = [];
         if ($historyQuery !== null) {
@@ -84,48 +84,48 @@ final class PatientHistoryService
             }
         }
 
-        $encounterQuery = $db->table('clinic_encounters')
-            ->where('clinic_encounters.tenant_id', $tenant)
-            ->where('clinic_encounters.person_id', $personId)
-            ->where('clinic_encounters.deleted_at', null);
+        $encounterQuery = $db->table('patient_charts')
+            ->where('patient_charts.branch_id', $tenant)
+            ->where('patient_charts.person_id', $personId)
+            ->where('patient_charts.deleted_at', null);
         $encounterPage = $this->chartHistoryPage((clone $encounterQuery)
-            ->select('clinic_encounters.*, u.username as attending_name, enc_u.username as encoder_name')
-            ->join('users u', 'u.id = clinic_encounters.attending_user_id AND u.tenant_id = clinic_encounters.tenant_id', 'left')
-            ->join('users enc_u', 'enc_u.id = clinic_encounters.encoded_by_user_id AND enc_u.tenant_id = clinic_encounters.tenant_id', 'left')
-            ->orderBy('COALESCE(clinic_encounters.visited_at, clinic_encounters.started_at)', 'DESC', false)
-            ->orderBy('clinic_encounters.id', 'DESC'), $historyPages['visits'] ?? null);
+            ->select('patient_charts.*, u.username as attending_name, enc_u.username as encoder_name')
+            ->join('user_accounts u', 'u.id = patient_charts.attending_user_id AND u.branch_id = patient_charts.branch_id', 'left')
+            ->join('user_accounts enc_u', 'enc_u.id = patient_charts.encoded_by_user_id AND enc_u.branch_id = patient_charts.branch_id', 'left')
+            ->orderBy('COALESCE(patient_charts.visited_at, patient_charts.started_at)', 'DESC', false)
+            ->orderBy('patient_charts.id', 'DESC'), $historyPages['visits'] ?? null);
         $encounters = $encounterPage['rows'];
         $openVisit = null;
         if ($historyQuery !== null) {
             $historyPagination['visits'] = $encounterPage['pagination'];
             // An older unfinished encounter must never disappear behind a history page.
-            $openVisit = (clone $encounterQuery)->where('clinic_encounters.status', 'in_progress')
-                ->orderBy('COALESCE(clinic_encounters.visited_at, clinic_encounters.started_at)', 'DESC', false)
-                ->orderBy('clinic_encounters.id', 'DESC')->get(1)->getRowArray();
+            $openVisit = (clone $encounterQuery)->where('patient_charts.status', 'in_progress')
+                ->orderBy('COALESCE(patient_charts.visited_at, patient_charts.started_at)', 'DESC', false)
+                ->orderBy('patient_charts.id', 'DESC')->get(1)->getRowArray();
         }
 
         // Recent vitals trend
         $vitalsHistory = $this->vitalsModel->scoped()
             ->select('clinic_vitals.*, e.started_at')
-            ->join('clinic_encounters e', 'e.id = clinic_vitals.encounter_id AND e.tenant_id = clinic_vitals.tenant_id AND e.deleted_at IS NULL')
+            ->join('patient_charts e', 'e.id = clinic_vitals.encounter_id AND e.branch_id = clinic_vitals.branch_id AND e.deleted_at IS NULL')
             ->where('e.person_id', $personId)
             ->orderBy('clinic_vitals.recorded_at', 'DESC')
             ->findAll(10);
 
         $treatments = $db->table('clinic_treatments t')
             ->select('t.encounter_id, t.diagnosis, t.treatment_plan, t.services_rendered')
-            ->join('clinic_encounters e', 'e.id = t.encounter_id AND e.tenant_id = t.tenant_id AND e.deleted_at IS NULL')
-            ->where('t.tenant_id', $tenant)->where('e.person_id', $personId)
+            ->join('patient_charts e', 'e.id = t.encounter_id AND e.branch_id = t.branch_id AND e.deleted_at IS NULL')
+            ->where('t.branch_id', $tenant)->where('e.person_id', $personId)
             ->orderBy('e.started_at', 'DESC')->get()->getResultArray();
         $dispensations = $db->table('clinic_dispensations d')
             ->select('d.encounter_id, d.quantity, d.instructions, d.created_at')
-            ->join('clinic_encounters e', 'e.id = d.encounter_id AND e.tenant_id = d.tenant_id AND e.deleted_at IS NULL')
-            ->join('clinic_medicines m', 'm.id = d.medicine_id AND m.tenant_id = d.tenant_id')
-            ->join('clinic_medicine_batches b', 'b.id = d.batch_id AND b.medicine_id = d.medicine_id AND b.tenant_id = d.tenant_id')
-            ->where('d.tenant_id', $tenant)->where('e.person_id', $personId);
+            ->join('patient_charts e', 'e.id = d.encounter_id AND e.branch_id = d.branch_id AND e.deleted_at IS NULL')
+            ->join('clinic_medicines m', 'm.id = d.medicine_id AND m.branch_id = d.branch_id')
+            ->join('clinic_medicine_batches b', 'b.id = d.batch_id AND b.medicine_id = d.medicine_id AND b.branch_id = d.branch_id')
+            ->where('d.branch_id', $tenant)->where('e.person_id', $personId);
         if ((new InventoryService($db))->isInstalled()) {
             $dispensations->select('COALESCE(d.snapshot_name, m.name) AS medicine_name, COALESCE(d.snapshot_strength, m.strength) AS strength, COALESCE(d.snapshot_unit, m.unit_of_measure) AS unit_of_measure, COALESCE(d.snapshot_batch_number, b.batch_number) AS batch_number, COALESCE(d.snapshot_expiration_date, b.expiration_date) AS expiration_date, correction.id AS reversed_by_operation_id, correction.reversal_mode AS correction_mode', false)
-                ->join('inventory_operations correction', 'correction.reversal_of = d.operation_id AND correction.tenant_id = d.tenant_id', 'left');
+                ->join('clinic_stock_ledger correction', 'correction.reversal_of = d.operation_id AND correction.branch_id = d.branch_id', 'left');
         } else {
             $dispensations->select('m.name AS medicine_name, m.strength, m.unit_of_measure, b.batch_number, b.expiration_date');
         }
@@ -137,9 +137,9 @@ final class PatientHistoryService
             $activeAppointments = $this->appointmentModel->scoped()
                 ->select('appointments.*')
                 ->select("COALESCE(NULLIF(TRIM(CONCAT_WS(' ', provider.first_name, provider.last_name)), ''), u.username) AS provider_name", false)
-                ->join('department_staff staff', 'staff.id = appointments.staff_assignment_id AND staff.tenant_id = appointments.tenant_id AND staff.unit = appointments.unit', 'left')
-                ->join('people provider', 'provider.id = staff.person_id AND provider.tenant_id = staff.tenant_id', 'left')
-                ->join('users u', 'u.id = appointments.provider_user_id AND u.tenant_id = appointments.tenant_id', 'left')
+                ->join('unit_staff staff', 'staff.id = appointments.staff_assignment_id AND staff.branch_id = appointments.branch_id AND staff.unit = appointments.unit', 'left')
+                ->join('university_users provider', 'provider.id = staff.person_id AND provider.branch_id = staff.branch_id', 'left')
+                ->join('user_accounts u', 'u.id = appointments.provider_user_id AND u.branch_id = appointments.branch_id', 'left')
                 ->where('appointments.person_id', $personId)
                 ->whereIn('appointments.status', ['requested', 'scheduled', 'confirmed', 'checked_in'])
                 ->orderBy('appointments.starts_at', 'ASC')
@@ -147,9 +147,9 @@ final class PatientHistoryService
             $recentAppointments = $this->appointmentModel->scoped()
                 ->select('appointments.*')
                 ->select("COALESCE(NULLIF(TRIM(CONCAT_WS(' ', provider.first_name, provider.last_name)), ''), u.username) AS provider_name", false)
-                ->join('department_staff staff', 'staff.id = appointments.staff_assignment_id AND staff.tenant_id = appointments.tenant_id AND staff.unit = appointments.unit', 'left')
-                ->join('people provider', 'provider.id = staff.person_id AND provider.tenant_id = staff.tenant_id', 'left')
-                ->join('users u', 'u.id = appointments.provider_user_id AND u.tenant_id = appointments.tenant_id', 'left')
+                ->join('unit_staff staff', 'staff.id = appointments.staff_assignment_id AND staff.branch_id = appointments.branch_id AND staff.unit = appointments.unit', 'left')
+                ->join('university_users provider', 'provider.id = staff.person_id AND provider.branch_id = staff.branch_id', 'left')
+                ->join('user_accounts u', 'u.id = appointments.provider_user_id AND u.branch_id = appointments.branch_id', 'left')
                 ->where('appointments.person_id', $personId)
                 ->whereIn('appointments.status', ['completed', 'cancelled', 'no_show'])
                 ->orderBy('appointments.starts_at', 'DESC')
@@ -164,8 +164,8 @@ final class PatientHistoryService
         $totalVisits = count($encounters);
         $lastVisitAt = $encounters[0]['visited_at'] ?? ($encounters[0]['started_at'] ?? null);
         if ($historyQuery !== null) {
-            $visitAt = 'COALESCE(' . $db->protectIdentifiers('clinic_encounters.visited_at') . ', '
-                . $db->protectIdentifiers('clinic_encounters.started_at') . ')';
+            $visitAt = 'COALESCE(' . $db->protectIdentifiers('patient_charts.visited_at') . ', '
+                . $db->protectIdentifiers('patient_charts.started_at') . ')';
             $summary = (clone $encounterQuery)
                 ->select('COUNT(*) AS total_visits, MAX(' . $visitAt . ') AS last_visit_at, '
                     . 'SUM(CASE WHEN ' . $visitAt . ' >= ' . $db->escape($syWindow[0])
@@ -175,11 +175,11 @@ final class PatientHistoryService
             $totalVisits = (int) ($summary['total_visits'] ?? 0);
             $syVisits = (int) ($summary['current_sy_visits'] ?? 0);
             $lastVisitAt = $summary['last_visit_at'] ?? null;
-            $complaint = 'TRIM(' . $db->protectIdentifiers('clinic_encounters.chief_complaint') . ')';
+            $complaint = 'TRIM(' . $db->protectIdentifiers('patient_charts.chief_complaint') . ')';
             $complaints = (clone $encounterQuery)->select($complaint . ' AS label, COUNT(*) AS complaint_count', false)
                 ->where($complaint . " <> ''", null, false)->groupBy($complaint, false)
                 ->orderBy('complaint_count', 'DESC')->orderBy('MAX(' . $visitAt . ')', 'DESC', false)
-                ->orderBy('MAX(' . $db->protectIdentifiers('clinic_encounters.id') . ')', 'DESC', false)
+                ->orderBy('MAX(' . $db->protectIdentifiers('patient_charts.id') . ')', 'DESC', false)
                 ->get(5)->getResultArray();
             foreach ($complaints as $row) {
                 $topComplaints[] = ['label' => $row['label'], 'count' => (int) $row['complaint_count']];
@@ -213,8 +213,8 @@ final class PatientHistoryService
         if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'clinic_lab_results')) {
             $labPage = $this->chartHistoryPage($db->table('clinic_lab_results l')
                 ->select('l.*, u.username AS recorded_by_name')
-                ->join('users u', 'u.id = l.recorded_by_user_id AND u.tenant_id = l.tenant_id', 'left')
-                ->where('l.tenant_id', $tenant)->where('l.person_id', $personId)->where('l.deleted_at', null)
+                ->join('user_accounts u', 'u.id = l.recorded_by_user_id AND u.branch_id = l.branch_id', 'left')
+                ->where('l.branch_id', $tenant)->where('l.person_id', $personId)->where('l.deleted_at', null)
                 ->orderBy('COALESCE(l.submitted_at, l.created_at)', 'DESC', false)->orderBy('l.id', 'DESC'),
                 $historyPages['labs'] ?? null);
             $labResults = $labPage['rows'];
@@ -223,11 +223,11 @@ final class PatientHistoryService
             }
         }
         $enrollmentClearances = [];
-        if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'clinic_enrollment_clearances')) {
-            $clearancePage = $this->chartHistoryPage($db->table('clinic_enrollment_clearances c')
+        if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'clinic_cases')) {
+            $clearancePage = $this->chartHistoryPage($db->table('clinic_cases c')
                 ->select('c.*, u.username AS cleared_by_name')
-                ->join('users u', 'u.id = c.cleared_by_user_id AND u.tenant_id = c.tenant_id', 'left')
-                ->where('c.tenant_id', $tenant)->where('c.person_id', $personId)->where('c.deleted_at', null)
+                ->join('user_accounts u', 'u.id = c.cleared_by_user_id AND u.branch_id = c.branch_id', 'left')
+                ->where('c.branch_id', $tenant)->where('c.person_id', $personId)->where('c.deleted_at', null)
                 ->orderBy('c.school_year', 'DESC')->orderBy('c.id', 'DESC'), $historyPages['clearances'] ?? null);
             $enrollmentClearances = $this->hydrateClearanceLabs($db, $tenant, $clearancePage['rows']);
             if ($historyQuery !== null) {
@@ -235,12 +235,12 @@ final class PatientHistoryService
             }
         }
         $isolationCases = [];
-        if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'clinic_isolation_cases')) {
-            $isolationPage = $this->chartHistoryPage($db->table('clinic_isolation_cases i')
+        if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'clinic_cases')) {
+            $isolationPage = $this->chartHistoryPage($db->table('clinic_cases i')
                 ->select('i.*, rep.username AS reported_by_name, clr.username AS cleared_by_name')
-                ->join('users rep', 'rep.id = i.reported_by_user_id AND rep.tenant_id = i.tenant_id', 'left')
-                ->join('users clr', 'clr.id = i.cleared_by_user_id AND clr.tenant_id = i.tenant_id', 'left')
-                ->where('i.tenant_id', $tenant)->where('i.person_id', $personId)->where('i.deleted_at', null)
+                ->join('user_accounts rep', 'rep.id = i.reported_by_user_id AND rep.branch_id = i.branch_id', 'left')
+                ->join('user_accounts clr', 'clr.id = i.cleared_by_user_id AND clr.branch_id = i.branch_id', 'left')
+                ->where('i.branch_id', $tenant)->where('i.person_id', $personId)->where('i.deleted_at', null)
                 ->orderBy('i.isolation_start_date', 'DESC')->orderBy('i.id', 'DESC'), $historyPages['isolation'] ?? null);
             $isolationCases = array_map(
                 static fn (array $row): array => IsolationTrackingService::decryptRow($row, $tenant),
@@ -360,9 +360,9 @@ final class PatientHistoryService
         $builder = $this->portalAppointmentQuery($personId, $filters)
             ->select('appointments.*')
             ->select("COALESCE(NULLIF(TRIM(CONCAT_WS(' ', provider.first_name, provider.last_name)), ''), u.username) AS provider_name", false)
-            ->join('department_staff staff', 'staff.id = appointments.staff_assignment_id AND staff.tenant_id = appointments.tenant_id AND staff.unit = appointments.unit', 'left')
-            ->join('people provider', 'provider.id = staff.person_id AND provider.tenant_id = staff.tenant_id', 'left')
-            ->join('users u', 'u.id = appointments.provider_user_id AND u.tenant_id = appointments.tenant_id', 'left');
+            ->join('unit_staff staff', 'staff.id = appointments.staff_assignment_id AND staff.branch_id = appointments.branch_id AND staff.unit = appointments.unit', 'left')
+            ->join('university_users provider', 'provider.id = staff.person_id AND provider.branch_id = staff.branch_id', 'left')
+            ->join('user_accounts u', 'u.id = appointments.provider_user_id AND u.branch_id = appointments.branch_id', 'left');
         $sort = $filters['sort'] ?? 'upcoming';
         if (in_array($sort, ['date_asc', 'date_desc'], true)) {
             $direction = $sort === 'date_asc' ? 'ASC' : 'DESC';
@@ -388,9 +388,9 @@ final class PatientHistoryService
         return $this->appointmentModel->scoped()
             ->select('appointments.*')
             ->select("COALESCE(NULLIF(TRIM(CONCAT_WS(' ', provider.first_name, provider.last_name)), ''), u.username) AS provider_name", false)
-            ->join('department_staff staff', 'staff.id = appointments.staff_assignment_id AND staff.tenant_id = appointments.tenant_id AND staff.unit = appointments.unit', 'left')
-            ->join('people provider', 'provider.id = staff.person_id AND provider.tenant_id = staff.tenant_id', 'left')
-            ->join('users u', 'u.id = appointments.provider_user_id AND u.tenant_id = appointments.tenant_id', 'left')
+            ->join('unit_staff staff', 'staff.id = appointments.staff_assignment_id AND staff.branch_id = appointments.branch_id AND staff.unit = appointments.unit', 'left')
+            ->join('university_users provider', 'provider.id = staff.person_id AND provider.branch_id = staff.branch_id', 'left')
+            ->join('user_accounts u', 'u.id = appointments.provider_user_id AND u.branch_id = appointments.branch_id', 'left')
             ->where('appointments.person_id', $personId)
             ->where('appointments.id', $appointmentId)
             ->first();
@@ -407,7 +407,7 @@ final class PatientHistoryService
         // Subject access must be enforced here, not only by the route filter: without this the
         // method would create or overwrite a health profile for any person_id the caller supplied,
         // including a person in another tenant or a soft-deleted one, because the only lookup below
-        // scopes `health_profiles` rather than `people`. Matches recordLabResult() and
+        // scopes `health_profiles` rather than `university_users`. Matches recordLabResult() and
         // upsertEnrollmentClearance().
         $person = $this->personModel->scoped()->find($personId);
         if ($person === null) {
@@ -418,7 +418,7 @@ final class PatientHistoryService
         $clean = static fn (mixed $v): ?string => is_string($v) && trim($v) !== '' ? trim($v) : null;
         $pick = static fn (string $k) => array_key_exists($k, $data) ? $clean($data[$k]) : ($existing[$k] ?? null);
         $payload = [
-            'tenant_id'                      => CurrentTenant::id(),
+            'branch_id'                      => CurrentBranch::id(),
             'person_id'                      => $personId,
             'blood_type'                     => $clean($data['blood_type'] ?? null),
             'allergies'                      => $clean($data['allergies'] ?? null),
@@ -494,7 +494,7 @@ final class PatientHistoryService
         $db = \Config\Database::connect();
         $model = new ClinicLabResultModel($db);
         $labId = $model->insert([
-            'tenant_id'           => CurrentTenant::id(),
+            'branch_id'           => CurrentBranch::id(),
             'person_id'           => $personId,
             'encounter_id'        => $encounterId,
             'school_year'         => $schoolYear,
@@ -522,7 +522,7 @@ final class PatientHistoryService
                     $notes !== '' ? ' — ' . $notes : ''
                 );
                 (new ClinicEncounterAddendumModel($db))->insert([
-                    'tenant_id'      => CurrentTenant::id(),
+                    'branch_id'      => CurrentBranch::id(),
                     'encounter_id'   => $encounterId,
                     'addendum_type'  => 'lab_followup',
                     'note'           => $addendumNote,
@@ -580,7 +580,7 @@ final class PatientHistoryService
             ->first();
 
         $payload = [
-            'tenant_id'          => CurrentTenant::id(),
+            'branch_id'          => CurrentBranch::id(),
             'person_id'          => $personId,
             'school_year'        => $schoolYear,
             'semester'           => $semester,
@@ -590,7 +590,7 @@ final class PatientHistoryService
             'cleared_by_user_id' => $status === 'cleared' ? $actorUserId : ($existing['cleared_by_user_id'] ?? null),
             'cleared_at'         => $status === 'cleared' ? gmdate('Y-m-d H:i:s') : ($existing['cleared_at'] ?? null),
         ];
-        if (\App\Services\Database\SchemaCapabilities::fieldExists($model->db, 'required_labs_json', 'clinic_enrollment_clearances')) {
+        if (\App\Services\Database\SchemaCapabilities::fieldExists($model->db, 'required_labs_json', 'clinic_cases')) {
             $payload['required_labs_json'] = json_encode($checklist, JSON_THROW_ON_ERROR);
         }
 
@@ -603,13 +603,13 @@ final class PatientHistoryService
 
         if (\App\Services\Database\SchemaCapabilities::tableExists($model->db, 'clinic_enrollment_clearance_labs')) {
             $model->db->table('clinic_enrollment_clearance_labs')
-                ->where('tenant_id', CurrentTenant::id())
+                ->where('branch_id', CurrentBranch::id())
                 ->where('clearance_id', $clearanceId)
                 ->delete();
             $batch = [];
             foreach ($checklist as $labKey => $done) {
                 $batch[] = [
-                    'tenant_id'    => CurrentTenant::id(),
+                    'branch_id'    => CurrentBranch::id(),
                     'clearance_id' => $clearanceId,
                     'lab_key'      => (string) $labKey,
                     'is_completed' => $done ? 1 : 0,
@@ -640,7 +640,7 @@ final class PatientHistoryService
         if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'clinic_enrollment_clearance_labs')) {
             $ids = array_map(static fn (array $r): int => (int) $r['id'], $rows);
             $labRows = $db->table('clinic_enrollment_clearance_labs')
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
                 ->whereIn('clearance_id', $ids)
                 ->get()->getResultArray();
             foreach ($labRows as $lab) {
@@ -692,7 +692,7 @@ final class PatientHistoryService
         $existing = $this->healthModel->findByPersonId($personId);
         $clean = static fn (?string $val): ?string => $val !== null && trim($val) !== '' ? trim($val) : null;
         $payload = [
-            'tenant_id'                      => CurrentTenant::id(),
+            'branch_id'                      => CurrentBranch::id(),
             'person_id'                      => $personId,
             'emergency_contact_name'         => $clean($data['emergency_contact_name'] ?? null),
             'emergency_contact_phone'        => $clean($data['emergency_contact_phone'] ?? null),

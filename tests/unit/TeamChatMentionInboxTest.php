@@ -33,29 +33,29 @@ final class TeamChatMentionInboxTest extends CIUnitTestCase
         $this->assertSame('SQLite3', $this->chatDb->DBDriver);
         $this->assertSame(':memory:', $this->chatDb->database);
         $definitions = [
-            'tenants' => 'id INTEGER PRIMARY KEY,is_active INTEGER,deleted_at TEXT',
-            'people' => 'id INTEGER PRIMARY KEY,tenant_id INTEGER,first_name TEXT,last_name TEXT,email TEXT,mis_id TEXT,deleted_at TEXT',
-            'employee_profiles' => 'id INTEGER PRIMARY KEY,tenant_id INTEGER,person_id INTEGER,is_teaching INTEGER',
-            'student_profiles' => 'id INTEGER PRIMARY KEY,tenant_id INTEGER,person_id INTEGER',
-            'users' => 'id INTEGER PRIMARY KEY,tenant_id INTEGER,person_id INTEGER,username TEXT,email TEXT,role TEXT,status TEXT,auth_version INTEGER DEFAULT 1,deleted_at TEXT',
+            'branches' => 'id INTEGER PRIMARY KEY,is_active INTEGER,deleted_at TEXT',
+            'university_users' => 'id INTEGER PRIMARY KEY,branch_id INTEGER,first_name TEXT,last_name TEXT,email TEXT,mis_id TEXT,deleted_at TEXT, program TEXT, year_level INTEGER, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, position TEXT, employment_status TEXT, is_teaching INTEGER, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, medical_history_notes TEXT, surgical_history TEXT, immunization_notes TEXT, family_history TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT',
+            'employee_profiles' => 'id INTEGER PRIMARY KEY,branch_id INTEGER,person_id INTEGER,is_teaching INTEGER',
+            'student_profiles' => 'id INTEGER PRIMARY KEY,branch_id INTEGER,person_id INTEGER',
+            'user_accounts' => 'id INTEGER PRIMARY KEY,branch_id INTEGER,person_id INTEGER,username TEXT,email TEXT,role TEXT,status TEXT,auth_version INTEGER DEFAULT 1,deleted_at TEXT',
             'permissions' => 'id INTEGER PRIMARY KEY,code TEXT',
             'role_permissions' => 'role TEXT,permission_id INTEGER',
-            'referrals' => 'id INTEGER PRIMARY KEY,tenant_id INTEGER,target_module TEXT,status TEXT,patient_person_id INTEGER',
-            'announcements' => 'id INTEGER PRIMARY KEY,tenant_id INTEGER,unit TEXT,status TEXT,published_at TEXT,starts_at TEXT,ends_at TEXT',
-            'surveys' => 'id INTEGER PRIMARY KEY,tenant_id INTEGER,status TEXT,published_at TEXT,starts_at TEXT,ends_at TEXT',
-            'team_chat_messages' => 'id INTEGER PRIMARY KEY,tenant_id INTEGER,unit VARCHAR(16),body TEXT,mentions TEXT',
+            'referrals' => 'id INTEGER PRIMARY KEY,branch_id INTEGER,target_module TEXT,status TEXT,patient_person_id INTEGER',
+            'announcements' => 'id INTEGER PRIMARY KEY,branch_id INTEGER,unit TEXT,status TEXT,published_at TEXT,starts_at TEXT,ends_at TEXT',
+            'surveys' => 'id INTEGER PRIMARY KEY,branch_id INTEGER,status TEXT,published_at TEXT,starts_at TEXT,ends_at TEXT',
+            'team_chat_messages' => 'id INTEGER PRIMARY KEY,branch_id INTEGER,unit VARCHAR(16),body TEXT,mentions TEXT',
         ];
         foreach ($definitions as $table => $fields) $this->chatDb->query('CREATE TABLE ' . $table . ' (' . $fields . ')');
         $this->createNotifications();
-        $this->chatDb->table('tenants')->insertBatch([['id' => 1, 'is_active' => 1], ['id' => 2, 'is_active' => 1]]);
-        $this->chatDb->table('people')->insert(['id' => 3, 'tenant_id' => 1, 'first_name' => 'SECRET', 'last_name' => 'NAME']);
-        $this->chatDb->table('users')->insertBatch([
-            ['id' => 1, 'tenant_id' => 1, 'person_id' => null, 'username' => 'admin', 'role' => 'superadmin', 'status' => 'active'],
-            ['id' => 2, 'tenant_id' => 1, 'person_id' => null, 'username' => 'other', 'role' => 'superadmin', 'status' => 'active'],
-            ['id' => 3, 'tenant_id' => 1, 'person_id' => 3, 'username' => 'member', 'role' => 'clinic_staff', 'status' => 'active'],
+        $this->chatDb->table('branches')->insertBatch([['id' => 1, 'is_active' => 1], ['id' => 2, 'is_active' => 1]]);
+        $this->chatDb->table('university_users')->insert(['id' => 3, 'branch_id' => 1, 'first_name' => 'SECRET', 'last_name' => 'NAME']);
+        $this->chatDb->table('user_accounts')->insertBatch([
+            ['id' => 1, 'branch_id' => 1, 'person_id' => null, 'username' => 'admin', 'role' => 'superadmin', 'status' => 'active'],
+            ['id' => 2, 'branch_id' => 1, 'person_id' => null, 'username' => 'other', 'role' => 'superadmin', 'status' => 'active'],
+            ['id' => 3, 'branch_id' => 1, 'person_id' => 3, 'username' => 'member', 'role' => 'clinic_staff', 'status' => 'active'],
         ]);
         foreach (['clinic', 'guidance', 'facilities'] as $index => $unit) {
-            $this->chatDb->table('team_chat_messages')->insert(['id' => $index + 1, 'tenant_id' => 1, 'unit' => $unit,
+            $this->chatDb->table('team_chat_messages')->insert(['id' => $index + 1, 'branch_id' => 1, 'unit' => $unit,
                 'body' => 'PRIVATE MESSAGE @SECRET NAME', 'mentions' => '[{"user_id":1,"start":16,"length":12},{"user_id":3,"start":16,"length":12}]']);
         }
         $this->bell = new NotificationService();
@@ -71,7 +71,7 @@ final class TeamChatMentionInboxTest extends CIUnitTestCase
 
     private function createNotifications(bool $chat = true, bool $otherReferences = true): void
     {
-        $this->chatDb->query('CREATE TABLE notifications (id INTEGER PRIMARY KEY AUTOINCREMENT,tenant_id INTEGER,
+        $this->chatDb->query('CREATE TABLE notifications (id INTEGER PRIMARY KEY AUTOINCREMENT,branch_id INTEGER,
             recipient_user_id INTEGER,recipient_person_id INTEGER,appointment_id INTEGER,appointment_version INTEGER,
             referral_id INTEGER,announcement_id INTEGER,survey_id INTEGER,type TEXT,read_at TEXT,created_at TEXT'
             . ($chat ? ',chat_unit VARCHAR(16),chat_message_id BIGINT' : '')
@@ -80,14 +80,14 @@ final class TeamChatMentionInboxTest extends CIUnitTestCase
 
     private function login(int $id): void
     {
-        session()->set(['tenant_id' => 1, 'user' => ['id' => $id, 'tenant_id' => 1, 'logged_in' => true, 'role' => 'superadmin'],
+        session()->set(['branch_id' => 1, 'user' => ['id' => $id, 'branch_id' => 1, 'logged_in' => true, 'role' => 'superadmin'],
             '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()]]);
     }
 
     private function notice(array $changes = []): int
     {
         $this->assertTrue($this->chatDb->table('notifications')->insert(array_replace([
-            'tenant_id' => 1, 'recipient_user_id' => 1, 'type' => 'team_chat_mentioned',
+            'branch_id' => 1, 'recipient_user_id' => 1, 'type' => 'team_chat_mentioned',
             'chat_unit' => 'clinic', 'chat_message_id' => 1, 'created_at' => '2026-10-26 00:00:00',
         ], $changes)));
         return (int) $this->chatDb->insertID();
@@ -134,7 +134,7 @@ final class TeamChatMentionInboxTest extends CIUnitTestCase
         $valid = $this->notice();
         $invalid = [];
         foreach ([
-            ['recipient_user_id' => null], ['recipient_user_id' => 2], ['recipient_person_id' => 3], ['tenant_id' => 2],
+            ['recipient_user_id' => null], ['recipient_user_id' => 2], ['recipient_person_id' => 3], ['branch_id' => 2],
             ['chat_unit' => null], ['chat_unit' => 'bmg'], ['chat_unit' => 'guidance'],
             ['chat_message_id' => null], ['chat_message_id' => 0], ['chat_message_id' => -1], ['chat_message_id' => 99],
             ['type' => 'team_chat_unknown'], ['appointment_id' => 1], ['appointment_version' => 1],
@@ -166,7 +166,7 @@ final class TeamChatMentionInboxTest extends CIUnitTestCase
         $this->assertTrue($this->bell->canReceiveInvalidation(1, 3, [$mine]));
         $this->cannotRead($other, 3);
         $this->cannotRead($guidance, 3);
-        $this->chatDb->table('users')->where('id', 3)->update(['role' => 'counsellor']);
+        $this->chatDb->table('user_accounts')->where('id', 3)->update(['role' => 'counsellor']);
         $this->assertSame([$guidance], array_column($this->bell->ownInbox()['items'], 'id'));
         $this->cannotRead($mine, 3);
         $this->bell->markAllRead();
@@ -185,7 +185,7 @@ final class TeamChatMentionInboxTest extends CIUnitTestCase
     #[DataProvider('departmentMembers')]
     public function testCurrentDepartmentRolesReceiveOnlyTheirOwnUnit(string $role, string $unit, int $message): void
     {
-        $this->chatDb->table('users')->where('id', 3)->update(['role' => $role]);
+        $this->chatDb->table('user_accounts')->where('id', 3)->update(['role' => $role]);
         $ids = [];
         foreach (['clinic', 'guidance', 'facilities'] as $index => $candidate) {
             $ids[$candidate] = $this->notice(['recipient_user_id' => 3, 'chat_unit' => $candidate, 'chat_message_id' => $index + 1]);
@@ -207,13 +207,13 @@ final class TeamChatMentionInboxTest extends CIUnitTestCase
             'out of department' => ['users', ['role' => 'facilities_op'], false],
             'disabled user' => ['users', ['status' => 'inactive'], true],
             'deleted user' => ['users', ['deleted_at' => '2026-10-26'], true],
-            'changed tenant' => ['users', ['tenant_id' => 2], true],
+            'changed tenant' => ['users', ['branch_id' => 2], true],
             'lost person link' => ['users', ['person_id' => null], true],
             'missing person link' => ['users', ['person_id' => 999], true],
             'deleted person' => ['people', ['deleted_at' => '2026-10-26'], true],
-            'cross tenant person' => ['people', ['tenant_id' => 2], true],
-            'disabled tenant' => ['tenants', ['is_active' => 0], true],
-            'deleted tenant' => ['tenants', ['deleted_at' => '2026-10-26'], true],
+            'cross tenant person' => ['people', ['branch_id' => 2], true],
+            'disabled tenant' => ['branches', ['is_active' => 0], true],
+            'deleted tenant' => ['branches', ['deleted_at' => '2026-10-26'], true],
         ];
     }
 
@@ -223,7 +223,7 @@ final class TeamChatMentionInboxTest extends CIUnitTestCase
         $id = $this->notice(['recipient_user_id' => 3]);
         $this->login(3);
         $this->assertSame(1, $this->bell->ownInbox()['unread_count']);
-        $this->chatDb->table($table)->where('id', $table === 'tenants' ? 1 : 3)->update($changes);
+        $this->chatDb->table($table)->where('id', $table === 'branches' ? 1 : 3)->update($changes);
         if ($unauthenticated) {
             try { $this->bell->ownInbox(); $this->fail('Invalid identity remained authenticated.'); }
             catch (RuntimeException $e) { $this->assertSame(401, $e->getCode()); }
@@ -238,7 +238,7 @@ final class TeamChatMentionInboxTest extends CIUnitTestCase
     public function testDeletedOrRescopedMessageLosesVisibilityAndReadAuthority(): void
     {
         $id = $this->notice();
-        foreach ([['unit' => 'guidance'], ['unit' => 'clinic', 'tenant_id' => 2]] as $changes) {
+        foreach ([['unit' => 'guidance'], ['unit' => 'clinic', 'branch_id' => 2]] as $changes) {
             $this->chatDb->table('team_chat_messages')->where('id', 1)->update($changes);
             $this->assertSame(['items' => [], 'unread_count' => 0], $this->bell->ownInbox());
             $this->cannotRead($id);
@@ -267,7 +267,7 @@ final class TeamChatMentionInboxTest extends CIUnitTestCase
         $this->createNotifications(false, false);
         $this->chatDb->query('DROP TABLE team_chat_messages');
         $this->chatDb->resetDataCache();
-        $this->chatDb->table('notifications')->insert(['tenant_id' => 1, 'recipient_person_id' => 3,
+        $this->chatDb->table('notifications')->insert(['branch_id' => 1, 'recipient_person_id' => 3,
             'appointment_id' => 1, 'appointment_version' => 1, 'type' => 'appointment_confirmed', 'created_at' => '2026-10-26 00:00:00']);
         $id = (int) $this->chatDb->insertID();
         $this->login(3);
@@ -288,7 +288,7 @@ final class TeamChatMentionInboxTest extends CIUnitTestCase
             $this->createNotifications(false, false);
             $this->chatDb->query('ALTER TABLE notifications ADD COLUMN ' . $column);
             $this->chatDb->resetDataCache();
-            $this->chatDb->table('notifications')->insert(['tenant_id' => 1, 'recipient_user_id' => 1,
+            $this->chatDb->table('notifications')->insert(['branch_id' => 1, 'recipient_user_id' => 1,
                 'type' => 'team_chat_mentioned', 'created_at' => '2026-10-26 00:00:00']);
             $id = (int) $this->chatDb->insertID();
             $this->assertSame(['items' => [], 'unread_count' => 0], $this->bell->ownInbox());
@@ -302,7 +302,7 @@ final class TeamChatMentionInboxTest extends CIUnitTestCase
         $this->login(3);
         $invalid = [];
         foreach ([['chat_unit' => 'clinic'], ['chat_message_id' => 1]] as $reference) {
-            $this->chatDb->table('notifications')->insert($reference + ['tenant_id' => 1, 'recipient_person_id' => 3,
+            $this->chatDb->table('notifications')->insert($reference + ['branch_id' => 1, 'recipient_person_id' => 3,
                 'appointment_id' => 1, 'appointment_version' => 1, 'type' => 'appointment_confirmed', 'created_at' => '2026-10-26 00:00:00']);
             $invalid[] = (int) $this->chatDb->insertID();
         }

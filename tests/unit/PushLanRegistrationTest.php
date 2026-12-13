@@ -16,7 +16,7 @@ use RuntimeException;
 /** Only explicitly injected SQLite :memory: fixtures; no application DB groups or migration runner. */
 final class PushLanRegistrationTest extends TestCase
 {
-    private const IDENTITY = ['id' => 5, 'tenant_id' => 7];
+    private const IDENTITY = ['id' => 5, 'branch_id' => 7];
     private const INSTALLATION = '11111111-1111-4111-8111-111111111111';
     private const REGISTRATION = '22222222-2222-4222-8222-222222222222';
     private const REPLACEMENT = '33333333-3333-4333-8333-333333333333';
@@ -34,7 +34,7 @@ final class PushLanRegistrationTest extends TestCase
             'DBDebug' => true, 'foreignKeys' => true, 'busyTimeout' => 1000,
         ], false);
         $this->db->query('CREATE TABLE lanpush_push_tokens (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, user_id INTEGER NOT NULL,
+            id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER NOT NULL, user_id INTEGER NOT NULL,
             token TEXT NOT NULL UNIQUE, platform TEXT NOT NULL, installation_id TEXT NULL,
             api_family_id TEXT NULL, team_workspace_capable INTEGER NOT NULL DEFAULT 0,
             device_label TEXT NULL, created_ip TEXT NULL, last_used_at TEXT NULL, revoked_at TEXT NULL,
@@ -90,7 +90,7 @@ final class PushLanRegistrationTest extends TestCase
             'registration_id' => self::REGISTRATION], $result);
         $row = $this->row(str_repeat('a', 40));
         self::assertSame([7, 5, self::FAMILY, self::INSTALLATION, 'lan-test', self::REGISTRATION, 1, 'synapse-lan-university', self::INSTALLATION],
-            [$row['tenant_id'], $row['user_id'], $row['api_family_id'], $row['installation_id'], $row['audience'],
+            [$row['branch_id'], $row['user_id'], $row['api_family_id'], $row['installation_id'], $row['audience'],
                 $row['registration_id'], $row['scope_version'], $row['deployment_id'], $row['active_lan_installation_id']]);
         self::assertStringNotContainsString(str_repeat('a', 40), json_encode($result));
     }
@@ -136,13 +136,13 @@ final class PushLanRegistrationTest extends TestCase
         $old = str_repeat('a', 40);
         $new = str_repeat('b', 40);
         $this->register($old);
-        $identity = ['id' => 6, 'tenant_id' => 8];
+        $identity = ['id' => 6, 'branch_id' => 8];
         $this->register($new, self::REPLACEMENT, self::INSTALLATION, $identity, str_repeat('b', 32));
         self::assertSame([], $this->service->activeTokens(7, 5));
         self::assertSame([$new], array_column($this->service->activeTokens(8, 6), 'token'));
         self::assertNotNull($this->row($old)['revoked_at']);
         $this->service->revoke(self::IDENTITY, $new, 'lan-test', self::REPLACEMENT, str_repeat('b', 32));
-        $this->service->revoke(['id' => 6, 'tenant_id' => 7], $new, 'lan-test', self::REPLACEMENT, str_repeat('b', 32));
+        $this->service->revoke(['id' => 6, 'branch_id' => 7], $new, 'lan-test', self::REPLACEMENT, str_repeat('b', 32));
         self::assertNull($this->row($new)['revoked_at']);
     }
 
@@ -151,7 +151,7 @@ final class PushLanRegistrationTest extends TestCase
         $this->register(str_repeat('a', 40));
         foreach ([
             [self::OTHER_INSTALLATION, self::IDENTITY, self::FAMILY],
-            [self::INSTALLATION, ['id' => 6, 'tenant_id' => 7], self::FAMILY],
+            [self::INSTALLATION, ['id' => 6, 'branch_id' => 7], self::FAMILY],
             [self::INSTALLATION, self::IDENTITY, str_repeat('b', 32)],
         ] as [$installation, $identity, $family]) {
             $this->fails(409, fn () => $this->register(str_repeat('b', 40), self::REGISTRATION, $installation, $identity, $family));
@@ -301,7 +301,7 @@ final class PushLanRegistrationTest extends TestCase
     {
         $this->db->query('DROP TABLE lanpush_push_tokens');
         $this->db->query('CREATE TABLE lanpush_push_tokens (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, user_id INTEGER NOT NULL,
+            id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER NOT NULL, user_id INTEGER NOT NULL,
             token TEXT NOT NULL UNIQUE, platform TEXT NOT NULL, device_label TEXT NULL, created_ip TEXT NULL,
             last_used_at TEXT NULL, revoked_at TEXT NULL, created_at TEXT NOT NULL, updated_at TEXT NULL
         )');

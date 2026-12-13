@@ -39,30 +39,30 @@ final class TeamApiHttpTest extends CIUnitTestCase
         require_once ROOTPATH . 'tests/_support/TeamsNotificationFixture.php';
         \Tests\Support\TeamsNotificationFixture::install($this->db);
         $this->db->query('CREATE TABLE teamapi_tenants (id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT)');
-        $this->db->query('CREATE TABLE teamapi_people (id INTEGER PRIMARY KEY, tenant_id INTEGER, kind TEXT, first_name TEXT,
-            last_name TEXT, mis_id TEXT, email TEXT, deleted_at TEXT)');
-        $this->db->query('CREATE TABLE teamapi_employee_profiles (person_id INTEGER, tenant_id INTEGER, is_teaching INTEGER)');
-        $this->db->query('CREATE TABLE teamapi_users (id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER,
+        $this->db->query('CREATE TABLE teamapi_university_users (id INTEGER PRIMARY KEY, branch_id INTEGER, kind TEXT, first_name TEXT,
+            last_name TEXT, mis_id TEXT, email TEXT, deleted_at TEXT, program TEXT, year_level INTEGER, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, position TEXT, employment_status TEXT, is_teaching INTEGER, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, medical_history_notes TEXT, surgical_history TEXT, immunization_notes TEXT, family_history TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT)');
+        $this->db->query('CREATE TABLE teamapi_employee_profiles (person_id INTEGER, branch_id INTEGER, is_teaching INTEGER)');
+        $this->db->query('CREATE TABLE teamapi_user_accounts (id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER,
             username TEXT, email TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT)');
         $this->db->query('CREATE TABLE teamapi_permissions (id INTEGER PRIMARY KEY, code TEXT)');
         $this->db->query('CREATE TABLE teamapi_role_permissions (role TEXT, permission_id INTEGER)');
-        $this->db->query('CREATE TABLE teamapi_api_tokens (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER,
+        $this->db->query('CREATE TABLE teamapi_api_tokens (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER,
             user_id INTEGER, auth_version INTEGER, token_hash TEXT, refresh_hash TEXT, family_id TEXT, device_label TEXT,
             created_ip TEXT, last_used_at TEXT, access_expires_at TEXT, refresh_expires_at TEXT, rotated_at TEXT,
             revoked_at TEXT, created_at TEXT, updated_at TEXT)');
-        $this->db->table('tenants')->insertBatch([['id' => 1, 'is_active' => 1], ['id' => 2, 'is_active' => 1]]);
+        $this->db->table('branches')->insertBatch([['id' => 1, 'is_active' => 1], ['id' => 2, 'is_active' => 1]]);
         $roles = [1 => 'clinic_staff', 2 => 'clinic_admin', 3 => 'counsellor', 4 => 'facilities_op',
             5 => 'student', 6 => 'superadmin', 7 => 'clinic_staff'];
         foreach ($roles as $id => $role) {
             $tenant = $id === 7 ? 2 : 1;
-            $this->db->table('people')->insert(['id' => $id, 'tenant_id' => $tenant, 'kind' => 'employee',
+            $this->db->table('university_users')->insert(['id' => $id, 'branch_id' => $tenant, 'kind' => 'employee',
                 'first_name' => 'API', 'last_name' => 'User ' . $id, 'mis_id' => 'api-' . $id]);
-            $this->db->table('users')->insert(['id' => $id, 'tenant_id' => $tenant, 'person_id' => $id,
+            $this->db->table('user_accounts')->insert(['id' => $id, 'branch_id' => $tenant, 'person_id' => $id,
                 'username' => 'api-user-' . $id, 'role' => $role, 'status' => 'active', 'auth_version' => 1]);
             $raw = str_pad(dechex($id), 64, (string) ($id % 10), STR_PAD_LEFT);
             $this->tokens[$id] = $raw;
             $this->db->table('api_tokens')->insert([
-                'tenant_id' => $tenant, 'user_id' => $id, 'auth_version' => 1,
+                'branch_id' => $tenant, 'user_id' => $id, 'auth_version' => 1,
                 'token_hash' => hash('sha256', $raw), 'refresh_hash' => hash('sha256', 'refresh-' . $raw),
                 'family_id' => str_pad((string) $id, 32, '0'), 'access_expires_at' => '2099-01-01 00:00:00',
                 'refresh_expires_at' => '2099-01-02 00:00:00', 'created_at' => gmdate('Y-m-d H:i:s'),
@@ -136,7 +136,7 @@ final class TeamApiHttpTest extends CIUnitTestCase
         $this->assertCount(1, $body['data']);
         $this->assertSame(1, $body['meta']['limit']);
         $this->assertGreaterThanOrEqual(2, $body['meta']['total']);
-        $this->json($this->withHeaders($this->headers(1))->get('api/v1/team/clinic/members?tenant_id=2'), 422);
+        $this->json($this->withHeaders($this->headers(1))->get('api/v1/team/clinic/members?branch_id=2'), 422);
         $this->json($this->withHeaders($this->headers(1))->get('api/v1/team/clinic/members?limit=101'), 422);
     }
 
@@ -148,7 +148,7 @@ final class TeamApiHttpTest extends CIUnitTestCase
             'assignee_user_id' => 1, 'due_date' => null, 'checklist' => [['text' => 'Step', 'done' => false]],
             'client_nonce' => $nonce];
         $this->json($this->postJson(1, $path, $valid, false), 400);
-        $this->json($this->postJson(1, $path, $valid + ['tenant_id' => 2]), 422);
+        $this->json($this->postJson(1, $path, $valid + ['branch_id' => 2]), 422);
         $this->json($this->postJson(1, $path, array_diff_key($valid, ['client_nonce' => true])), 422);
 
         $first = $this->json($this->postJson(1, $path, $valid), 201);
@@ -180,7 +180,7 @@ final class TeamApiHttpTest extends CIUnitTestCase
         $again = $this->json($this->postJson(1, $path, $eventInput), 201);
         $this->assertSame($first, $again);
         $this->assertMatchesRegularExpression('/(?:Z|[+-][0-9]{2}:[0-9]{2})$/', $first['data']['starts_at']);
-        $this->assertArrayNotHasKey('tenant_id', $first['data']);
+        $this->assertArrayNotHasKey('branch_id', $first['data']);
         $this->json($this->postJson(1, $path, array_replace($eventInput, ['title' => 'Changed'])), 409);
 
         $list = $this->json($this->withHeaders($this->headers(1))

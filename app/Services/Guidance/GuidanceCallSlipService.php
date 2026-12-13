@@ -10,7 +10,7 @@ use App\Models\PersonModel;
 use App\Models\StudentProfileModel;
 use App\Models\UserModel;
 use App\Services\Audit\AuditService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Email\TransactionalEmailService;
 use App\Services\WorkflowNotifications;
 use CodeIgniter\Database\BaseConnection;
@@ -95,7 +95,7 @@ final class GuidanceCallSlipService
     {
         $actor = $data['actor'] ?? null;
         $authority = $this->resolveActor($actor, 'guidance.call_slips.issue');
-        $tid = $tenantId ?? (int) $authority['tenant_id'];
+        $tid = $tenantId ?? (int) $authority['branch_id'];
 
         // 1. Issuing counselor resolution and practitioner eligibility check
         $counselorUserId = (int) ($data['issuing_counselor_user_id'] ?? $authority['id']);
@@ -214,7 +214,7 @@ final class GuidanceCallSlipService
             $formInstanceId = isset($formInstance['id']) ? (int) $formInstance['id'] : null;
 
             $insertData = [
-                'tenant_id' => $tid,
+                'branch_id' => $tid,
                 'episode_id' => $episodeId,
                 'person_id' => $personId,
                 'issuing_counselor_user_id' => $counselorUserId,
@@ -313,7 +313,7 @@ final class GuidanceCallSlipService
         ?array $actor = null
     ): array {
         $authority = $this->resolveActor($actor, null);
-        $tid = $tenantId ?? (int) $authority['tenant_id'];
+        $tid = $tenantId ?? (int) $authority['branch_id'];
 
         $slip = $this->callSlipModel->scoped($tid)->find($callSlipId);
         if ($slip === null) {
@@ -399,7 +399,7 @@ final class GuidanceCallSlipService
     public function getCallSlip(int $callSlipId, ?int $tenantId = null, ?array $actor = null): array
     {
         $authority = $this->resolveActor($actor, null);
-        $tid = $tenantId ?? (int) $authority['tenant_id'];
+        $tid = $tenantId ?? (int) $authority['branch_id'];
 
         $slip = $this->callSlipModel->scoped($tid)->find($callSlipId);
         if ($slip === null) {
@@ -462,7 +462,7 @@ final class GuidanceCallSlipService
             } catch (Throwable) {
                 $formInstance = $this->db->table('guidance_form_instances')
                     ->where('id', (int) $slip['form_instance_id'])
-                    ->where('tenant_id', $tid)
+                    ->where('branch_id', $tid)
                     ->get()
                     ->getRowArray();
             }
@@ -470,7 +470,7 @@ final class GuidanceCallSlipService
 
         return [
             'id' => (int) $slip['id'],
-            'tenant_id' => (int) $slip['tenant_id'],
+            'branch_id' => (int) $slip['branch_id'],
             'episode_id' => $slip['episode_id'] !== null ? (int) $slip['episode_id'] : null,
             'person_id' => (int) $slip['person_id'],
             'issuing_counselor_user_id' => (int) $slip['issuing_counselor_user_id'],
@@ -503,9 +503,9 @@ final class GuidanceCallSlipService
      */
     public function assertPractitionerEligibility(int $userId, int $tenantId): array
     {
-        $table = $this->db->protectIdentifiers($this->db->prefixTable('guidance_practitioner_profiles'));
+        $table = $this->db->protectIdentifiers($this->db->prefixTable('unit_staff'));
         $profile = $this->db->query(
-            "SELECT * FROM {$table} WHERE tenant_id = ? AND user_id = ? AND is_active = 1",
+            "SELECT * FROM {$table} WHERE branch_id = ? AND user_id = ? AND is_active = 1",
             [$tenantId, $userId]
         )->getRowArray();
 
@@ -543,7 +543,7 @@ final class GuidanceCallSlipService
 
         $table = $this->db->protectIdentifiers($this->db->prefixTable('guidance_call_slips'));
         $last = $this->db->query(
-            "SELECT call_slip_number FROM {$table} WHERE tenant_id = ? AND call_slip_number LIKE ? ORDER BY id DESC LIMIT 1",
+            "SELECT call_slip_number FROM {$table} WHERE branch_id = ? AND call_slip_number LIKE ? ORDER BY id DESC LIMIT 1",
             [$tenantId, $prefix . '%']
         )->getRowArray();
 
@@ -575,7 +575,7 @@ final class GuidanceCallSlipService
             return $this->accessPolicy->resolve($actor, $permission, lock: false);
         } catch (DomainException $e) {
             if ($permission === null && $actor !== null && isset($actor['id'])) {
-                $tenantId = (int) ($actor['tenant_id'] ?? CurrentTenant::id());
+                $tenantId = (int) ($actor['branch_id'] ?? CurrentBranch::id());
                 $userRow = $this->userModel->scoped($tenantId)->find((int) $actor['id']);
                 if ($userRow !== null
                     && ($userRow['status'] ?? '') === 'active'
@@ -583,7 +583,7 @@ final class GuidanceCallSlipService
                     && !empty($userRow['person_id'])) {
                     return [
                         'id'          => (int) $userRow['id'],
-                        'tenant_id'   => $tenantId,
+                        'branch_id'   => $tenantId,
                         'person_id'   => (int) $userRow['person_id'],
                         'role'        => 'student',
                         'permissions' => [],
@@ -593,7 +593,7 @@ final class GuidanceCallSlipService
             throw $e;
         } catch (RuntimeException $e) {
             if ($actor !== null && isset($actor['id'])) {
-                $tenantId = (int) ($actor['tenant_id'] ?? CurrentTenant::id());
+                $tenantId = (int) ($actor['branch_id'] ?? CurrentBranch::id());
                 if ($permission === null) {
                     $userRow = $this->userModel->scoped($tenantId)->find((int) $actor['id']);
                     if ($userRow !== null
@@ -602,7 +602,7 @@ final class GuidanceCallSlipService
                         && !empty($userRow['person_id'])) {
                         return [
                             'id'          => (int) $userRow['id'],
-                            'tenant_id'   => $tenantId,
+                            'branch_id'   => $tenantId,
                             'person_id'   => (int) $userRow['person_id'],
                             'role'        => 'student',
                             'permissions' => [],
@@ -611,7 +611,7 @@ final class GuidanceCallSlipService
                 }
                 return $this->accessPolicy->authorize([
                     'id'        => (int) $actor['id'],
-                    'tenant_id' => $tenantId,
+                    'branch_id' => $tenantId,
                 ], $permission, null, false);
             }
             throw new DomainException('An authenticated guidance account is required.', 403, $e);

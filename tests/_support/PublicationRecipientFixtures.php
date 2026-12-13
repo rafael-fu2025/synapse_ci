@@ -16,12 +16,12 @@ trait PublicationRecipientFixtures
     {
         AuthenticatedUser::clear();
         $authority = new AuthenticatedUser();
-        $identity = $authority->forIdentity((int) $actor['id'], (int) $actor['tenant_id']);
+        $identity = $authority->forIdentity((int) $actor['id'], (int) $actor['branch_id']);
         $this->assertNotNull($identity, 'Login fixture must resolve a live DB identity.');
         $now = time();
         // Match AuthService's establishment contract, but retain forged cached grants
         // until current() proves that DB authority replaces them rather than merging.
-        session()->set(['user' => $actor, 'tenant_id' => $identity['tenant_id'], '_auth' => [
+        session()->set(['user' => $actor, 'branch_id' => $identity['branch_id'], '_auth' => [
             'started_at' => $now, 'last_seen_at' => $now,
             'version' => $identity['auth_version'], 'session_id' => session_id(),
         ]]);
@@ -37,24 +37,24 @@ trait PublicationRecipientFixtures
                 $actor = $account($role, $profile === 'student' ? 'student' : 'employee');
                 if ($profile === 'both') {
                     $now = date('Y-m-d H:i:s');
-                    $this->db->table('student_profiles')->insert(['tenant_id' => $this->tenant,
+                    $this->db->table('student_profiles')->insert(['branch_id' => $this->tenant,
                         'person_id' => $actor['person_id'], 'created_at' => $now, 'updated_at' => $now]);
                 } elseif ($profile === 'none') {
-                    $this->db->table('employee_profiles')->where('tenant_id', $this->tenant)
+                    $this->db->table('employee_profiles')->where('branch_id', $this->tenant)
                         ->where('person_id', $actor['person_id'])->delete();
                 }
                 $cases[$role . '-' . $profile] = ['actor' => $actor, 'profile' => $profile, 'active' => true];
             }
         }
-        $id = (int) (new UserModel())->insert(['tenant_id' => $this->tenant, 'person_id' => null,
+        $id = (int) (new UserModel())->insert(['branch_id' => $this->tenant, 'person_id' => null,
             'username' => uniqid('publication_breakglass_'), 'role' => 'superadmin', 'status' => 'active']);
-        $cases['personless-superadmin'] = ['actor' => ['id' => $id, 'tenant_id' => $this->tenant,
+        $cases['personless-superadmin'] = ['actor' => ['id' => $id, 'branch_id' => $this->tenant,
             'person_id' => null, 'role' => 'superadmin', 'permissions' => ['*'], 'logged_in' => true],
             'profile' => 'none', 'active' => true];
         foreach (['suspended', 'deleted-user', 'deleted-person'] as $state) {
             $actor = $account('facilities_op', 'employee');
             $table = $state === 'deleted-person' ? 'people' : 'users';
-            $this->db->table($table)->where('tenant_id', $this->tenant)
+            $this->db->table($table)->where('branch_id', $this->tenant)
                 ->where('id', $table === 'people' ? $actor['person_id'] : $actor['id'])
                 ->update($state === 'suspended' ? ['status' => 'suspended'] : ['deleted_at' => date('Y-m-d H:i:s')]);
             $cases[$state] = ['actor' => $actor, 'profile' => 'employee', 'active' => false];
@@ -65,7 +65,7 @@ trait PublicationRecipientFixtures
     protected function assertPublicationRecipientMatrix(string $kind, int $id, string $audience, array $cases,
         callable $login, callable $open): void
     {
-        $rows = $this->db->table('notifications')->where('tenant_id', $this->tenant)
+        $rows = $this->db->table('notifications')->where('branch_id', $this->tenant)
             ->where($kind . '_id', $id)->get()->getResultArray();
         $people = array_map('intval', array_column($rows, 'recipient_person_id'));
         $this->assertSame(count($people), count(array_unique($people)), 'Both profiles must not duplicate delivery.');
@@ -86,7 +86,7 @@ trait PublicationRecipientFixtures
                 $actor['person_id'] !== null && (int) $row['recipient_person_id'] === (int) $actor['person_id']));
             $this->assertCount($eligible ? 1 : 0, $owned, $label . ': fanout must follow actual profiles, never role.');
             if (!$case['active']) {
-                $this->assertNull((new AuthenticatedUser())->forIdentity((int) $actor['id'], (int) $actor['tenant_id']));
+                $this->assertNull((new AuthenticatedUser())->forIdentity((int) $actor['id'], (int) $actor['branch_id']));
                 continue;
             }
             $login($actor);

@@ -22,13 +22,13 @@ final class AuthenticatedUser
     /** Return a refreshed, credential-free session identity, or clear invalid authentication. */
     public function current(): ?array
     {
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         $source = session()->get('user');
-        $tenantId = self::positiveId(session()->get('tenant_id'));
+        $tenantId = self::positiveId(session()->get('branch_id'));
         if (!is_array($source) || ($source['logged_in'] ?? null) !== true
             || self::positiveId($source['id'] ?? null) === null
-            || $tenantId === null || self::positiveId($source['tenant_id'] ?? null) !== $tenantId) {
-            if ($source !== null || session()->get('_auth') !== null || session()->get('tenant_id') !== null) {
+            || $tenantId === null || self::positiveId($source['branch_id'] ?? null) !== $tenantId) {
+            if ($source !== null || session()->get('_auth') !== null || session()->get('branch_id') !== null) {
                 self::invalidate('reauthentication_required', 'identity_metadata_invalid');
             } else {
                 self::clear();
@@ -75,7 +75,7 @@ final class AuthenticatedUser
         // Replace rather than merge: cached privileges and secrets must not survive refresh.
         $auth['last_seen_at'] = $now;
         session()->set(['user' => $user, '_auth' => $auth]);
-        CurrentTenant::set($tenantId);
+        CurrentBranch::set($tenantId);
         return $user;
     }
 
@@ -86,9 +86,9 @@ final class AuthenticatedUser
             return null;
         }
         $db = Database::connect();
-        $tenant = $db->table('tenants')->where('id', $tenantId)->where('is_active', 1)->where('deleted_at', null)->get()->getRowArray();
+        $tenant = $db->table('branches')->where('id', $tenantId)->where('is_active', 1)->where('deleted_at', null)->get()->getRowArray();
         if ($tenant === null) { return null; }
-        $user = $db->table('users')->where('id', $id)->where('tenant_id', $tenantId)
+        $user = $db->table('user_accounts')->where('id', $id)->where('branch_id', $tenantId)
             ->where('status', 'active')->where('deleted_at', null)->get()->getRowArray();
         if ($user === null || !in_array($user['role'], PortalContext::allowedRoles(PortalContext::PORTAL_MAIN), true)) {
             return null;
@@ -97,15 +97,13 @@ final class AuthenticatedUser
         $person = null;
         $isTeaching = false;
         if ($user['person_id'] !== null) {
-            $person = $db->table('people')->where('id', $user['person_id'])->where('tenant_id', $tenantId)
+            $person = $db->table('university_users')->where('id', $user['person_id'])->where('branch_id', $tenantId)
                 ->where('deleted_at', null)->get()->getRowArray();
             if ($person === null) {
                 return null;
             }
             if (($person['kind'] ?? null) !== 'student') {
-                $employee = $db->table('employee_profiles')->where('person_id', $person['id'])
-                    ->where('tenant_id', $tenantId)->get()->getRowArray();
-                $isTeaching = !empty($employee['is_teaching']);
+                $isTeaching = !empty($person['is_teaching']);
             }
         } elseif ($user['role'] !== 'superadmin') {
             // The local superadmin is the only supported person-less break-glass identity.
@@ -115,12 +113,12 @@ final class AuthenticatedUser
         $internPlacement = null;
         if ($person !== null
             && ($person['kind'] ?? null) === 'student'
-            && SchemaCapabilities::tableExists($db, 'student_intern_placements')
+            && SchemaCapabilities::tableExists($db, 'unit_staff')
             && ($user['role'] === 'student' || in_array($user['role'], StudentInternService::INTERN_ROLES, true))) {
             $reconciled = (new StudentInternService($db))->reconcileForUser((int) $user['id'], $tenantId, $user, $person);
             $internPlacement = $reconciled['placement'];
             if ($reconciled['changed']) {
-                $user = $db->table('users')->where('id', $id)->where('tenant_id', $tenantId)
+                $user = $db->table('user_accounts')->where('id', $id)->where('branch_id', $tenantId)
                     ->where('status', 'active')->where('deleted_at', null)->get()->getRowArray();
                 if ($user === null || !in_array($user['role'], PortalContext::allowedRoles(PortalContext::PORTAL_MAIN), true)) {
                     return null;
@@ -140,7 +138,7 @@ final class AuthenticatedUser
             'person_kind' => $person !== null
                 ? (string) ($person['kind'] ?? ($user['role'] === 'student' ? 'student' : 'employee'))
                 : null,
-            'tenant_id' => $tenantId,
+            'branch_id' => $tenantId,
             'username' => $user['username'],
             'email' => $email,
             'name' => $person !== null ? trim($person['first_name'] . ' ' . $person['last_name']) : $user['username'],
@@ -157,8 +155,8 @@ final class AuthenticatedUser
     /** Clear authentication without SQL or destroying unrelated UI preferences. */
     public static function clear(): void
     {
-        session()->remove(['user', 'tenant_id', '_auth', '_ci_old_input']);
-        CurrentTenant::reset();
+        session()->remove(['user', 'branch_id', '_auth', '_ci_old_input']);
+        CurrentBranch::reset();
     }
 
     public static function denied(RequestInterface $request, bool $authenticated, string $message, string $target): ResponseInterface

@@ -21,7 +21,7 @@ final class AuditHashTest extends TestCase
         return array_replace([
             'id' => 10,
             'hash_version' => 2,
-            'tenant_id' => 7,
+            'branch_id' => 7,
             'prev_hash' => AuditHash::GENESIS,
             'event_type' => 'encounter.updated',
             'entity_type' => 'encounter',
@@ -103,7 +103,7 @@ final class AuditHashTest extends TestCase
 
     public static function logicalFieldChanges(): iterable
     {
-        yield 'tenant' => ['tenant_id', 8];
+        yield 'tenant' => ['branch_id', 8];
         yield 'previous hash' => ['prev_hash', str_repeat('a', 64)];
         yield 'event type' => ['event_type', 'encounter.deleted'];
         yield 'entity type' => ['entity_type', 'patient'];
@@ -127,7 +127,7 @@ final class AuditHashTest extends TestCase
 
     public static function legacyOmissions(): iterable
     {
-        yield 'tenant' => ['tenant_id', 8];
+        yield 'tenant' => ['branch_id', 8];
         yield 'action' => ['action', 'delete'];
         yield 'role' => ['actor_role', 'admin'];
         yield 'IP' => ['actor_ip', '192.0.2.11'];
@@ -140,8 +140,8 @@ final class AuditHashTest extends TestCase
         $event[$field] = $value;
         self::assertSame(self::LEGACY_HASH, AuditHash::compute($event));
         // Tenant isolation is a verifier check, not legacy cryptographic binding.
-        self::assertTrue(AuditHash::verify([$event], (int) $event['tenant_id'])['valid']);
-        if ($field === 'tenant_id') {
+        self::assertTrue(AuditHash::verify([$event], (int) $event['branch_id'])['valid']);
+        if ($field === 'branch_id') {
             $this->assertBroken([$event], 0, 10);
         }
     }
@@ -243,7 +243,7 @@ final class AuditHashTest extends TestCase
         foreach ([1, 2] as $version) {
             $event = self::signed(['hash_version' => $version, 'actor_user_id' => 9, 'entity_id' => 42]);
             $databaseRow = $event;
-            foreach (['id', 'hash_version', 'tenant_id', 'actor_user_id', 'entity_id'] as $field) {
+            foreach (['id', 'hash_version', 'branch_id', 'actor_user_id', 'entity_id'] as $field) {
                 $databaseRow[$field] = (string) $databaseRow[$field];
             }
             self::assertSame($event['curr_hash'], AuditHash::compute($databaseRow));

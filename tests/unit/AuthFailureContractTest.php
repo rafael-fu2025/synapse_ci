@@ -51,7 +51,7 @@ final class AuthFailureContractTest extends CIUnitTestCase
 
     private function identity(): void
     {
-        session()->set(['user' => ['id' => 1, 'tenant_id' => 1, 'logged_in' => true], 'tenant_id' => 1,
+        session()->set(['user' => ['id' => 1, 'branch_id' => 1, 'logged_in' => true], 'branch_id' => 1,
             '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()],
             'theme' => 'dark']);
     }
@@ -180,7 +180,7 @@ final class AuthFailureContractTest extends CIUnitTestCase
         yield 'invalid binding' => ['_auth', ['started_at' => 1, 'last_seen_at' => 1, 'version' => 1, 'session_id' => 'wrong']];
         yield 'invalid timestamps' => ['_auth', ['started_at' => '1', 'last_seen_at' => 1, 'version' => 1, 'session_id' => '']];
         yield 'malformed identity' => ['user', ['logged_in' => true]];
-        yield 'missing tenant' => ['tenant_id', null];
+        yield 'missing tenant' => ['branch_id', null];
     }
 
     #[DataProvider('invalidAuthentication')]

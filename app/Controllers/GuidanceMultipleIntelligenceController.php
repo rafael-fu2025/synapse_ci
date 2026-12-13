@@ -53,7 +53,7 @@ final class GuidanceMultipleIntelligenceController extends BaseController
             return $actor;
         }
 
-        $tenantId = (int) $actor['tenant_id'];
+        $tenantId = (int) $actor['branch_id'];
         $db = Database::connect();
 
         $statusFilter = trim((string) ($this->request->getGet('status') ?? ''));
@@ -63,18 +63,18 @@ final class GuidanceMultipleIntelligenceController extends BaseController
         $programFilter = trim((string) ($this->request->getGet('program') ?? ''));
 
         $totalAssignments = (int) $db->table('guidance_mi_assignments a')
-            ->join('people p', 'p.id = a.person_id AND p.tenant_id = a.tenant_id')
-            ->where('a.tenant_id', $tenantId)
+            ->join('university_users p', 'p.id = a.person_id AND p.branch_id = a.branch_id')
+            ->where('a.branch_id', $tenantId)
             ->where('a.deleted_at', null)
             ->where('p.deleted_at', null)
             ->countAllResults();
 
         $builder = $db->table('guidance_mi_assignments a')
             ->select('a.*, p.first_name, p.middle_name, p.last_name, p.mis_id, sp.program, sp.year_level, s.id AS submission_id, s.status AS submission_status, s.attested_at')
-            ->join('people p', 'p.id = a.person_id AND p.tenant_id = a.tenant_id')
-            ->join('student_profiles sp', 'sp.person_id = p.id AND sp.tenant_id = p.tenant_id', 'left')
-            ->join('guidance_mi_submissions s', 's.assignment_id = a.id AND s.tenant_id = a.tenant_id AND s.deleted_at IS NULL', 'left')
-            ->where('a.tenant_id', $tenantId)
+            ->join('university_users p', 'p.id = a.person_id AND p.branch_id = a.branch_id')
+            ->join('university_users sp', 'sp.id = p.id AND sp.branch_id = p.branch_id', 'left')
+            ->join('guidance_mi_submissions s', 's.assignment_id = a.id AND s.branch_id = a.branch_id AND s.deleted_at IS NULL', 'left')
+            ->where('a.branch_id', $tenantId)
             ->where('a.deleted_at', null)
             ->where('p.deleted_at', null);
 
@@ -99,16 +99,16 @@ final class GuidanceMultipleIntelligenceController extends BaseController
             ->get()
             ->getResultArray();
 
-        $totalStudents = (int) $db->table('people')
-            ->where('tenant_id', $tenantId)
+        $totalStudents = (int) $db->table('university_users')
+            ->where('branch_id', $tenantId)
             ->where('kind', 'student')
             ->where('deleted_at', null)
             ->countAllResults();
 
-        $students = $db->table('people p')
+        $students = $db->table('university_users p')
             ->select('p.id, p.mis_id, p.first_name, p.middle_name, p.last_name, sp.program, sp.year_level')
-            ->join('student_profiles sp', 'sp.person_id = p.id AND sp.tenant_id = p.tenant_id', 'left')
-            ->where('p.tenant_id', $tenantId)
+            ->join('university_users sp', 'sp.id = p.id AND sp.branch_id = p.branch_id', 'left')
+            ->where('p.branch_id', $tenantId)
             ->where('p.kind', 'student')
             ->where('p.deleted_at', null)
             ->orderBy('p.last_name', 'ASC')
@@ -117,11 +117,11 @@ final class GuidanceMultipleIntelligenceController extends BaseController
             ->get()
             ->getResultArray();
 
-        $programRows = $db->table('people p')
+        $programRows = $db->table('university_users p')
             ->distinct()
             ->select('sp.program')
-            ->join('student_profiles sp', 'sp.person_id = p.id AND sp.tenant_id = p.tenant_id')
-            ->where('p.tenant_id', $tenantId)
+            ->join('university_users sp', 'sp.id = p.id AND sp.branch_id = p.branch_id')
+            ->where('p.branch_id', $tenantId)
             ->where('p.kind', 'student')
             ->where('p.deleted_at', null)
             ->where('sp.program IS NOT NULL', null, false)
@@ -138,11 +138,11 @@ final class GuidanceMultipleIntelligenceController extends BaseController
         $programs = array_values($programs);
         sort($programs, SORT_NATURAL | SORT_FLAG_CASE);
 
-        $yearRows = $db->table('people p')
+        $yearRows = $db->table('university_users p')
             ->distinct()
             ->select('sp.year_level')
-            ->join('student_profiles sp', 'sp.person_id = p.id AND sp.tenant_id = p.tenant_id')
-            ->where('p.tenant_id', $tenantId)
+            ->join('university_users sp', 'sp.id = p.id AND sp.branch_id = p.branch_id')
+            ->where('p.branch_id', $tenantId)
             ->where('p.kind', 'student')
             ->where('p.deleted_at', null)
             ->where('sp.year_level IS NOT NULL', null, false)
@@ -161,7 +161,7 @@ final class GuidanceMultipleIntelligenceController extends BaseController
 
         $activeRows = $db->table('guidance_mi_assignments')
             ->select('person_id')
-            ->where('tenant_id', $tenantId)
+            ->where('branch_id', $tenantId)
             ->where('deleted_at', null)
             ->whereIn('status', ['assigned', 'in_progress'])
             ->get()
@@ -217,13 +217,13 @@ final class GuidanceMultipleIntelligenceController extends BaseController
             ]);
         }
 
-        $tenantId = (int) $actor['tenant_id'];
+        $tenantId = (int) $actor['branch_id'];
         $db = Database::connect();
 
-        $builder = $db->table('people p')
+        $builder = $db->table('university_users p')
             ->select('p.id, p.mis_id, p.first_name, p.middle_name, p.last_name, sp.program, sp.year_level')
-            ->join('student_profiles sp', 'sp.person_id = p.id AND sp.tenant_id = p.tenant_id', 'left')
-            ->where('p.tenant_id', $tenantId)
+            ->join('university_users sp', 'sp.id = p.id AND sp.branch_id = p.branch_id', 'left')
+            ->where('p.branch_id', $tenantId)
             ->where('p.kind', 'student')
             ->where('p.deleted_at', null);
 
@@ -258,7 +258,7 @@ final class GuidanceMultipleIntelligenceController extends BaseController
             $personIds = array_map(static fn (array $row): int => (int) $row['id'], $rows);
             $activeRows = $db->table('guidance_mi_assignments')
                 ->select('person_id')
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
                 ->where('deleted_at', null)
                 ->whereIn('status', ['assigned', 'in_progress'])
                 ->whereIn('person_id', $personIds)
@@ -316,7 +316,7 @@ final class GuidanceMultipleIntelligenceController extends BaseController
             return $actor;
         }
 
-        $tenantId = (int) $actor['tenant_id'];
+        $tenantId = (int) $actor['branch_id'];
 
         try {
             $input = $this->requestInput();
@@ -417,7 +417,7 @@ final class GuidanceMultipleIntelligenceController extends BaseController
             return $actor;
         }
 
-        $tenantId = (int) $actor['tenant_id'];
+        $tenantId = (int) $actor['branch_id'];
         $personId = (int) ($actor['person_id'] ?? 0);
 
         $assignment = $this->assignmentModel->scoped($tenantId)->find($assignmentId);
@@ -494,7 +494,7 @@ final class GuidanceMultipleIntelligenceController extends BaseController
             return $actor;
         }
 
-        $tenantId = (int) $actor['tenant_id'];
+        $tenantId = (int) $actor['branch_id'];
 
         try {
             $input = $this->requestInput();
@@ -530,7 +530,7 @@ final class GuidanceMultipleIntelligenceController extends BaseController
             return $actor;
         }
 
-        $tenantId = (int) $actor['tenant_id'];
+        $tenantId = (int) $actor['branch_id'];
 
         try {
             $this->assertOwnMiAssignment($assignmentId, $actor, $tenantId);
@@ -612,7 +612,7 @@ final class GuidanceMultipleIntelligenceController extends BaseController
 
     private function renderResultsView(int $submissionId, array $actor, string $mode)
     {
-        $tenantId = (int) $actor['tenant_id'];
+        $tenantId = (int) $actor['branch_id'];
 
         try {
             $results = $this->miService->getResults($submissionId, $tenantId, $actor);
@@ -658,7 +658,7 @@ final class GuidanceMultipleIntelligenceController extends BaseController
 
     private function streamPdf(int $submissionId, array $actor)
     {
-        $tenantId = (int) $actor['tenant_id'];
+        $tenantId = (int) $actor['branch_id'];
 
         try {
             $results = $this->miService->getResults($submissionId, $tenantId, $actor);
@@ -668,7 +668,7 @@ final class GuidanceMultipleIntelligenceController extends BaseController
 
             $formCode = 'PROVISIONAL (PENDING QA SIGN-OFF)';
             $def = Database::connect()->table('guidance_form_definitions')
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
                 ->where('internal_key', 'guidance_multiple_intelligence')
                 ->where('is_active', 1)
                 ->get()
@@ -679,9 +679,10 @@ final class GuidanceMultipleIntelligenceController extends BaseController
 
             $verificationCode = 'PROVISIONAL-MI-' . $submissionId;
             if (!empty($submission['form_instance_id'])) {
-                $issuance = Database::connect()->table('guidance_document_issuances')
-                    ->where('tenant_id', $tenantId)
-                    ->where('form_instance_id', (int) $submission['form_instance_id'])
+                $issuance = Database::connect()->table('guidance_form_instances')
+                    ->where('branch_id', $tenantId)
+                    ->where('record_kind', 'document_issuance')
+                    ->where('parent_instance_id', (int) $submission['form_instance_id'])
                     ->orderBy('id', 'DESC')
                     ->get()
                     ->getRowArray();
@@ -739,11 +740,11 @@ final class GuidanceMultipleIntelligenceController extends BaseController
         }
 
         $db = Database::connect();
-        $row = $db->table('people p')
+        $row = $db->table('university_users p')
             ->select('p.first_name, p.middle_name, p.last_name, p.mis_id, sp.program, sp.year_level, sp.section')
-            ->join('student_profiles sp', 'sp.person_id = p.id AND sp.tenant_id = p.tenant_id', 'left')
+            ->join('university_users sp', 'sp.id = p.id AND sp.branch_id = p.branch_id', 'left')
             ->where('p.id', $personId)
-            ->where('p.tenant_id', $tenantId)
+            ->where('p.branch_id', $tenantId)
             ->get()
             ->getRowArray();
 
@@ -931,9 +932,9 @@ final class GuidanceMultipleIntelligenceController extends BaseController
 
         $misTokens = $this->collectTokenList([$input['mis_id'] ?? null, $input['mis_ids'] ?? null], true);
         if ($misTokens !== []) {
-            $matchedRows = $db->table('people')
+            $matchedRows = $db->table('university_users')
                 ->select('id, mis_id')
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
                 ->whereIn('mis_id', $misTokens)
                 ->where('deleted_at', null)
                 ->get()
@@ -976,10 +977,10 @@ final class GuidanceMultipleIntelligenceController extends BaseController
             }
 
             if ($assignAllStudents || $targetPrograms !== [] || $targetYearLevels !== []) {
-                $cohortQuery = $db->table('people p')
+                $cohortQuery = $db->table('university_users p')
                     ->select('p.id')
-                    ->join('student_profiles sp', 'sp.person_id = p.id AND sp.tenant_id = p.tenant_id', 'left')
-                    ->where('p.tenant_id', $tenantId)
+                    ->join('university_users sp', 'sp.id = p.id AND sp.branch_id = p.branch_id', 'left')
+                    ->where('p.branch_id', $tenantId)
                     ->where('p.kind', 'student')
                     ->where('p.deleted_at', null);
 

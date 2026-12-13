@@ -9,7 +9,7 @@ use App\Filters\WebCsrfFilter;
 use App\Models\PersonModel;
 use App\Models\UserModel;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\ProfilePhotoService;
 use CodeIgniter\HTTP\Files\UploadedFile;
 use CodeIgniter\HTTP\IncomingRequest;
@@ -40,7 +40,7 @@ final class ProfileSettingsAccessTest extends FreshDatabaseTestCase
         $this->directory = sys_get_temp_dir() . '/synapse-profile-access-' . bin2hex(random_bytes(8));
         mkdir($this->directory, 0700);
         $this->photos = new ProfilePhotoService($this->directory . '/photos');
-        $this->db->table('tenants')->insert(['slug' => uniqid('photo_'), 'name' => 'Synthetic photo tenant', 'is_active' => 1, 'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s')]);
+        $this->db->table('branches')->insert(['slug' => uniqid('photo_'), 'name' => 'Synthetic photo tenant', 'is_active' => 1, 'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s')]);
         $this->tenant = (int) $this->db->insertID();
         $this->renderer = new class(config('View'), APPPATH . 'Views/') extends View {
             public string $renderedLayout = '';
@@ -70,18 +70,18 @@ final class ProfileSettingsAccessTest extends FreshDatabaseTestCase
     private function account(string $kind = 'student', ?int $tenant = null): array
     {
         $tenant ??= $this->tenant;
-        CurrentTenant::set($tenant);
-        $person = (int) (new PersonModel())->insert(['tenant_id' => $tenant, 'kind' => $kind, 'mis_id' => uniqid('photo_id_'),
+        CurrentBranch::set($tenant);
+        $person = (int) (new PersonModel())->insert(['branch_id' => $tenant, 'kind' => $kind, 'mis_id' => uniqid('photo_id_'),
             'first_name' => 'Synthetic', 'last_name' => $kind . '_' . bin2hex(random_bytes(4))]);
         $role = $kind === 'guest' ? 'student' : $kind;
-        $user = (int) (new UserModel())->insert(['tenant_id' => $tenant, 'person_id' => $person, 'username' => uniqid('photo_user_'), 'role' => $role, 'status' => 'active']);
-        return ['id' => $user, 'person_id' => $person, 'tenant_id' => $tenant, 'role' => $role, 'logged_in' => true];
+        $user = (int) (new UserModel())->insert(['branch_id' => $tenant, 'person_id' => $person, 'username' => uniqid('photo_user_'), 'role' => $role, 'status' => 'active']);
+        return ['id' => $user, 'person_id' => $person, 'branch_id' => $tenant, 'role' => $role, 'logged_in' => true];
     }
 
     private function login(array $actor): void
     {
         AuthenticatedUser::clear();
-        session()->set(['user' => $actor, 'tenant_id' => $actor['tenant_id'], '_auth' => [
+        session()->set(['user' => $actor, 'branch_id' => $actor['branch_id'], '_auth' => [
             'started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id(),
         ]]);
         self::assertNotNull((new AuthenticatedUser())->current());
@@ -151,22 +151,22 @@ final class ProfileSettingsAccessTest extends FreshDatabaseTestCase
             $view = $this->controller()->index();
             self::assertIsString($view);
             self::assertStringContainsString('Profile picture', $view);
-            $before = $this->db->table('people')->where('id', $actor['person_id'])->get()->getRowArray();
-            $response = $this->controller('POST', ['tenant_id' => 999, 'person_id' => $other['person_id'], 'role' => 'superadmin', 'email' => 'forged@example.test'], $this->file())->upload();
+            $before = $this->db->table('university_users')->where('id', $actor['person_id'])->get()->getRowArray();
+            $response = $this->controller('POST', ['branch_id' => 999, 'person_id' => $other['person_id'], 'role' => 'superadmin', 'email' => 'forged@example.test'], $this->file())->upload();
             self::assertSame(200, $response->getStatusCode());
                         $payload = json_decode($response->getBody(), true, 512, JSON_THROW_ON_ERROR);
                         self::assertTrue($payload['success']);
                         self::assertTrue($payload['has_photo']);
                         self::assertStringContainsString('/account/photo?v=', $payload['photo_url']);
                         self::assertArrayHasKey('csrf', $payload);
-            self::assertTrue($this->photos->exists($actor['tenant_id'], $actor['person_id']));
-            self::assertFalse($this->photos->exists($other['tenant_id'], $other['person_id']));
-            self::assertSame($before, $this->db->table('people')->where('id', $actor['person_id'])->get()->getRowArray());
+            self::assertTrue($this->photos->exists($actor['branch_id'], $actor['person_id']));
+            self::assertFalse($this->photos->exists($other['branch_id'], $other['person_id']));
+            self::assertSame($before, $this->db->table('university_users')->where('id', $actor['person_id'])->get()->getRowArray());
             $image = $this->controller()->photo();
             self::assertSame('image/webp', $image->getHeaderLine('Content-Type'));
             self::assertStringContainsString('private', $image->getHeaderLine('Cache-Control'));
                         self::assertStringContainsString('no-store', $image->getHeaderLine('Cache-Control'));
-            self::assertSame(file_get_contents($this->photos->path($actor['tenant_id'], $actor['person_id'])), $image->getBody());
+            self::assertSame(file_get_contents($this->photos->path($actor['branch_id'], $actor['person_id'])), $image->getBody());
             $this->login($other);
             self::assertNotSame($image->getBody(), $this->controller()->photo()->getBody(), 'Another account must not receive the uploaded image.');
         }
@@ -178,13 +178,13 @@ final class ProfileSettingsAccessTest extends FreshDatabaseTestCase
         $response = $this->controller('POST', ['return_url' => 'https://example.test/unsafe'], $this->file(), false)->upload();
         self::assertSame(302, $response->getStatusCode());
         self::assertSame(site_url('portal/settings'), $response->getHeaderLine('Location'));
-        self::assertTrue($this->photos->exists($actor['tenant_id'], $actor['person_id']));
+        self::assertTrue($this->photos->exists($actor['branch_id'], $actor['person_id']));
     }
 
     public function testDefaultInitialsUseFreshFirstAndLastNamesAndReturnAfterPhotoRemoval(): void
     {
         $actor = $this->account('employee');
-        $this->db->table('people')->where('id', $actor['person_id'])->update(['first_name' => 'Maria Clara', 'last_name' => 'De la Cruz']);
+        $this->db->table('university_users')->where('id', $actor['person_id'])->update(['first_name' => 'Maria Clara', 'last_name' => 'De la Cruz']);
         $this->login($actor);
         self::assertSame('MD', session()->get('user')['avatar_initials']);
         $session = session()->get('user'); $session['avatar_initials'] = 'XX'; session()->set('user', $session);
@@ -210,8 +210,8 @@ final class ProfileSettingsAccessTest extends FreshDatabaseTestCase
         session()->set('user', $actor + ['name' => 'ignored']);
         $session = session()->get('user'); $session['person_id'] = $other['person_id']; session()->set('user', $session);
         $this->controller('POST', ['person_id' => $other['person_id']], $this->file())->upload();
-        self::assertTrue($this->photos->exists($actor['tenant_id'], $actor['person_id']));
-        self::assertFalse($this->photos->exists($other['tenant_id'], $other['person_id']));
+        self::assertTrue($this->photos->exists($actor['branch_id'], $actor['person_id']));
+        self::assertFalse($this->photos->exists($other['branch_id'], $other['person_id']));
     }
 
     public function testMissingGuestAndInactiveIdentitiesAreDeniedBeforeAnyStorageWrite(): void
@@ -221,7 +221,7 @@ final class ProfileSettingsAccessTest extends FreshDatabaseTestCase
         $guest = $this->account('guest'); $this->login($guest);
         self::assertSame(403, $this->controller('POST', [], $this->file())->upload()->getStatusCode());
         $student = $this->account(); $this->login($student);
-        $this->db->table('users')->where('id', $student['id'])->update(['status' => 'suspended']);
+        $this->db->table('user_accounts')->where('id', $student['id'])->update(['status' => 'suspended']);
         self::assertSame(401, $this->controller('POST', [], $this->file())->upload()->getStatusCode());
         self::assertFalse(is_dir($this->directory . '/photos'));
     }
@@ -229,14 +229,14 @@ final class ProfileSettingsAccessTest extends FreshDatabaseTestCase
     public function testRemovalAndCrossTenantParametersCannotAffectAnotherPhoto(): void
     {
         $actor = $this->account();
-        $this->db->table('tenants')->insert(['slug' => uniqid('photo_foreign_'), 'name' => 'Other photo tenant', 'is_active' => 1, 'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s')]);
+        $this->db->table('branches')->insert(['slug' => uniqid('photo_foreign_'), 'name' => 'Other photo tenant', 'is_active' => 1, 'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s')]);
         $foreign = $this->account('employee', (int) $this->db->insertID());
         $file = $this->file();
-        foreach ([$actor, $foreign] as $account) $this->photos->save($file, $account['tenant_id'], $account['person_id']);
+        foreach ([$actor, $foreign] as $account) $this->photos->save($file, $account['branch_id'], $account['person_id']);
         $this->login($actor);
-        $this->controller('POST', ['person_id' => $foreign['person_id'], 'tenant_id' => $foreign['tenant_id']])->remove();
-        self::assertFalse($this->photos->exists($actor['tenant_id'], $actor['person_id']));
-        self::assertTrue($this->photos->exists($foreign['tenant_id'], $foreign['person_id']));
+        $this->controller('POST', ['person_id' => $foreign['person_id'], 'branch_id' => $foreign['branch_id']])->remove();
+        self::assertFalse($this->photos->exists($actor['branch_id'], $actor['person_id']));
+        self::assertTrue($this->photos->exists($foreign['branch_id'], $foreign['person_id']));
     }
 
     public function testCsrfRejectsUploadBeforeTheControllerAndRoutesStayProtected(): void
@@ -246,7 +246,7 @@ final class ProfileSettingsAccessTest extends FreshDatabaseTestCase
         $response = (new WebCsrfFilter())->before(service('request'));
         self::assertNotNull($response);
         self::assertSame(403, $response->getStatusCode());
-        self::assertFalse($this->photos->exists($actor['tenant_id'], $actor['person_id']));
+        self::assertFalse($this->photos->exists($actor['branch_id'], $actor['person_id']));
         $routes = file_get_contents(APPPATH . 'Config/Routes.php');
         self::assertStringContainsString("['auth', 'web_csrf', 'portal_host', 'web_access']", $routes);
         self::assertStringContainsString("\$routes->post('portal/settings/photo', 'ProfileSettingsController::upload')", $routes);

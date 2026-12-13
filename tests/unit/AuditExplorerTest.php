@@ -6,7 +6,7 @@ namespace Tests\Unit;
 
 use App\Services\Audit\AuditExplorer;
 use App\Services\Audit\AuditExplorerQuery;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Database\BaseBuilder;
 use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\Database\BaseResult;
@@ -18,13 +18,13 @@ final class AuditExplorerTest extends CIUnitTestCase
 {
     protected function tearDown(): void
     {
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         parent::tearDown();
     }
 
     public function testAllFiltersAndTenantScopeApplyToPageAndOppositeNavigationQuery(): void
     {
-        CurrentTenant::set(73);
+        CurrentBranch::set(73);
         $query = AuditExplorerQuery::fromQuery([
             'event_type' => 'clinic.visit', 'action' => 'UPDATE', 'entity_type' => 'patient',
             'entity_id' => "O'Neil%_0", 'actor_user_id' => '18446744073709551615',
@@ -33,7 +33,7 @@ final class AuditExplorerTest extends CIUnitTestCase
         ]);
         $this->assertSame([], $query->errors);
         $filters = [
-            ['ae.tenant_id', 73], ['ae.event_type', 'clinic.visit'], ['ae.action', 'UPDATE'],
+            ['ae.branch_id', 73], ['ae.event_type', 'clinic.visit'], ['ae.action', 'UPDATE'],
             ['ae.entity_type', 'patient'], ['ae.entity_id', "O'Neil%_0"],
             ['ae.actor_user_id', '18446744073709551615'],
             ['ae.occurred_at >=', '2024-02-29 00:00:00'],
@@ -55,11 +55,11 @@ final class AuditExplorerTest extends CIUnitTestCase
         ?string $olderCursor,
         ?string $newerCursor
     ): void {
-        CurrentTenant::set(42);
+        CurrentBranch::set(42);
         $query = AuditExplorerQuery::fromQuery($input + ['per_page' => '25']);
         $this->assertSame([], $query->errors);
         $newer = $query->direction === 'newer';
-        $where = [['ae.tenant_id', 42]];
+        $where = [['ae.branch_id', 42]];
         if ($query->cursor !== null) {
             $where[] = [$newer ? 'ae.id >' : 'ae.id <', $query->cursor];
         }
@@ -68,7 +68,7 @@ final class AuditExplorerTest extends CIUnitTestCase
         if ($expectedIds !== []) {
             $boundary = $newer ? $expectedIds[count($expectedIds) - 1] : $expectedIds[0];
             $builders[] = $this->oppositeBuilder([
-                ['ae.tenant_id', 42], [$newer ? 'ae.id <' : 'ae.id >', $boundary],
+                ['ae.branch_id', 42], [$newer ? 'ae.id <' : 'ae.id >', $boundary],
             ], $oppositeExists);
         }
         $result = (new AuditExplorer($this->connection($builders)))->page($query);
@@ -97,10 +97,10 @@ final class AuditExplorerTest extends CIUnitTestCase
 
     public function testSupportedPageSizesFetchExactlyOneLookaheadRow(): void
     {
-        CurrentTenant::set(42);
+        CurrentBranch::set(42);
         foreach ([25, 50, 100] as $limit) {
             $query = AuditExplorerQuery::fromQuery(['per_page' => $limit]);
-            $page = $this->pageBuilder([['ae.tenant_id', 42]], 'DESC', $limit + 1, []);
+            $page = $this->pageBuilder([['ae.branch_id', 42]], 'DESC', $limit + 1, []);
             $result = (new AuditExplorer($this->connection([$page])))->page($query);
             $this->assertSame(['events' => [], 'older_cursor' => null, 'newer_cursor' => null], $result);
         }
@@ -139,7 +139,7 @@ final class AuditExplorerTest extends CIUnitTestCase
         $db->expects($this->never())->method('initialize');
         $db->expects($this->never())->method('query');
         $db->expects($this->exactly(count($builders)))->method('table')
-            ->with('audit_events ae')->willReturnOnConsecutiveCalls(...$builders);
+            ->with('audit_logs ae')->willReturnOnConsecutiveCalls(...$builders);
         return $db;
     }
 
@@ -163,7 +163,7 @@ final class AuditExplorerTest extends CIUnitTestCase
         $builder = $this->filteredBuilder($where);
         $builder->expects($this->once())->method('select')->with('ae.*, u.username AS actor_name')->willReturnSelf();
         $builder->expects($this->once())->method('join')
-            ->with('users u', 'u.id = ae.actor_user_id AND u.tenant_id = ae.tenant_id', 'left')->willReturnSelf();
+            ->with('users u', 'u.id = ae.actor_user_id AND u.branch_id = ae.branch_id', 'left')->willReturnSelf();
         $builder->expects($this->once())->method('orderBy')->with('ae.id', $order)->willReturnSelf();
         $result = $this->createMock(BaseResult::class);
         $result->expects($this->once())->method('getResultArray')->willReturn($rows);

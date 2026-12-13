@@ -79,7 +79,7 @@ final class BmgBuildService
             $existing = 0;
             foreach (glob($this->root . '/build-*', GLOB_ONLYDIR) ?: [] as $dir) {
                 $saved = $this->manifest($dir);
-                if (($saved['actor'] ?? null) === (int) $actor['id'] && ($saved['tenant'] ?? null) === (int) $actor['tenant_id']
+                if (($saved['actor'] ?? null) === (int) $actor['id'] && ($saved['tenant'] ?? null) === (int) $actor['branch_id']
                     && ($saved['unit'] ?? null) === $unit) { ++$existing; }
             }
             if ($existing >= 2) { throw new RuntimeException('Two private builds already exist. Wait for their 30-minute expiry.', 409); }
@@ -113,14 +113,14 @@ final class BmgBuildService
             $catalog->releases = [$entry];
             $public = (new BmgFirmwareService($this->database(), $catalog, $this->root))->catalog()[0];
             $fresh = $this->actor();
-            if ($fresh['id'] !== $actor['id'] || $fresh['tenant_id'] !== $actor['tenant_id']
+            if ($fresh['id'] !== $actor['id'] || $fresh['branch_id'] !== $actor['branch_id']
                 || ($profile === 'motor' && !in_array('facilities.hardware.manage', $fresh['permissions'], true))
                 || $this->binding($unit, $fresh, $input['expected_version'], hash('sha256', $input['device_token'])) !== $binding) {
                 throw new RuntimeException('Build binding changed. Start again.', 409);
             }
             $this->sources($profile);
             $now = time();
-            $payload = ['actor' => (int) $actor['id'], 'tenant' => (int) $actor['tenant_id'], 'unit' => $unit,
+            $payload = ['actor' => (int) $actor['id'], 'tenant' => (int) $actor['branch_id'], 'unit' => $unit,
                 'device' => $binding['device'], 'token_hash' => $binding['token_hash'], 'schedule_version' => $binding['schedule_version'],
                 'profile' => $profile, 'source_hash' => $this->sourceHash($profile), 'created' => $now, 'expires' => $now + BmgBuild::TTL, 'release' => $entry];
             // Only referenced binaries survive, not the private header, sketch, ELF, logs or compilation intermediates.
@@ -168,7 +168,7 @@ final class BmgBuildService
         if (!preg_match('/\Abuild-[0-9a-f]{32}\z/D', $id)) { throw new RuntimeException('Private firmware not found.', 404); }
         $payload = $this->manifest($this->root . '/' . $id);
         if ($payload === null || ($payload['actor'] ?? null) !== (int) $actor['id']
-            || ($payload['tenant'] ?? null) !== (int) $actor['tenant_id'] || ($payload['unit'] ?? null) !== $unit
+            || ($payload['tenant'] ?? null) !== (int) $actor['branch_id'] || ($payload['unit'] ?? null) !== $unit
             || ($payload['release']['id'] ?? null) !== $id) { throw new RuntimeException('Private firmware not found.', 404); }
         $profile = ($payload['profile'] ?? 'commissioning') === 'motor' ? 'motor' : 'commissioning';
         if ($profile === 'motor' && !in_array('facilities.hardware.manage', $actor['permissions'], true)) {
@@ -243,7 +243,7 @@ final class BmgBuildService
     private function freshActor(array $actor): array
     {
         $fresh = $this->actor();
-        if (($actor['id'] ?? null) !== $fresh['id'] || ($actor['tenant_id'] ?? null) !== $fresh['tenant_id']) {
+        if (($actor['id'] ?? null) !== $fresh['id'] || ($actor['branch_id'] ?? null) !== $fresh['branch_id']) {
             throw new RuntimeException('Private firmware not found.', 404);
         }
         return $fresh;
@@ -251,7 +251,7 @@ final class BmgBuildService
 
     private function unit(int $unit, array $actor): array
     {
-        $row = $this->database()->table('bmg_units')->where('id', $unit)->where('tenant_id', $actor['tenant_id'])
+        $row = $this->database()->table('bmg_units')->where('id', $unit)->where('branch_id', $actor['branch_id'])
             ->where('deleted_at', null)->get()->getRowArray();
         if ($row === null) { throw new RuntimeException('Unit not found.', 404); }
         return $row;
@@ -261,12 +261,12 @@ final class BmgBuildService
     {
         $row = $this->unit($unit, $actor);
         $db = $this->database();
-        $tenant = (int) $actor['tenant_id'];
-        $schedule = $db->table('bmg_rotation_schedules')->where('tenant_id', $tenant)->where('unit_id', $unit)->get()->getRowArray();
-        $devices = $db->table('bmg_devices')->where('tenant_id', $tenant)->where('unit_id', $unit)
+        $tenant = (int) $actor['branch_id'];
+        $schedule = $db->table('bmg_rotation_schedules')->where('branch_id', $tenant)->where('unit_id', $unit)->get()->getRowArray();
+        $devices = $db->table('bmg_devices')->where('branch_id', $tenant)->where('unit_id', $unit)
             ->where('status', 'active')->where('revoked_at', null)->where('rotation_bound_at !=', null)->limit(2)->get()->getResultArray();
         $now = (new DateTimeImmutable('now', new DateTimeZone('Asia/Manila')))->format('Y-m-d H:i:s');
-        $pending = $db->table('bmg_rotation_commands')->where('tenant_id', $tenant)->where('unit_id', $unit)
+        $pending = $db->table('bmg_device_records')->where('branch_id', $tenant)->where('record_type', 'command')->where('unit_id', $unit)
             ->where('status', 'pending')->where('expires_at >', $now)->countAllResults();
         if ($row['status'] !== 'maintenance' || $schedule === null || (bool) $schedule['enabled']
             || !is_int($version) || (int) $schedule['version'] !== $version || count($devices) !== 1 || $pending > 0

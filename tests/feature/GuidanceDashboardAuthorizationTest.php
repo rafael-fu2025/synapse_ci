@@ -31,23 +31,23 @@ final class GuidanceDashboardAuthorizationTest extends CIUnitTestCase
         $this->db = Database::connect();
         $this->assertSame(':memory:', $this->db->database);
         foreach ([
-            'tenants' => 'id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT',
-            'people' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, first_name TEXT, last_name TEXT, mis_id TEXT, email TEXT, deleted_at TEXT',
-            'employee_profiles' => 'person_id INTEGER, tenant_id INTEGER, is_teaching INTEGER',
-            'users' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, username TEXT, email TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT',
+            'branches' => 'id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT',
+            'university_users' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, first_name TEXT, last_name TEXT, mis_id TEXT, email TEXT, deleted_at TEXT, program TEXT, year_level INTEGER, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, position TEXT, employment_status TEXT, is_teaching INTEGER, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, medical_history_notes TEXT, surgical_history TEXT, immunization_notes TEXT, family_history TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT',
+            'employee_profiles' => 'person_id INTEGER, branch_id INTEGER, is_teaching INTEGER',
+            'user_accounts' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, username TEXT, email TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, deleted_at TEXT',
             'permissions' => 'id INTEGER PRIMARY KEY, code TEXT, name TEXT, module TEXT',
             'role_permissions' => 'role TEXT, permission_id INTEGER',
-            'counselling_cases' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, counsellor_user_id INTEGER, case_number TEXT, category TEXT, status TEXT, opened_at TEXT, deleted_at TEXT',
-            'counselling_sessions' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, case_id INTEGER, status TEXT, started_at TEXT, deleted_at TEXT',
-            'queue_entries' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, unit TEXT, queue_date TEXT, status TEXT',
-            'referrals' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, target_module TEXT, status TEXT',
+            'counselling_cases' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, counsellor_user_id INTEGER, case_number TEXT, category TEXT, status TEXT, opened_at TEXT, deleted_at TEXT',
+            'patient_charts' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, unit_id INTEGER, chart_type TEXT DEFAULT "clinic_encounter", entry_type TEXT DEFAULT "encounter", person_id INTEGER, case_id INTEGER, appointment_id INTEGER, queue_entry_id INTEGER, attending_user_id INTEGER, encoded_by_user_id INTEGER, counsellor_user_id INTEGER, session_number INTEGER, session_type TEXT DEFAULT "regular", status TEXT, chief_complaint TEXT, complaint_category TEXT, complaint_qualifier TEXT, assessment_notes TEXT, disposition TEXT, disposition_notes TEXT, follow_up_date TEXT, started_at TEXT, visited_at TEXT, ended_at TEXT, completed_at TEXT, due_date TEXT, action_plan TEXT, completed_by INTEGER, parent_session_id INTEGER, completion_notes_cipher BLOB, completion_notes_nonce BLOB, completion_notes_tag BLOB, completion_notes_key_version INTEGER, bp_systolic INTEGER, bp_diastolic INTEGER, pulse_bpm INTEGER, temp_c REAL, spo2_pct INTEGER, weight_kg REAL, height_cm REAL, bmi REAL, vitals_recorded_by_user_id INTEGER, vitals_recorded_at TEXT, diagnosis TEXT, treatment_plan TEXT, services_rendered TEXT, addenda_json TEXT, review_requested_at TEXT, review_requested_by_user_id INTEGER, created_at TEXT, updated_at TEXT, deleted_at TEXT',
+            'queue_entries' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, unit TEXT, queue_date TEXT, status TEXT',
+            'referrals' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, target_module TEXT, status TEXT',
         ] as $table => $columns) {
             $this->db->query('CREATE TABLE gd_' . $table . ' (' . $columns . ')');
         }
-        $this->db->table('tenants')->insertBatch([['id' => 1, 'is_active' => 1], ['id' => 2, 'is_active' => 1]]);
+        $this->db->table('branches')->insertBatch([['id' => 1, 'is_active' => 1], ['id' => 2, 'is_active' => 1]]);
         foreach ([1 => 'counsellor', 2 => 'counsellor', 3 => 'guidance_supervisor', 4 => 'superadmin'] as $id => $role) {
             $this->person($id, 'Staff' . $id);
-            $this->db->table('users')->insert(['id' => $id, 'tenant_id' => 1, 'person_id' => $id,
+            $this->db->table('user_accounts')->insert(['id' => $id, 'branch_id' => 1, 'person_id' => $id,
                 'username' => 'staff' . $id, 'role' => $role, 'status' => 'active']);
         }
         (new PermissionsAndRolesSeeder(config('Database')))->run();
@@ -66,20 +66,20 @@ final class GuidanceDashboardAuthorizationTest extends CIUnitTestCase
         // Every excluded row uses a category otherwise absent from the dashboard.
         $this->caseRow(5, 11, 1, 'family', 'active', ['deleted_at' => '2026-01-01']);
         $this->caseRow(6, 14, 1, 'family', 'closed');
-        $this->caseRow(7, 15, 1, 'family', 'active', ['tenant_id' => 2]);
+        $this->caseRow(7, 15, 1, 'family', 'active', ['branch_id' => 2]);
         $this->caseRow(8, 15, 1, 'family', 'closed');
         foreach ([5, 6, 7, 8] as $id) $this->sessionRow($id + 10, $id);
         $this->sessionRow(20, 1, ['deleted_at' => '2026-01-01']);
-        $this->sessionRow(21, 1, ['tenant_id' => 2]);
+        $this->sessionRow(21, 1, ['branch_id' => 2]);
         $this->sessionRow(22, 1, ['status' => 'in_progress', 'started_at' => date('Y-m-d H:i:s', strtotime('-8 days'))]);
         $this->db->table('queue_entries')->insertBatch([
-            ['tenant_id' => 1, 'unit' => 'guidance', 'queue_date' => SchedulingClock::today(), 'status' => 'waiting'],
-            ['tenant_id' => 1, 'unit' => 'guidance', 'queue_date' => SchedulingClock::today(), 'status' => 'called'],
-            ['tenant_id' => 2, 'unit' => 'guidance', 'queue_date' => SchedulingClock::today(), 'status' => 'waiting'],
+            ['branch_id' => 1, 'unit' => 'guidance', 'queue_date' => SchedulingClock::today(), 'status' => 'waiting'],
+            ['branch_id' => 1, 'unit' => 'guidance', 'queue_date' => SchedulingClock::today(), 'status' => 'called'],
+            ['branch_id' => 2, 'unit' => 'guidance', 'queue_date' => SchedulingClock::today(), 'status' => 'waiting'],
         ]);
         $this->db->table('referrals')->insertBatch([
-            ['tenant_id' => 1, 'target_module' => 'guidance', 'status' => 'submitted'],
-            ['tenant_id' => 2, 'target_module' => 'guidance', 'status' => 'submitted'],
+            ['branch_id' => 1, 'target_module' => 'guidance', 'status' => 'submitted'],
+            ['branch_id' => 2, 'target_module' => 'guidance', 'status' => 'submitted'],
         ]);
         helper(['form', 'url']);
     }
@@ -94,28 +94,28 @@ final class GuidanceDashboardAuthorizationTest extends CIUnitTestCase
 
     private function person(int $id, string $name, int $tenant = 1, bool $deleted = false): void
     {
-        $this->db->table('people')->insert(['id' => $id, 'tenant_id' => $tenant,
+        $this->db->table('university_users')->insert(['id' => $id, 'branch_id' => $tenant,
             'first_name' => $name, 'last_name' => 'Private', 'mis_id' => 'MIS-SECRET-' . $id,
             'deleted_at' => $deleted ? '2026-01-01' : null]);
     }
 
     private function caseRow(int $id, int $person, int $owner, string $category, string $status, array $extra = []): void
     {
-        $this->db->table('counselling_cases')->insert($extra + ['id' => $id, 'tenant_id' => 1,
+        $this->db->table('counselling_cases')->insert($extra + ['id' => $id, 'branch_id' => 1,
             'person_id' => $person, 'counsellor_user_id' => $owner, 'case_number' => 'CASE-PRIVATE-' . $id,
             'category' => $category, 'status' => $status, 'opened_at' => date('Y-m-d H:i:s')]);
     }
 
     private function sessionRow(int $id, int $case, array $extra = []): void
     {
-        $this->db->table('counselling_sessions')->insert($extra + ['id' => $id, 'tenant_id' => 1,
+        $this->db->table('patient_charts')->insert($extra + ['id' => $id, 'branch_id' => 1,
             'case_id' => $case, 'status' => 'completed', 'started_at' => date('Y-m-d H:i:s')]);
     }
 
     private function identity(int $id): array
     {
         // Cached ownership/oversight claims must never authorize another counselor's data.
-        return ['tenant_id' => 1, 'user' => ['id' => $id, 'tenant_id' => 1, 'logged_in' => true,
+        return ['branch_id' => 1, 'user' => ['id' => $id, 'branch_id' => 1, 'logged_in' => true,
             'role' => 'superadmin', 'permissions' => ['guidance.cases.read_any']],
             '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()]];
     }

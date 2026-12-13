@@ -9,7 +9,7 @@ use App\Controllers\DashboardController;
 use App\Database\Seeds\PermissionsAndRolesSeeder;
 use App\Filters\PortalHostFilter;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\PortalContext;
 use CodeIgniter\HTTP\IncomingRequest;
 use CodeIgniter\HTTP\SiteURI;
@@ -44,19 +44,19 @@ final class PortalHostPolicyTest extends CIUnitTestCase
         config('Database')->tests = ['DBDriver' => 'SQLite3', 'database' => ':memory:', 'DBPrefix' => 'host_', 'DBDebug' => true];
         $this->db = Database::connect();
         foreach ([
-            'tenants' => 'id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT',
-            'people' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, first_name TEXT, last_name TEXT, mis_id TEXT, email TEXT, deleted_at TEXT',
-            'employee_profiles' => 'person_id INTEGER, tenant_id INTEGER, is_teaching INTEGER',
-            'users' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, username TEXT, email TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, password_hash TEXT, last_login_at TEXT, updated_at TEXT, deleted_at TEXT',
+            'branches' => 'id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT',
+            'university_users' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, first_name TEXT, last_name TEXT, mis_id TEXT, email TEXT, deleted_at TEXT, program TEXT, year_level INTEGER, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, position TEXT, employment_status TEXT, is_teaching INTEGER, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, medical_history_notes TEXT, surgical_history TEXT, immunization_notes TEXT, family_history TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT',
+            'employee_profiles' => 'person_id INTEGER, branch_id INTEGER, is_teaching INTEGER',
+            'user_accounts' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, username TEXT, email TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, password_hash TEXT, last_login_at TEXT, updated_at TEXT, deleted_at TEXT',
             'permissions' => 'id INTEGER PRIMARY KEY, code TEXT, name TEXT, module TEXT',
             'role_permissions' => 'role TEXT, permission_id INTEGER',
         ] as $table => $columns) $this->db->query('CREATE TABLE host_' . $table . ' (' . $columns . ')');
-        $this->db->table('tenants')->insert(['id' => 1, 'is_active' => 1]);
+        $this->db->table('branches')->insert(['id' => 1, 'is_active' => 1]);
         $hash = password_hash('fixture-password', PASSWORD_DEFAULT);
         foreach (PortalContext::allowedRoles('main') as $i => $role) {
             $id = $i + 1;
-            $this->db->table('people')->insert(['id' => $id, 'tenant_id' => 1, 'first_name' => 'Test', 'last_name' => $role, 'mis_id' => 'FIXTURE-' . $id]);
-            $this->db->table('users')->insert(['id' => $id, 'tenant_id' => 1, 'person_id' => $id, 'username' => $role, 'role' => $role, 'status' => 'active', 'password_hash' => $hash]);
+            $this->db->table('university_users')->insert(['id' => $id, 'branch_id' => 1, 'first_name' => 'Test', 'last_name' => $role, 'mis_id' => 'FIXTURE-' . $id]);
+            $this->db->table('user_accounts')->insert(['id' => $id, 'branch_id' => 1, 'person_id' => $id, 'username' => $role, 'role' => $role, 'status' => 'active', 'password_hash' => $hash]);
         }
         (new PermissionsAndRolesSeeder(config('Database')))->run();
         config('App')->baseURL = 'http://localhost:8080/base/';
@@ -94,8 +94,8 @@ final class PortalHostPolicyTest extends CIUnitTestCase
 
     private function signIn(string $role): void
     {
-        $user = $this->db->table('users')->where('username', $role)->get()->getRowArray();
-        session()->set(['tenant_id' => 1, 'user' => ['id' => (int) $user['id'], 'tenant_id' => 1, 'role' => 'superadmin', 'permissions' => ['*'], 'logged_in' => true],
+        $user = $this->db->table('user_accounts')->where('username', $role)->get()->getRowArray();
+        session()->set(['branch_id' => 1, 'user' => ['id' => (int) $user['id'], 'branch_id' => 1, 'role' => 'superadmin', 'permissions' => ['*'], 'logged_in' => true],
             '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()]]);
     }
 
@@ -206,8 +206,8 @@ final class PortalHostPolicyTest extends CIUnitTestCase
     #[DataProvider('loginDestinations')]
     public function testSuccessfulLoginFinishesOnItsOwnOrigin(string $host, string $role, string $path): void
     {
-        CurrentTenant::set(1);
-        session()->set('tenant_id', 1);
+        CurrentBranch::set(1);
+        session()->set('branch_id', 1);
         $request = $this->request($host, 'auth/login', 'POST');
         $request->setGlobal('post', ['identifier' => $role, 'password' => 'fixture-password']);
         $controller = new AuthController();
@@ -221,8 +221,8 @@ final class PortalHostPolicyTest extends CIUnitTestCase
 
     public function testWrongHostSuccessfulPasswordDoesNotLeaveAuthenticatedSession(): void
     {
-        CurrentTenant::set(1);
-        session()->set('tenant_id', 1);
+        CurrentBranch::set(1);
+        session()->set('branch_id', 1);
         $request = $this->request('clinic.localhost', 'auth/login', 'POST');
         $request->setGlobal('post', ['identifier' => 'student', 'password' => 'fixture-password']);
         $controller = new AuthController();
@@ -240,7 +240,7 @@ final class PortalHostPolicyTest extends CIUnitTestCase
         foreach ([['clinic.localhost', 'guidance/teams/store'], ['synapse.localhost', 'clinic/teams/store']] as [$host, $path]) {
             $this->httpHost = $host;
             $this->signIn('superadmin');
-            $identity = ['tenant_id' => session('tenant_id'), 'user' => session('user'), '_auth' => session('_auth')];
+            $identity = ['branch_id' => session('branch_id'), 'user' => session('user'), '_auth' => session('_auth')];
             $hash = service('security')->generateHash();
             service('superglobals')->setCookie(config('Cookie')->prefix . config('Security')->cookieName, $hash);
             Services::resetSingle('security');
@@ -252,7 +252,7 @@ final class PortalHostPolicyTest extends CIUnitTestCase
         }
         $this->httpHost = 'clinic.localhost';
         $this->signIn('superadmin');
-        $result = $this->withSession(['tenant_id' => session('tenant_id'), 'user' => session('user'), '_auth' => session('_auth')])
+        $result = $this->withSession(['branch_id' => session('branch_id'), 'user' => session('user'), '_auth' => session('_auth')])
             ->withHeaders(['Accept' => 'text/html'])->get('guidance/teams');
         $result->assertStatus(302);
         $this->assertSame('http://guidance.localhost:8080/index.php/guidance/teams', $result->response()->getHeaderLine('Location'));
@@ -296,21 +296,21 @@ final class PortalHostPolicyTest extends CIUnitTestCase
         }
 
         // Verify AuthController skips studentLogin() completely on clinic.localhost.
-        CurrentTenant::set(1);
-        session()->set('tenant_id', 1);
-        $this->db->query('ALTER TABLE host_people ADD COLUMN kind TEXT');
-        $this->db->query('ALTER TABLE host_people ADD COLUMN middle_name TEXT');
-        $this->db->query('ALTER TABLE host_people ADD COLUMN mis_synced_at TEXT');
-        $this->db->query('ALTER TABLE host_people ADD COLUMN mis_payload_hash TEXT');
-        $this->db->query('ALTER TABLE host_people ADD COLUMN created_at TEXT');
-        $this->db->query('ALTER TABLE host_people ADD COLUMN updated_at TEXT');
+        CurrentBranch::set(1);
+        session()->set('branch_id', 1);
+        $this->db->query('ALTER TABLE host_university_users ADD COLUMN kind TEXT');
+        $this->db->query('ALTER TABLE host_university_users ADD COLUMN middle_name TEXT');
+        $this->db->query('ALTER TABLE host_university_users ADD COLUMN mis_synced_at TEXT');
+        $this->db->query('ALTER TABLE host_university_users ADD COLUMN mis_payload_hash TEXT');
+        $this->db->query('ALTER TABLE host_university_users ADD COLUMN created_at TEXT');
+        $this->db->query('ALTER TABLE host_university_users ADD COLUMN updated_at TEXT');
         $this->db->query('DROP TABLE host_employee_profiles');
-        $this->db->query('CREATE TABLE host_employee_profiles (id INTEGER PRIMARY KEY AUTOINCREMENT, person_id INTEGER, tenant_id INTEGER, department TEXT, position TEXT, employment_status TEXT, is_teaching INTEGER, created_at TEXT, updated_at TEXT)');
-        $this->db->query('ALTER TABLE host_users ADD COLUMN created_at TEXT');
+        $this->db->query('CREATE TABLE host_employee_profiles (id INTEGER PRIMARY KEY AUTOINCREMENT, person_id INTEGER, branch_id INTEGER, department TEXT, position TEXT, employment_status TEXT, is_teaching INTEGER, created_at TEXT, updated_at TEXT)');
+        $this->db->query('ALTER TABLE host_user_accounts ADD COLUMN created_at TEXT');
 
-        $staffUser = $this->db->table('users')->where('role', 'clinic_staff')->get()->getRowArray();
-        $this->db->table('people')->where('id', $staffUser['person_id'])->update(['kind' => 'employee', 'mis_id' => 'MIS-CLINIC-03']);
-        $this->db->table('users')->where('id', $staffUser['id'])->update(['password_hash' => null, 'username' => 'MIS-CLINIC-03']);
+        $staffUser = $this->db->table('user_accounts')->where('role', 'clinic_staff')->get()->getRowArray();
+        $this->db->table('university_users')->where('id', $staffUser['person_id'])->update(['kind' => 'employee', 'mis_id' => 'MIS-CLINIC-03']);
+        $this->db->table('user_accounts')->where('id', $staffUser['id'])->update(['password_hash' => null, 'username' => 'MIS-CLINIC-03']);
 
         $client = $this->createMock(\App\Integrations\Mis\MisClientInterface::class);
         $client->expects($this->never())->method('studentLogin');

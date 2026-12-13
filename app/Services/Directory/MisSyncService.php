@@ -7,7 +7,7 @@ namespace App\Services\Directory;
 use App\Integrations\Mis\MisClientInterface;
 use App\Services\Audit\AuditService;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
 use Config\Services;
@@ -17,10 +17,10 @@ use Throwable;
 /** Reference catalogs only: search endpoints do not establish an exhaustive directory contract. */
 final class MisSyncService
 {
-    private const TABLES = [
-        'departments' => 'mis_departments',
-        'programs' => 'mis_programs',
-        'year_levels' => 'mis_year_levels',
+    private const KINDS = [
+        'departments' => 'department',
+        'programs'    => 'program',
+        'year_levels' => 'year_level',
     ];
 
     public function __construct(private ?MisClientInterface $client = null, private ?BaseConnection $db = null)
@@ -36,7 +36,7 @@ final class MisSyncService
         // No superadmin bypass: a current, explicit mis.sync grant is required for every role.
         if (!in_array($actor['role'], ['superadmin', 'clinic_admin', 'guidance_admin'], true)
             || !in_array('mis.sync', $actor['permissions'], true)
-            || $actor['tenant_id'] < 1 || CurrentTenant::id() !== $actor['tenant_id']) {
+            || $actor['branch_id'] < 1 || CurrentBranch::id() !== $actor['branch_id']) {
             throw new RuntimeException('MIS reference synchronization is not permitted.', 403);
         }
         return $actor;
@@ -48,13 +48,13 @@ final class MisSyncService
         $actor = $this->actor();
         $db = $this->db ??= Database::connect();
         $catalogs = [];
-        foreach (self::TABLES as $catalog => $table) {
-            $row = $db->table($table)->select('COUNT(*) AS total, MAX(synced_at) AS last_synced_at', false)
-                ->where('tenant_id', $actor['tenant_id'])->get()->getRowArray();
+        foreach (self::KINDS as $catalog => $kind) {
+            $row = $db->table('mis_references')->select('COUNT(*) AS total, MAX(synced_at) AS last_synced_at', false)
+                ->where('branch_id', $actor['branch_id'])->where('kind', $kind)->get()->getRowArray();
             $catalogs[$catalog] = ['total' => (int) $row['total'], 'last_synced_at' => $row['last_synced_at']];
         }
-        $lastSync = $db->table('audit_events')->select('occurred_at, actor_user_id')
-            ->where('tenant_id', $actor['tenant_id'])->where('event_type', 'mis.references.synced')
+        $lastSync = $db->table('audit_logs')->select('occurred_at, actor_user_id')
+            ->where('branch_id', $actor['branch_id'])->where('event_type', 'mis.references.synced')
             ->orderBy('id', 'DESC')->get(1)->getRowArray();
         return compact('actor', 'catalogs', 'lastSync');
     }
@@ -96,17 +96,17 @@ final class MisSyncService
             throw new RuntimeException('MIS reference synchronization is unavailable.', 503);
         }
         try {
-            $audit->lockTenant($actor['tenant_id']);
+            $audit->lockTenant($actor['branch_id']);
             $fresh = $this->actor();
-            if ($fresh['id'] !== $actor['id'] || $fresh['tenant_id'] !== $actor['tenant_id'] || $fresh['role'] !== $actor['role']) {
+            if ($fresh['id'] !== $actor['id'] || $fresh['branch_id'] !== $actor['branch_id'] || $fresh['role'] !== $actor['role']) {
                 throw new RuntimeException('Your access changed. Reload before trying again.', 403);
             }
             $syncedAt = date('Y-m-d H:i:s');
             $counts = [];
-            foreach (self::TABLES as $catalog => $table) {
+            foreach (self::KINDS as $catalog => $kind) {
                 $counts[$catalog] = ['inserted' => 0, 'updated' => 0, 'unchanged' => 0];
                 foreach ($catalogs[$catalog] as $row) {
-                    $query = $db->table($table)->where('tenant_id', $fresh['tenant_id'])->where('code', $row['code']);
+                    $query = $db->table('mis_references')->where('branch_id', $fresh['branch_id'])->where('kind', $kind)->where('code', $row['code']);
                     $existing = $query->get()->getRowArray();
                     $change = 'inserted';
                     if ($existing !== null) {
@@ -115,15 +115,15 @@ final class MisSyncService
                             if ($existing[$key] !== $value) { $change = 'updated'; break; }
                         }
                     }
-                    $values = $row + ['synced_at' => $syncedAt];
+                    $values = $row + ['kind' => $kind, 'synced_at' => $syncedAt];
                     $saved = $existing === null
-                        ? $db->table($table)->insert($values + ['tenant_id' => $fresh['tenant_id']])
-                        : $db->table($table)->where('tenant_id', $fresh['tenant_id'])->where('id', $existing['id'])->update($values);
+                        ? $db->table('mis_references')->insert($values + ['branch_id' => $fresh['branch_id']])
+                        : $db->table('mis_references')->where('branch_id', $fresh['branch_id'])->where('id', $existing['id'])->update($values);
                     if (!$saved) { throw new RuntimeException('Reference write failed.'); }
                     $counts[$catalog][$change]++;
                 }
             }
-            $audit->log('mis.references.synced', 'mis_reference_catalog', (string) $fresh['tenant_id'], 'sync', [
+            $audit->log('mis.references.synced', 'mis_reference_catalog', (string) $fresh['branch_id'], 'sync', [
                 'scope' => 'references_only', 'source' => 'mis', 'counts' => $counts,
                 'synced_at' => $syncedAt, 'deletion_policy' => 'retain_missing',
             ], $fresh['id'], $fresh['role']);

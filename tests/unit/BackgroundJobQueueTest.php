@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit;
 
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Push\PushPublisher;
 use App\Services\Queue\BackgroundJobQueue;
 use App\Services\Queue\JobInterface;
@@ -29,12 +29,12 @@ final class BackgroundJobQueueTest extends FreshDatabaseTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
     }
 
     protected function tearDown(): void
     {
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         parent::tearDown();
     }
 
@@ -63,7 +63,7 @@ final class BackgroundJobQueueTest extends FreshDatabaseTestCase
             foreach ($ids as $id) {
                 $rows[] = [
                     'id'                => $id,
-                    'tenant_id'         => $tenant,
+                    'branch_id'         => $tenant,
                     'recipient_user_id' => 1000 + $id,
                     'type'              => 'announcement_published',
                     'announcement_id'   => 7,
@@ -139,7 +139,7 @@ final class BackgroundJobQueueTest extends FreshDatabaseTestCase
         self::assertSame('requeued', $first['outcome']);
 
         $queuedRow = $this->db->table('background_jobs')
-            ->where('tenant_id', 1)
+            ->where('branch_id', 1)
             ->where('id', $jobId)
             ->get()
             ->getRowArray();
@@ -149,7 +149,7 @@ final class BackgroundJobQueueTest extends FreshDatabaseTestCase
 
         // Fast-forward available_at so attempt 2 runs immediately -> exhausts max_attempts -> DLQ
         $this->db->table('background_jobs')
-            ->where('tenant_id', 1)
+            ->where('branch_id', 1)
             ->where('id', $jobId)
             ->update(['available_at' => gmdate('Y-m-d H:i:s', time() - 5)]);
 
@@ -158,13 +158,13 @@ final class BackgroundJobQueueTest extends FreshDatabaseTestCase
         self::assertSame('dlq', $second['outcome']);
 
         $stillInMain = $this->db->table('background_jobs')
-            ->where('tenant_id', 1)
+            ->where('branch_id', 1)
             ->where('id', $jobId)
             ->countAllResults();
         self::assertSame(0, $stillInMain, 'Exhausted job must be removed from background_jobs.');
 
         $dlqRow = $this->db->table('background_jobs_failed')
-            ->where('tenant_id', 1)
+            ->where('branch_id', 1)
             ->where('source_job_id', $jobId)
             ->get()
             ->getRowArray();

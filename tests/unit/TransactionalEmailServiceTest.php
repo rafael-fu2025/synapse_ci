@@ -14,7 +14,7 @@ use Config\Email as EmailConfig;
  * Unit tests for TransactionalEmailService:
  * - RA 10173 content hygiene (neutral link-back notices only; PHI stripped)
  * - Branded HTML + plain-text rendering
- * - Tenant-scoped recipient resolution (people.email + UniversityEmail::derive fallback)
+ * - Tenant-scoped recipient resolution (university_users.email + UniversityEmail::derive fallback)
  * - Graceful skip when SMTP credentials are blank or feature flag is disabled
  * - Rejection of out-of-scope events (broadcasts, queue positions, non-fault BMG recovery)
  */
@@ -36,18 +36,18 @@ final class TransactionalEmailServiceTest extends CIUnitTestCase
             'DBDebug'  => true,
         ], false);
 
-        $this->conn->query('CREATE TABLE people (
+        $this->conn->query('CREATE TABLE university_users (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            tenant_id INTEGER NOT NULL DEFAULT 1,
+            branch_id INTEGER NOT NULL DEFAULT 1,
             first_name TEXT NOT NULL,
             last_name TEXT NOT NULL,
             email TEXT NULL,
             deleted_at TEXT NULL
         )');
 
-        $this->conn->query('CREATE TABLE users (
+        $this->conn->query('CREATE TABLE user_accounts (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            tenant_id INTEGER NOT NULL DEFAULT 1,
+            branch_id INTEGER NOT NULL DEFAULT 1,
             person_id INTEGER NULL,
             username TEXT NOT NULL,
             email TEXT NULL,
@@ -57,9 +57,9 @@ final class TransactionalEmailServiceTest extends CIUnitTestCase
         )');
 
         // Tenant 1: explicit email
-        $this->conn->table('people')->insert([
+        $this->conn->table('university_users')->insert([
             'id'         => 101,
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'first_name' => 'Maria',
             'last_name'  => 'Santos',
             'email'      => 'maria.santos@foundationu.com',
@@ -67,9 +67,9 @@ final class TransactionalEmailServiceTest extends CIUnitTestCase
         ]);
 
         // Tenant 1: blank email -> UniversityEmail::derive() fallback (diacritic + suffix normalization)
-        $this->conn->table('people')->insert([
+        $this->conn->table('university_users')->insert([
             'id'         => 102,
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'first_name' => 'JUAN',
             'last_name'  => 'DELA CRUZ JR',
             'email'      => '',
@@ -77,9 +77,9 @@ final class TransactionalEmailServiceTest extends CIUnitTestCase
         ]);
 
         // Tenant 1: invalid email + missing last name -> unresolvable
-        $this->conn->table('people')->insert([
+        $this->conn->table('university_users')->insert([
             'id'         => 103,
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'first_name' => 'Incomplete',
             'last_name'  => '',
             'email'      => 'not-an-email',
@@ -87,9 +87,9 @@ final class TransactionalEmailServiceTest extends CIUnitTestCase
         ]);
 
         // Tenant 1: soft-deleted person -> must be ignored
-        $this->conn->table('people')->insert([
+        $this->conn->table('university_users')->insert([
             'id'         => 104,
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'first_name' => 'Deleted',
             'last_name'  => 'Student',
             'email'      => 'deleted.student@foundationu.com',
@@ -97,9 +97,9 @@ final class TransactionalEmailServiceTest extends CIUnitTestCase
         ]);
 
         // Tenant 2: isolated tenant person
-        $this->conn->table('people')->insert([
+        $this->conn->table('university_users')->insert([
             'id'         => 201,
-            'tenant_id'  => 2,
+            'branch_id'  => 2,
             'first_name' => 'Other',
             'last_name'  => 'Tenant',
             'email'      => 'other.tenant@otheru.edu',
@@ -107,9 +107,9 @@ final class TransactionalEmailServiceTest extends CIUnitTestCase
         ]);
 
         // Users in tenant 1
-        $this->conn->table('users')->insert([
+        $this->conn->table('user_accounts')->insert([
             'id'         => 10,
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'person_id'  => 101,
             'username'   => 'msantos',
             'email'      => 'fallback@foundationu.com',
@@ -118,9 +118,9 @@ final class TransactionalEmailServiceTest extends CIUnitTestCase
             'deleted_at' => null,
         ]);
 
-        $this->conn->table('users')->insert([
+        $this->conn->table('user_accounts')->insert([
             'id'         => 11,
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'person_id'  => 102,
             'username'   => 'jdelacruz',
             'email'      => null,
@@ -129,10 +129,10 @@ final class TransactionalEmailServiceTest extends CIUnitTestCase
             'deleted_at' => null,
         ]);
 
-        // User with null person_id but valid users.email
-        $this->conn->table('users')->insert([
+        // User with null person_id but valid user_accounts.email
+        $this->conn->table('user_accounts')->insert([
             'id'         => 12,
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'person_id'  => null,
             'username'   => 'facilities_admin',
             'email'      => 'bmg.ops@foundationu.com',
@@ -142,9 +142,9 @@ final class TransactionalEmailServiceTest extends CIUnitTestCase
         ]);
 
         // Inactive user -> must skip cleanly
-        $this->conn->table('users')->insert([
+        $this->conn->table('user_accounts')->insert([
             'id'         => 13,
-            'tenant_id'  => 1,
+            'branch_id'  => 1,
             'person_id'  => 101,
             'username'   => 'suspended_staff',
             'email'      => 'suspended@foundationu.com',
@@ -200,11 +200,11 @@ final class TransactionalEmailServiceTest extends CIUnitTestCase
     {
         $service = new TransactionalEmailService($this->conn);
 
-        // 1. Direct people.email
+        // 1. Direct university_users.email
         $direct = $service->resolvePersonRecipient(1, 101);
         self::assertSame(['email' => 'maria.santos@foundationu.com', 'name' => 'Maria Santos'], $direct);
 
-        // 2. UniversityEmail::derive() fallback when people.email is empty
+        // 2. UniversityEmail::derive() fallback when university_users.email is empty
         $derived = $service->resolvePersonRecipient(1, 102);
         self::assertSame(['email' => 'juan.delacruz@foundationu.com', 'name' => 'JUAN DELA CRUZ JR'], $derived);
 
@@ -218,7 +218,7 @@ final class TransactionalEmailServiceTest extends CIUnitTestCase
         self::assertNull($service->resolvePersonRecipient(1, 201));
         self::assertSame(['email' => 'other.tenant@otheru.edu', 'name' => 'Other Tenant'], $service->resolvePersonRecipient(2, 201));
 
-        // 6. User lookup prefers linked person email, falls back to UniversityEmail::derive() or users.email
+        // 6. User lookup prefers linked person email, falls back to UniversityEmail::derive() or user_accounts.email
         self::assertSame(['email' => 'maria.santos@foundationu.com', 'name' => 'Maria Santos'], $service->resolveUserRecipient(1, 10));
         self::assertSame(['email' => 'juan.delacruz@foundationu.com', 'name' => 'JUAN DELA CRUZ JR'], $service->resolveUserRecipient(1, 11));
         self::assertSame(['email' => 'bmg.ops@foundationu.com', 'name' => 'Team Member'], $service->resolveUserRecipient(1, 12));
@@ -299,7 +299,7 @@ final class TransactionalEmailServiceTest extends CIUnitTestCase
         $sanitized = TransactionalEmailService::sanitizeMeta([
             'unit'           => 'guidance',
             'reference_code' => 'Patient has severe depression',
-            'scheduled_at'   => '2026-04-20; DROP TABLE people;',
+            'scheduled_at'   => '2026-04-20; DROP TABLE university_users;',
             'recipient_role' => 'superadmin',
             'diagnosis'      => 'Hidden PHI',
         ]);

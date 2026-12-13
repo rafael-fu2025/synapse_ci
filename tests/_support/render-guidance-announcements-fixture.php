@@ -34,7 +34,7 @@ function session(?string $key = null) {
     static $session;
     $session ??= new class {
         public function get(?string $key = null) {
-            $values = ['tenant_id' => 0, 'user' => ['id' => 0, 'name' => 'Synthetic Guidance actor', 'role' => 'superadmin', 'logged_in' => true]];
+            $values = ['branch_id' => 0, 'user' => ['id' => 0, 'name' => 'Synthetic Guidance actor', 'role' => 'superadmin', 'logged_in' => true]];
             return $key === null ? $values : ($values[$key] ?? null);
         }
         public function getFlashdata(string $key) { return null; }

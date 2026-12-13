@@ -106,7 +106,7 @@ $allergiesText = trim((string) ($health['allergies'] ?? ''));
       <div class="cp-hero-top">
         <div class="cp-hero-identity">
           <?php
-            $cpTenantId = (int) (session()->get('user')['tenant_id'] ?? 0);
+            $cpTenantId = (int) (session()->get('user')['branch_id'] ?? 0);
             $cpPhotoUrl = synapse_person_photo_url($cpTenantId, (int) ($person['id'] ?? 0));
             $cpInitials = strtoupper(substr((string) $person['first_name'], 0, 1) . substr((string) $person['last_name'], 0, 1));
           ?>

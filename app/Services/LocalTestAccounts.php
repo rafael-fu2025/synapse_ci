@@ -23,7 +23,7 @@ final class LocalTestAccounts
     }
 
     /**
-     * @return array{tenant_id: int, accounts: list<array<string, mixed>>, password?: string}
+     * @return array{branch_id: int, accounts: list<array<string, mixed>>, password?: string}
      * Status is would_create, created, skipped or password_reset. Password exists only after committed inserts.
      */
     public function run(bool $create = false, ?int $tenantId = null, ?string $resetPassword = null): array
@@ -40,7 +40,7 @@ final class LocalTestAccounts
                 throw new DomainException('Reset password must be 8 to 72 bytes without NUL characters.');
             }
         }
-        $tenantId ??= CurrentTenant::id();
+        $tenantId ??= CurrentBranch::id();
         if ($tenantId <= 0) {
             throw new DomainException('Select a positive tenant ID.');
         }
@@ -58,7 +58,7 @@ final class LocalTestAccounts
             }
 
             $lock = $resetPassword !== null;
-            $tenants = $this->rows($db, $db->table('tenants')->where('id', $tenantId)->where('is_active', 1)
+            $tenants = $this->rows($db, $db->table('branches')->where('id', $tenantId)->where('is_active', 1)
                 ->where('deleted_at', null), $lock);
             if ($tenants === []) {
                 throw new DomainException('The selected tenant is missing or inactive.');
@@ -128,7 +128,7 @@ final class LocalTestAccounts
                 }
                 $transaction = false;
             }
-            $result = ['tenant_id' => $tenantId, 'accounts' => $accounts];
+            $result = ['branch_id' => $tenantId, 'accounts' => $accounts];
             if ($password !== null) {
                 $result['password'] = $password;
             }
@@ -226,9 +226,9 @@ final class LocalTestAccounts
         $user = $fixture['user'];
         $person = $fixture['person'];
         $identifiers = [$user['username'], $user['email'], strtolower($person['mis_id'])];
-        $users = $this->rows($db, $db->table('users')->groupStart()->whereIn('LOWER(username)', $identifiers)
+        $users = $this->rows($db, $db->table('user_accounts')->groupStart()->whereIn('LOWER(username)', $identifiers)
             ->orWhereIn('LOWER(email)', $identifiers)->groupEnd(), $lock);
-        $people = $this->rows($db, $db->table('people')->groupStart()->whereIn('LOWER(mis_id)', $identifiers)
+        $people = $this->rows($db, $db->table('university_users')->groupStart()->whereIn('LOWER(mis_id)', $identifiers)
             ->orWhereIn('LOWER(email)', $identifiers)->groupEnd(), $lock);
         if ($users === [] && $people === []) {
             return null;
@@ -244,7 +244,7 @@ final class LocalTestAccounts
             || (int) $existing['person_id'] !== (int) $linked['id']
             || (int) ($existing['auth_version'] ?? 0) < 1
             || empty(password_get_info((string) ($existing['password_hash'] ?? ''))['algo'])
-            || count($this->rows($db, $db->table('users')->where('person_id', $linked['id']), $lock)) !== 1) {
+            || count($this->rows($db, $db->table('user_accounts')->where('person_id', $linked['id']), $lock)) !== 1) {
             throw new DomainException($collision);
         }
         $profiles = $this->rows($db, $db->table($fixture['table'])->where('person_id', $linked['id']), $lock);
@@ -292,13 +292,13 @@ final class LocalTestAccounts
             $email = $username . '@synapse.invalid';
             $student = $role === 'student';
             $fixtures[] = [
-                'user' => ['tenant_id' => $tenantId, 'username' => $username, 'email' => $email,
+                'user' => ['branch_id' => $tenantId, 'username' => $username, 'email' => $email,
                     'role' => $role, 'status' => 'active'],
-                'person' => ['tenant_id' => $tenantId, 'kind' => $student ? 'student' : 'employee',
+                'person' => ['branch_id' => $tenantId, 'kind' => $student ? 'student' : 'employee',
                     'mis_id' => 'SYNAPSE-TEST-' . strtoupper(str_replace('.', '-', $slug)),
                     'first_name' => 'Test', 'last_name' => $label, 'email' => $email],
                 'table' => $student ? 'student_profiles' : 'employee_profiles',
-                'profile' => ['tenant_id' => $tenantId, 'department' => $department] + ($student
+                'profile' => ['branch_id' => $tenantId, 'department' => $department] + ($student
                     ? ['program' => 'BSIT', 'year_level' => 3, 'section' => 'TEST']
                     : ['position' => 'Test ' . $label, 'employment_status' => 'active', 'is_teaching' => 0]),
             ];

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit;
 
 use App\Libraries\TablePage;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Guidance\GuidanceAccessPolicy;
 use App\Services\Guidance\GuidanceClientDirectoryService;
 use CodeIgniter\Database\BaseConnection;
@@ -24,7 +24,7 @@ final class GuidanceClientDirectoryTest extends TestCase
     private ?BaseConnection $fixture = null;
     private array $savedConnections = [];
     private ?int $savedTenant = null;
-    private ?array $identity = ['id' => 1, 'tenant_id' => 1];
+    private ?array $identity = ['id' => 1, 'branch_id' => 1];
     private GuidanceClientDirectoryService $service;
     private array $queries = [];
 
@@ -41,7 +41,7 @@ final class GuidanceClientDirectoryTest extends TestCase
         }
         $instances = new ReflectionProperty(\CodeIgniter\Database\Config::class, 'instances');
         $this->savedConnections = $instances->getValue();
-        $this->savedTenant = (new ReflectionProperty(CurrentTenant::class, 'id'))->getValue();
+        $this->savedTenant = (new ReflectionProperty(CurrentBranch::class, 'id'))->getValue();
         $this->fixture = Database::connect([
             'DSN' => '', 'DBDriver' => 'SQLite3', 'database' => ':memory:',
             'DBPrefix' => 'client_directory_', 'DBDebug' => true, 'foreignKeys' => true, 'busyTimeout' => 1000,
@@ -50,13 +50,13 @@ final class GuidanceClientDirectoryTest extends TestCase
         self::assertSame(':memory:', $this->fixture->database);
         $instances->setValue(null, ['tests' => $this->fixture, 'default' => $this->fixture]);
         self::assertSame($this->fixture, Database::connect());
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         foreach ([
-            'tenants' => 'id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT',
-            'people' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, kind TEXT, mis_id TEXT, first_name TEXT, middle_name TEXT, last_name TEXT, email TEXT, phone TEXT, date_of_birth TEXT, address TEXT, deleted_at TEXT',
-            'users' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, username TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, password_hash TEXT, deleted_at TEXT',
-            'student_profiles' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, program TEXT, year_level INTEGER, section TEXT, department TEXT',
-            'employee_profiles' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, person_id INTEGER, department TEXT, position TEXT',
+            'branches' => 'id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT',
+            'university_users' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, kind TEXT, mis_id TEXT, first_name TEXT, middle_name TEXT, last_name TEXT, email TEXT, phone TEXT, date_of_birth TEXT, address TEXT, deleted_at TEXT, program TEXT, year_level INTEGER, section TEXT, department TEXT, enrollment_type TEXT, is_graduating INTEGER, position TEXT, employment_status TEXT, is_teaching INTEGER, blood_type TEXT, allergies TEXT, chronic_conditions TEXT, medical_history_notes TEXT, surgical_history TEXT, immunization_notes TEXT, family_history TEXT, emergency_contact_name TEXT, emergency_contact_phone TEXT, emergency_contact_relationship TEXT',
+            'user_accounts' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, username TEXT, role TEXT, status TEXT, auth_version INTEGER DEFAULT 1, password_hash TEXT, deleted_at TEXT',
+            'student_profiles' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, program TEXT, year_level INTEGER, section TEXT, department TEXT',
+            'employee_profiles' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, department TEXT, position TEXT',
             'permissions' => 'id INTEGER PRIMARY KEY, code TEXT',
             'role_permissions' => 'role TEXT, permission_id INTEGER, PRIMARY KEY(role, permission_id)',
         ] as $table => $columns) {
@@ -73,7 +73,7 @@ final class GuidanceClientDirectoryTest extends TestCase
             $this->fixture->close();
             (new ReflectionProperty(\CodeIgniter\Database\Config::class, 'instances'))
                 ->setValue(null, $this->savedConnections);
-            CurrentTenant::set($this->savedTenant);
+            CurrentBranch::set($this->savedTenant);
         }
         parent::tearDown();
     }
@@ -86,7 +86,7 @@ final class GuidanceClientDirectoryTest extends TestCase
     private function person(int $id, array $overrides = []): void
     {
         $this->insert('people', array_replace([
-            'id' => $id, 'tenant_id' => 1, 'kind' => 'student', 'mis_id' => 'SYNTH-' . $id,
+            'id' => $id, 'branch_id' => 1, 'kind' => 'student', 'mis_id' => 'SYNTH-' . $id,
             'first_name' => 'Synthetic', 'middle_name' => null, 'last_name' => 'Person ' . $id,
             'email' => 'SYNTHETIC-PRIVATE-EMAIL', 'phone' => 'SYNTHETIC-PRIVATE-PHONE',
             'address' => 'SYNTHETIC-PRIVATE-ADDRESS', 'date_of_birth' => '2000-01-01',
@@ -96,9 +96,9 @@ final class GuidanceClientDirectoryTest extends TestCase
 
     private function seed(): void
     {
-        foreach ([1, 2] as $id) $this->insert('tenants', ['id' => $id, 'is_active' => 1]);
+        foreach ([1, 2] as $id) $this->insert('branches', ['id' => $id, 'is_active' => 1]);
         $this->person(100, ['kind' => 'employee', 'last_name' => 'ZCounselor']);
-        $this->insert('users', ['id' => 1, 'tenant_id' => 1, 'person_id' => 100,
+        $this->insert('users', ['id' => 1, 'branch_id' => 1, 'person_id' => 100,
             'username' => 'synthetic-counselor', 'role' => 'counsellor', 'status' => 'active',
             'password_hash' => 'SYNTHETIC-PRIVATE-HASH']);
         $this->insert('permissions', ['id' => 1, 'code' => 'guidance.cases.read']);
@@ -108,23 +108,23 @@ final class GuidanceClientDirectoryTest extends TestCase
         $this->person(20, ['kind' => 'employee', 'mis_id' => 'EMP_20', 'first_name' => 'Juan', 'last_name' => 'Beta']);
         $this->person(30, ['kind' => 'guest', 'first_name' => 'Excluded', 'last_name' => 'Guest']);
         $this->person(31, ['kind' => 'external', 'first_name' => 'Excluded', 'last_name' => 'External']);
-        $this->person(40, ['tenant_id' => 2, 'mis_id' => 'FOREIGN-40']);
+        $this->person(40, ['branch_id' => 2, 'mis_id' => 'FOREIGN-40']);
         $this->person(50, ['deleted_at' => '2026-01-01']);
         $this->person(60, ['mis_id' => 'NO_LOGIN_60', 'first_name' => 'No', 'last_name' => 'Login']);
         $this->person(61, ['kind' => 'employee', 'mis_id' => 'NO_LOGIN_61', 'first_name' => 'No', 'last_name' => 'LoginEmployee']);
         $this->person(62, ['mis_id' => 'INACTIVE-62', 'first_name' => 'Client', 'last_name' => 'InactiveLogin']);
-        $this->insert('users', ['id' => 2, 'tenant_id' => 1, 'person_id' => 62,
+        $this->insert('users', ['id' => 2, 'branch_id' => 1, 'person_id' => 62,
             'username' => 'inactive-student', 'role' => 'student', 'status' => 'inactive']);
         $this->person(63, ['mis_id' => 'DELETED-ACCOUNT-63', 'first_name' => 'Client', 'last_name' => 'DeletedLogin']);
-        $this->insert('users', ['id' => 3, 'tenant_id' => 1, 'person_id' => 63,
+        $this->insert('users', ['id' => 3, 'branch_id' => 1, 'person_id' => 63,
             'username' => 'deleted-student', 'role' => 'student', 'status' => 'active', 'deleted_at' => '2026-01-01']);
-        $this->insert('student_profiles', ['id' => 1, 'tenant_id' => 1, 'person_id' => 10,
+        $this->insert('student_profiles', ['id' => 1, 'branch_id' => 1, 'person_id' => 10,
             'program' => 'Synthetic BS', 'year_level' => 2]);
-        $this->insert('student_profiles', ['id' => 2, 'tenant_id' => 2, 'person_id' => 10,
+        $this->insert('student_profiles', ['id' => 2, 'branch_id' => 2, 'person_id' => 10,
             'program' => 'SYNTHETIC-FOREIGN-PROFILE', 'year_level' => 9]);
-        $this->insert('employee_profiles', ['id' => 1, 'tenant_id' => 1, 'person_id' => 20,
+        $this->insert('employee_profiles', ['id' => 1, 'branch_id' => 1, 'person_id' => 20,
             'department' => 'Synthetic Teaching', 'position' => 'SYNTHETIC-PRIVATE-POSITION']);
-        $this->insert('employee_profiles', ['id' => 2, 'tenant_id' => 2, 'person_id' => 20,
+        $this->insert('employee_profiles', ['id' => 2, 'branch_id' => 2, 'person_id' => 20,
             'department' => 'SYNTHETIC-FOREIGN-PROFILE']);
     }
 
@@ -151,7 +151,7 @@ final class GuidanceClientDirectoryTest extends TestCase
             self::assertSame(0, $this->fixture->transDepth);
             foreach ($this->queries as $sql) {
                 self::assertMatchesRegularExpression('/^\s*select\b/i', $sql);
-                foreach (['guidance_form_', 'counselling_', 'guidance_intake_', 'guidance_mi_', 'audit_events'] as $table) {
+                foreach (['guidance_form_', 'counselling_', 'guidance_intake_', 'guidance_mi_', 'audit_logs'] as $table) {
                     self::assertStringNotContainsString($table, strtolower($sql));
                 }
             }
@@ -235,7 +235,7 @@ final class GuidanceClientDirectoryTest extends TestCase
 
     public function testFreshReadGrantIsRequiredAndForgedHintsDoNotGrantAuthority(): void
     {
-        $forged = ['id' => 1, 'tenant_id' => 1, 'role' => 'superadmin',
+        $forged = ['id' => 1, 'branch_id' => 1, 'role' => 'superadmin',
             'permissions' => ['guidance.cases.read', 'guidance.cases.read_any']];
         self::assertCount(7, $this->list([], $forged)['clients']);
         $this->insert('role_permissions', ['role' => 'counsellor', 'permission_id' => 2]);
@@ -245,13 +245,13 @@ final class GuidanceClientDirectoryTest extends TestCase
 
     public function testTransportIdentityAndTenantBoundaryAreMandatory(): void
     {
-        $this->denied([], 403, ['id' => 2, 'tenant_id' => 1]);
-        $this->denied([], 403, ['id' => 1, 'tenant_id' => 2]);
-        CurrentTenant::set(2);
+        $this->denied([], 403, ['id' => 2, 'branch_id' => 1]);
+        $this->denied([], 403, ['id' => 1, 'branch_id' => 2]);
+        CurrentBranch::set(2);
         $this->denied([], 403);
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         $this->identity = null;
-        $this->denied([], 401, ['id' => 1, 'tenant_id' => 1]);
+        $this->denied([], 401, ['id' => 1, 'branch_id' => 1]);
     }
 
     public static function invalidQueries(): iterable
@@ -277,9 +277,9 @@ final class GuidanceClientDirectoryTest extends TestCase
 
     public function testDisabledOrWrongDepartmentAccountCannotReadDirectory(): void
     {
-        $this->fixture->table('users')->where('id', 1)->update(['status' => 'inactive']);
+        $this->fixture->table('user_accounts')->where('id', 1)->update(['status' => 'inactive']);
         $this->denied([], 403);
-        $this->fixture->table('users')->where('id', 1)->update(['status' => 'active', 'role' => 'clinic_staff']);
+        $this->fixture->table('user_accounts')->where('id', 1)->update(['status' => 'active', 'role' => 'clinic_staff']);
         $this->denied([], 403);
     }
 }

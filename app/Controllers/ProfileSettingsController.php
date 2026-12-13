@@ -25,9 +25,9 @@ final class ProfileSettingsController extends BaseController
         $actor = (new AuthenticatedUser())->current();
         if ($actor === null) throw new RuntimeException('Please sign in to continue.', 401);
         $personId = (int) ($actor['person_id'] ?? 0);
-        $tenantId = (int) ($actor['tenant_id'] ?? 0);
+        $tenantId = (int) ($actor['branch_id'] ?? 0);
         if ($personId <= 0 || $tenantId <= 0) throw new RuntimeException('A linked student or employee profile is required.', 403);
-        $person = Database::connect()->table('people')->where('id', $personId)->where('tenant_id', $tenantId)
+        $person = Database::connect()->table('university_users')->where('id', $personId)->where('branch_id', $tenantId)
             ->where('deleted_at', null)->get()->getRowArray();
         if ($person === null || !in_array($person['kind'], ['student', 'employee'], true)) {
             throw new RuntimeException('A linked student or employee profile is required.', 403);
@@ -40,7 +40,7 @@ final class ProfileSettingsController extends BaseController
         try {
             [$actor, $person] = $this->owner();
             $photos = $this->photos;
-            $hasPhoto = $photos->exists($actor['tenant_id'], $actor['person_id']);
+            $hasPhoto = $photos->exists($actor['branch_id'], $actor['person_id']);
             $health = (new \App\Models\HealthProfileModel())->findByPersonId($actor['person_id']) ?? [];
             return view('portal/settings', [
                 'title' => 'Profile & Settings', 'person' => $person, 'actor' => $actor,
@@ -61,7 +61,7 @@ final class ProfileSettingsController extends BaseController
             [$actor, $person] = $this->owner();
             $file = $this->request->getFile('photo');
             if ($file === null) throw new RuntimeException('Choose a JPEG, PNG, or WebP image up to 10 MB. If the upload was rejected, check the server upload limit.', 422);
-            $this->photos->save($file, $actor['tenant_id'], $actor['person_id']);
+            $this->photos->save($file, $actor['branch_id'], $actor['person_id']);
             return $this->saved('Profile picture updated. Only the compressed image was stored.', true, $person);
         } catch (RuntimeException $error) {
             return $this->failure($error);
@@ -75,7 +75,7 @@ final class ProfileSettingsController extends BaseController
     {
         try {
             [$actor, $person] = $this->owner();
-            $this->photos->remove($actor['tenant_id'], $actor['person_id']);
+            $this->photos->remove($actor['branch_id'], $actor['person_id']);
             return $this->saved('Profile picture removed.', false, $person);
         } catch (RuntimeException $error) { return $this->failure($error); }
     }
@@ -84,7 +84,7 @@ final class ProfileSettingsController extends BaseController
     {
         try {
             [$actor, $person] = $this->owner();
-            $path = $this->photos->path($actor['tenant_id'], $actor['person_id']);
+            $path = $this->photos->path($actor['branch_id'], $actor['person_id']);
             $bytes = is_file($path) ? @file_get_contents($path) : false;
             $type = 'image/webp';
             if ($bytes === false) {
@@ -107,7 +107,7 @@ final class ProfileSettingsController extends BaseController
         if ($actor === null) {
             return $this->response->setStatusCode(401)->setHeader('Cache-Control', 'private, no-store')->setBody('Photo unavailable.');
         }
-        $tenantId = (int) ($actor['tenant_id'] ?? 0);
+        $tenantId = (int) ($actor['branch_id'] ?? 0);
         if ($tenantId <= 0 || $personId <= 0) {
             return $this->response->setStatusCode(403)->setHeader('Cache-Control', 'private, no-store')->setBody('Photo unavailable.');
         }
@@ -116,8 +116,8 @@ final class ProfileSettingsController extends BaseController
         if ((int) ($actor['person_id'] ?? 0) !== $personId && !in_array($role, $allowedRoles, true)) {
             return $this->response->setStatusCode(403)->setHeader('Cache-Control', 'private, no-store')->setBody('Photo unavailable.');
         }
-        $person = Database::connect()->table('people')
-            ->where('id', $personId)->where('tenant_id', $tenantId)->where('deleted_at', null)
+        $person = Database::connect()->table('university_users')
+            ->where('id', $personId)->where('branch_id', $tenantId)->where('deleted_at', null)
             ->get()->getRowArray();
         if ($person === null) {
             return $this->response->setStatusCode(404)->setHeader('Cache-Control', 'private, no-store')->setBody('Photo unavailable.');
@@ -170,8 +170,8 @@ final class ProfileSettingsController extends BaseController
             }
 
             $db = Database::connect();
-            $db->table('people')
-                ->where('tenant_id', (int) $actor['tenant_id'])
+            $db->table('university_users')
+                ->where('branch_id', (int) $actor['branch_id'])
                 ->where('id', (int) $actor['person_id'])
                 ->where('deleted_at', null)
                 ->update([

@@ -38,14 +38,14 @@ trait AiRealtimeTransportScenario
             (new AddAiAnalysisScope(Database::forge($db)))->up();
             $instances->setValue(null, ['tests' => $db]);
             $this->assertTrue($db->table('ai_department_access')->insert([
-                'tenant_id' => 7, 'unit' => 'clinic', 'role' => 'clinic_staff',
+                'branch_id' => 7, 'unit' => 'clinic', 'role' => 'clinic_staff',
                 'permission' => 'ai.insights.read', 'created_by' => 8, 'created_at' => '2026-10-30 00:00:00',
             ]));
             $actors = [
-                ['id' => 8, 'tenant_id' => 7, 'logged_in' => true, 'role' => 'clinic_staff', 'permissions' => ['clinic.encounters.read']],
-                ['id' => 9, 'tenant_id' => 9, 'logged_in' => true, 'role' => 'clinic_staff', 'permissions' => ['ai.insights.read', 'clinic.encounters.read']],
-                ['id' => 10, 'tenant_id' => 7, 'logged_in' => true, 'role' => 'guidance_admin', 'permissions' => ['ai.insights.read', 'guidance.cases.read_any']],
-                ['id' => 11, 'tenant_id' => 7, 'logged_in' => true, 'role' => 'clinic_admin', 'permissions' => ['clinic.encounters.read']],
+                ['id' => 8, 'branch_id' => 7, 'logged_in' => true, 'role' => 'clinic_staff', 'permissions' => ['clinic.encounters.read']],
+                ['id' => 9, 'branch_id' => 9, 'logged_in' => true, 'role' => 'clinic_staff', 'permissions' => ['ai.insights.read', 'clinic.encounters.read']],
+                ['id' => 10, 'branch_id' => 7, 'logged_in' => true, 'role' => 'guidance_admin', 'permissions' => ['ai.insights.read', 'guidance.cases.read_any']],
+                ['id' => 11, 'branch_id' => 7, 'logged_in' => true, 'role' => 'clinic_admin', 'permissions' => ['clinic.encounters.read']],
             ];
             $topic = AiInsightTopics::department(7, 'clinic');
             foreach ($actors as $index => $actor) {

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-final class AppointmentModel extends TenantModel
+final class AppointmentModel extends BranchModel
 {
     protected $table = 'appointments';
     protected $primaryKey = 'id';
@@ -13,7 +13,7 @@ final class AppointmentModel extends TenantModel
     protected $useSoftDeletes = true;
 
     protected $allowedFields = [
-        'tenant_id',
+        'branch_id',
         'unit',
         'person_id',
         'provider_user_id',
@@ -32,6 +32,13 @@ final class AppointmentModel extends TenantModel
         'assigned_at',
         'evaluation_completed',
         'version',
+        'episode_id',
+        'appointment_number',
+        'purpose',
+        'purpose_other',
+        'form_instance_id',
+        'queue_ticket_id',
+        'notes_cipher',
     ];
 
     protected $useTimestamps = true;
@@ -44,10 +51,10 @@ final class AppointmentModel extends TenantModel
         return $this->scoped()
             ->select('appointments.*, p.first_name, p.last_name, p.mis_id, p.kind')
                         ->select("COALESCE(NULLIF(TRIM(CONCAT_WS(' ', provider.first_name, provider.last_name)), ''), u.username) AS provider_name", false)
-            ->join('people p', 'p.id = appointments.person_id AND p.tenant_id = appointments.tenant_id')
-            ->join('users u', 'u.id = appointments.provider_user_id AND u.tenant_id = appointments.tenant_id', 'left')
-            ->join('department_staff staff', 'staff.id = appointments.staff_assignment_id AND staff.tenant_id = appointments.tenant_id AND staff.unit = appointments.unit', 'left')
-            ->join('people provider', 'provider.id = staff.person_id AND provider.tenant_id = staff.tenant_id', 'left');
+            ->join('university_users p', 'p.id = appointments.person_id AND p.branch_id = appointments.branch_id')
+            ->join('user_accounts u', 'u.id = appointments.provider_user_id AND u.branch_id = appointments.branch_id', 'left')
+            ->join('unit_staff staff', 'staff.id = appointments.staff_assignment_id AND staff.branch_id = appointments.branch_id AND staff.unit = appointments.unit', 'left')
+            ->join('university_users provider', 'provider.id = staff.person_id AND provider.branch_id = staff.branch_id', 'left');
     }
 
     /** @return array<int, array<string, mixed>> */
@@ -92,7 +99,7 @@ final class AppointmentModel extends TenantModel
         $rows = $this->scoped()
             ->select('appointments.local_date')
             ->selectCount('appointments.id', 'appointment_count')
-            ->join('people p', 'p.id = appointments.person_id AND p.tenant_id = appointments.tenant_id')
+            ->join('university_users p', 'p.id = appointments.person_id AND p.branch_id = appointments.branch_id')
             ->where('appointments.unit', $unit)
             ->where('appointments.local_date >=', $from)
             ->where('appointments.local_date <=', $to)
@@ -154,9 +161,9 @@ final class AppointmentModel extends TenantModel
     private function conflictScopeBuilder(int $assignmentId, string $startsAt, string $endsAt): self
     {
         return $this->scoped()
-            ->join('department_staff target_staff', 'target_staff.tenant_id = appointments.tenant_id AND target_staff.id = ' . $assignmentId)
-            ->join('department_staff booked_staff', 'booked_staff.id = appointments.staff_assignment_id AND booked_staff.tenant_id = appointments.tenant_id', 'left')
-            ->join('users legacy_provider', 'legacy_provider.id = appointments.provider_user_id AND legacy_provider.tenant_id = appointments.tenant_id', 'left')
+            ->join('unit_staff target_staff', 'target_staff.branch_id = appointments.branch_id AND target_staff.id = ' . $assignmentId)
+            ->join('unit_staff booked_staff', 'booked_staff.id = appointments.staff_assignment_id AND booked_staff.branch_id = appointments.branch_id', 'left')
+            ->join('user_accounts legacy_provider', 'legacy_provider.id = appointments.provider_user_id AND legacy_provider.branch_id = appointments.branch_id', 'left')
             ->groupStart()
                 ->where('booked_staff.person_id = target_staff.person_id', null, false)
                 ->orGroupStart()

@@ -9,7 +9,7 @@ use App\Services\Ai\ChatClient;
 use App\Services\Ai\Profile;
 use App\Services\Ai\SettingsStore;
 use App\Services\Audit\AuditService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\EngagementAccess;
 use CodeIgniter\HTTP\Files\UploadedFile;
 use Config\Services;
@@ -52,7 +52,7 @@ final class SurveyDraftAiExtractor
     public function status(?int $tenantId = null): array
     {
         try {
-            $tenantId ??= CurrentTenant::id();
+            $tenantId ??= CurrentBranch::id();
             $summary = $this->settings->summary($tenantId);
             if (! ($summary['storage_key_ready'] ?? false) || ! ($summary['saved'] ?? false)) {
                 return ['available' => false, 'reason' => 'AI provider settings have not been configured by the administrator yet.'];
@@ -132,7 +132,7 @@ final class SurveyDraftAiExtractor
             throw new RuntimeException('Guidance survey administrator access required.', 403);
         }
 
-        $tenantId = (int) ($actor['tenant_id'] ?? 0);
+        $tenantId = (int) ($actor['branch_id'] ?? 0);
         try {
             $profile = $this->profileOverride ?? Profile::fromConfig($this->settings->configuration());
             $profile->assertDispatchAllowed($tenantId, 'guidance');

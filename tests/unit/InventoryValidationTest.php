@@ -42,7 +42,7 @@ final class InventoryValidationTest extends CIUnitTestCase
         yield [['supplier'=>str_repeat('x', 151)]];
         yield [['remaining_quantity'=>900]];
         yield [['total_stock'=>900]];
-        yield [['tenant_id'=>2]];
+        yield [['branch_id'=>2]];
     }
 
     #[DataProvider('invalidReceiptFields')]

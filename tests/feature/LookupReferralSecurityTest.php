@@ -10,7 +10,7 @@ use App\Integrations\Mis\MisClientInterface;
 use App\Models\PersonModel;
 use App\Models\UserModel;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\HTTP\IncomingRequest;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
@@ -38,7 +38,7 @@ final class LookupReferralSecurityTest extends CIUnitTestCase
         InventoryTestDatabase::verify();
         parent::setUp();
         AuthenticatedUser::clear();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         $mis = $this->createMock(MisClientInterface::class);
         foreach (['studentLogin', 'employeeLogin', 'searchStudents', 'searchEmployees', 'fetchDepartments', 'fetchPrograms', 'fetchYearLevels'] as $method) {
             $mis->expects($this->never())->method($method);
@@ -48,7 +48,7 @@ final class LookupReferralSecurityTest extends CIUnitTestCase
         $this->guidance = $this->user('counsellor');
         $this->term = uniqid('lookup_security_');
         $this->patient = (int) (new PersonModel())->insert([
-            'tenant_id' => 1, 'kind' => 'student', 'mis_id' => $this->term,
+            'branch_id' => 1, 'kind' => 'student', 'mis_id' => $this->term,
             'first_name' => 'Lookup', 'middle_name' => 'Local', 'last_name' => 'Patient',
             'address' => 'SECRET ADDRESS', 'date_of_birth' => '2000-01-01',
             'email' => 'private@example.test', 'phone' => 'PRIVATE', 'mis_payload_hash' => str_repeat('a', 64),
@@ -67,14 +67,14 @@ final class LookupReferralSecurityTest extends CIUnitTestCase
     private function user(string $role): array
     {
         $person = (int) (new PersonModel())->insert([
-            'tenant_id' => 1, 'kind' => 'employee', 'mis_id' => uniqid('lookup_staff_'),
+            'branch_id' => 1, 'kind' => 'employee', 'mis_id' => uniqid('lookup_staff_'),
             'first_name' => 'Lookup', 'last_name' => 'Staff',
         ]);
         $id = (int) (new UserModel())->insert([
-            'tenant_id' => 1, 'person_id' => $person, 'username' => uniqid('lookup_user_'),
+            'branch_id' => 1, 'person_id' => $person, 'username' => uniqid('lookup_user_'),
             'role' => $role, 'status' => 'active',
         ]);
-        return ['id' => $id, 'tenant_id' => 1, 'logged_in' => true,
+        return ['id' => $id, 'branch_id' => 1, 'logged_in' => true,
             'role' => 'superadmin', 'permissions' => ['*']];
     }
 
@@ -83,7 +83,7 @@ final class LookupReferralSecurityTest extends CIUnitTestCase
         Services::resetSingle('response');
         AuthenticatedUser::clear();
         if ($actor !== null) {
-            session()->set(['tenant_id' => 1, 'user' => $actor]);
+            session()->set(['branch_id' => 1, 'user' => $actor]);
         }
         $request = $this->createMock(IncomingRequest::class);
         $request->method('getGet')->willReturnCallback(static fn ($key = null) => $key === null ? $query : ($query[$key] ?? null));
@@ -99,13 +99,13 @@ final class LookupReferralSecurityTest extends CIUnitTestCase
 
     public function testLookupIsReadOnlyLocalMinimalAndTenantScoped(): void
     {
-        $this->db->table('tenants')->insert([
+        $this->db->table('branches')->insert([
             'slug' => uniqid('lookup_foreign_'), 'name' => 'Lookup isolation fixture', 'is_active' => 1,
             'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s'),
         ]);
         $foreignTenant = (int) $this->db->insertID();
         (new PersonModel())->insert([
-            'tenant_id' => $foreignTenant, 'kind' => 'student', 'mis_id' => $this->term,
+            'branch_id' => $foreignTenant, 'kind' => 'student', 'mis_id' => $this->term,
             'first_name' => 'Foreign', 'last_name' => 'Patient',
         ]);
         $admin = $this->user('superadmin');
@@ -132,11 +132,11 @@ final class LookupReferralSecurityTest extends CIUnitTestCase
     public function testLookupIncludesEmployeesButExcludesDeletedMatches(): void
     {
         $employee = (int) (new PersonModel())->insert([
-            'tenant_id' => 1, 'kind' => 'employee', 'mis_id' => $this->term . '_employee',
+            'branch_id' => 1, 'kind' => 'employee', 'mis_id' => $this->term . '_employee',
             'first_name' => 'Local', 'last_name' => 'Employee',
         ]);
         $deleted = (int) (new PersonModel())->insert([
-            'tenant_id' => 1, 'kind' => 'student', 'mis_id' => $this->term . '_deleted',
+            'branch_id' => 1, 'kind' => 'student', 'mis_id' => $this->term . '_deleted',
             'first_name' => 'Deleted', 'last_name' => 'Match',
         ]);
         (new PersonModel())->delete($deleted);

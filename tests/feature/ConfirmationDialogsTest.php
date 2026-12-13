@@ -27,7 +27,7 @@ final class ConfirmationDialogsTest extends CIUnitTestCase
                 'permissions' => ['rbac.manage'],
                 'logged_in' => true,
             ],
-            'tenant_id' => 1,
+            'branch_id' => 1,
         ])->get('admin/carousel');
         $response->assertStatus(200);
         $body = $response->getBody();

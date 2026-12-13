@@ -6,7 +6,7 @@ namespace App\Services\Guidance;
 
 use App\Models\GuidanceFormDefinitionModel;
 use App\Models\GuidanceFormDefinitionRevisionModel;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use InvalidArgumentException;
 use RuntimeException;
 
@@ -37,7 +37,7 @@ class GuidanceFormDefinitionService
      */
     public function syncManifestToDatabase(?int $tenantId = null): array
     {
-        $tid = $tenantId ?? CurrentTenant::id();
+        $tid = $tenantId ?? CurrentBranch::id();
         if (!file_exists($this->manifestPath)) {
             throw new RuntimeException('Guidance forms manifest not found at ' . $this->manifestPath);
         }
@@ -77,7 +77,7 @@ class GuidanceFormDefinitionService
 
             if ($existingDef === null) {
                 $defId = (int) $this->definitionModel->insert([
-                    'tenant_id' => $tid,
+                    'branch_id' => $tid,
                     'internal_key' => $internalKey,
                     'form_code' => $formCode,
                     'canonical_title' => $title,
@@ -103,7 +103,7 @@ class GuidanceFormDefinitionService
 
             if ($existingRev === null) {
                 $this->revisionModel->insert([
-                    'tenant_id' => $tid,
+                    'branch_id' => $tid,
                     'form_definition_id' => $defId,
                     'revision_number' => $revisionNumber,
                     'schema_version' => $schemaVersion,
@@ -139,7 +139,7 @@ class GuidanceFormDefinitionService
      */
     public function getActiveDefinition(string|int $keyOrId, ?int $tenantId = null): array
     {
-        $tid = $tenantId ?? CurrentTenant::id();
+        $tid = $tenantId ?? CurrentBranch::id();
         $builder = $this->definitionModel->scoped($tid);
         if (is_numeric($keyOrId)) {
             $builder->where('id', (int) $keyOrId);

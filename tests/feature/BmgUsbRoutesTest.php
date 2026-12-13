@@ -88,7 +88,7 @@ final class BmgUsbRoutesTest extends BmgIsolatedRouteCase
 
     public function testSuspendedDatabaseUserCannotReuseCachedSuperadminSession(): void
     {
-        $this->bmgDb->table('users')->where('id', $this->admin['user']['id'])->update(['status' => 'suspended']);
+        $this->bmgDb->table('user_accounts')->where('id', $this->admin['user']['id'])->update(['status' => 'suspended']);
         $before = $this->state();
         foreach ($this->reads() as $path) { $this->assertUsbResponse($this->read($path), 401); }
         $this->assertUsbResponse($this->submit($this->base() . '/authorize-flash', $this->payload()), 401);
@@ -110,9 +110,9 @@ final class BmgUsbRoutesTest extends BmgIsolatedRouteCase
 
     public function testFacilitiesOperatorCannotUseForgedCachedConfigurePermission(): void
     {
-        $person = $this->insert('people', ['tenant_id' => $this->tenant, 'kind' => 'employee',
+        $person = $this->insert('people', ['branch_id' => $this->tenant, 'kind' => 'employee',
             'mis_id' => uniqid('usb_op_'), 'first_name' => 'Isolated', 'last_name' => 'Operator']);
-        $user = $this->insert('users', ['tenant_id' => $this->tenant, 'person_id' => $person,
+        $user = $this->insert('users', ['branch_id' => $this->tenant, 'person_id' => $person,
             'username' => uniqid('usb_op_'), 'role' => 'facilities_op', 'status' => 'active']);
         $operator = $this->admin;
         $operator['user']['id'] = $user;
@@ -128,7 +128,7 @@ final class BmgUsbRoutesTest extends BmgIsolatedRouteCase
 
     public function testForeignUnitAndForgedSessionTenantCannotDiscloseWorkspaceOrFirmware(): void
     {
-        $foreign = $this->insert('bmg_units', ['tenant_id' => $this->foreignTenant,
+        $foreign = $this->insert('bmg_units', ['branch_id' => $this->foreignTenant,
             'unit_code' => 'usb-private', 'name' => 'Private USB drum', 'status' => 'active']);
         $before = $this->state();
         foreach ($this->reads($foreign) as $path) {
@@ -138,7 +138,7 @@ final class BmgUsbRoutesTest extends BmgIsolatedRouteCase
             $this->assertSafe($response);
         }
         $forged = $this->admin;
-        $forged['tenant_id'] = $forged['user']['tenant_id'] = $this->foreignTenant;
+        $forged['branch_id'] = $forged['user']['branch_id'] = $this->foreignTenant;
         foreach ($this->reads($foreign) as $path) { $this->assertUsbResponse($this->read($path, $forged), 401); }
         $this->assertUsbResponse($this->submit($this->base($foreign) . '/authorize-flash', $this->payload(), true, $forged), 401);
         $this->assertSame($before, $this->state());
@@ -208,7 +208,7 @@ final class BmgUsbRoutesTest extends BmgIsolatedRouteCase
         $this->hardwareGrant(true);
         $before = $this->state();
         foreach ([array_replace($this->payload(), ['isolated_confirmed' => '0']),
-            $this->payload() + ['tenant_id' => $this->foreignTenant]] as $invalid) {
+            $this->payload() + ['branch_id' => $this->foreignTenant]] as $invalid) {
             $response = $this->submit($this->base() . '/authorize-flash', $invalid);
             $this->assertUsbResponse($response, 422);
             $this->assertSafe($response);
@@ -317,7 +317,7 @@ final class BmgUsbRoutesTest extends BmgIsolatedRouteCase
     {
         $state = [];
         foreach ($this->bmgDb->listTables() as $table) {
-            if (!str_starts_with($table, 'bmg_') && $table !== 'audit_events') { continue; }
+            if (!str_starts_with($table, 'bmg_') && $table !== 'audit_logs') { continue; }
             $rows = array_map(static fn (array $row): string => hash('sha256', serialize($row)),
                 $this->bmgDb->table($table)->get()->getResultArray());
             sort($rows);

@@ -47,8 +47,8 @@ final class SidebarRoleVisibilityTest extends CIUnitTestCase
         $app->baseURL = 'http://localhost/';
         $previous = session()->get('user');
         try {
-            session()->set(['tenant_id' => 1, 'user' => [
-                'id' => 1, 'person_id' => 1, 'tenant_id' => 1, 'logged_in' => true,
+            session()->set(['branch_id' => 1, 'user' => [
+                'id' => 1, 'person_id' => 1, 'branch_id' => 1, 'logged_in' => true,
                 'name' => 'Role Fixture', 'username' => 'fixture', 'role' => $role,
                 'person_kind' => $role === 'student' ? 'student' : 'employee',
                 'permissions' => $permissions,

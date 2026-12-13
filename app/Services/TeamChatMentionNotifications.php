@@ -22,7 +22,7 @@ final class TeamChatMentionNotifications
         $ids = array_values(array_diff(array_unique(array_column($mentions, 'user_id')), [(int) $actor['id']]));
         if ($ids === []) return;
         if ($this->db->transDepth !== 1 || !$this->db->transStatus()
-            || (int) $message['tenant_id'] !== (int) $actor['tenant_id']
+            || (int) $message['branch_id'] !== (int) $actor['branch_id']
             || !in_array($message['unit'], ['clinic', 'guidance', 'facilities'], true)) {
             throw new RuntimeException('Chat mentions require the owning transaction.', 503);
         }
@@ -36,24 +36,24 @@ final class TeamChatMentionNotifications
             sort($ids, SORT_NUMERIC);
             $roles = PortalContext::allowedRoles($message['unit'] === 'facilities' ? 'bmg' : $message['unit']);
             foreach ($ids as $id) {
-                $query = $this->db->table('users')->where('tenant_id', $message['tenant_id'])->where('id', $id);
+                $query = $this->db->table('user_accounts')->where('branch_id', $message['branch_id'])->where('id', $id);
                 $user = $this->db->DBDriver === 'MySQLi'
                     ? $this->db->query($query->getCompiledSelect() . ' FOR UPDATE')->getRowArray()
                     : $query->get()->getRowArray();
                 if ($user === null || $user['status'] !== 'active' || $user['deleted_at'] !== null
                     || !in_array($user['role'], $roles, true)) continue;
                 // Do not use AuthenticatedUser's default connection: this writer owns its DB.
-                $tenant = $this->currentIdentity($this->db->table('tenants')->where('id', $message['tenant_id'])
+                $tenant = $this->currentIdentity($this->db->table('branches')->where('id', $message['branch_id'])
                     ->where('is_active', 1)->where('deleted_at', null));
                 if ($tenant === null) continue;
                 if ($user['person_id'] === null) {
                     if ($user['role'] !== 'superadmin') continue;
-                } elseif ($this->currentIdentity($this->db->table('people')->where('id', $user['person_id'])
-                    ->where('tenant_id', $message['tenant_id'])->where('deleted_at', null)) === null) {
+                } elseif ($this->currentIdentity($this->db->table('university_users')->where('id', $user['person_id'])
+                    ->where('branch_id', $message['branch_id'])->where('deleted_at', null)) === null) {
                     continue;
                 }
                 if (!$this->db->table('notifications')->insert([
-                    'tenant_id' => $message['tenant_id'], 'recipient_user_id' => (int) $id,
+                    'branch_id' => $message['branch_id'], 'recipient_user_id' => (int) $id,
                     'type' => 'team_chat_mentioned', 'chat_unit' => $message['unit'], 'chat_message_id' => $message['id'],
                     'recipient_person_id' => null, 'appointment_id' => null, 'appointment_version' => null,
                     'referral_id' => null, 'announcement_id' => null, 'survey_id' => null, 'workflow_event_id' => null,
@@ -63,7 +63,7 @@ final class TeamChatMentionNotifications
                 ])) {
                     throw new RuntimeException('Unable to insert chat mention.');
                 }
-                $this->pending[(int) $message['tenant_id']][] = (int) $this->db->insertID();
+                $this->pending[(int) $message['branch_id']][] = (int) $this->db->insertID();
             }
         } catch (Throwable) {
             // Never expose SQL or message text, including when a partial migration rejects the type.

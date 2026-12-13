@@ -36,8 +36,8 @@ final class NotificationInvalidationTest extends CIUnitTestCase
                 self::assertSame(7, $tenant);
                 self::assertSame([31, 32], $ids);
                 $order[] = 'audience';
-                return [['id' => 1, 'tenant_id' => 7], ['id' => 1, 'tenant_id' => 7],
-                    ['id' => 2, 'tenant_id' => 8], ['id' => 3, 'tenant_id' => 7], ['id' => 0, 'tenant_id' => 7]];
+                return [['id' => 1, 'branch_id' => 7], ['id' => 1, 'branch_id' => 7],
+                    ['id' => 2, 'branch_id' => 8], ['id' => 3, 'branch_id' => 7], ['id' => 0, 'branch_id' => 7]];
             },
             static function ($tenant, $user, $ids) { self::assertSame(7, $tenant); return $user === 1; },
             static function (...$args) use (&$order) { $order[] = $args; }, true,
@@ -71,7 +71,7 @@ final class NotificationInvalidationTest extends CIUnitTestCase
         $fail = static function () { throw new RuntimeException('unavailable'); };
         (new NotificationInvalidation($db, $fail, $fail, $fail, true))->publishCommitted(7, [31]);
         (new NotificationInvalidation($db,
-            static fn () => [['id' => 1, 'tenant_id' => 7], ['id' => 2, 'tenant_id' => 7], ['id' => 3, 'tenant_id' => 7]],
+            static fn () => [['id' => 1, 'branch_id' => 7], ['id' => 2, 'branch_id' => 7], ['id' => 3, 'branch_id' => 7]],
             static function ($tenant, $id) { if ($id === 1) throw new RuntimeException('authority unavailable'); return true; },
             static function ($channel) use (&$attempted) { $attempted[] = $channel; throw new RuntimeException('transport unavailable'); }, true,
         ))->publishCommitted(7, [31]);
@@ -84,7 +84,7 @@ final class NotificationInvalidationTest extends CIUnitTestCase
         $service = new NotificationInvalidation($this->connection($depth, $healthy),
             static function () use (&$audiences) {
                 ++$audiences;
-                return [['id' => 1, 'tenant_id' => 7], ['id' => 2, 'tenant_id' => 7]];
+                return [['id' => 1, 'branch_id' => 7], ['id' => 2, 'branch_id' => 7]];
             }, static fn () => true,
             static function ($channel) use (&$attempted) { $attempted[] = $channel; return false; }, true,
         );
@@ -100,7 +100,7 @@ final class NotificationInvalidationTest extends CIUnitTestCase
         $service = new NotificationInvalidation($this->connection($depth, $healthy),
             static function ($tenant) use (&$audiences) {
                 ++$audiences;
-                return array_map(static fn ($id) => ['id' => $id, 'tenant_id' => $tenant], range(1, 3));
+                return array_map(static fn ($id) => ['id' => $id, 'branch_id' => $tenant], range(1, 3));
             }, static fn () => true,
             static function () use (&$sent) { ++$sent; return true; }, true, static fn () => 0.0,
         );
@@ -119,7 +119,7 @@ final class NotificationInvalidationTest extends CIUnitTestCase
             $service = new NotificationInvalidation($this->connection($depth, $healthy),
                 static function () use (&$now, $slow) {
                     if ($slow === 'audience') $now = 1.0;
-                    return array_map(static fn ($id) => ['id' => $id, 'tenant_id' => 7], range(1, 100));
+                    return array_map(static fn ($id) => ['id' => $id, 'branch_id' => 7], range(1, 100));
                 },
                 static function () use (&$now, $slow) { if ($slow === 'authority') $now = 0.8; return true; },
                 static function () use (&$now, &$sent, $slow) { ++$sent; if ($slow === 'transport') $now += 0.3; return true; },

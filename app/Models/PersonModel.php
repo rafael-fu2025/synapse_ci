@@ -6,16 +6,16 @@ namespace App\Models;
 
 use App\Libraries\LikePattern;
 
-final class PersonModel extends TenantModel
+final class PersonModel extends BranchModel
 {
-    protected $table = 'people';
+    protected $table = 'university_users';
     protected $primaryKey = 'id';
     protected $useAutoIncrement = true;
     protected $returnType = 'array';
     protected $useSoftDeletes = true;
 
     protected $allowedFields = [
-        'tenant_id',
+        'branch_id',
         'kind',
         'mis_id',
         'first_name',
@@ -28,6 +28,25 @@ final class PersonModel extends TenantModel
         'address',
         'mis_synced_at',
         'mis_payload_hash',
+        'program',
+        'year_level',
+        'section',
+        'department',
+        'enrollment_type',
+        'is_graduating',
+        'position',
+        'employment_status',
+        'is_teaching',
+        'blood_type',
+        'allergies',
+        'chronic_conditions',
+        'medical_history_notes',
+        'surgical_history',
+        'immunization_notes',
+        'family_history',
+        'emergency_contact_name',
+        'emergency_contact_phone',
+        'emergency_contact_relationship',
     ];
 
     protected $useTimestamps = true;

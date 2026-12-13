@@ -8,7 +8,7 @@ use App\Models\AppointmentModel;
 use App\Models\PersonModel;
 use App\Database\Seeds\PermissionsAndRolesSeeder;
 use App\Models\UserModel;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use App\Services\Scheduling\AppointmentService;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
@@ -39,13 +39,13 @@ final class AppointmentCsrfTest extends CIUnitTestCase
         $this->savedDefaultGroup = config('Database')->defaultGroup;
         config('Database')->defaultGroup = 'tests';
         (new PermissionsAndRolesSeeder(config('Database')))->run();
-        CurrentTenant::set(1);
+        CurrentBranch::set(1);
         $this->admin = $this->user('superadmin');
         $this->clinician = $this->user('clinic_staff');
         // Confirmation and availability operate on department staff assignments.
-        (new \App\Models\EmployeeProfileModel())->insert(['tenant_id' => 1, 'person_id' => $this->clinician['person_id'],
+        (new \App\Models\EmployeeProfileModel())->insert(['branch_id' => 1, 'person_id' => $this->clinician['person_id'],
             'department' => 'Health Services', 'position' => 'Nurse', 'employment_status' => 'active']);
-        $this->assignment = (int) (new \App\Models\DepartmentStaffModel())->insert(['tenant_id' => 1,
+        $this->assignment = (int) (new \App\Models\DepartmentStaffModel())->insert(['branch_id' => 1,
             'person_id' => $this->clinician['person_id'], 'unit' => 'clinic', 'status' => 'active']);
         // Scheduling runs on Asia/Manila; availability weekdays must match that clock.
         $manilaNow = new \DateTimeImmutable('now', new \DateTimeZone('Asia/Manila'));
@@ -71,7 +71,7 @@ final class AppointmentCsrfTest extends CIUnitTestCase
             $this->db->table('employee_profiles')->where('person_id', $this->clinician['person_id'] ?? 0)->delete();
         }
         $this->cleanupAppointmentFixtures();
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         config('Database')->defaultGroup = $this->savedDefaultGroup;
         parent::tearDown();
     }
@@ -79,16 +79,16 @@ final class AppointmentCsrfTest extends CIUnitTestCase
     /** Session identity is revalidated from the database and requires bound _auth metadata. */
     private function authSession(array $user): array
     {
-        return ['user' => $user, 'tenant_id' => 1,
+        return ['user' => $user, 'branch_id' => 1,
             '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()]];
     }
 
     private function user(string $role): array
     {
         $unique = uniqid('csrf_appointment_', true);
-        $personId = (int) (new PersonModel())->insert(['tenant_id' => 1, 'kind' => 'employee',
+        $personId = (int) (new PersonModel())->insert(['branch_id' => 1, 'kind' => 'employee',
             'mis_id' => $unique, 'first_name' => 'CSRF', 'last_name' => 'Tester']);
-        $id = (int) (new UserModel())->insert(['tenant_id' => 1, 'person_id' => $personId,
+        $id = (int) (new UserModel())->insert(['branch_id' => 1, 'person_id' => $personId,
             'username' => $unique, 'role' => $role, 'status' => 'active']);
         $this->appointmentFixtureUsers[] = $id;
         $this->appointmentFixturePeople[] = $personId;
@@ -212,7 +212,7 @@ final class AppointmentCsrfTest extends CIUnitTestCase
             'start_time' => '09:00', 'end_time' => '11:00', 'slot_duration_minutes' => 30, 'is_active' => 1])->assertStatus(200);
         // The availability POST replaces the provider's schedule; add today's window
         // afterwards so the same-day check-in leg finds the provider available.
-        (new \App\Models\ProviderAvailabilityModel())->insert(['tenant_id' => 1, 'unit' => 'clinic',
+        (new \App\Models\ProviderAvailabilityModel())->insert(['branch_id' => 1, 'unit' => 'clinic',
             'staff_assignment_id' => $this->assignment,
             'day_of_week' => (int) (new \DateTimeImmutable('now', new \DateTimeZone('Asia/Manila')))->format('w'),
             'start_time' => '00:00:00', 'end_time' => '23:59:00', 'slot_duration_minutes' => 30, 'is_active' => 1]);
@@ -263,7 +263,7 @@ final class AppointmentCsrfTest extends CIUnitTestCase
             'provider_user_id', 'status', 'version', 'confirmed_by_user_id', 'confirmed_at', 'assigned_by_user_id', 'assigned_at',
         ], $this->db->getFieldNames('appointments'))));
         $this->assertSame([], array_values(array_diff([
-            'tenant_id', 'unit', 'provider_user_id', 'day_of_week', 'start_time', 'end_time', 'slot_duration_minutes', 'is_active',
+            'branch_id', 'unit', 'provider_user_id', 'day_of_week', 'start_time', 'end_time', 'slot_duration_minutes', 'is_active',
         ], $this->db->getFieldNames('provider_availability'))));
         $provider = $this->db->query('SHOW COLUMNS FROM ' . $this->db->prefixTable('appointments') . " LIKE 'provider_user_id'")->getRowArray();
         $this->assertSame('YES', $provider['Null']);

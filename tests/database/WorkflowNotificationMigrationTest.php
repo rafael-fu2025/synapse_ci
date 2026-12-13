@@ -65,20 +65,20 @@ final class WorkflowNotificationMigrationTest extends FreshDatabaseTestCase
     private function fixtures(): void
     {
         $nonce = bin2hex(random_bytes(8));
-        $this->tenant = $this->insert('tenants', ['slug' => 'workflow_' . $nonce, 'name' => 'Synthetic Workflow tenant',
+        $this->tenant = $this->insert('branches', ['slug' => 'workflow_' . $nonce, 'name' => 'Synthetic Workflow tenant',
             'created_at' => self::NOW, 'updated_at' => self::NOW]);
-        $this->person = $this->insert('people', ['tenant_id' => $this->tenant, 'kind' => 'employee', 'mis_id' => $nonce,
+        $this->person = $this->insert('people', ['branch_id' => $this->tenant, 'kind' => 'employee', 'mis_id' => $nonce,
             'first_name' => 'Synthetic', 'last_name' => 'Workflow', 'created_at' => self::NOW, 'updated_at' => self::NOW]);
-        $this->user = $this->insert('users', ['tenant_id' => $this->tenant, 'person_id' => $this->person,
+        $this->user = $this->insert('users', ['branch_id' => $this->tenant, 'person_id' => $this->person,
             'username' => 'workflow_' . $nonce, 'role' => 'clinic_staff', 'status' => 'active',
             'created_at' => self::NOW, 'updated_at' => self::NOW]);
-        $this->otherUser = $this->insert('users', ['tenant_id' => $this->tenant, 'username' => 'other_' . $nonce,
+        $this->otherUser = $this->insert('users', ['branch_id' => $this->tenant, 'username' => 'other_' . $nonce,
             'role' => 'superadmin', 'status' => 'active', 'created_at' => self::NOW, 'updated_at' => self::NOW]);
     }
 
     private function eventRow(array $changes = []): array
     {
-        return array_replace(['tenant_id' => $this->tenant, 'unit' => 'clinic', 'event_key' => hash('sha256', random_bytes(16)),
+        return array_replace(['branch_id' => $this->tenant, 'unit' => 'clinic', 'event_key' => hash('sha256', random_bytes(16)),
             'event_kind' => 'appointment.cancelled', 'subject_kind' => 'appointment', 'subject_id' => 1,
             'actor_user_id' => $this->user, 'occurrence_key' => 'version:1', 'occurred_at' => self::NOW,
             'created_at' => self::NOW, 'available_at' => self::NOW], $changes);
@@ -86,13 +86,13 @@ final class WorkflowNotificationMigrationTest extends FreshDatabaseTestCase
 
     private function notice(array $changes = []): array
     {
-        return array_replace(['tenant_id' => $this->tenant, 'type' => 'workflow_alert', 'workflow_event_id' => $this->event,
+        return array_replace(['branch_id' => $this->tenant, 'type' => 'workflow_alert', 'workflow_event_id' => $this->event,
             'recipient_user_id' => $this->user, 'created_at' => self::NOW, 'read_at' => null], $changes);
     }
 
     private function legacyFixtures(): void
     {
-        $base = ['tenant_id' => $this->tenant, 'created_at' => self::NOW, 'updated_at' => self::NOW];
+        $base = ['branch_id' => $this->tenant, 'created_at' => self::NOW, 'updated_at' => self::NOW];
         $appointment = $this->insert('appointments', $base + ['unit' => 'clinic', 'person_id' => $this->person,
             'starts_at' => self::NOW, 'ends_at' => '2026-10-23 01:00:00', 'local_date' => '2026-10-23']);
         $referral = $this->insert('referrals', $base + ['referral_code' => 'SYNTHETIC-WORKFLOW', 'patient_person_id' => $this->person,
@@ -104,7 +104,7 @@ final class WorkflowNotificationMigrationTest extends FreshDatabaseTestCase
         $teamBase = $base + ['unit' => 'clinic', 'title' => 'Synthetic', 'description' => '', 'created_by_user_id' => $this->user];
         $event = $this->insert('team_events', $teamBase + ['location' => '', 'starts_at' => self::NOW, 'ends_at' => '2026-10-23 01:00:00']);
         $task = $this->insert('team_tasks', $teamBase + ['checklist' => '[]']);
-        $comment = $this->insert('team_task_comments', ['tenant_id' => $this->tenant, 'unit' => 'clinic', 'task_id' => $task,
+        $comment = $this->insert('team_task_comments', ['branch_id' => $this->tenant, 'unit' => 'clinic', 'task_id' => $task,
             'actor_user_id' => $this->user, 'body' => 'Synthetic', 'created_at' => self::NOW]);
         $rows = [
             ['type' => 'appointment_confirmed', 'recipient_person_id' => $this->person, 'appointment_id' => $appointment, 'appointment_version' => 1],
@@ -119,7 +119,7 @@ final class WorkflowNotificationMigrationTest extends FreshDatabaseTestCase
                 'team_comment_id' => $type === 'team_task_commented' ? $comment : null];
         }
         foreach ($rows as $i => $row) {
-            $this->insert('notifications', $row + ['tenant_id' => $this->tenant, 'created_at' => self::NOW,
+            $this->insert('notifications', $row + ['branch_id' => $this->tenant, 'created_at' => self::NOW,
                 'read_at' => $i % 2 === 0 ? self::NOW : null]);
         }
     }
@@ -188,7 +188,7 @@ final class WorkflowNotificationMigrationTest extends FreshDatabaseTestCase
             $after = $this->db->table('notifications')->where('id', $before['id'])->get()->getRowArray();
             $this->assertSame($before, array_intersect_key($after, $before));
             $this->assertNull($after['workflow_event_id']);
-            $event = $this->insert('workflow_events', $this->eventRow(['tenant_id' => $before['tenant_id'], 'actor_user_id' => null]));
+            $event = $this->insert('workflow_events', $this->eventRow(['branch_id' => $before['branch_id'], 'actor_user_id' => null]));
             $this->rejected(fn () => $this->db->table('notifications')->where('id', $before['id'])->update(['workflow_event_id' => $event]));
             unset($before['id']);
             $this->rejected(fn () => $this->db->table('notifications')->insert($before));
@@ -209,10 +209,10 @@ final class WorkflowNotificationMigrationTest extends FreshDatabaseTestCase
     {
         $columns = $this->db->query("SELECT COLUMN_NAME,COLUMN_TYPE,IS_NULLABLE,COLUMN_DEFAULT,EXTRA,CHARACTER_SET_NAME,COLLATION_NAME
             FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='workflow_events' ORDER BY ORDINAL_POSITION")->getResultArray();
-        $this->assertSame(['id', 'tenant_id', 'unit', 'event_key', 'event_kind', 'subject_kind', 'subject_id', 'actor_user_id',
+        $this->assertSame(['id', 'branch_id', 'unit', 'event_key', 'event_kind', 'subject_kind', 'subject_id', 'actor_user_id',
             'occurrence_key', 'occurred_at', 'created_at', 'available_at', 'attempts', 'processed_at', 'last_error'], array_column($columns, 'COLUMN_NAME'));
         $byName = array_column($columns, null, 'COLUMN_NAME');
-        foreach (['id' => 'bigint unsigned', 'tenant_id' => 'int unsigned', 'unit' => 'varchar(16)', 'event_key' => 'char(64)',
+        foreach (['id' => 'bigint unsigned', 'branch_id' => 'int unsigned', 'unit' => 'varchar(16)', 'event_key' => 'char(64)',
             'event_kind' => 'varchar(64)', 'subject_kind' => 'varchar(32)', 'subject_id' => 'bigint unsigned',
             'actor_user_id' => 'bigint unsigned', 'occurrence_key' => 'varchar(96)', 'occurred_at' => 'datetime',
             'created_at' => 'datetime', 'available_at' => 'datetime', 'attempts' => 'int unsigned', 'processed_at' => 'datetime', 'last_error' => 'varchar(64)'] as $name => $type) {
@@ -229,8 +229,8 @@ final class WorkflowNotificationMigrationTest extends FreshDatabaseTestCase
         $this->assertNull($event['last_error']);
         $this->assertSame(self::NOW, $event['occurred_at']);
         $indexes = $this->indexes('workflow_events');
-        foreach (['PRIMARY' => ['id'], 'workflow_event_tenant' => ['tenant_id', 'id'],
-            'workflow_event_identity' => ['tenant_id', 'event_key'], 'workflow_event_pending' => ['processed_at', 'available_at', 'id']] as $name => $fields) {
+        foreach (['PRIMARY' => ['id'], 'workflow_event_tenant' => ['branch_id', 'id'],
+            'workflow_event_identity' => ['branch_id', 'event_key'], 'workflow_event_pending' => ['processed_at', 'available_at', 'id']] as $name => $fields) {
             $rows = array_values(array_filter($indexes, static fn ($row) => $row['INDEX_NAME'] === $name));
             $this->assertSame($fields, array_column($rows, 'COLUMN_NAME'));
             $this->assertSame($name === 'workflow_event_pending' ? '1' : '0', (string) $rows[0]['NON_UNIQUE']);
@@ -302,7 +302,7 @@ final class WorkflowNotificationMigrationTest extends FreshDatabaseTestCase
         $foreignPerson = $this->person;
         $this->fixtures();
         $this->rejected(fn () => $this->db->table('workflow_events')->insert($this->eventRow(['actor_user_id' => $foreignUser])));
-        $this->rejected(fn () => $this->db->table('workflow_events')->insert($this->eventRow(['tenant_id' => 4294967295, 'actor_user_id' => null])));
+        $this->rejected(fn () => $this->db->table('workflow_events')->insert($this->eventRow(['branch_id' => 4294967295, 'actor_user_id' => null])));
         $this->rejected(fn () => $this->db->table('notifications')->insert($this->notice(['workflow_event_id' => $foreignEvent])));
         $this->event = $this->insert('workflow_events', $this->eventRow());
         $this->rejected(fn () => $this->db->table('notifications')->insert($this->notice(['recipient_user_id' => $foreignUser])));
@@ -315,9 +315,9 @@ final class WorkflowNotificationMigrationTest extends FreshDatabaseTestCase
         $this->insert('notifications', $this->notice());
         $this->rejected(fn () => $this->db->table('workflow_events')->where('id', $this->event)->delete());
         $this->rejected(fn () => $this->db->table('workflow_events')->where('id', $this->event)->update(['id' => 1844674407]));
-        $this->rejected(fn () => $this->db->table('users')->where('id', $this->user)->delete());
-        $this->rejected(fn () => $this->db->table('users')->where('id', $this->user)->update(['id' => 1844674407]));
-        $this->rejected(fn () => $this->db->table('tenants')->where('id', $this->tenant)->delete());
+        $this->rejected(fn () => $this->db->table('user_accounts')->where('id', $this->user)->delete());
+        $this->rejected(fn () => $this->db->table('user_accounts')->where('id', $this->user)->update(['id' => 1844674407]));
+        $this->rejected(fn () => $this->db->table('branches')->where('id', $this->tenant)->delete());
     }
 
     public function testEventAndDeliveryRollbackAtomically(): void
@@ -444,12 +444,12 @@ final class WorkflowNotificationMigrationTest extends FreshDatabaseTestCase
             $this->db->query('ALTER TABLE workflow_events MODIFY attempts INT UNSIGNED NOT NULL DEFAULT 0');
         }
         $this->db->query('ALTER TABLE notifications DROP INDEX notification_workflow_person_delivery,
-            ADD KEY notification_workflow_person_delivery (tenant_id,workflow_event_id,recipient_person_id)');
+            ADD KEY notification_workflow_person_delivery (branch_id,workflow_event_id,recipient_person_id)');
         try {
             $this->preflightRejected('Incompatible workflow index');
         } finally {
             $this->db->query('ALTER TABLE notifications DROP INDEX notification_workflow_person_delivery,
-                ADD UNIQUE KEY notification_workflow_person_delivery (tenant_id,workflow_event_id,recipient_person_id)');
+                ADD UNIQUE KEY notification_workflow_person_delivery (branch_id,workflow_event_id,recipient_person_id)');
         }
     }
 
@@ -477,10 +477,10 @@ final class WorkflowNotificationMigrationTest extends FreshDatabaseTestCase
         $notificationsBefore = $this->definition('notifications');
         try {
             $db->query('CREATE TABLE ' . $prefix . 'tenants (id INT UNSIGNED PRIMARY KEY) ENGINE=InnoDB');
-            $db->query('CREATE TABLE ' . $prefix . 'users (id BIGINT UNSIGNED PRIMARY KEY, tenant_id INT UNSIGNED NOT NULL,
-                UNIQUE KEY notification_user_tenant (tenant_id,id)) ENGINE=InnoDB');
+            $db->query('CREATE TABLE ' . $prefix . 'users (id BIGINT UNSIGNED PRIMARY KEY, branch_id INT UNSIGNED NOT NULL,
+                UNIQUE KEY notification_user_tenant (branch_id,id)) ENGINE=InnoDB');
             $db->query('CREATE TABLE ' . $prefix . "notifications (
-                id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, tenant_id INT UNSIGNED NOT NULL,
+                id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, branch_id INT UNSIGNED NOT NULL,
                 recipient_user_id BIGINT UNSIGNED NULL, recipient_person_id BIGINT UNSIGNED NULL,
                 appointment_id BIGINT UNSIGNED NULL, appointment_version INT UNSIGNED NULL,
                 referral_id BIGINT UNSIGNED NULL, announcement_id BIGINT UNSIGNED NULL, survey_id BIGINT UNSIGNED NULL,
@@ -502,17 +502,17 @@ final class WorkflowNotificationMigrationTest extends FreshDatabaseTestCase
                 WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=?', [$prefix . 'workflow_events'])->getRow('n'));
             $db->query('ALTER TABLE ' . $prefix . "notifications MODIFY type ENUM('" . implode("','", self::TYPES) . "') NOT NULL");
             $migration->up();
-            $db->table('tenants')->insert(['id' => 1]);
-            $db->table('users')->insert(['tenant_id' => 1, 'id' => 1]);
-            $this->assertTrue($db->table('workflow_events')->insert($this->eventRow(['tenant_id' => 1, 'actor_user_id' => 1])));
+            $db->table('branches')->insert(['id' => 1]);
+            $db->table('user_accounts')->insert(['branch_id' => 1, 'id' => 1]);
+            $this->assertTrue($db->table('workflow_events')->insert($this->eventRow(['branch_id' => 1, 'actor_user_id' => 1])));
             $event = (int) $db->insertID();
-            $this->assertTrue($db->table('notifications')->insert(['tenant_id' => 1, 'recipient_user_id' => 1,
+            $this->assertTrue($db->table('notifications')->insert(['branch_id' => 1, 'recipient_user_id' => 1,
                 'type' => 'workflow_alert', 'workflow_event_id' => $event, 'created_at' => self::NOW, 'read_at' => self::NOW]));
             $rows = $db->table('notifications')->get()->getResultArray();
             $migration->up();
             $this->assertSame($rows, $db->table('notifications')->get()->getResultArray());
             // Rehearse interruption after CREATE TABLE but before the notification ALTER.
-            $db->table('notifications')->where('tenant_id', 1)->delete();
+            $db->table('notifications')->where('branch_id', 1)->delete();
             $version = $db->query('SELECT VERSION() AS version')->getRow('version');
             $db->query('ALTER TABLE ' . $prefix . 'notifications DROP FOREIGN KEY ' . $prefix . 'notification_workflow_event_fk');
             $db->query('ALTER TABLE ' . $prefix . 'notifications DROP '
@@ -524,7 +524,7 @@ final class WorkflowNotificationMigrationTest extends FreshDatabaseTestCase
             $this->assertSame($event, (int) $db->table('workflow_events')->get()->getRow('id'));
             $this->assertSame($notificationsBefore, $this->definition('notifications'));
         } finally {
-            foreach (['notifications', 'workflow_events', 'users', 'tenants'] as $table) {
+            foreach (['notifications', 'workflow_events', 'users', 'branches'] as $table) {
                 $db->query('DROP TABLE IF EXISTS ' . $prefix . $table);
             }
             $db->close();
@@ -543,7 +543,7 @@ final class WorkflowNotificationMigrationTest extends FreshDatabaseTestCase
         }
         $this->db->query('ALTER TABLE workflow_events DROP FOREIGN KEY workflow_event_actor_fk');
         $this->db->query('ALTER TABLE workflow_events ADD CONSTRAINT workflow_event_actor_fk
-            FOREIGN KEY (tenant_id,actor_user_id) REFERENCES users(tenant_id,id) ON DELETE CASCADE ON UPDATE RESTRICT');
+            FOREIGN KEY (branch_id,actor_user_id) REFERENCES user_accounts(branch_id,id) ON DELETE CASCADE ON UPDATE RESTRICT');
         try {
             $this->preflightRejected('Incompatible workflow foreign key');
         } finally {

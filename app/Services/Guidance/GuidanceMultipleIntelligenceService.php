@@ -8,7 +8,7 @@ use App\Models\GuidanceMultipleIntelligenceAssignmentModel;
 use App\Models\GuidanceMultipleIntelligenceSubmissionModel;
 use App\Services\AuthenticatedUser;
 use App\Services\Crypto\EncryptionService;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
 use DomainException;
@@ -318,7 +318,7 @@ class GuidanceMultipleIntelligenceService
 
     private function portalAssignments(array $actor, ?\App\Libraries\TablePage $page = null, array $filters = [], ?int $sliceOffset = null, ?int $sliceLimit = null): array
     {
-        $tenantId = (int) ($actor['tenant_id'] ?? 0);
+        $tenantId = (int) ($actor['branch_id'] ?? 0);
         if ($tenantId <= 0) {
             throw new DomainException('An active account is required to access assessments.', 403);
         }
@@ -334,8 +334,8 @@ class GuidanceMultipleIntelligenceService
 
         $builder = $this->db->table('guidance_mi_assignments a')
             ->select('a.*, s.id AS submission_id, s.status AS submission_status, s.attested_at')
-            ->join('guidance_mi_submissions s', 's.assignment_id = a.id AND s.tenant_id = a.tenant_id AND s.deleted_at IS NULL', 'left')
-            ->where('a.tenant_id', $tenantId)->where('a.person_id', $personId)->where('a.deleted_at', null);
+            ->join('guidance_mi_submissions s', 's.assignment_id = a.id AND s.branch_id = a.branch_id AND s.deleted_at IS NULL', 'left')
+            ->where('a.branch_id', $tenantId)->where('a.person_id', $personId)->where('a.deleted_at', null);
         $pagination = null;
         if ($page !== null) {
             $total = (clone $builder)->countAllResults();
@@ -403,7 +403,7 @@ class GuidanceMultipleIntelligenceService
      */
     public function assignSurvey(int $personId, array $options = [], ?int $tenantId = null, ?array $actor = null): array
     {
-        $tid = $tenantId ?? CurrentTenant::id();
+        $tid = $tenantId ?? CurrentBranch::id();
         $effectiveActor = $actor ?? (isset($options['actor']) && is_array($options['actor']) ? $options['actor'] : null);
         $resolvedActor = $this->authorizeActor($effectiveActor, 'guidance.assessments.assign', $tid);
 
@@ -427,7 +427,7 @@ class GuidanceMultipleIntelligenceService
 
         $now = date('Y-m-d H:i:s');
         $assignmentData = [
-            'tenant_id' => $tid,
+            'branch_id' => $tid,
             'person_id' => $personId,
             'assigned_by_user_id' => $assignedByUserId,
             'status' => 'assigned',
@@ -447,7 +447,7 @@ class GuidanceMultipleIntelligenceService
 
         // Pre-create initial draft submission record
         $this->submissionModel->insert([
-            'tenant_id' => $tid,
+            'branch_id' => $tid,
             'assignment_id' => $assignmentId,
             'person_id' => $personId,
             'status' => 'draft',
@@ -475,7 +475,7 @@ class GuidanceMultipleIntelligenceService
      */
     public function assignSurveyBatch(array $personIds, array $options = [], ?int $tenantId = null, ?array $actor = null): array
     {
-        $tid = $tenantId ?? CurrentTenant::id();
+        $tid = $tenantId ?? CurrentBranch::id();
         $effectiveActor = $actor ?? (isset($options['actor']) && is_array($options['actor']) ? $options['actor'] : null);
         $resolvedActor = $this->authorizeActor($effectiveActor, 'guidance.assessments.assign', $tid);
 
@@ -547,7 +547,7 @@ class GuidanceMultipleIntelligenceService
      */
     public function saveDraft(int $assignmentId, array $responses, ?int $tenantId = null, ?array $actor = null): array
     {
-        $tid = $tenantId ?? CurrentTenant::id();
+        $tid = $tenantId ?? CurrentBranch::id();
 
         $assignment = $this->assignmentModel->scoped($tid)->find($assignmentId);
         if ($assignment === null) {
@@ -604,7 +604,7 @@ class GuidanceMultipleIntelligenceService
             $subId = (int) $existingSub['id'];
         } else {
             $subId = (int) $this->submissionModel->insert([
-                'tenant_id' => $tid,
+                'branch_id' => $tid,
                 'assignment_id' => $assignmentId,
                 'person_id' => (int) $assignment['person_id'],
                 'status' => 'draft',
@@ -635,7 +635,7 @@ class GuidanceMultipleIntelligenceService
         ?int $tenantId = null,
         ?array $actor = null
     ): array {
-        $tid = $tenantId ?? CurrentTenant::id();
+        $tid = $tenantId ?? CurrentBranch::id();
 
         $assignment = $this->assignmentModel->scoped($tid)->find($assignmentId);
         if ($assignment === null) {
@@ -688,7 +688,7 @@ class GuidanceMultipleIntelligenceService
 
         // 4. Snapshot hash calculation for cryptographic integrity
         $snapshot = [
-            'tenant_id' => $tid,
+            'branch_id' => $tid,
             'assignment_id' => $assignmentId,
             'person_id' => (int) $assignment['person_id'],
             'scores' => $normalized,
@@ -725,7 +725,7 @@ class GuidanceMultipleIntelligenceService
             $this->submissionModel->update((int) $existingSub['id'], $submissionData);
             $subId = (int) $existingSub['id'];
         } else {
-            $submissionData['tenant_id'] = $tid;
+            $submissionData['branch_id'] = $tid;
             $submissionData['assignment_id'] = $assignmentId;
             $submissionData['person_id'] = (int) $assignment['person_id'];
             $subId = (int) $this->submissionModel->insert($submissionData);
@@ -755,7 +755,7 @@ class GuidanceMultipleIntelligenceService
      */
     public function getResults(int $submissionId, ?int $tenantId = null, ?array $actor = null): array
     {
-        $tid = $tenantId ?? CurrentTenant::id();
+        $tid = $tenantId ?? CurrentBranch::id();
 
         $sub = $this->submissionModel->scoped($tid)->find($submissionId);
         if ($sub === null) {
@@ -815,7 +815,7 @@ class GuidanceMultipleIntelligenceService
      */
     public function getResultsByAssignment(int $assignmentId, ?int $tenantId = null, ?array $actor = null): array
     {
-        $tid = $tenantId ?? CurrentTenant::id();
+        $tid = $tenantId ?? CurrentBranch::id();
         $sub = $this->submissionModel->findFinalizedByAssignmentId($assignmentId, $tid);
         if ($sub === null) {
             throw new InvalidArgumentException('Finalized submission not found for assignment.', 404);
@@ -834,7 +834,7 @@ class GuidanceMultipleIntelligenceService
      */
     public function getDraft(int $assignmentId, ?int $tenantId = null, ?array $actor = null): ?array
     {
-        $tid = $tenantId ?? CurrentTenant::id();
+        $tid = $tenantId ?? CurrentBranch::id();
         $sub = $this->submissionModel->findByAssignmentId($assignmentId, $tid);
         if ($sub === null) {
             return null;
@@ -888,15 +888,15 @@ class GuidanceMultipleIntelligenceService
             return null;
         }
 
-        if (isset($actor['tenant_id']) && (int) $actor['tenant_id'] !== $tenantId) {
+        if (isset($actor['branch_id']) && (int) $actor['branch_id'] !== $tenantId) {
             throw new DomainException('Cross-tenant assessment access forbidden.', 403);
         }
 
         $userId = isset($actor['id']) && is_numeric($actor['id']) ? (int) $actor['id'] : 0;
         if ($userId > 0) {
-            $userRow = $this->db->table('users')
+            $userRow = $this->db->table('user_accounts')
                 ->where('id', $userId)
-                ->where('tenant_id', $tenantId)
+                ->where('branch_id', $tenantId)
                 ->where('deleted_at', null)
                 ->get()
                 ->getRowArray();
@@ -921,7 +921,7 @@ class GuidanceMultipleIntelligenceService
 
                 return [
                     'id' => (int) $userRow['id'],
-                    'tenant_id' => (int) $userRow['tenant_id'],
+                    'branch_id' => (int) $userRow['branch_id'],
                     'person_id' => $userRow['person_id'] !== null
                         ? (int) $userRow['person_id']
                         : (array_key_exists('person_id', $actor) && $actor['person_id'] !== null ? (int) $actor['person_id'] : null),

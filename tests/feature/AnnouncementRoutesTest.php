@@ -8,7 +8,7 @@ use App\Models\PersonModel;
 use App\Models\UserModel;
 use App\Services\AnnouncementService;
 use App\Services\AuthenticatedUser;
-use App\Services\CurrentTenant;
+use App\Services\CurrentBranch;
 use CodeIgniter\Exceptions\PageNotFoundException;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
@@ -41,10 +41,10 @@ final class AnnouncementRoutesTest extends CIUnitTestCase
         AuthenticatedUser::clear();
         Services::resetSingle('renderer');
         $now = date('Y-m-d H:i:s');
-        $this->db->table('tenants')->insert(['slug' => uniqid('announcement_routes_'), 'name' => 'Announcement route fixtures',
+        $this->db->table('branches')->insert(['slug' => uniqid('announcement_routes_'), 'name' => 'Announcement route fixtures',
             'is_active' => 1, 'created_at' => $now, 'updated_at' => $now]);
         $this->tenant = (int) $this->db->insertID();
-        CurrentTenant::set($this->tenant);
+        CurrentBranch::set($this->tenant);
         $this->admin = $this->account('superadmin', 'employee');
         $this->student = $this->account('student', 'student');
         $this->staff = $this->account('clinic_staff', 'employee');
@@ -53,28 +53,28 @@ final class AnnouncementRoutesTest extends CIUnitTestCase
     protected function tearDown(): void
     {
         if (isset($this->tenant)) {
-            // audit_events is an append-only ledger; its tenant FK means the fixture
+            // audit_logs is an append-only ledger; its tenant FK means the fixture
             // tenant row is retained with it, matching the deliberate history retention.
             foreach (['notifications', 'announcements_reads', 'announcements', 'student_profiles', 'employee_profiles', 'users', 'people'] as $table) {
-                $this->db->table($table)->where('tenant_id', $this->tenant)->delete();
+                $this->db->table($table)->where('branch_id', $this->tenant)->delete();
             }
         }
         foreach (['renderer', 'security'] as $service) { Services::resetSingle($service); }
         service('superglobals')->setCookieArray([]);
         AuthenticatedUser::clear();
-        CurrentTenant::reset();
+        CurrentBranch::reset();
         parent::tearDown();
     }
 
     private function account(string $role, string $profile): array
     {
-        $person = (int) (new PersonModel())->insert(['tenant_id' => $this->tenant, 'kind' => $profile,
+        $person = (int) (new PersonModel())->insert(['branch_id' => $this->tenant, 'kind' => $profile,
             'mis_id' => uniqid('announcement_route_person_'), 'first_name' => 'Route', 'last_name' => 'Tester']);
         $now = date('Y-m-d H:i:s');
-        $this->db->table($profile . '_profiles')->insert(['tenant_id' => $this->tenant, 'person_id' => $person, 'created_at' => $now, 'updated_at' => $now]);
-        $id = (int) (new UserModel())->insert(['tenant_id' => $this->tenant, 'person_id' => $person,
+        $this->db->table($profile . '_profiles')->insert(['branch_id' => $this->tenant, 'person_id' => $person, 'created_at' => $now, 'updated_at' => $now]);
+        $id = (int) (new UserModel())->insert(['branch_id' => $this->tenant, 'person_id' => $person,
             'username' => uniqid('announcement_route_user_'), 'role' => $role, 'status' => 'active']);
-        return ['id' => $id, 'tenant_id' => $this->tenant, 'person_id' => $person,
+        return ['id' => $id, 'branch_id' => $this->tenant, 'person_id' => $person,
             'role' => 'superadmin', 'permissions' => ['*'], 'logged_in' => true];
     }
 
@@ -82,7 +82,7 @@ final class AnnouncementRoutesTest extends CIUnitTestCase
     {
         AuthenticatedUser::clear();
         Services::resetSingle('renderer');
-        return $this->withSession(['user' => $actor, 'tenant_id' => $this->tenant, '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()]])->withHeaders([])->get($route);
+        return $this->withSession(['user' => $actor, 'branch_id' => $this->tenant, '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()]])->withHeaders([])->get($route);
     }
 
     private function postAs(array $actor, string $route, array $payload = [], bool $validCsrf = true)
@@ -92,7 +92,7 @@ final class AnnouncementRoutesTest extends CIUnitTestCase
         service('superglobals')->setCookie(config('Cookie')->prefix . config('Security')->cookieName, $hash);
         Services::resetSingle('security');
         if ($validCsrf) { $payload[config('Security')->tokenName] = $hash; }
-        return $this->withSession(['user' => $actor, 'tenant_id' => $this->tenant, '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()]])
+        return $this->withSession(['user' => $actor, 'branch_id' => $this->tenant, '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()]])
             ->withHeaders(['X-Requested-With' => 'XMLHttpRequest'])->post($route, $payload);
     }
 
@@ -103,7 +103,7 @@ final class AnnouncementRoutesTest extends CIUnitTestCase
 
     private function published(string $unit = 'clinic'): array
     {
-        session()->set(['user' => $this->admin, 'tenant_id' => $this->tenant, '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()]]);
+        session()->set(['user' => $this->admin, 'branch_id' => $this->tenant, '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()]]);
         $service = new AnnouncementService();
         $row = $service->create($unit, $this->payload());
         return $service->publish((int) $row['id'], $unit, $row['version']);
@@ -127,7 +127,7 @@ final class AnnouncementRoutesTest extends CIUnitTestCase
             $this->assertStringContainsString('maxlength="160"', $html);
             $this->assertStringContainsString('maxlength="10000"', $html);
             $this->assertStringContainsString('/' . $base . '/store', $html);
-            $this->assertStringNotContainsString('name="tenant_id"', $html);
+            $this->assertStringNotContainsString('name="branch_id"', $html);
             $this->assertStringNotContainsString('name="unit"', $html);
             $stored = $this->postAs($this->admin, $base . '/store', $this->payload());
             $stored->assertStatus(200);
@@ -135,7 +135,7 @@ final class AnnouncementRoutesTest extends CIUnitTestCase
             $this->assertTrue($json['success']);
             $this->assertSame(site_url('/' . $base), $json['redirect']);
             $this->assertNotEmpty($json['csrf']['hash']);
-            $row = $this->db->table('announcements')->where(['tenant_id' => $this->tenant, 'unit' => $unit])->orderBy('id', 'DESC')->get()->getRowArray();
+            $row = $this->db->table('announcements')->where(['branch_id' => $this->tenant, 'unit' => $unit])->orderBy('id', 'DESC')->get()->getRowArray();
             $this->assertSame('draft', $row['status']);
             $edit = $this->getAs($this->admin, $base . '/' . $row['id'] . '/edit?fragment=1');
             $edit->assertStatus(200);
@@ -160,7 +160,7 @@ final class AnnouncementRoutesTest extends CIUnitTestCase
         $base = 'clinic/announcements';
         $input = $this->payload() + ['starts_at' => '2099-01-02T00:15', 'ends_at' => '2099-01-02T01:15'];
         $this->postAs($this->admin, $base . '/store', $input)->assertStatus(200);
-        $row = $this->db->table('announcements')->where('tenant_id', $this->tenant)->get()->getRowArray();
+        $row = $this->db->table('announcements')->where('branch_id', $this->tenant)->get()->getRowArray();
         $this->assertSame('2099-01-01 16:15:00', $row['starts_at']);
         $edit = $this->getAs($this->admin, $base . '/' . $row['id'] . '/edit?fragment=1');
         $edit->assertStatus(200);
@@ -173,7 +173,7 @@ final class AnnouncementRoutesTest extends CIUnitTestCase
         $this->assertSame($row['starts_at'], $stored['starts_at']);
         $this->assertSame($row['ends_at'], $stored['ends_at']);
         // Use known UTC instants to verify display independently of today's clock.
-        $this->db->table('announcements')->where('id', $row['id'])->where('tenant_id', $this->tenant)
+        $this->db->table('announcements')->where('id', $row['id'])->where('branch_id', $this->tenant)
             ->update(['starts_at' => null, 'published_at' => '2020-01-01 23:30:00']);
         $list = $this->getAs($this->student, 'portal/announcements');
         $list->assertStatus(200);
@@ -190,7 +190,7 @@ final class AnnouncementRoutesTest extends CIUnitTestCase
     {
         $notice = $this->published();
         $path = 'portal/announcements/' . $notice['id'];
-        $this->db->table('people')->where('tenant_id', $this->tenant)->where('id', $this->admin['person_id'])
+        $this->db->table('university_users')->where('branch_id', $this->tenant)->where('id', $this->admin['person_id'])
             ->update(['first_name' => 'PRIVATE OTHER READER', 'email' => 'private-reader@example.test', 'address' => 'PRIVATE HOME ADDRESS']);
         $this->postAs($this->admin, $path . '/read')->assertStatus(200);
         foreach (['portal/announcements?person_id=' . $this->admin['person_id'], $path . '?reads=' . $notice['id']] as $url) {
@@ -204,9 +204,9 @@ final class AnnouncementRoutesTest extends CIUnitTestCase
         $forgedSession = $this->student;
         $forgedSession['person_id'] = $this->admin['person_id'];
         $this->postAs($forgedSession, $path . '/read', [
-            'person_id' => $this->admin['person_id'], 'tenant_id' => $this->tenant + 1000, 'announcement_id' => $notice['id'] + 1000,
+            'person_id' => $this->admin['person_id'], 'branch_id' => $this->tenant + 1000, 'announcement_id' => $notice['id'] + 1000,
         ])->assertStatus(200);
-        $reads = $this->db->table('announcements_reads')->where('tenant_id', $this->tenant)->where('announcement_id', $notice['id'])->get()->getResultArray();
+        $reads = $this->db->table('announcements_reads')->where('branch_id', $this->tenant)->where('announcement_id', $notice['id'])->get()->getResultArray();
         $this->assertCount(2, $reads);
         $this->assertContains($this->student['person_id'], array_map('intval', array_column($reads, 'person_id')));
         $this->getAs($this->staff, 'clinic/announcements?reads=' . $notice['id'])->assertStatus(403);
@@ -214,7 +214,7 @@ final class AnnouncementRoutesTest extends CIUnitTestCase
 
     public function testPortalAudienceFilteringAndDirectLinksRejectHiddenNotices(): void
     {
-        session()->set(['user' => $this->admin, 'tenant_id' => $this->tenant, '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()]]);
+        session()->set(['user' => $this->admin, 'branch_id' => $this->tenant, '_auth' => ['started_at' => time(), 'last_seen_at' => time(), 'version' => 1, 'session_id' => session_id()]]);
         $service = new AnnouncementService();
         $row = $service->create('clinic', [
             'title' => 'PRIVATE EMPLOYEE NOTICE', 'body' => 'PRIVATE EMPLOYEE BODY', 'audience' => 'employees',
@@ -229,14 +229,14 @@ final class AnnouncementRoutesTest extends CIUnitTestCase
         $this->assertStringNotContainsString('PRIVATE EMPLOYEE BODY', $hidden->getBody());
         $this->postAs($this->student, $path . '/read', ['audience' => 'employees'])->assertStatus(404);
         $this->getAs($this->staff, $path)->assertStatus(200);
-        $this->assertSame(0, $this->db->table('announcements_reads')->where('tenant_id', $this->tenant)->countAllResults());
+        $this->assertSame(0, $this->db->table('announcements_reads')->where('branch_id', $this->tenant)->countAllResults());
     }
 
     public function testPortalGetDoesNotMarkReadAndPostIsPersonOwned(): void
     {
         $clinic = $this->published();
         $this->published('guidance');
-        $before = $this->db->table('audit_events')->where('tenant_id', $this->tenant)->countAllResults();
+        $before = $this->db->table('audit_logs')->where('branch_id', $this->tenant)->countAllResults();
         $list = $this->getAs($this->student, 'portal/announcements');
         $list->assertStatus(200);
         $this->assertStringContainsString('Clinic', $list->getBody());
@@ -249,10 +249,10 @@ final class AnnouncementRoutesTest extends CIUnitTestCase
         $this->assertStringNotContainsString('<img src=x', $show->getBody());
         $this->assertStringContainsString('Mark as read', $show->getBody());
         $this->assertStringContainsString('no-store', $show->response()->getHeaderLine('Cache-Control'));
-        $this->assertSame(0, $this->db->table('announcements_reads')->where('tenant_id', $this->tenant)->countAllResults());
-        $this->assertSame($before, $this->db->table('audit_events')->where('tenant_id', $this->tenant)->countAllResults());
+        $this->assertSame(0, $this->db->table('announcements_reads')->where('branch_id', $this->tenant)->countAllResults());
+        $this->assertSame($before, $this->db->table('audit_logs')->where('branch_id', $this->tenant)->countAllResults());
         foreach ([1, 2] as $attempt) { $this->postAs($this->student, $path . '/read')->assertStatus(200); }
-        $reads = $this->db->table('announcements_reads')->where('tenant_id', $this->tenant)->get()->getResultArray();
+        $reads = $this->db->table('announcements_reads')->where('branch_id', $this->tenant)->get()->getResultArray();
         $this->assertCount(1, $reads);
         $this->assertSame($this->student['person_id'], (int) $reads[0]['person_id']);
         $this->getAs($this->staff, 'portal/announcements')->assertStatus(200);
@@ -282,7 +282,7 @@ final class AnnouncementRoutesTest extends CIUnitTestCase
         $path = 'portal/announcements/' . $notice['id'] . '/read';
         $this->postAs($this->student, $path, [], false)->assertStatus(403);
         $this->assertMutationGetRejected($this->student, $path);
-        $this->assertSame(0, $this->db->table('announcements_reads')->where('tenant_id', $this->tenant)->countAllResults());
+        $this->assertSame(0, $this->db->table('announcements_reads')->where('branch_id', $this->tenant)->countAllResults());
     }
 
     public function testStaffCannotPublishAndValidationErrorsMatchSharedModalShape(): void

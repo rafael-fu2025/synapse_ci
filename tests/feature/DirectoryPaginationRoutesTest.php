@@ -38,13 +38,13 @@ final class DirectoryPaginationRoutesTest extends InventoryDatabaseTestCase
         Services::resetSingle('renderer');
         Services::resetSingle('security');
         service('superglobals')->setCookieArray([]);
-        session()->remove(['user', 'tenant_id']);
+        session()->remove(['user', 'branch_id']);
         parent::tearDown();
     }
 
     private function actorSession(mixed $id = null, string $role = 'superadmin'): array
     {
-        return ['tenant_id'=>$this->tenantId, 'user'=>[
+        return ['branch_id'=>$this->tenantId, 'user'=>[
             'id'=>$id ?? $this->actorId, 'role'=>$role, 'name'=>'Pagination route tester',
             'logged_in'=>true, 'permissions'=>['clinic.patients.read', 'clinic.encounters.create', 'clinic.inventory.read'],
         ]];
@@ -117,14 +117,14 @@ final class DirectoryPaginationRoutesTest extends InventoryDatabaseTestCase
         $people = [];
         $medicines = [];
         for ($i = 0; $i < 60; $i++) {
-            $people[] = ['tenant_id'=>$this->tenantId, 'kind'=>'student', 'mis_id'=>sprintf('route-page-%03d', $i),
+            $people[] = ['branch_id'=>$this->tenantId, 'kind'=>'student', 'mis_id'=>sprintf('route-page-%03d', $i),
                 'first_name'=>'Pagination', 'last_name'=>'Routepatient', 'phone'=>'0900-PRIVATE-PHONE',
                 'date_of_birth'=>'1974-02-03', 'address'=>'PRIVATE-DIRECTORY-ADDRESS', 'created_at'=>$now, 'updated_at'=>$now];
-            $medicines[] = ['tenant_id'=>$this->tenantId, 'name'=>sprintf('Route pagination %03d', $i),
+            $medicines[] = ['branch_id'=>$this->tenantId, 'name'=>sprintf('Route pagination %03d', $i),
                 'category'=>'Test', 'dosage_form'=>'Tablet', 'unit_of_measure'=>'tablet', 'minimum_stock_level'=>5,
                 'total_stock'=>0, 'is_active'=>1, 'version'=>1, 'created_at'=>$now, 'updated_at'=>$now];
         }
-        $this->db->table('people')->insertBatch($people);
+        $this->db->table('university_users')->insertBatch($people);
         $this->db->table('clinic_medicines')->insertBatch($medicines);
         foreach (['patients'=>'Pagination Routepatient', 'inventory'=>'Route pagination'] as $directory=>$query) {
             $path = 'clinic/' . $directory . '?' . http_build_query(['q'=>$query]);
@@ -201,10 +201,10 @@ final class DirectoryPaginationRoutesTest extends InventoryDatabaseTestCase
     public function testForbiddenDatabaseActorStatesAndMalformedIdsDoNotReturnDirectoryHtml(): void
     {
         $inactive = $this->user('clinic_staff');
-        $this->db->table('users')->where('id', $inactive)->update(['status'=>'suspended']);
+        $this->db->table('user_accounts')->where('id', $inactive)->update(['status'=>'suspended']);
         $nonClinic = $this->user('student');
         $now = date('Y-m-d H:i:s');
-        $this->db->table('tenants')->insert(['slug'=>uniqid('pagination_route_'), 'name'=>'Other route tenant', 'is_active'=>1, 'created_at'=>$now, 'updated_at'=>$now]);
+        $this->db->table('branches')->insert(['slug'=>uniqid('pagination_route_'), 'name'=>'Other route tenant', 'is_active'=>1, 'created_at'=>$now, 'updated_at'=>$now]);
         $foreign = $this->user('superadmin', (int) $this->db->insertID());
         foreach (['patients','inventory'] as $directory) {
             foreach ([$inactive, $nonClinic, $foreign, '0', '-1', 'not-an-id', ['nested']] as $id) {

@@ -44,7 +44,7 @@ final class UpgradeLocalAuditLedger extends BaseCommand
                 throw new DomainException('Expected the local development MySQL humus_db database.');
             }
             if (is_file($flag)) throw new DomainException('Maintenance is already active. Investigate the previous cutover before retrying.');
-            $table = $db->protectIdentifiers($db->prefixTable('audit_events'));
+            $table = $db->protectIdentifiers($db->prefixTable('audit_logs'));
             $rows = $db->query('SELECT * FROM ' . $table . ' ORDER BY id')->getResultArray();
             $this->verify($rows);
             $version = '2026-10-19-000003';
@@ -58,8 +58,8 @@ final class UpgradeLocalAuditLedger extends BaseCommand
             $directory = WRITEPATH . 'audit-upgrade-' . date('Ymd-His') . '-' . bin2hex(random_bytes(4));
             if (!mkdir($directory, 0700)) throw new DomainException('Unable to create a private backup directory.');
             $schema = $db->query('SHOW CREATE TABLE ' . $table)->getRowArray()['Create Table'];
-            $triggers = $db->query('SELECT TRIGGER_NAME, ACTION_TIMING, EVENT_MANIPULATION, ACTION_STATEMENT FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = DATABASE() AND EVENT_OBJECT_TABLE = ?', [$db->prefixTable('audit_events')])->getResultArray();
-            $backup = ['format' => 'synapse.local-audit-backup.v1', 'table' => $db->prefixTable('audit_events'),
+            $triggers = $db->query('SELECT TRIGGER_NAME, ACTION_TIMING, EVENT_MANIPULATION, ACTION_STATEMENT FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = DATABASE() AND EVENT_OBJECT_TABLE = ?', [$db->prefixTable('audit_logs')])->getResultArray();
+            $backup = ['format' => 'synapse.local-audit-backup.v1', 'table' => $db->prefixTable('audit_logs'),
                 'create_table' => $schema, 'triggers' => $triggers, 'migration_history' => $history, 'rows' => $rows];
             $encoded = json_encode($backup, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT);
             if (file_put_contents($directory . '/ledger.json', $encoded, LOCK_EX) !== strlen($encoded)) throw new DomainException('Backup write failed.');
@@ -71,9 +71,9 @@ final class UpgradeLocalAuditLedger extends BaseCommand
             // Restore the file into a disposable table; LIKE omits foreign keys/triggers.
             // The scratch data remains in this same private database, never a remote service.
             $prefix = 'synapse_audit_rehearsal_' . bin2hex(random_bytes(6)) . '_';
-            $scratch = $db->protectIdentifiers($prefix . 'audit_events');
+            $scratch = $db->protectIdentifiers($prefix . 'audit_logs');
             $db->query('CREATE TABLE ' . $scratch . ' LIKE ' . $table);
-            foreach (array_chunk($restored['rows'], 100) as $chunk) $db->table($prefix . 'audit_events')->insertBatch($chunk);
+            foreach (array_chunk($restored['rows'], 100) as $chunk) $db->table($prefix . 'audit_logs')->insertBatch($chunk);
             $copy = $db->query('SELECT * FROM ' . $scratch . ' ORDER BY id')->getResultArray();
             if ($copy !== $rows) throw new DomainException('Backup restore rehearsal differs from the source.');
             $settings = config('Database')->default;
@@ -85,15 +85,15 @@ final class UpgradeLocalAuditLedger extends BaseCommand
             $rehearsal->up(); // Retry must be non-destructive.
             $copy = $db->query('SELECT * FROM ' . $scratch . ' ORDER BY id')->getResultArray();
             $this->sameHistory($rows, $copy);
-            $tenant = (int) ($rows[0]['tenant_id'] ?? $db->table('tenants')->select('id')->orderBy('id')->get(1)->getRowArray()['id']);
-            $prior = array_values(array_filter($copy, static fn (array $row): bool => (int) $row['tenant_id'] === $tenant));
-            $event = ['tenant_id' => $tenant, 'event_type' => 'audit.rehearsal', 'entity_type' => 'test', 'entity_id' => 'local-cutover',
+            $tenant = (int) ($rows[0]['branch_id'] ?? $db->table('branches')->select('id')->orderBy('id')->get(1)->getRowArray()['id']);
+            $prior = array_values(array_filter($copy, static fn (array $row): bool => (int) $row['branch_id'] === $tenant));
+            $event = ['branch_id' => $tenant, 'event_type' => 'audit.rehearsal', 'entity_type' => 'test', 'entity_id' => 'local-cutover',
                 'actor_user_id' => null, 'actor_role' => null, 'actor_ip' => '127.0.0.1', 'action' => 'rehearse',
                 'payload_json' => null, 'prev_hash' => $prior === [] ? AuditHash::GENESIS : $prior[count($prior) - 1]['curr_hash'],
                 'hash_version' => 2, 'occurred_at' => date('Y-m-d H:i:s')];
             $event['curr_hash'] = AuditHash::compute($event);
-            $copyDb->table('audit_events')->insert($event);
-            $this->verify($copyDb->table('audit_events')->orderBy('id')->get()->getResultArray());
+            $copyDb->table('audit_logs')->insert($event);
+            $this->verify($copyDb->table('audit_logs')->orderBy('id')->get()->getResultArray());
             $copyDb->close();
             CLI::write('Backup restore, migration retry, legacy-byte preservation and v2 append rehearsal passed.');
 
@@ -107,7 +107,7 @@ final class UpgradeLocalAuditLedger extends BaseCommand
             if (!$db->query('SET SESSION innodb_lock_wait_timeout = 15') || !$db->transBegin()) {
                 throw new DomainException('Unable to begin the audit-writer drain.');
             }
-            $locked = $db->query('SELECT id FROM ' . $db->protectIdentifiers($db->prefixTable('tenants')) . ' ORDER BY id FOR UPDATE');
+            $locked = $db->query('SELECT id FROM ' . $db->protectIdentifiers($db->prefixTable('branches')) . ' ORDER BY id FOR UPDATE');
             if ($locked === false || !$db->transStatus() || !$db->transCommit()) {
                 throw new DomainException('Unable to verify the audit-writer drain.');
             }
@@ -163,7 +163,7 @@ final class UpgradeLocalAuditLedger extends BaseCommand
     private function verify(array $rows): void
     {
         $tenants = [];
-        foreach ($rows as $row) $tenants[(int) $row['tenant_id']][] = $row;
+        foreach ($rows as $row) $tenants[(int) $row['branch_id']][] = $row;
         foreach ($tenants as $tenant => $events) {
             if (!AuditHash::verify($events, $tenant)['valid']) throw new DomainException('Existing ledger integrity check failed; no automatic repairs are permitted.');
         }

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-final class GuidanceMultipleIntelligenceSubmissionModel extends TenantModel
+final class GuidanceMultipleIntelligenceSubmissionModel extends BranchModel
 {
     protected $table = 'guidance_mi_submissions';
     protected $primaryKey = 'id';
@@ -13,7 +13,7 @@ final class GuidanceMultipleIntelligenceSubmissionModel extends TenantModel
     protected $useSoftDeletes = true;
 
     protected $allowedFields = [
-        'tenant_id',
+        'branch_id',
         'assignment_id',
         'person_id',
         'status',
