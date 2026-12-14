@@ -568,7 +568,8 @@ final class InventoryService
                             ]);
                         }
                         $this->insert('clinic_stock_ledger', [
-                            'branch_id'=>CurrentBranch::id(), 'medicine_id'=>$existingId, 'batch_id'=>$batchId, 'operation_id'=>$opId,
+                            'branch_id'=>CurrentBranch::id(), 'entry_kind'=>'movement', 'type'=>'receipt',
+                            'medicine_id'=>$existingId, 'batch_id'=>$batchId, 'operation_id'=>$opId,
                             'actor_id'=>$actorId, 'delta'=>$initialStock, 'reason'=>'receipt', 'original_movement_id'=>null, 'created_at'=>$now,
                         ]);
                         $physical = $this->physical($existingId);
@@ -599,7 +600,8 @@ final class InventoryService
                         'status'=>'active', 'created_at'=>$now, 'updated_at'=>$now,
                     ]);
                     $this->insert('clinic_stock_ledger', [
-                        'branch_id'=>CurrentBranch::id(), 'medicine_id'=>$newId, 'batch_id'=>$batchId, 'operation_id'=>$opId,
+                        'branch_id'=>CurrentBranch::id(), 'entry_kind'=>'movement', 'type'=>'receipt',
+                        'medicine_id'=>$newId, 'batch_id'=>$batchId, 'operation_id'=>$opId,
                         'actor_id'=>$actorId, 'delta'=>$initialStock, 'reason'=>'receipt', 'original_movement_id'=>null, 'created_at'=>$now,
                     ]);
                     $created = $this->medicine($newId);
@@ -1002,7 +1004,14 @@ final class InventoryService
 
     private function movement(array $op, int $batchId, int $delta, string $reason, ?int $original = null): void
     {
-        $this->insert('clinic_stock_ledger', ['branch_id'=>CurrentBranch::id(), 'medicine_id'=>$op['medicine_id'], 'batch_id'=>$batchId, 'operation_id'=>$op['id'], 'actor_id'=>$op['actor_id'], 'delta'=>$delta, 'reason'=>$reason, 'original_movement_id'=>$original, 'created_at'=>date('Y-m-d H:i:s')]);
+        $opType = in_array((string) ($op['type'] ?? ''), ['receipt', 'dispense', 'adjustment', 'quarantine', 'catalog'], true)
+            ? (string) $op['type'] : 'adjustment';
+        $this->insert('clinic_stock_ledger', [
+            'branch_id'=>CurrentBranch::id(), 'entry_kind'=>'movement', 'type'=>$opType,
+            'medicine_id'=>$op['medicine_id'], 'batch_id'=>$batchId, 'operation_id'=>$op['id'],
+            'actor_id'=>$op['actor_id'], 'delta'=>$delta, 'reason'=>$reason, 'original_movement_id'=>$original,
+            'created_at'=>date('Y-m-d H:i:s'),
+        ]);
     }
 
     private function insert(string $table, array $data): int
