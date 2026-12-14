@@ -59,6 +59,12 @@ final class AuthRoutesTest extends CIUnitTestCase
         ]);
         (new UserModel())->update($id, ['person_id' => $personId]);
         $result = $this->withSession([
+            '_auth' => [
+                'started_at'   => time(),
+                'last_seen_at' => time(),
+                'version'      => 1,
+                'session_id'   => session_id(),
+            ],
             'user' => [
                 'id'          => $id,
                 'branch_id'   => 1,
@@ -72,7 +78,7 @@ final class AuthRoutesTest extends CIUnitTestCase
         ])->get('/');
 
         $result->assertStatus(200);
-        $result->assertSee('Operations Overview');
+        $result->assertSee('Campus Directory Population');
         $result->assertSee('Test Administrator');
     }
 }

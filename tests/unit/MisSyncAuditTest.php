@@ -35,17 +35,13 @@ final class MisSyncAuditTest extends CIUnitTestCase
         foreach ([
             'CREATE TABLE branches (id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT)',
             'CREATE TABLE user_accounts (id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, role TEXT, username TEXT, email TEXT, status TEXT, deleted_at TEXT, auth_version INTEGER DEFAULT 1)',
-            'CREATE TABLE university_users (id INTEGER PRIMARY KEY, branch_id INTEGER, first_name TEXT, last_name TEXT, mis_id TEXT, email TEXT, deleted_at TEXT)',
-            'CREATE TABLE employee_profiles (id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, is_teaching INTEGER)',
+            'CREATE TABLE university_users (id INTEGER PRIMARY KEY, branch_id INTEGER, kind TEXT, first_name TEXT, last_name TEXT, mis_id TEXT, email TEXT, is_teaching INTEGER DEFAULT 0, deleted_at TEXT)',
             'CREATE TABLE permissions (id INTEGER PRIMARY KEY, code TEXT)',
             'CREATE TABLE role_permissions (role TEXT, permission_id INTEGER)',
-            'CREATE TABLE mis_departments (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER NOT NULL, code TEXT NOT NULL, name TEXT NOT NULL, synced_at TEXT NOT NULL, UNIQUE(branch_id, code))',
-            'CREATE TABLE mis_programs (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER NOT NULL, code TEXT NOT NULL, name TEXT NOT NULL, department_code TEXT, synced_at TEXT NOT NULL, UNIQUE(branch_id, code))',
-            'CREATE TABLE mis_year_levels (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER NOT NULL, code TEXT NOT NULL, name TEXT NOT NULL, synced_at TEXT NOT NULL, UNIQUE(branch_id, code))',
+            'CREATE TABLE mis_references (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER NOT NULL, kind TEXT NOT NULL, code TEXT NOT NULL, name TEXT NOT NULL, department_code TEXT, synced_at TEXT NOT NULL, UNIQUE(branch_id, kind, code))',
             'CREATE TABLE audit_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, event_type TEXT, entity_type TEXT, entity_id TEXT, actor_user_id INTEGER, actor_role TEXT, actor_ip TEXT, action TEXT, payload_json TEXT, prev_hash TEXT, curr_hash TEXT, hash_version INTEGER DEFAULT 1, occurred_at TEXT)',
             'INSERT INTO branches (id, is_active) VALUES (1, 1), (2, 1)',
-            "INSERT INTO university_users (id, branch_id, first_name, last_name) VALUES (7, 1, 'Audit', 'Admin')",
-            'INSERT INTO employee_profiles (id, branch_id, person_id, is_teaching) VALUES (7, 1, 7, 0)',
+            "INSERT INTO university_users (id, branch_id, kind, first_name, last_name, is_teaching) VALUES (7, 1, 'employee', 'Audit', 'Admin', 0)",
             "INSERT INTO user_accounts (id, branch_id, person_id, role, username, status) VALUES (7, 1, 7, 'clinic_admin', 'audit-admin', 'active')",
             "INSERT INTO permissions (id, code) VALUES (1, 'mis.sync')",
             "INSERT INTO role_permissions (role, permission_id) VALUES ('superadmin', 1), ('clinic_admin', 1), ('guidance_admin', 1), ('employee', 1)",
@@ -55,6 +51,9 @@ final class MisSyncAuditTest extends CIUnitTestCase
 
     protected function tearDown(): void
     {
+        \Config\Services::resetSingle('request');
+        \Config\Services::resetSingle('response');
+        \Config\Services::resetSingle('misClient');
         if (isset($this->db)) {
             AuthenticatedUser::clear();
             $this->db->close();
@@ -104,22 +103,23 @@ final class MisSyncAuditTest extends CIUnitTestCase
 
     private function references(): array
     {
-        $rows = [];
-        foreach (['mis_departments', 'mis_programs', 'mis_year_levels', 'audit_logs'] as $table) {
-            $rows[$table] = $this->db->table($table)->orderBy('id')->get()->getResultArray();
-        }
-        return $rows;
+        return [
+            'mis_departments' => $this->db->table('mis_references')->where('kind', 'department')->orderBy('id')->get()->getResultArray(),
+            'mis_programs'    => $this->db->table('mis_references')->where('kind', 'program')->orderBy('id')->get()->getResultArray(),
+            'mis_year_levels' => $this->db->table('mis_references')->where('kind', 'year_level')->orderBy('id')->get()->getResultArray(),
+            'audit_logs'      => $this->db->table('audit_logs')->orderBy('id')->get()->getResultArray(),
+        ];
     }
 
     public function testUpsertsPreserveIdsAndOtherTenantsAndAuditOnlyCounts(): void
     {
-        $this->db->table('mis_departments')->insertBatch([
-            ['id' => 10, 'branch_id' => 1, 'code' => 'CCS', 'name' => 'Old name', 'synced_at' => '2000-01-01 00:00:00'],
-            ['id' => 11, 'branch_id' => 2, 'code' => 'CCS', 'name' => 'Other tenant', 'synced_at' => '2000-01-01 00:00:00'],
-            ['id' => 12, 'branch_id' => 1, 'code' => 'RETAIN', 'name' => 'Not returned', 'synced_at' => '2000-01-01 00:00:00'],
+        $this->db->table('mis_references')->insertBatch([
+            ['id' => 10, 'branch_id' => 1, 'kind' => 'department', 'code' => 'CCS', 'name' => 'Old name', 'synced_at' => '2000-01-01 00:00:00'],
+            ['id' => 11, 'branch_id' => 2, 'kind' => 'department', 'code' => 'CCS', 'name' => 'Other tenant', 'synced_at' => '2000-01-01 00:00:00'],
+            ['id' => 12, 'branch_id' => 1, 'kind' => 'department', 'code' => 'RETAIN', 'name' => 'Not returned', 'synced_at' => '2000-01-01 00:00:00'],
         ]);
         $untouched = [];
-        foreach (['users', 'people', 'employee_profiles', 'role_permissions'] as $table) {
+        foreach (['user_accounts', 'university_users', 'role_permissions'] as $table) {
             $untouched[$table] = $this->db->table($table)->get()->getResultArray();
         }
         $service = new MisSyncService($this->client(), $this->db);
@@ -294,7 +294,7 @@ final class MisSyncAuditTest extends CIUnitTestCase
 
     public function testAuditFailureRollsBackEveryCatalogAndExistingUpdate(): void
     {
-        $this->db->table('mis_departments')->insert(['branch_id' => 1, 'code' => 'CCS', 'name' => 'Original', 'synced_at' => '2000-01-01 00:00:00']);
+        $this->db->table('mis_references')->insert(['branch_id' => 1, 'kind' => 'department', 'code' => 'CCS', 'name' => 'Original', 'synced_at' => '2000-01-01 00:00:00']);
         $this->db->query("CREATE TRIGGER reject_sync_audit BEFORE INSERT ON audit_logs BEGIN SELECT RAISE(ABORT, 'must-not-be-stored'); END");
         $before = $this->references();
         $stages = [];
@@ -332,7 +332,7 @@ final class MisSyncAuditTest extends CIUnitTestCase
 
     public function testCatalogWriteFailureRollsBackEarlierCatalogs(): void
     {
-        $this->db->query("CREATE TRIGGER reject_program BEFORE INSERT ON mis_programs BEGIN SELECT RAISE(ABORT, 'write failed'); END");
+        $this->db->query("CREATE TRIGGER reject_program BEFORE INSERT ON mis_references WHEN NEW.kind = 'program' BEGIN SELECT RAISE(ABORT, 'write failed'); END");
         $before = $this->references();
         $this->rejected(fn () => (new MisSyncService($this->client(), $this->db))->sync(), 503);
         $this->assertSame($before, $this->references());
@@ -372,7 +372,7 @@ final class MisSyncAuditTest extends CIUnitTestCase
     public function testIndexJsonIsReadOnlyLocalTenantScopedAndContainsNoActor(): void
     {
         (new MisSyncService($this->client(), $this->db))->sync();
-        $this->db->table('mis_departments')->insert(['branch_id' => 2, 'code' => 'OTHER',
+        $this->db->table('mis_references')->insert(['branch_id' => 2, 'kind' => 'department', 'code' => 'OTHER',
             'name' => 'Other tenant', 'synced_at' => '2000-01-01 00:00:00']);
         $client = $this->createMock(MisClientInterface::class);
         foreach (['fetchDepartments', 'fetchPrograms', 'fetchYearLevels'] as $method) {

@@ -81,10 +81,10 @@ final class MisPeopleSyncService
             $counts = [];
             foreach ($rows as $kind => $profiles) {
                 $counts[$kind] = ['inserted' => 0, 'updated' => 0, 'unchanged' => 0, 'skipped_deleted' => 0];
-                $table = $kind . '_profiles';
+                $legacyProfileTable = $kind . '_profiles';
+                $useLegacyProfileTable = \App\Services\Database\SchemaCapabilities::tableExists($db, $legacyProfileTable);
 
-                // Preload existing people and profiles in bounded chunks instead of issuing
-                // two SELECTs per imported record inside the loop.
+                // Preload existing people (and legacy profiles if present on older SQLite fixtures) in bounded chunks.
                 $existingPeopleByMisId = [];
                 $existingProfilesByPersonId = [];
                 $misIds = array_values(array_unique(
@@ -106,14 +106,16 @@ final class MisPeopleSyncService
                             }
                         }
                     }
-                    $activePersonIds = array_values(array_unique($activePersonIds));
-                    foreach (array_chunk($activePersonIds, 500) as $idChunk) {
-                        $foundProfiles = $db->table($table)
-                            ->where('branch_id', $fresh['branch_id'])
-                            ->whereIn('person_id', $idChunk)
-                            ->get()->getResultArray();
-                        foreach ($foundProfiles as $foundProfile) {
-                            $existingProfilesByPersonId[(int) $foundProfile['person_id']] = $foundProfile;
+                    if ($useLegacyProfileTable) {
+                        $activePersonIds = array_values(array_unique($activePersonIds));
+                        foreach (array_chunk($activePersonIds, 500) as $idChunk) {
+                            $foundProfiles = $db->table($legacyProfileTable)
+                                ->where('branch_id', $fresh['branch_id'])
+                                ->whereIn('person_id', $idChunk)
+                                ->get()->getResultArray();
+                            foreach ($foundProfiles as $foundProfile) {
+                                $existingProfilesByPersonId[(int) $foundProfile['person_id']] = $foundProfile;
+                            }
                         }
                     }
                 }
@@ -132,7 +134,9 @@ final class MisPeopleSyncService
                     foreach (['first_name', 'last_name'] as $field) {
                         if (!isset($values[$field]) && empty($person[$field])) { throw new RuntimeException('Required name missing.'); }
                     }
-                    $existing = $person === null ? null : ($existingProfilesByPersonId[(int) $person['id']] ?? null);
+                    $existing = $useLegacyProfileTable
+                        ? ($person === null ? null : ($existingProfilesByPersonId[(int) $person['id']] ?? null))
+                        : $person;
                     $profile = [];
                     $fields = $kind === 'student'
                         ? ['program', 'year_level', 'section', 'department', 'enrollment_type', 'is_graduating']
@@ -151,22 +155,32 @@ final class MisPeopleSyncService
                         }
                     }
                     $values += ['mis_synced_at' => $syncedAt, 'mis_payload_hash' => $mapped['raw_hash'], 'updated_at' => $syncedAt];
-                    if ($person === null) {
-                        $this->saved($db->table('university_users')->insert($values + ['branch_id' => $fresh['branch_id'],
-                            'kind' => $kind, 'mis_id' => $mapped['mis_id'], 'created_at' => $syncedAt]));
-                        $personId = $db->insertID();
+                    if ($useLegacyProfileTable) {
+                        if ($person === null) {
+                            $this->saved($db->table('university_users')->insert($values + ['branch_id' => $fresh['branch_id'],
+                                'kind' => $kind, 'mis_id' => $mapped['mis_id'], 'created_at' => $syncedAt]));
+                            $personId = $db->insertID();
+                        } else {
+                            $personId = $person['id'];
+                            $this->saved($db->table('university_users')->where('branch_id', $fresh['branch_id'])->where('id', $personId)->update($values));
+                        }
+                        $profile['updated_at'] = $syncedAt;
+                        if ($existing === null) {
+                            // Unknown employment must not silently activate an imported person.
+                            if ($kind === 'employee') { $profile += ['employment_status' => 'inactive', 'is_teaching' => 0]; }
+                            $this->saved($db->table($legacyProfileTable)->insert($profile + ['branch_id' => $fresh['branch_id'],
+                                'person_id' => $personId, 'created_at' => $syncedAt]));
+                        } else {
+                            $this->saved($db->table($legacyProfileTable)->where('branch_id', $fresh['branch_id'])->where('id', $existing['id'])->update($profile));
+                        }
                     } else {
-                        $personId = $person['id'];
-                        $this->saved($db->table('university_users')->where('branch_id', $fresh['branch_id'])->where('id', $personId)->update($values));
-                    }
-                    $profile['updated_at'] = $syncedAt;
-                    if ($existing === null) {
-                        // Unknown employment must not silently activate an imported person.
-                        if ($kind === 'employee') { $profile += ['employment_status' => 'inactive', 'is_teaching' => 0]; }
-                        $this->saved($db->table($table)->insert($profile + ['branch_id' => $fresh['branch_id'],
-                            'person_id' => $personId, 'created_at' => $syncedAt]));
-                    } else {
-                        $this->saved($db->table($table)->where('branch_id', $fresh['branch_id'])->where('id', $existing['id'])->update($profile));
+                        if ($person === null) {
+                            if ($kind === 'employee') { $profile += ['employment_status' => 'inactive', 'is_teaching' => 0]; }
+                            $this->saved($db->table('university_users')->insert($values + $profile + ['branch_id' => $fresh['branch_id'],
+                                'kind' => $kind, 'mis_id' => $mapped['mis_id'], 'created_at' => $syncedAt]));
+                        } else {
+                            $this->saved($db->table('university_users')->where('branch_id', $fresh['branch_id'])->where('id', $person['id'])->update($values + $profile));
+                        }
                     }
                     $counts[$kind][$change]++;
                 }

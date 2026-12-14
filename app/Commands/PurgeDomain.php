@@ -33,8 +33,6 @@ final class PurgeDomain extends BaseCommand
         'notifications' => ['notifications', 'workflow_alert_states', 'workflow_events'],
         'clinic' => [
             'clinic_dispensations',
-            'clinic_vitals',
-            'clinic_treatments',
             ['clinic_stock_ledger', 'original_movement_id IS NOT NULL'],
             ['clinic_stock_ledger', 'reversal_of IS NOT NULL'],
             'patient_charts',
@@ -43,7 +41,6 @@ final class PurgeDomain extends BaseCommand
         'guidance' => [
             'counselling_notes',
             'patient_charts',
-            'guidance_followups',
             'counselling_cases',
             'referrals',
         ],

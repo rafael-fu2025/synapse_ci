@@ -69,10 +69,10 @@ final class DashboardController extends BaseController
 
                 // 2. Cross-Department Care Volume
                 $totalClinicEncounters = $db->table('patient_charts')
-                    ->where('branch_id', $tenantId)->where('status', 'completed')->where('deleted_at', null)->countAllResults();
+                    ->where('branch_id', $tenantId)->where('chart_type', 'clinic_encounter')->where('status', 'completed')->where('deleted_at', null)->countAllResults();
                 $totalGuidanceSessions = $db->table('patient_charts s')
                     ->join('counselling_cases c', 'c.id = s.case_id AND c.branch_id = s.branch_id')
-                    ->where('s.branch_id', $tenantId)->where('s.status', 'completed')
+                    ->where('s.branch_id', $tenantId)->where('s.chart_type', 'counselling_session')->where('s.status', 'completed')
                     ->where('s.deleted_at', null)->where('c.deleted_at', null)
                     ->countAllResults();
                 $totalOperationsVolume = $totalClinicEncounters + $totalGuidanceSessions;
