@@ -322,7 +322,7 @@ final class EmployeeAccessHttpTest extends CIUnitTestCase
         $this->httpHost = 'clinic.localhost';
         $result = $this->assign(2, 4, 'clinic_staff');
         $result->assertStatus(403);
-        $this->assertStringContainsString('synapse.localhost:8080/index.php/admin/access/4/update', $result->getBody());
+        $this->assertStringContainsString('synapse.localhost:8080/admin/access/4/update', $result->getBody());
         $this->assertSame('employee', $this->row(4)['role']);
         $this->httpHost = 'synapse.localhost';
         $this->assign(2, 4, 'clinic_staff')->assertStatus(200);

@@ -469,7 +469,7 @@ final class StudentInternGovernanceTest extends CIUnitTestCase
             $auth = new AuthController();
             $auth->initController($req, service('response'), service('logger'));
             $loginResp = $auth->attemptLogin();
-            $this->assertSame('http://clinic.localhost:8080/index.php/clinic', $loginResp->getHeaderLine('Location'));
+            $this->assertSame('http://clinic.localhost:8080/clinic', $loginResp->getHeaderLine('Location'));
             $this->assertSame('clinic_intern', session('user')['role']);
         } finally {
             Services::resetSingle('misClient');

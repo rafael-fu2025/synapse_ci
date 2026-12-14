@@ -148,7 +148,7 @@ final class GuidanceEvaluationDispatchTest extends CIUnitTestCase
         // CWE-598 / PRV-01: raw token must travel in the URL fragment (#token=...), never the HTTP GET path or query.
         $this->assertStringContainsString('/portal/evaluations/redeem#token=', $sentEmails[0]['url']);
         $this->assertStringNotContainsString('?token=', $sentEmails[0]['url']);
-        $this->assertSame('/index.php/portal/evaluations/redeem', (string) parse_url($sentEmails[0]['url'], PHP_URL_PATH));
+        $this->assertSame('/portal/evaluations/redeem', (string) parse_url($sentEmails[0]['url'], PHP_URL_PATH));
         $this->assertStringContainsString('Psychosocial Support Evaluation Form', $sentEmails[0]['html']);
 
         // 2. Duplicate dispatch for the same completed appointment is idempotent
