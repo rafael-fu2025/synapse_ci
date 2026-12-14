@@ -43,7 +43,7 @@ final class ClinicVitalsModel extends BranchModel
             && ($row['height_cm'] ?? null) === null) {
             return null;
         }
-        $row['encounter_id'] = (int) $row['id'];
+        $row['encounter_id'] = isset($row['id']) ? (int) $row['id'] : $encounterId;
         $row['recorded_by_user_id'] = $row['vitals_recorded_by_user_id'] ?? null;
         $row['recorded_at'] = $row['vitals_recorded_at'] ?? null;
         return $row;

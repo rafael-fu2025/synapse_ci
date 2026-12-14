@@ -88,6 +88,8 @@ final class GuidanceReadAuthorizationTest extends CIUnitTestCase
                 'chart_type' => 'counselling_session', 'entry_type' => 'session', 'person_id' => $person,
                 'case_id' => $id, 'counsellor_user_id' => $owner, 'session_number' => 1, 'status' => 'in_progress']);
             $this->fixture->table('guidance_followups')->insert(['id' => $id, 'branch_id' => $tenant, 'case_id' => $id]);
+            $this->fixture->table('patient_charts')->insert(['id' => $id + 200, 'branch_id' => $tenant,
+                'chart_type' => 'guidance_followup', 'entry_type' => 'followup', 'person_id' => $person, 'case_id' => $id]);
         }
         foreach ([[11, 1, 1], [12, 1, 2], [13, 2, 3]] as [$id, $tenant, $person]) {
             $this->fixture->table('patient_charts')->insert([

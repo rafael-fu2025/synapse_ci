@@ -224,13 +224,14 @@ final class IsolationDiagnosisEncryptionTest extends FreshDatabaseTestCase
         ]);
 
         // Token row has ALL 4 linkable columns purged (including person_id!)
-        $tokenRow = $this->db->table('guidance_evaluation_tokens')
+        $tokenRow = $this->db->table('guidance_service_evaluations')
             ->where('branch_id', 1)
+            ->where('record_kind', 'token')
             ->where('id', (int) $issued['token_id'])
             ->get()
             ->getRowArray();
         self::assertNotNull($tokenRow);
-        self::assertSame('redeemed', $tokenRow['status']);
+        self::assertSame('redeemed', $tokenRow['token_status']);
         self::assertNull($tokenRow['person_id'], 'PRV-01: person_id must be NULL after redemption.');
         self::assertNull($tokenRow['episode_id']);
         self::assertNull($tokenRow['session_id']);

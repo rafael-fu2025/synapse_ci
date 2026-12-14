@@ -329,8 +329,8 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
         $this->assertNotEmpty($interviewDraft['instance_number']);
         $this->assertSame($this->studentPersonId, (int) $interviewDraft['person_id']);
 
-        // Check encrypted draft in guidance_form_drafts
-        $draftRow = $this->draftModel->where('form_instance_id', (int) $interviewDraft['id'])->first();
+        // Check encrypted draft (consolidated on guidance_form_instances)
+        $draftRow = $this->draftModel->findByInstance(1, (int) $interviewDraft['id']);
         $this->assertNotNull($draftRow);
         $this->assertNotEmpty($draftRow['draft_cipher']);
 
@@ -371,16 +371,7 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
     {
         $actor = ['id' => $this->licensedCounselorUserId, 'branch_id' => 1];
 
-        // Create episode
-        $episodeId = (int) $this->episodeModel->insert([
-            'branch_id'                  => 1,
-            'person_id'                  => $this->studentPersonId,
-            'primary_counselor_user_id'  => $this->licensedCounselorUserId,
-            'status'                     => 'active',
-            'opened_at'                  => date('Y-m-d H:i:s'),
-        ]);
-
-        // Create case
+        // Create case (consolidated episodes live on counselling_cases)
         $caseId = (int) $this->caseModel->insert([
             'branch_id'          => 1,
             'person_id'          => $this->studentPersonId,
@@ -391,10 +382,13 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
             'status'             => 'open',
             'opened_at'          => date('Y-m-d H:i:s'),
         ]);
+        $episodeId = $caseId;
 
         // Create session
         $sessionId = (int) $this->sessionModel->insert([
             'branch_id'          => 1,
+            'chart_type'         => 'counselling_session',
+            'person_id'          => $this->studentPersonId,
             'case_id'            => $caseId,
             'counsellor_user_id' => $this->licensedCounselorUserId,
             'session_number'     => 1,
@@ -403,18 +397,25 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
             'started_at'         => date('Y-m-d H:i:s'),
         ]);
 
-        // Create appointment
-        $appointmentId = (int) $this->appointmentModel->insert([
+        // Create appointment (consolidated guidance appointments live on appointments)
+        $now = date('Y-m-d H:i:s');
+        $this->db->table('appointments')->insert([
             'branch_id'          => 1,
+            'unit'               => 'guidance',
             'episode_id'         => $episodeId,
             'person_id'          => $this->studentPersonId,
-            'counselor_user_id'  => $this->licensedCounselorUserId,
+            'provider_user_id'   => $this->licensedCounselorUserId,
             'appointment_number' => 'APT-' . bin2hex(random_bytes(3)),
-            'scheduled_date'     => date('Y-m-d'),
-            'scheduled_time'     => '10:00:00',
+            'local_date'         => date('Y-m-d'),
+            'starts_at'          => date('Y-m-d') . ' 10:00:00',
+            'ends_at'            => date('Y-m-d') . ' 10:30:00',
             'purpose'            => 'counseling',
-            'status'             => 'scheduled',
+            'type'               => 'routine',
+            'status'             => 'confirmed',
+            'created_at'         => $now,
+            'updated_at'         => $now,
         ]);
+        $appointmentId = (int) $this->db->insertID();
 
         $draft = $this->clinicalService->createClinicalDraft(
             GuidanceClinicalFormService::FORM_COUNSELING_CONTACT,
@@ -435,7 +436,7 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
         $this->assertSame($episodeId, (int) $draft['episode_id']);
 
         // Check appointment record was updated with form_instance_id
-        $aptRecord = $this->appointmentModel->find($appointmentId);
+        $aptRecord = $this->db->table('appointments')->where('id', $appointmentId)->get()->getRowArray();
         $this->assertSame((int) $draft['id'], (int) $aptRecord['form_instance_id']);
     }
 
@@ -541,9 +542,9 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
         );
         $instanceId = (int) $draft['id'];
 
-        // Raw DB inspection of guidance_form_drafts
-        $rawDraftRow = $this->db->table('guidance_form_drafts')
-            ->where('form_instance_id', $instanceId)
+        // Raw DB inspection of guidance_form_instances (draft columns embedded)
+        $rawDraftRow = $this->db->table('guidance_form_instances')
+            ->where('id', $instanceId)
             ->get()->getRowArray();
 
         $this->assertNotNull($rawDraftRow);
@@ -660,7 +661,7 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
         $this->assertSame('Reviewed and approved without modifications.', $dbInstance['supervisor_notes']);
 
         // Check mutable draft was removed
-        $draftRow = $this->draftModel->where('form_instance_id', $instanceId)->first();
+        $draftRow = $this->draftModel->findByInstance(1, $instanceId);
         $this->assertNull($draftRow);
     }
 
@@ -939,9 +940,9 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
         $instanceId = (int) $draft['id'];
 
         // Tamper with the draft ciphertext in DB
-        $draftRow = $this->draftModel->where('form_instance_id', $instanceId)->first();
+        $draftRow = $this->draftModel->findByInstance(1, $instanceId);
         $tamperedCipher = substr_replace((string) $draftRow['draft_cipher'], 'X', 0, 1);
-        $this->draftModel->update((int) $draftRow['id'], ['draft_cipher' => $tamperedCipher]);
+        $this->db->table('guidance_form_instances')->where('id', $instanceId)->update(['draft_cipher' => $tamperedCipher]);
 
         $this->expectException(\CodeIgniter\Security\Exceptions\SecurityException::class);
         $this->clinicalService->getClinicalDraft($instanceId, 1, $actor);

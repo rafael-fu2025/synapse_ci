@@ -783,19 +783,41 @@ final class EncounterService
             if (!in_array($encounter['status'], ['completed', 'referred'], true)) {
                 throw new \RuntimeException('Addenda are only needed after an encounter is sealed.', 409);
             }
-            $model = new ClinicEncounterAddendumModel($db);
-            $id = $model->insert([
+            $now = gmdate('Y-m-d H:i:s');
+            $existingAddenda = [];
+            if (! empty($encounter['addenda_json'])) {
+                $decoded = json_decode((string) $encounter['addenda_json'], true);
+                if (is_array($decoded)) {
+                    $existingAddenda = $decoded;
+                }
+            }
+            $nextId = 1;
+            foreach ($existingAddenda as $item) {
+                $nextId = max($nextId, (int) ($item['id'] ?? 0) + 1);
+            }
+            $entry = [
+                'id'             => $nextId,
                 'branch_id'      => $tenant,
                 'encounter_id'   => $encounterId,
                 'addendum_type'  => $addendumType,
                 'note'           => $cleanNote,
                 'lab_result_id'  => $labResultId,
                 'author_user_id' => $authorUserId,
-            ]);
-            if ($id === false) {
+                'created_at'     => $now,
+                'updated_at'     => $now,
+            ];
+            $existingAddenda[] = $entry;
+            $updated = $db->table('patient_charts')
+                ->where('branch_id', $tenant)
+                ->where('id', $encounterId)
+                ->update([
+                    'addenda_json' => json_encode($existingAddenda, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+                    'updated_at'   => $now,
+                ]);
+            if (! $updated) {
                 throw new \RuntimeException('Could not save encounter addendum.');
             }
-            return $model->scoped()->find((int) $id);
+            return $entry;
         });
     }
 
@@ -875,11 +897,36 @@ final class EncounterService
         $dispensations = $this->dispensationModel->getForEncounter($encounterId);
 
         $tenant = CurrentBranch::id();
-        $addenda = $this->db->table('clinic_encounter_addenda a')
-            ->select('a.*, u.username AS author_name')
-            ->join('user_accounts u', 'u.id = a.author_user_id AND u.branch_id = a.branch_id', 'left')
-            ->where('a.branch_id', $tenant)->where('a.encounter_id', $encounterId)
-            ->orderBy('a.id', 'ASC')->get()->getResultArray();
+        $addenda = [];
+        if (! empty($encounter['addenda_json'])) {
+            $decodedAddenda = json_decode((string) $encounter['addenda_json'], true);
+            if (is_array($decodedAddenda)) {
+                $addenda = $decodedAddenda;
+            }
+        }
+        if ($addenda !== []) {
+            $authorIds = array_values(array_unique(array_filter(array_map(
+                static fn (array $row): int => (int) ($row['author_user_id'] ?? 0),
+                $addenda
+            ))));
+            $authorMap = [];
+            if ($authorIds !== []) {
+                $authorRows = $this->db->table('user_accounts')
+                    ->select('id, username')
+                    ->where('branch_id', $tenant)
+                    ->whereIn('id', $authorIds)
+                    ->get()->getResultArray();
+                foreach ($authorRows as $ar) {
+                    $authorMap[(int) $ar['id']] = $ar['username'];
+                }
+            }
+            foreach ($addenda as &$aRow) {
+                $aRow['encounter_id'] ??= $encounterId;
+                $aRow['branch_id'] ??= $tenant;
+                $aRow['author_name'] = $authorMap[(int) ($aRow['author_user_id'] ?? 0)] ?? null;
+            }
+            unset($aRow);
+        }
         $labResults = $this->db->table('clinic_lab_results l')
             ->select('l.*, u.username AS recorded_by_name')
             ->join('user_accounts u', 'u.id = l.recorded_by_user_id AND u.branch_id = l.branch_id', 'left')

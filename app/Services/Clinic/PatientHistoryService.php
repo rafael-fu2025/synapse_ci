@@ -86,6 +86,7 @@ final class PatientHistoryService
 
         $encounterQuery = $db->table('patient_charts')
             ->where('patient_charts.branch_id', $tenant)
+            ->where('patient_charts.chart_type', 'clinic_encounter')
             ->where('patient_charts.person_id', $personId)
             ->where('patient_charts.deleted_at', null);
         $encounterPage = $this->chartHistoryPage((clone $encounterQuery)
@@ -105,18 +106,60 @@ final class PatientHistoryService
         }
 
         // Recent vitals trend
-        $vitalsHistory = $this->vitalsModel->scoped()
-            ->select('clinic_vitals.*, e.started_at')
-            ->join('patient_charts e', 'e.id = clinic_vitals.encounter_id AND e.branch_id = clinic_vitals.branch_id AND e.deleted_at IS NULL')
-            ->where('e.person_id', $personId)
-            ->orderBy('clinic_vitals.recorded_at', 'DESC')
-            ->findAll(10);
+        if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'clinic_vitals')) {
+            $vitalsHistory = $db->table('clinic_vitals')
+                ->select('clinic_vitals.*, e.started_at')
+                ->join('patient_charts e', 'e.id = clinic_vitals.encounter_id AND e.branch_id = clinic_vitals.branch_id AND e.deleted_at IS NULL')
+                ->where('clinic_vitals.branch_id', $tenant)
+                ->where('e.person_id', $personId)
+                ->orderBy('clinic_vitals.recorded_at', 'DESC')
+                ->get(10)
+                ->getResultArray();
+        } else {
+            $vitalsHistory = $db->table('patient_charts e')
+                ->select('e.id, e.id AS encounter_id, e.branch_id, e.bp_systolic, e.bp_diastolic, e.pulse_bpm, e.temp_c, e.spo2_pct, e.weight_kg, e.height_cm, e.bmi, e.vitals_recorded_by_user_id AS recorded_by_user_id, COALESCE(e.vitals_recorded_at, e.started_at) AS recorded_at, e.started_at', false)
+                ->where('e.branch_id', $tenant)
+                ->where('e.chart_type', 'clinic_encounter')
+                ->where('e.person_id', $personId)
+                ->where('e.deleted_at', null)
+                ->groupStart()
+                    ->where('e.bp_systolic IS NOT NULL', null, false)
+                    ->orWhere('e.bp_diastolic IS NOT NULL', null, false)
+                    ->orWhere('e.pulse_bpm IS NOT NULL', null, false)
+                    ->orWhere('e.temp_c IS NOT NULL', null, false)
+                    ->orWhere('e.spo2_pct IS NOT NULL', null, false)
+                    ->orWhere('e.weight_kg IS NOT NULL', null, false)
+                    ->orWhere('e.height_cm IS NOT NULL', null, false)
+                ->groupEnd()
+                ->orderBy('COALESCE(e.vitals_recorded_at, e.started_at)', 'DESC', false)
+                ->orderBy('e.id', 'DESC')
+                ->get(10)
+                ->getResultArray();
+        }
 
-        $treatments = $db->table('clinic_treatments t')
-            ->select('t.encounter_id, t.diagnosis, t.treatment_plan, t.services_rendered')
-            ->join('patient_charts e', 'e.id = t.encounter_id AND e.branch_id = t.branch_id AND e.deleted_at IS NULL')
-            ->where('t.branch_id', $tenant)->where('e.person_id', $personId)
-            ->orderBy('e.started_at', 'DESC')->get()->getResultArray();
+        if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'clinic_treatments')) {
+            $treatments = $db->table('clinic_treatments t')
+                ->select('t.encounter_id, t.diagnosis, t.treatment_plan, t.services_rendered')
+                ->join('patient_charts e', 'e.id = t.encounter_id AND e.branch_id = t.branch_id AND e.deleted_at IS NULL')
+                ->where('t.branch_id', $tenant)->where('e.person_id', $personId)
+                ->orderBy('e.started_at', 'DESC')->get()->getResultArray();
+        } else {
+            $treatments = $db->table('patient_charts e')
+                ->select('e.id AS encounter_id, e.diagnosis, e.treatment_plan, e.services_rendered')
+                ->where('e.branch_id', $tenant)
+                ->where('e.chart_type', 'clinic_encounter')
+                ->where('e.person_id', $personId)
+                ->where('e.deleted_at', null)
+                ->groupStart()
+                    ->where('e.diagnosis IS NOT NULL', null, false)
+                    ->orWhere('e.treatment_plan IS NOT NULL', null, false)
+                    ->orWhere('e.services_rendered IS NOT NULL', null, false)
+                ->groupEnd()
+                ->orderBy('e.started_at', 'DESC')
+                ->orderBy('e.id', 'DESC')
+                ->get()
+                ->getResultArray();
+        }
         $dispensations = $db->table('clinic_dispensations d')
             ->select('d.encounter_id, d.quantity, d.instructions, d.created_at')
             ->join('patient_charts e', 'e.id = d.encounter_id AND e.branch_id = d.branch_id AND e.deleted_at IS NULL')
@@ -227,7 +270,7 @@ final class PatientHistoryService
             $clearancePage = $this->chartHistoryPage($db->table('clinic_cases c')
                 ->select('c.*, u.username AS cleared_by_name')
                 ->join('user_accounts u', 'u.id = c.cleared_by_user_id AND u.branch_id = c.branch_id', 'left')
-                ->where('c.branch_id', $tenant)->where('c.person_id', $personId)->where('c.deleted_at', null)
+                ->where('c.branch_id', $tenant)->where('c.case_type', 'enrollment_clearance')->where('c.person_id', $personId)->where('c.deleted_at', null)
                 ->orderBy('c.school_year', 'DESC')->orderBy('c.id', 'DESC'), $historyPages['clearances'] ?? null);
             $enrollmentClearances = $this->hydrateClearanceLabs($db, $tenant, $clearancePage['rows']);
             if ($historyQuery !== null) {
@@ -240,7 +283,7 @@ final class PatientHistoryService
                 ->select('i.*, rep.username AS reported_by_name, clr.username AS cleared_by_name')
                 ->join('user_accounts rep', 'rep.id = i.reported_by_user_id AND rep.branch_id = i.branch_id', 'left')
                 ->join('user_accounts clr', 'clr.id = i.cleared_by_user_id AND clr.branch_id = i.branch_id', 'left')
-                ->where('i.branch_id', $tenant)->where('i.person_id', $personId)->where('i.deleted_at', null)
+                ->where('i.branch_id', $tenant)->where('i.case_type', 'isolation')->where('i.person_id', $personId)->where('i.deleted_at', null)
                 ->orderBy('i.isolation_start_date', 'DESC')->orderBy('i.id', 'DESC'), $historyPages['isolation'] ?? null);
             $isolationCases = array_map(
                 static fn (array $row): array => IsolationTrackingService::decryptRow($row, $tenant),
@@ -590,7 +633,9 @@ final class PatientHistoryService
             'cleared_by_user_id' => $status === 'cleared' ? $actorUserId : ($existing['cleared_by_user_id'] ?? null),
             'cleared_at'         => $status === 'cleared' ? gmdate('Y-m-d H:i:s') : ($existing['cleared_at'] ?? null),
         ];
-        if (\App\Services\Database\SchemaCapabilities::fieldExists($model->db, 'required_labs_json', 'clinic_cases')) {
+        if (\App\Services\Database\SchemaCapabilities::fieldExists($model->db, 'labs_json', 'clinic_cases')) {
+            $payload['labs_json'] = json_encode($checklist, JSON_THROW_ON_ERROR);
+        } elseif (\App\Services\Database\SchemaCapabilities::fieldExists($model->db, 'required_labs_json', 'clinic_cases')) {
             $payload['required_labs_json'] = json_encode($checklist, JSON_THROW_ON_ERROR);
         }
 
@@ -651,6 +696,8 @@ final class PatientHistoryService
             $cid = (int) $row['id'];
             if (isset($labsByClearance[$cid])) {
                 $row['required_labs'] = $labsByClearance[$cid];
+            } elseif (isset($row['labs_json'])) {
+                $row['required_labs'] = json_decode((string) $row['labs_json'], true) ?: [];
             } elseif (isset($row['required_labs_json'])) {
                 $row['required_labs'] = json_decode((string) $row['required_labs_json'], true) ?: [];
             } else {

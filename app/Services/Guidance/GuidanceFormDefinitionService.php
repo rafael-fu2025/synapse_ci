@@ -70,59 +70,46 @@ class GuidanceFormDefinitionService
             $schemaJson = json_encode($form['fields'] ?? [], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
             $schemaHash = hash('sha256', $schemaJson);
 
-            // Upsert definition
+            // Upsert definition (with consolidated revision metadata on guidance_form_definitions)
             $existingDef = $this->definitionModel->scoped($tid)
                 ->where('internal_key', $internalKey)
                 ->first();
 
+            $revFields = [
+                'revision_number'  => $revisionNumber,
+                'schema_version'   => $schemaVersion,
+                'renderer_version' => $rendererVersion,
+                'schema_json'      => $schemaJson,
+                'schema_hash'      => $schemaHash,
+                'effectivity_date' => $effectivityDate,
+                'approval_state'   => $approvalState,
+            ];
+
             if ($existingDef === null) {
-                $defId = (int) $this->definitionModel->insert([
-                    'branch_id' => $tid,
-                    'internal_key' => $internalKey,
-                    'form_code' => $formCode,
+                $this->definitionModel->insert([
+                    'branch_id'       => $tid,
+                    'internal_key'    => $internalKey,
+                    'form_code'       => $formCode,
                     'canonical_title' => $title,
-                    'owner' => $owner,
-                    'is_active' => 1,
-                ]);
+                    'owner'           => $owner,
+                    'is_active'       => 1,
+                ] + $revFields);
                 $syncedDefinitions++;
+                $syncedRevisions++;
             } else {
                 $defId = (int) $existingDef['id'];
-                $this->definitionModel->update($defId, [
-                    'form_code' => $formCode,
+                $update = [
+                    'form_code'       => $formCode,
                     'canonical_title' => $title,
-                    'owner' => $owner,
-                    'is_active' => 1,
-                ]);
-            }
-
-            // Check if revision exists
-            $existingRev = $this->revisionModel->scoped($tid)
-                ->where('form_definition_id', $defId)
-                ->where('revision_number', $revisionNumber)
-                ->first();
-
-            if ($existingRev === null) {
-                $this->revisionModel->insert([
-                    'branch_id' => $tid,
-                    'form_definition_id' => $defId,
-                    'revision_number' => $revisionNumber,
-                    'schema_version' => $schemaVersion,
-                    'renderer_version' => $rendererVersion,
-                    'schema_json' => $schemaJson,
-                    'schema_hash' => $schemaHash,
-                    'effectivity_date' => $effectivityDate,
-                    'approval_state' => $approvalState,
-                ]);
-                $syncedRevisions++;
-            } elseif ((string) ($existingRev['schema_hash'] ?? '') !== $schemaHash) {
-                $this->revisionModel->update((int) $existingRev['id'], [
-                    'schema_version' => $schemaVersion,
-                    'renderer_version' => $rendererVersion,
-                    'schema_json' => $schemaJson,
-                    'schema_hash' => $schemaHash,
-                    'effectivity_date' => $effectivityDate,
-                ]);
-                $syncedRevisions++;
+                    'owner'           => $owner,
+                    'is_active'       => 1,
+                ];
+                if ((string) ($existingDef['schema_hash'] ?? '') !== $schemaHash
+                    || ($existingDef['revision_number'] ?? null) !== $revisionNumber) {
+                    $update += $revFields;
+                    $syncedRevisions++;
+                }
+                $this->definitionModel->update($defId, $update);
             }
         }
 
@@ -153,11 +140,10 @@ class GuidanceFormDefinitionService
         }
 
         $rev = $this->revisionModel->scoped($tid)
-            ->where('form_definition_id', (int) $def['id'])
-            ->orderBy('id', 'DESC')
+            ->where('id', (int) $def['id'])
             ->first();
 
-        if ($rev === null) {
+        if ($rev === null || ($rev['schema_json'] ?? null) === null) {
             throw new RuntimeException("No revision configured for form definition: {$keyOrId}", 500);
         }
 

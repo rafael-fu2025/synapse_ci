@@ -311,7 +311,7 @@ final class EvaluationTokenIntegrityTest extends CIUnitTestCase
 
         $count = $this->conn->table('guidance_service_evaluations')
             ->where('branch_id', 1)
-            ->where('record_kind', 'response')
+            ->where('record_kind', 'evaluation')
             ->countAllResults();
 
         self::assertSame(1, $count, 'A single-use token must yield exactly one evaluation row.');

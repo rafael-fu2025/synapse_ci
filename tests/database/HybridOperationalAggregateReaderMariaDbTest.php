@@ -119,6 +119,7 @@ final class HybridOperationalAggregateReaderMariaDbTest extends FreshDatabaseTes
         ] as [$tenant, $personId, $userId, $status, $started]) {
             self::assertTrue($this->db->table('patient_charts')->insert([
                 'branch_id' => $tenant,
+                'chart_type' => 'clinic_encounter',
                 'person_id' => $personId,
                 'attending_user_id' => $userId,
                 'status' => $status,
@@ -130,6 +131,8 @@ final class HybridOperationalAggregateReaderMariaDbTest extends FreshDatabaseTes
         foreach (['2026-09-30 16:00:00', '2026-10-01 16:00:00', '2026-10-02 16:00:00'] as $index => $started) {
             self::assertTrue($this->db->table('patient_charts')->insert([
                 'branch_id' => $this->tenantId,
+                'chart_type' => 'counselling_session',
+                'person_id' => $this->personId,
                 'case_id' => $this->caseId,
                 'session_number' => $index + 1,
                 'session_type' => 'regular',

@@ -1238,7 +1238,7 @@ final class GuidanceIntakeService
     {
         for ($i = 0; $i < 10; $i++) {
             $code = 'GIR-' . date('Ymd') . '-' . strtoupper(bin2hex(random_bytes(2)));
-            $exists = $this->referralModel->scoped($tenantId)->where('referral_number', $code)->first();
+            $exists = $this->referralModel->scoped($tenantId)->where('referral_code', $code)->first();
             if ($exists === null) {
                 return $code;
             }

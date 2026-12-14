@@ -140,14 +140,11 @@ final class GuidanceIntakeServiceTest extends FreshDatabaseTestCase
             'role'      => 'employee',
             'status'    => 'active',
         ]);
-        $this->db->table('employee_profiles')->insert([
-            'branch_id' => 1,
-            'person_id' => $teacherPersonId,
+        $this->db->table('university_users')->where('branch_id', 1)->where('id', $teacherPersonId)->update([
             'department' => 'Faculty',
             'position' => 'Professor',
             'employment_status' => 'active',
             'is_teaching' => 1,
-            'created_at' => date('Y-m-d H:i:s'),
             'updated_at' => date('Y-m-d H:i:s'),
         ]);
 
@@ -167,14 +164,11 @@ final class GuidanceIntakeServiceTest extends FreshDatabaseTestCase
             'role'      => 'employee',
             'status'    => 'active',
         ]);
-        $this->db->table('employee_profiles')->insert([
-            'branch_id' => 1,
-            'person_id' => $otherPersonId,
+        $this->db->table('university_users')->where('branch_id', 1)->where('id', $otherPersonId)->update([
             'department' => 'Faculty',
             'position' => 'Instructor',
             'employment_status' => 'active',
             'is_teaching' => 1,
-            'created_at' => date('Y-m-d H:i:s'),
             'updated_at' => date('Y-m-d H:i:s'),
         ]);
 
@@ -334,13 +328,13 @@ final class GuidanceIntakeServiceTest extends FreshDatabaseTestCase
     public function testEmployeeBatchRollsBackEveryReferralWhenSecondStudentInsertFails(): void
     {
         $actor = $this->signInUser($this->referrerUserId);
-        $before = $this->db->table('guidance_intake_referrals')->countAllResults();
+        $before = $this->db->table('referrals')->where('referral_scope', 'guidance_intake')->countAllResults();
         $triggerName = 'guidance_batch_fail_' . bin2hex(random_bytes(6));
         $trigger = $this->db->protectIdentifiers($triggerName);
-        $table = $this->db->protectIdentifiers($this->db->prefixTable('guidance_intake_referrals'));
+        $table = $this->db->protectIdentifiers($this->db->prefixTable('referrals'));
         $secondStudentId = $this->secondStudentPersonId;
         $this->assertNotFalse($this->db->query("CREATE TRIGGER {$trigger} BEFORE INSERT ON {$table} FOR EACH ROW
-            BEGIN IF NEW.subject_person_id = {$secondStudentId} THEN SIGNAL SQLSTATE '45000'
+            BEGIN IF NEW.patient_person_id = {$secondStudentId} THEN SIGNAL SQLSTATE '45000'
             SET MESSAGE_TEXT = 'Referral fan-out fixture failure'; END IF; END"));
 
         $failure = null;
@@ -362,7 +356,7 @@ final class GuidanceIntakeServiceTest extends FreshDatabaseTestCase
         }
 
         $this->assertNotNull($failure, 'The injected second-student failure must escape the batch operation.');
-        $this->assertSame($before, $this->db->table('guidance_intake_referrals')->countAllResults());
+        $this->assertSame($before, $this->db->table('referrals')->where('referral_scope', 'guidance_intake')->countAllResults());
         $this->assertSame(0, $this->db->transDepth);
         $this->assertTrue($this->db->transStatus());
 
@@ -384,7 +378,7 @@ final class GuidanceIntakeServiceTest extends FreshDatabaseTestCase
         $actor = $this->signInUser($this->referrerUserId);
         $employeePersonId = (int) $actor['person_id'];
 
-        $before = $this->db->table('guidance_intake_referrals')->countAllResults();
+        $before = $this->db->table('referrals')->where('referral_scope', 'guidance_intake')->countAllResults();
         try {
             $this->intakeService->createEmployeeReferrals(
                 [$this->studentPersonId, $employeePersonId],
@@ -401,15 +395,15 @@ final class GuidanceIntakeServiceTest extends FreshDatabaseTestCase
             $this->assertSame(422, $error->getCode());
         }
 
-        $this->assertSame($before, $this->db->table('guidance_intake_referrals')->countAllResults());
+        $this->assertSame($before, $this->db->table('referrals')->where('referral_scope', 'guidance_intake')->countAllResults());
     }
 
     public function testInactiveEmployeeCannotUsePortalReferralAuthorizer(): void
     {
         $actor = $this->signInUser($this->referrerUserId);
-        $this->db->table('employee_profiles')
+        $this->db->table('university_users')
             ->where('branch_id', 1)
-            ->where('person_id', (int) $actor['person_id'])
+            ->where('id', (int) $actor['person_id'])
             ->update(['employment_status' => 'inactive']);
 
         $this->expectException(DomainException::class);
@@ -652,7 +646,8 @@ final class GuidanceIntakeServiceTest extends FreshDatabaseTestCase
         $referralId = (int) $draft['id'];
 
         // Inspect raw database row directly using DB connection
-        $rawRow = $this->db->table('guidance_intake_referrals')
+        $rawRow = $this->db->table('referrals')
+            ->where('referral_scope', 'guidance_intake')
             ->where('id', $referralId)
             ->get()
             ->getRowArray();

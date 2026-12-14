@@ -105,9 +105,9 @@ trait AiApplicationFixture
 
     protected function seedSource(int $contributors = 10): void
     {
-        $this->fixtureDb->query('CREATE TABLE ai_focused_people (id INTEGER PRIMARY KEY, branch_id INTEGER, name TEXT)');
-        $this->fixtureDb->query('CREATE TABLE ai_focused_clinic_encounters (id INTEGER PRIMARY KEY, branch_id INTEGER,
-            person_id INTEGER, status TEXT, started_at TEXT, chief_complaint TEXT)');
+        $this->fixtureDb->query('CREATE TABLE ai_focused_university_users (id INTEGER PRIMARY KEY, branch_id INTEGER, name TEXT)');
+        $this->fixtureDb->query('CREATE TABLE ai_focused_patient_charts (id INTEGER PRIMARY KEY, branch_id INTEGER,
+            chart_type TEXT DEFAULT "clinic_encounter", person_id INTEGER, case_id INTEGER, status TEXT, started_at TEXT, chief_complaint TEXT)');
         for ($id = 1; $id <= $contributors; ++$id) {
             $this->fixtureDb->table('university_users')->insert(['id' => $id, 'branch_id' => 1, 'name' => 'PRIVATE PERSON']);
         }
@@ -218,7 +218,7 @@ final class AiApplicationTest extends TestCase
         self::assertSame(0, $this->requests);
 
         // Dispatch consumes the frozen snapshot even when the source is no longer available.
-        $this->fixtureDb->query('DROP TABLE ai_focused_clinic_encounters');
+        $this->fixtureDb->query('DROP TABLE ai_focused_patient_charts');
         self::assertSame(['processed' => 1, 'failed' => 0, 'outcome_unknown' => 0], $this->worker()->run(1));
         self::assertSame(1, $this->requests);
         $sent = json_decode($this->requestBodies[0]['messages'][1]['content'], true, 32, JSON_THROW_ON_ERROR);

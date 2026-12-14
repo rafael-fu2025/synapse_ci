@@ -21,19 +21,20 @@ final class AddAiRecoveryAttempts extends Migration
             'retry_of_id' => $number + ['null' => true],
             'root_job_id' => $number + ['null' => true],
         ]));
+        $scopeCol = $this->db->DBDriver === 'SQLite3' ? 'branch_id' : 'tenant_id';
         $this->forge->addUniqueKey('retry_of_id', 'ai_retry_successor');
-        $this->forge->addKey(['tenant_id', 'unit', 'root_job_id'], false, false, 'ai_retry_family');
+        $this->forge->addKey([$scopeCol, 'unit', 'root_job_id'], false, false, 'ai_retry_family');
         $this->checked($this->forge->processIndexes('ai_jobs'));
         $this->forge->addField([
             'id' => $number + ['auto_increment' => true],
-            'tenant_id' => $number, 'unit' => ['type' => 'VARCHAR', 'constraint' => 32],
+            $scopeCol => $number, 'unit' => ['type' => 'VARCHAR', 'constraint' => 32],
             'actor_id' => $number, 'action' => ['type' => 'VARCHAR', 'constraint' => 32],
             'entity_type' => ['type' => 'VARCHAR', 'constraint' => 16],
             'entity_id' => $number, 'generation' => $number,
             'created_at' => ['type' => 'DATETIME'],
         ]);
         $this->forge->addKey('id', true);
-        $this->forge->addKey(['tenant_id', 'unit', 'entity_type', 'entity_id']);
+        $this->forge->addKey([$scopeCol, 'unit', 'entity_type', 'entity_id']);
         $this->checked($this->forge->createTable('ai_storage_audit', false,
             $this->db->DBDriver === 'MySQLi' ? ['ENGINE' => 'InnoDB'] : []));
         $this->db->resetDataCache();

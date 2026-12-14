@@ -41,10 +41,10 @@ final class QueueAppointmentInvalidationTest extends CIUnitTestCase
         }
         $this->identityDb = Database::connect();
         foreach ([
-            'tenants (id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT)',
-            'users (id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, username TEXT, role TEXT, status TEXT, auth_version INTEGER, deleted_at TEXT)',
-            'people (id INTEGER PRIMARY KEY, branch_id INTEGER, first_name TEXT, last_name TEXT, deleted_at TEXT)',
-            'employee_profiles (person_id INTEGER, branch_id INTEGER, is_teaching INTEGER)',
+            'branches (id INTEGER PRIMARY KEY, is_active INTEGER, deleted_at TEXT)',
+            'roles (id INTEGER PRIMARY KEY, role_name TEXT)',
+            'user_accounts (id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, role_id INTEGER, username TEXT, role TEXT, status TEXT, auth_version INTEGER, deleted_at TEXT)',
+            'university_users (id INTEGER PRIMARY KEY, branch_id INTEGER, first_name TEXT, last_name TEXT, is_teaching INTEGER, deleted_at TEXT)',
             'permissions (id INTEGER PRIMARY KEY, code TEXT)',
             'role_permissions (role TEXT, permission_id INTEGER)',
         ] as $definition) {
@@ -52,10 +52,12 @@ final class QueueAppointmentInvalidationTest extends CIUnitTestCase
             $this->identityDb->query('CREATE TABLE ' . $this->identityDb->prefixTable($table) . ' ' . $columns);
         }
         $this->identityDb->table('branches')->insert(['id' => 7, 'is_active' => 1]);
-        $this->identityDb->table('university_users')->insert(['id' => 55, 'branch_id' => 7, 'first_name' => 'Fixture', 'last_name' => 'Staff']);
-        foreach ([3 => 'clinic_staff', 4 => 'counsellor'] as $id => $role) {
+        $this->identityDb->table('roles')->insert(['id' => 1, 'role_name' => 'clinic_staff']);
+        $this->identityDb->table('roles')->insert(['id' => 2, 'role_name' => 'counsellor']);
+        $this->identityDb->table('university_users')->insert(['id' => 55, 'branch_id' => 7, 'first_name' => 'Fixture', 'last_name' => 'Staff', 'is_teaching' => 0]);
+        foreach ([3 => [1, 'clinic_staff'], 4 => [2, 'counsellor']] as $id => [$roleId, $role]) {
             $this->identityDb->table('user_accounts')->insert(['id' => $id, 'branch_id' => 7, 'person_id' => 55,
-                'username' => 'fixture_' . $id, 'role' => $role, 'status' => 'active', 'auth_version' => 1]);
+                'role_id' => $roleId, 'username' => 'fixture_' . $id, 'role' => $role, 'status' => 'active', 'auth_version' => 1]);
         }
         foreach (['clinic.appointments.write', 'clinic.queue.manage', 'guidance.schedule.manage', 'guidance.queue.manage'] as $index => $permission) {
             $this->identityDb->table('permissions')->insert(['id' => $index + 1, 'code' => $permission]);

@@ -61,9 +61,11 @@ final class TeamsNotificationInboxTest extends FreshDatabaseTestCase
     {
         $tenant ??= $this->tenant;
         $nonce = bin2hex(random_bytes(8));
-        $person = $personless ? null : $this->insert('people', ['branch_id' => $tenant, 'kind' => 'employee',
+        $roleRow = $this->db->table('roles')->where('role_name', $role)->get()->getRowArray();
+        $roleId = $roleRow !== null ? (int) $roleRow['id'] : $this->insert('roles', ['role_name' => $role, 'description' => $role]);
+        $person = $personless ? null : $this->insert('university_users', ['branch_id' => $tenant, 'kind' => 'employee',
             'mis_id' => $nonce, 'first_name' => 'SECRET', 'last_name' => 'PRIVATE', 'created_at' => self::NOW, 'updated_at' => self::NOW]);
-        $id = $this->insert('users', ['branch_id' => $tenant, 'person_id' => $person, 'username' => 'teams_' . $nonce,
+        $id = $this->insert('user_accounts', ['branch_id' => $tenant, 'person_id' => $person, 'role_id' => $roleId, 'username' => 'teams_' . $nonce,
             'role' => $role, 'status' => 'active', 'created_at' => self::NOW, 'updated_at' => self::NOW]);
         return ['id' => $id, 'branch_id' => $tenant, 'person_id' => $person, 'role' => $role];
     }
@@ -346,7 +348,7 @@ final class TeamsNotificationInboxTest extends FreshDatabaseTestCase
         $this->login($owner);
         (new TeamCalendarService())->create('clinic', $this->eventInput(['participant_ids' => [$member['id']]]));
         $id = (int) $this->notices($member['id'])[0]['id'];
-        foreach ([['people', $member['person_id']], ['users', $member['id']]] as [$table, $identity]) {
+        foreach ([['university_users', $member['person_id']], ['user_accounts', $member['id']]] as [$table, $identity]) {
             $this->db->table($table)->where('id', $identity)->update(['deleted_at' => self::NOW]);
             $this->assertFalse($this->bell->canReceiveInvalidation($this->tenant, $member['id'], [$id]));
             $this->login($member);
@@ -408,7 +410,7 @@ final class TeamsNotificationInboxTest extends FreshDatabaseTestCase
             . $this->tenant . " THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Synthetic fixture failure'; END IF; END");
         $this->rejected(503, fn () => (new TeamCalendarService())->create('clinic', $this->eventInput(['participant_ids' => [$member['id']]])));
         $this->rejected(503, fn () => (new TeamTaskService())->create('clinic', ['title' => 'Synthetic task', 'assignee_user_id' => $member['id']]));
-        foreach (['team_events', 'team_event_participants', 'team_tasks', 'team_task_activity', 'notifications'] as $table) {
+        foreach (['team_events', 'team_event_participants', 'team_tasks', 'team_task_comments', 'notifications'] as $table) {
             $this->assertSame(0, $this->db->table($table)->where('branch_id', $this->tenant)->countAllResults());
         }
         $this->login($member);
@@ -486,8 +488,8 @@ final class TeamsNotificationInboxTest extends FreshDatabaseTestCase
         if ($this->db->table('role_permissions')->where('role', 'clinic_staff')->where('permission_id', $permissionId)->countAllResults() === 0) {
             $this->insert('role_permissions', ['role' => 'clinic_staff', 'permission_id' => $permissionId]);
         }
-        $this->insert('employee_profiles', ['branch_id' => $this->tenant, 'person_id' => $member['person_id'],
-            'created_at' => self::NOW, 'updated_at' => self::NOW]);
+        $this->db->table('university_users')->where('branch_id', $this->tenant)->where('id', $member['person_id'])
+            ->update(['employment_status' => 'active', 'updated_at' => self::NOW]);
         $announcement = $this->insert('announcements', ['branch_id' => $this->tenant, 'unit' => 'clinic', 'title' => 'SECRET announcement',
             'body' => 'SECRET announcement body', 'audience' => 'employees', 'status' => 'published', 'published_at' => self::NOW,
             'created_by' => $owner['id'], 'created_at' => self::NOW, 'updated_at' => self::NOW]);

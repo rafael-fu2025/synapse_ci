@@ -15,9 +15,13 @@ final class CreateTeamTasks extends Migration
         $tenant = ['type' => 'INT', 'unsigned' => true];
         $unit = ['type' => 'VARCHAR', 'constraint' => 16];
         $time = ['type' => 'DATETIME'];
+        $isSqlite = $this->db->DBDriver === 'SQLite3';
+        $scopeCol = $isSqlite ? 'branch_id' : 'tenant_id';
+        $branchTable = $isSqlite ? 'branches' : 'tenants';
+        $userTable = $isSqlite ? 'user_accounts' : 'users';
         $this->forge->addField([
             'id' => $id + ['auto_increment' => true],
-            'tenant_id' => $tenant,
+            $scopeCol => $tenant,
             'unit' => $unit,
             'title' => ['type' => 'VARCHAR', 'constraint' => 160],
             'description' => ['type' => 'TEXT'],
@@ -32,19 +36,19 @@ final class CreateTeamTasks extends Migration
             'updated_at' => $time,
         ]);
         $this->forge->addPrimaryKey('id');
-        $this->forge->addUniqueKey(['tenant_id', 'unit', 'id'], 'team_task_scope');
-        $this->forge->addKey(['tenant_id', 'unit', 'status', 'id'], false, false, 'team_task_status');
-        $this->forge->addKey(['tenant_id', 'unit', 'assignee_user_id', 'id'], false, false, 'team_task_assignee');
-        $this->forge->addForeignKey('tenant_id', 'tenants', 'id', 'RESTRICT', 'RESTRICT');
-        $this->forge->addForeignKey('created_by_user_id', 'users', 'id', 'RESTRICT', 'RESTRICT');
-        $this->forge->addForeignKey('assignee_user_id', 'users', 'id', 'RESTRICT', 'RESTRICT');
+        $this->forge->addUniqueKey([$scopeCol, 'unit', 'id'], 'team_task_scope');
+        $this->forge->addKey([$scopeCol, 'unit', 'status', 'id'], false, false, 'team_task_status');
+        $this->forge->addKey([$scopeCol, 'unit', 'assignee_user_id', 'id'], false, false, 'team_task_assignee');
+        $this->forge->addForeignKey($scopeCol, $branchTable, 'id', 'RESTRICT', 'RESTRICT');
+        $this->forge->addForeignKey('created_by_user_id', $userTable, 'id', 'RESTRICT', 'RESTRICT');
+        $this->forge->addForeignKey('assignee_user_id', $userTable, 'id', 'RESTRICT', 'RESTRICT');
         $attributes = $this->db->DBDriver === 'MySQLi' ? ['ENGINE' => 'InnoDB'] : [];
         $this->forge->createTable('team_tasks', false, $attributes);
 
         foreach (['team_task_comments', 'team_task_activity'] as $table) {
             $fields = [
                 'id' => $id + ['auto_increment' => true],
-                'tenant_id' => $tenant,
+                $scopeCol => $tenant,
                 'unit' => $unit,
                 'task_id' => $id,
                 'actor_user_id' => $id,
@@ -60,10 +64,10 @@ final class CreateTeamTasks extends Migration
             }
             $this->forge->addField($fields);
             $this->forge->addPrimaryKey('id');
-            $this->forge->addKey(['tenant_id', 'unit', 'task_id', 'id'], false, false, $table . '_page');
-            $this->forge->addForeignKey(['tenant_id', 'unit', 'task_id'], 'team_tasks', ['tenant_id', 'unit', 'id'],
+            $this->forge->addKey([$scopeCol, 'unit', 'task_id', 'id'], false, false, $table . '_page');
+            $this->forge->addForeignKey([$scopeCol, 'unit', 'task_id'], 'team_tasks', [$scopeCol, 'unit', 'id'],
                 'RESTRICT', 'RESTRICT');
-            $this->forge->addForeignKey('actor_user_id', 'users', 'id', 'RESTRICT', 'RESTRICT');
+            $this->forge->addForeignKey('actor_user_id', $userTable, 'id', 'RESTRICT', 'RESTRICT');
             $this->forge->createTable($table, false, $attributes);
         }
     }

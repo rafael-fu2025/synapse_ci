@@ -64,7 +64,7 @@ final class GuidanceServiceEvaluationModel extends BranchModel
             return $data;
         }
         $strip = static function (array $row): array {
-            if (($row['record_kind'] ?? 'response') === 'response') {
+            if (($row['record_kind'] ?? 'evaluation') === 'evaluation') {
                 foreach (self::TOKEN_ONLY_FIELDS as $field) {
                     unset($row[$field]);
                 }
@@ -93,7 +93,7 @@ final class GuidanceServiceEvaluationModel extends BranchModel
     {
         if (isset($data['data']) && is_array($data['data']) && ! isset($data['data']['record_kind'])) {
             if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'record_kind', $this->table)) {
-                $data['data']['record_kind'] = 'response';
+                $data['data']['record_kind'] = 'evaluation';
             }
         }
 
@@ -104,7 +104,7 @@ final class GuidanceServiceEvaluationModel extends BranchModel
     {
         parent::scoped($branchId);
         if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'record_kind', $this->table)) {
-            $this->where($this->table . '.record_kind', 'response');
+            $this->where($this->table . '.record_kind', 'evaluation');
         }
 
         return $this;

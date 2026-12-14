@@ -24,6 +24,7 @@ final class AddTeamApiIdempotencyKeys extends Migration
                 throw new RuntimeException('Missing Team idempotency prerequisite: ' . $table);
             }
             $columns = $this->db->getFieldNames($table);
+            $fields[0] = in_array('branch_id', $columns, true) ? 'branch_id' : 'tenant_id';
             $hasNonce = in_array('api_client_nonce', $columns, true);
             $hasHash = in_array('api_request_hash', $columns, true);
             if ($hasNonce !== $hasHash) {

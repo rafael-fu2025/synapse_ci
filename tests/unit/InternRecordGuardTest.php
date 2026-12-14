@@ -225,8 +225,9 @@ final class InternRecordGuardTest extends FreshDatabaseTestCase
             'password_hash' => password_hash('Secret123!', PASSWORD_BCRYPT),
         ]);
 
-        $this->db->table('student_intern_placements')->insert([
+        $this->db->table('unit_staff')->insert([
             'branch_id'          => 1,
+            'staff_kind'         => 'intern',
             'user_id'            => $internUserId,
             'person_id'          => $internPersonId,
             'unit'               => 'guidance',

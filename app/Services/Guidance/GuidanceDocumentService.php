@@ -25,6 +25,7 @@ class GuidanceDocumentService
         ?GuidanceDocumentIssuanceModel $issuanceModel = null,
         ?BaseConnection $db = null
     ) {
+        unset($retiredJobModel);
         // Resolve the connection first and build the issuance model on it: the issuance insert and the
         // supersede UPDATE must run on the SAME connection or the transaction below would not
         // actually cover them.

@@ -32,7 +32,8 @@ final class AddLanPushRegistrationScope extends Migration
             throw new RuntimeException('LAN push scope preflight STOP: push_tokens is missing.');
         }
         $fields = $this->db->getFieldNames('push_tokens');
-        foreach (['tenant_id', 'user_id', 'installation_id', 'api_family_id', 'team_workspace_capable', 'revoked_at'] as $field) {
+        $scopeCol = in_array('branch_id', $fields, true) ? 'branch_id' : 'tenant_id';
+        foreach ([$scopeCol, 'user_id', 'installation_id', 'api_family_id', 'team_workspace_capable', 'revoked_at'] as $field) {
             if (!in_array($field, $fields, true)) {
                 throw new RuntimeException('LAN push scope preflight STOP: required binding column is missing: ' . $field);
             }
