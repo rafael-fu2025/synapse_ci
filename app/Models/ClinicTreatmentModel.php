@@ -34,7 +34,7 @@ final class ClinicTreatmentModel extends BranchModel
             && ($row['services_rendered'] ?? null) === null) {
             return null;
         }
-        $row['encounter_id'] = (int) $row['id'];
+        $row['encounter_id'] = isset($row['id']) ? (int) $row['id'] : $encounterId;
         return $row;
     }
 

@@ -56,16 +56,11 @@ final class StudentProfileModel extends BranchModel
 
     public function findByPersonId(int $personId): ?array
     {
-        $row = $this->scoped()->where('id', $personId)->first();
+        $row = $this->scoped()->where('id', $personId)->where('kind', 'student')->first();
         if ($row === null) {
             return null;
         }
-        if (($row['program'] ?? null) === null && ($row['year_level'] ?? null) === null && ($row['section'] ?? null) === null
-            && ($row['enrollment_type'] ?? null) === null && ($row['is_graduating'] ?? null) === null
-            && ($row['kind'] ?? null) !== 'student') {
-            return null;
-        }
-        $row['person_id'] = (int) $row['id'];
+        $row['person_id'] = isset($row['id']) ? (int) $row['id'] : $personId;
         return $row;
     }
 

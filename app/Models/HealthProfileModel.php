@@ -72,7 +72,7 @@ final class HealthProfileModel extends BranchModel
         if (! $hasHealth) {
             return null;
         }
-        $row['person_id'] = (int) $row['id'];
+        $row['person_id'] = isset($row['id']) ? (int) $row['id'] : $personId;
         return $row;
     }
 

@@ -514,7 +514,10 @@ final class MisIdentityLoginTest extends CIUnitTestCase
     public function testHttpOfficialNumberLoginLinksImportedPersonAndOpensPersonalPortal(string $kind): void
     {
         $person = $this->person($kind);
-        $payload = $this->payload($kind);
+        $fields = $kind === 'student'
+            ? ['program' => 'BSIT', 'year_level' => 3, 'section' => 'A', 'departmentName' => 'College of Computer Studies']
+            : ['departmentName' => 'College of Computer Studies', 'position' => 'Instructor', 'employmentStatus' => 'active'];
+        $payload = $this->payload($kind, $fields);
         $this->client($kind === 'student' ? $payload : null, $kind === 'employee' ? $payload : null);
         $this->postLogin()->assertRedirectTo('/portal');
         $identity = session('user');
@@ -526,7 +529,9 @@ final class MisIdentityLoginTest extends CIUnitTestCase
         $this->assertNull(session('_ci_old_input'));
         $this->assertNoSecrets();
         $auth = session('_auth');
-        $this->withHeaders([])->withSession(['branch_id' => $this->tenantId, 'user' => $identity, '_auth' => $auth])->get('portal')->assertStatus(200);
+        foreach (['portal', 'portal/records', 'portal/appointments'] as $path) {
+            $this->withHeaders([])->withSession(['branch_id' => $this->tenantId, 'user' => $identity, '_auth' => $auth])->get($path)->assertStatus(200);
+        }
     }
 
     public function testHttpMissingCsrfCannotCallMisOrProvision(): void
