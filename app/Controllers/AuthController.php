@@ -58,12 +58,16 @@ final class AuthController extends BaseController
 
         $portal = PortalContext::current();
         $portalMeta = PortalContext::metadata($portal);
+        $carouselConfig = config('Carousel');
 
         $html = view('auth/login', [
-            'title'      => 'Sign In - ' . $portalMeta['title'],
-            'portal'     => $portal,
-            'portalMeta' => $portalMeta,
-            'slides'     => $this->carouselService->getSlidesForLogin(),
+            'title'                => 'Sign In - ' . $portalMeta['title'],
+            'portal'               => $portal,
+            'portalMeta'           => $portalMeta,
+            'slides'               => $this->carouselService->getSlidesForLogin(),
+            'orgChartLegacyAssets' => $carouselConfig->orgChartLegacyAssets ?? [],
+            'healthOrgChart'       => $carouselConfig->healthOrgChart ?? [],
+            'healthOrgChartMeta'   => $carouselConfig->healthOrgChartMeta ?? [],
         ]);
         // Acknowledge only after the complete login document rendered successfully.
         session()->remove(['_auth_notice', '_auth_expired']);

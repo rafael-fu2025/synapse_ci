@@ -455,30 +455,14 @@
       width: 100%;
     }
 
-    /* Slide images: two-layer system — blurred bg + contained foreground */
-    .auth-slide-img-bg {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      transform: scale(1.12);
-      filter: blur(22px) brightness(0.72);
-      pointer-events: none;
-      border: 0;
-      outline: 0;
-      user-select: none;
-      -webkit-user-select: none;
-      z-index: 0;
-    }
-
-    /* Cover mode: crisp, full-bleed, NO blur */
+    /* Cover mode: uniform full-bleed framing on every photo slide */
     .auth-slide-img-cover {
       position: absolute;
       inset: 0;
       width: 100%;
       height: 100%;
       object-fit: cover;
+      object-position: center;
       pointer-events: none;
       border: 0;
       outline: 0;
@@ -487,33 +471,14 @@
       z-index: 1;
     }
 
-    .auth-slide-img-fg {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      object-fit: contain;
-      pointer-events: none;
-      border: 0;
-      outline: 0;
-      user-select: none;
-      -webkit-user-select: none;
-      z-index: 2;
-    }
-
-    /* Outrank NiceAdmin's dark-mode img:not(...) filter, which would remove blur. */
-    [data-theme="dark"] #loginPhotoCarousel .auth-slide-img-bg {
-      filter: blur(22px) brightness(0.95) opacity(1);
-    }
-
-    /* Gradient caption bar at the bottom of each slide */
+    /* Gradient caption bar at the bottom of every slide (uniform height & position) */
     .auth-slide-caption {
       position: absolute;
       left: 0;
       right: 0;
       bottom: 0;
-      padding: 2rem 2rem 3.5rem 2rem;
-      background: linear-gradient(to top, rgba(0,0,0,0.72) 0%, transparent 100%);
+      padding: 1.5rem 2rem 3.25rem 2rem;
+      background: linear-gradient(to top, rgba(16, 12, 14, 0.86) 0%, rgba(16, 12, 14, 0.56) 62%, transparent 100%);
       z-index: 15;
       pointer-events: none;
     }
@@ -521,7 +486,8 @@
     .auth-slide-caption-inner {
       display: flex;
       flex-direction: column;
-      gap: 0.25rem;
+      gap: 0.2rem;
+      padding-right: 3rem;
     }
 
     .auth-slide-title {
@@ -534,10 +500,470 @@
     }
 
     .auth-slide-sub {
-      font-size: 0.75rem;
-      color: rgba(255,255,255,0.8);
+      font-size: 0.78rem;
+      color: rgba(255,255,255,0.86);
       font-weight: 500;
       text-shadow: 0 1px 3px rgba(0,0,0,0.4);
+    }
+
+    /* Position-only University Health Services Org Chart slide (same frame, no letterbox) */
+    .auth-org-slide {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      background:
+        radial-gradient(circle at 88% 10%, rgba(128, 0, 0, 0.1) 0%, transparent 40%),
+        radial-gradient(circle at 10% 78%, rgba(128, 0, 0, 0.07) 0%, transparent 36%),
+        linear-gradient(180deg, #fbf9f7 0%, #f1ece8 100%);
+      color: #1f242b;
+      z-index: 2;
+      overflow: hidden;
+    }
+
+    [data-theme="dark"] .auth-org-slide {
+      background:
+        radial-gradient(circle at 88% 10%, rgba(163, 27, 27, 0.2) 0%, transparent 42%),
+        radial-gradient(circle at 10% 78%, rgba(128, 0, 0, 0.16) 0%, transparent 38%),
+        linear-gradient(180deg, #17181c 0%, #111216 100%);
+      color: #f3f4f6;
+    }
+
+    .auth-org-inner {
+      height: 100%;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: center;
+      padding: clamp(1rem, 2.2vh, 1.75rem) clamp(1.25rem, 2.4vw, 2rem) 7.5rem;
+      gap: clamp(0.5rem, 1.4vh, 1rem);
+    }
+
+    .auth-org-header {
+      position: relative;
+      width: 100%;
+      max-width: 720px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: clamp(54px, 7vh, 78px);
+      flex-shrink: 0;
+    }
+
+    .auth-org-brand {
+      position: absolute;
+      left: 0;
+      top: 50%;
+      transform: translateY(-50%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.2rem;
+      text-align: center;
+    }
+
+    .auth-org-logo {
+      width: clamp(42px, 4.6vw, 62px);
+      height: clamp(42px, 4.6vw, 62px);
+      object-fit: contain;
+      filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.12));
+    }
+
+    .auth-org-institution {
+      font-size: 0.58rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #4b2326;
+      max-width: 90px;
+      line-height: 1.15;
+    }
+
+    [data-theme="dark"] .auth-org-institution {
+      color: #e2cfd1;
+    }
+
+    .auth-org-heading {
+      text-align: center;
+      padding: 0 5.75rem;
+    }
+
+    .auth-org-title {
+      margin: 0;
+      font-size: clamp(1rem, 1.65vw, 1.5rem);
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: #6f0d16;
+      line-height: 1.15;
+    }
+
+    [data-theme="dark"] .auth-org-title {
+      color: #f9fafb;
+    }
+
+    .auth-org-subtitle {
+      margin: 0.2rem 0 0;
+      font-size: clamp(0.68rem, 0.95vw, 0.88rem);
+      font-weight: 600;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: #5c6370;
+    }
+
+    [data-theme="dark"] .auth-org-subtitle {
+      color: #b7bec9;
+    }
+
+    .auth-org-body {
+      flex: 1 1 auto;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 0;
+      gap: clamp(0.55rem, 1.5vh, 1.1rem);
+    }
+
+    .auth-org-tree {
+      width: 100%;
+      max-width: 680px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    .auth-org-tier {
+      width: 100%;
+      display: flex;
+      justify-content: center;
+    }
+
+    .auth-org-tier--grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: clamp(0.5rem, 1.1vh, 0.85rem) clamp(0.55rem, 1.1vw, 0.9rem);
+      width: 100%;
+    }
+
+    .auth-org-connector {
+      position: relative;
+      width: 100%;
+      flex-shrink: 0;
+    }
+
+    .auth-org-connector--stem {
+      height: clamp(14px, 2.2vh, 24px);
+    }
+
+    .auth-org-connector--stem::before {
+      content: '';
+      position: absolute;
+      left: 50%;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      transform: translateX(-50%);
+      background-color: rgba(128, 0, 0, 0.38);
+    }
+
+    [data-theme="dark"] .auth-org-connector--stem::before {
+      background-color: rgba(240, 168, 168, 0.4);
+    }
+
+    .auth-org-connector--branch {
+      height: clamp(18px, 2.8vh, 30px);
+    }
+
+    .auth-org-connector--branch::before {
+      content: '';
+      position: absolute;
+      left: 50%;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      transform: translateX(-50%);
+      background-color: rgba(128, 0, 0, 0.38);
+    }
+
+    .auth-org-connector--branch::after {
+      content: '';
+      position: absolute;
+      left: 16.666%;
+      right: 16.666%;
+      top: 50%;
+      bottom: 0;
+      border-top: 2px solid rgba(128, 0, 0, 0.38);
+      border-left: 2px solid rgba(128, 0, 0, 0.38);
+      border-right: 2px solid rgba(128, 0, 0, 0.38);
+      border-top-left-radius: 6px;
+      border-top-right-radius: 6px;
+    }
+
+    [data-theme="dark"] .auth-org-connector--branch::before {
+      background-color: rgba(240, 168, 168, 0.4);
+    }
+
+    [data-theme="dark"] .auth-org-connector--branch::after {
+      border-color: rgba(240, 168, 168, 0.4);
+    }
+
+    .auth-org-node {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      border-radius: 10px;
+      padding: clamp(0.5rem, 1.15vh, 0.8rem) clamp(0.65rem, 1.3vw, 1.15rem);
+      box-shadow: 0 4px 14px rgba(24, 16, 18, 0.08);
+    }
+
+    .auth-org-node--level-1 {
+      min-width: min(310px, 78%);
+      background: linear-gradient(135deg, #8b0000 0%, #680008 100%);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+    }
+
+    .auth-org-node--level-2 {
+      min-width: min(280px, 70%);
+      background: linear-gradient(135deg, #a1121c 0%, #7d0911 100%);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+    }
+
+    .auth-org-node--level-3 {
+      min-height: clamp(44px, 5.8vh, 58px);
+      background-color: #ffffff;
+      color: #2c1417;
+      border: 1px solid rgba(128, 0, 0, 0.18);
+      border-top: 3px solid var(--fu-maroon, #800000);
+    }
+
+    [data-theme="dark"] .auth-org-node--level-1 {
+      background: linear-gradient(135deg, #981b1e 0%, #6d0e14 100%);
+      border-color: rgba(255, 255, 255, 0.14);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+    }
+
+    [data-theme="dark"] .auth-org-node--level-2 {
+      background: linear-gradient(135deg, #2b2326 0%, #231c1f 100%);
+      color: #f9fafb;
+      border: 1px solid rgba(240, 168, 168, 0.32);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+    }
+
+    [data-theme="dark"] .auth-org-node--level-3 {
+      background-color: #1f2127;
+      color: #f3f4f6;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-top: 3px solid #c53030;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+    }
+
+    .auth-org-node-title {
+      font-size: clamp(0.72rem, 0.92vw, 0.88rem);
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      line-height: 1.25;
+    }
+
+    .auth-org-node--level-1 .auth-org-node-title {
+      font-size: clamp(0.78rem, 1vw, 0.95rem);
+    }
+
+    .auth-org-emblem-wrap {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .auth-org-emblem {
+      width: clamp(36px, 4vw, 50px);
+      height: clamp(36px, 4vw, 50px);
+      object-fit: contain;
+      border-radius: 50%;
+      background: #ffffff;
+      padding: 3px;
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.12);
+    }
+
+    .auth-org-contacts-bar {
+      width: 100%;
+      max-width: 680px;
+      flex-shrink: 0;
+      background-color: rgba(128, 0, 0, 0.08);
+      border: 1px solid rgba(128, 0, 0, 0.16);
+      border-radius: 999px;
+      padding: 0.45rem 1rem;
+    }
+
+    [data-theme="dark"] .auth-org-contacts-bar {
+      background-color: rgba(255, 255, 255, 0.06);
+      border-color: rgba(255, 255, 255, 0.12);
+    }
+
+    .auth-org-contacts {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 0.35rem 1.25rem;
+    }
+
+    .auth-org-contact-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.38rem;
+      font-size: clamp(0.68rem, 0.82vw, 0.8rem);
+      font-weight: 600;
+      color: #4b151a;
+      letter-spacing: 0.01em;
+    }
+
+    [data-theme="dark"] .auth-org-contact-item {
+      color: #f3d5d7;
+    }
+
+    .auth-org-contact-item .bi {
+      font-size: 0.85rem;
+      color: var(--fu-maroon, #800000);
+    }
+
+    [data-theme="dark"] .auth-org-contact-item .bi {
+      color: #f0a8a8;
+    }
+
+    @media (max-height: 660px) {
+      .auth-org-emblem-wrap {
+        display: none;
+      }
+    }
+
+    /* Mobile / tablet stacked carousel geometry (consistent frame height & spacing) */
+    @media (max-width: 991.98px) {
+      .auth-main-wrapper,
+      .auth-main-wrapper > .row {
+        min-height: 0;
+      }
+
+      .auth-photo-aside {
+        min-height: 440px;
+        height: 450px;
+      }
+
+      .auth-pane {
+        min-height: 0;
+        padding: 1.75rem 1.25rem 2rem;
+      }
+
+      .auth-slide-caption {
+        padding: 1.25rem 1.25rem 2.95rem 1.25rem;
+      }
+
+      .auth-slide-title {
+        font-size: 0.98rem;
+      }
+
+      .auth-slide-sub {
+        font-size: 0.72rem;
+      }
+
+      .auth-carousel-indicators {
+        bottom: 1.15rem;
+      }
+
+      .auth-carousel-pause {
+        right: 1rem;
+        bottom: 0.8rem;
+      }
+
+      .auth-org-inner {
+        padding: 0.75rem 0.9rem 6.8rem;
+        gap: 0.35rem;
+      }
+
+      .auth-org-header {
+        min-height: 40px;
+      }
+
+      .auth-org-logo {
+        width: 34px;
+        height: 34px;
+      }
+
+      .auth-org-institution {
+        display: none;
+      }
+
+      .auth-org-heading {
+        padding: 0 2.75rem;
+      }
+
+      .auth-org-title {
+        font-size: 0.88rem;
+      }
+
+      .auth-org-subtitle {
+        font-size: 0.62rem;
+        letter-spacing: 0.12em;
+      }
+
+      .auth-org-connector--stem {
+        height: 10px;
+      }
+
+      .auth-org-connector--branch {
+        height: 14px;
+      }
+
+      .auth-org-tier--grid {
+        gap: 0.35rem;
+      }
+
+      .auth-org-node {
+        border-radius: 7px;
+        padding: 0.35rem 0.45rem;
+      }
+
+      .auth-org-node--level-1,
+      .auth-org-node--level-2 {
+        min-width: 210px;
+      }
+
+      .auth-org-node--level-3 {
+        min-height: 36px;
+      }
+
+      .auth-org-node-title,
+      .auth-org-node--level-1 .auth-org-node-title {
+        font-size: 0.62rem;
+        letter-spacing: 0.02em;
+      }
+
+      .auth-org-emblem-wrap {
+        display: none;
+      }
+
+      .auth-org-contacts-bar {
+        border-radius: 10px;
+        padding: 0.3rem 0.6rem;
+      }
+
+      .auth-org-contacts {
+        gap: 0.2rem 0.75rem;
+      }
+
+      .auth-org-contact-item {
+        font-size: 0.62rem;
+      }
     }
 
     /* Custom pill indicator dots (pill shape, brand maroon) */

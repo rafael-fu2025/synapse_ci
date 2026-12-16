@@ -18,8 +18,8 @@
 <main class="container-fluid p-0 auth-main-wrapper">
   <div class="row g-0">
 
-    <!-- Left 60% Pane: Photo Carousel (hidden on small viewports) -->
-    <aside class="col-lg-7 d-none d-lg-block p-0 auth-photo-aside" aria-label="Campus showcase">
+    <!-- Left 60% Pane: Photo Carousel (stacked above form on mobile, split pane on desktop) -->
+    <aside class="col-12 col-lg-7 p-0 auth-photo-aside" aria-label="Campus showcase">
       <div class="overflow-hidden auth-photo-container">
 
         <!-- Bootstrap 5 Carousel: JS-managed playback with reduced-motion & pause/play control -->
@@ -43,40 +43,109 @@
 
           <div class="carousel-inner h-100">
 
+            <?php
+              $orgLegacyAssets = is_array($orgChartLegacyAssets ?? null) ? $orgChartLegacyAssets : [];
+              $defaultOrgNodes = is_array($healthOrgChart ?? null) ? $healthOrgChart : [];
+              $defaultOrgMeta  = is_array($healthOrgChartMeta ?? null) ? $healthOrgChartMeta : [];
+            ?>
             <?php foreach ($slides as $i => $slide): ?>
               <?php
-                $isCover   = ($slide['fit_mode'] ?? 'cover') === 'cover';
-                $lightSrc  = base_url($slide['light_image']);
-                $darkSrc   = !empty($slide['dark_image']) ? base_url($slide['dark_image']) : $lightSrc;
-                $lightCls  = $isCover ? 'auth-slide-img-cover' : 'auth-slide-img-fg';
-                $darkCls   = $isCover ? 'auth-slide-img-cover' : 'auth-slide-img-fg';
+                $rawLight   = (string) ($slide['light_image'] ?? '');
+                $rawDark    = (string) ($slide['dark_image'] ?? '');
+                $isOrgChart = ($slide['slide_type'] ?? '') === 'org_chart'
+                    || ($rawLight !== '' && in_array($rawLight, $orgLegacyAssets, true))
+                    || ($rawDark !== '' && in_array($rawDark, $orgLegacyAssets, true));
+                $lightSrc   = !$isOrgChart ? base_url($rawLight) : '';
+                $darkSrc    = !$isOrgChart ? ($rawDark !== '' ? base_url($rawDark) : $lightSrc) : '';
               ?>
               <!-- Slide <?= $i + 1 ?>: <?= esc($slide['title'] ?? 'Untitled') ?> -->
               <div class="carousel-item <?= $i === 0 ? 'active' : '' ?> h-100">
 
-                <?php if (!$isCover): ?>
-                  <!-- Blurred backdrop layer (contain_blur only) -->
+                <?php if ($isOrgChart): ?>
+                  <?php
+                    $orgNodes = is_array($slide['org_chart'] ?? null) ? $slide['org_chart'] : $defaultOrgNodes;
+                    $orgMeta  = is_array($slide['org_chart_meta'] ?? null) ? $slide['org_chart_meta'] : $defaultOrgMeta;
+                    $orgLevels = [];
+                    foreach ($orgNodes as $node) {
+                        $lvl = (int) ($node['level'] ?? 1);
+                        $orgLevels[$lvl][] = $node;
+                    }
+                    ksort($orgLevels);
+                    $orgLogo     = base_url((string) ($orgMeta['logo'] ?? 'assets/img/brand/FoundationU.png'));
+                    $orgEmblem   = base_url((string) ($orgMeta['emblem'] ?? 'assets/img/brand/health-services.png'));
+                    $orgContacts = is_array($orgMeta['contacts'] ?? null) ? $orgMeta['contacts'] : [];
+                  ?>
+                  <div class="auth-org-slide no-select" data-org-chart-slide="1" role="region" aria-label="<?= esc((string) ($orgMeta['department'] ?? 'University Health Services')) ?> Organizational Chart">
+                    <div class="auth-org-inner">
+                      <div class="auth-org-header">
+                        <div class="auth-org-brand">
+                          <img src="<?= $orgLogo ?>"
+                               alt="<?= esc((string) ($orgMeta['institution'] ?? 'Foundation University')) ?> Seal"
+                               class="auth-org-logo"
+                               draggable="false" data-no-contextmenu>
+                          <span class="auth-org-institution"><?= esc((string) ($orgMeta['institution'] ?? 'Foundation University')) ?></span>
+                        </div>
+                        <div class="auth-org-heading">
+                          <h2 class="auth-org-title"><?= esc((string) ($orgMeta['department'] ?? 'University Health Services')) ?></h2>
+                          <p class="auth-org-subtitle"><?= esc((string) ($orgMeta['subtitle'] ?? 'Organizational Chart')) ?></p>
+                        </div>
+                      </div>
+
+                      <div class="auth-org-body">
+                        <div class="auth-org-tree" role="list" aria-label="Health Services organizational hierarchy">
+                          <?php $levelKeys = array_keys($orgLevels); ?>
+                          <?php foreach ($orgLevels as $levelNum => $nodes): ?>
+                            <?php $isLeafGrid = count($nodes) > 1; ?>
+                            <?php if ($levelNum !== $levelKeys[0]): ?>
+                              <div class="auth-org-connector <?= $isLeafGrid ? 'auth-org-connector--branch' : 'auth-org-connector--stem' ?>" aria-hidden="true"></div>
+                            <?php endif; ?>
+                            <div class="auth-org-tier auth-org-tier--<?= (int) $levelNum ?> <?= $isLeafGrid ? 'auth-org-tier--grid' : 'auth-org-tier--single' ?>"
+                                 data-org-level="<?= (int) $levelNum ?>">
+                              <?php foreach ($nodes as $node): ?>
+                                <div class="auth-org-node auth-org-node--level-<?= (int) $levelNum ?>"
+                                     role="listitem"
+                                     data-org-id="<?= esc((string) ($node['id'] ?? '')) ?>"
+                                     data-org-level="<?= (int) $levelNum ?>"
+                                     data-org-parent="<?= esc((string) ($node['parent'] ?? '')) ?>">
+                                  <span class="auth-org-node-title"><?= esc((string) ($node['title'] ?? '')) ?></span>
+                                </div>
+                              <?php endforeach; ?>
+                            </div>
+                          <?php endforeach; ?>
+                        </div>
+
+                        <div class="auth-org-emblem-wrap" aria-hidden="true">
+                          <img src="<?= $orgEmblem ?>" alt="" class="auth-org-emblem" draggable="false" data-no-contextmenu>
+                        </div>
+                      </div>
+
+                      <?php if (!empty($orgContacts)): ?>
+                        <footer class="auth-org-contacts-bar" aria-label="University Health Services contact information">
+                          <ul class="auth-org-contacts">
+                            <?php foreach ($orgContacts as $contact): ?>
+                              <li class="auth-org-contact-item">
+                                <i class="bi <?= esc((string) ($contact['icon'] ?? 'bi-info-circle')) ?>" aria-hidden="true"></i>
+                                <span><?= esc((string) ($contact['label'] ?? '')) ?></span>
+                              </li>
+                            <?php endforeach; ?>
+                          </ul>
+                        </footer>
+                      <?php endif; ?>
+                    </div>
+                  </div>
+                <?php else: ?>
+                  <!-- Light mode photo (uniform full-bleed cover fit, no blurred letterbox) -->
                   <img src="<?= $lightSrc ?>"
-                       alt=""
-                       class="no-select auth-slide-img-bg synapse-logo-light"
+                       alt="<?= esc($slide['title'] ?? '') ?>"
+                       class="no-select auth-slide-img-cover synapse-logo-light"
                        draggable="false" data-no-contextmenu>
+
+                  <!-- Dark mode photo -->
                   <img src="<?= $darkSrc ?>"
-                       alt=""
-                       class="no-select auth-slide-img-bg synapse-logo-dark"
+                       alt="<?= esc($slide['title'] ?? '') ?> (Night)"
+                       class="no-select auth-slide-img-cover synapse-logo-dark"
                        draggable="false" data-no-contextmenu>
                 <?php endif; ?>
-
-                <!-- Light mode image (cover = crisp full-bleed, else contained) -->
-                <img src="<?= $lightSrc ?>"
-                     alt="<?= esc($slide['title'] ?? '') ?>"
-                     class="no-select <?= $lightCls ?> synapse-logo-light"
-                     draggable="false" data-no-contextmenu>
-
-                <!-- Dark mode image -->
-                <img src="<?= $darkSrc ?>"
-                     alt="<?= esc($slide['title'] ?? '') ?> (Night)"
-                     class="no-select <?= $darkCls ?> synapse-logo-dark"
-                     draggable="false" data-no-contextmenu>
 
                 <?php if (!empty($slide['title']) || !empty($slide['subtitle'])): ?>
                   <div class="auth-slide-caption">
