@@ -18,7 +18,7 @@ final class RealtimeGrantController extends ApiV1Controller
             $identity = $this->identity();
             $tenantId = (int) ($identity['branch_id'] ?? 0);
             $userId = (int) ($identity['id'] ?? 0);
-            if (! service('throttler')->check(
+            if (! service('strictThrottler')->check(
                 'realtime-grant-user-' . $tenantId . '-' . $userId, 60, 60
             )) {
                 throw new RuntimeException('Too many realtime requests. Please try again shortly.', 429);

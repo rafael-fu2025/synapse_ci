@@ -26,6 +26,8 @@ final class Realtime extends BaseConfig
     public int $authTimeout = 5;
     public int $maxPayloadBytes = 65536;
     public int $maxConnections = 512;
+    public int $maxConnectionsPerIp = 64;
+    public int $maxMessagesPerSecond = 10;
     public int $maxPublishConnections = 32;
     public float $publishTimeout = 2.0;
 
@@ -109,6 +111,8 @@ final class Realtime extends BaseConfig
         if ($this->ticketTtl < 1 || $this->ticketTtl > 300 || $this->authTimeout < 1 || $this->authTimeout > 30
             || $this->maxPayloadBytes < 8192 || $this->maxPayloadBytes > 1048576
             || $this->maxConnections < 1 || $this->maxConnections > 10000
+            || $this->maxConnectionsPerIp < 0 || $this->maxConnectionsPerIp > 10000
+            || $this->maxMessagesPerSecond < 1 || $this->maxMessagesPerSecond > 1000
             || $this->maxPublishConnections < 1 || $this->maxPublishConnections > 256
             || ! is_finite($this->publishTimeout) || $this->publishTimeout <= 0 || $this->publishTimeout > 5) {
             throw new InvalidArgumentException('Realtime limits are invalid.');

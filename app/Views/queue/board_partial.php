@@ -11,9 +11,9 @@
  * } $summary
  */
 $counts = $summary['counts'];
+$activeConsultation = array_merge($summary['called'] ?? [], $summary['in_consultation'] ?? []);
 $metrics = [
     ['waiting', 'Waiting', 'bi-hourglass-split'],
-    ['called', 'Called', 'bi-megaphone'],
     ['in_consultation', 'In Session', 'bi-heart-pulse'],
     ['done', 'Completed', 'bi-check2-circle'],
     ['skipped', 'Skipped', 'bi-skip-forward'],
@@ -27,14 +27,15 @@ $canOpenGuidanceSession = is_array($queueActor) && (($queueActor['role'] ?? '') 
 <!-- Live KPI Counters -->
 <div class="row g-2 g-md-3 queue-metrics" aria-label="Daily queue totals" data-queue-waiting-count="<?= count($summary['waiting']) ?>">
   <?php foreach ($metrics as [$key, $label, $icon]): ?>
-    <div class="col-6 col-md-4 col-xl-2">
+    <?php $metricValue = $key === 'in_consultation' ? count($activeConsultation) : (int) ($counts[$key] ?? 0); ?>
+    <div class="col-6 col-md-4 col-xl">
       <div class="card queue-metric mb-0 h-100">
         <div class="card-body">
           <div class="queue-metric-head">
             <span class="queue-metric-label"><?= esc($label) ?></span>
             <span class="queue-metric-icon" aria-hidden="true"><i class="bi <?= $icon ?>" aria-hidden="true"></i></span>
           </div>
-          <div class="queue-metric-value"><?= (int) $counts[$key] ?></div>
+          <div class="queue-metric-value"><?= $metricValue ?></div>
         </div>
       </div>
     </div>
@@ -45,11 +46,11 @@ $canOpenGuidanceSession = is_array($queueActor) && (($queueActor['role'] ?? '') 
   <?= view('queue/_no_show_list', ['noShows' => $summary['no_show'] ?? []]) ?>
 </template>
 
-<!-- Kanban Columns -->
+<!-- Kanban Columns (3-Column Streamlined Board) -->
 <div class="row g-3 align-items-start queue-columns">
 
   <!-- 1. WAITING COLUMN -->
-  <div class="col-12 col-md-6 col-xl-3">
+  <div class="col-12 col-lg-4">
     <div class="card queue-column">
       <div class="card-header queue-column-header">
         <h6 class="queue-column-title">Waiting Line</h6>
@@ -109,92 +110,25 @@ $canOpenGuidanceSession = is_array($queueActor) && (($queueActor['role'] ?? '') 
     </div>
   </div>
 
-  <!-- 2. CALLED COLUMN -->
-  <div class="col-12 col-md-6 col-xl-3">
-    <div class="card queue-column">
-      <div class="card-header queue-column-header">
-        <h6 class="queue-column-title">Called &amp; Arriving</h6>
-        <span class="queue-column-count" aria-label="Called patients"><?= count($summary['called']) ?></span>
-      </div>
-      <div class="card-body queue-column-body">
-        <?php if (empty($summary['called'])): ?>
-          <div class="queue-column-empty">
-            <i class="bi bi-bell-slash fs-2 d-block mb-1" aria-hidden="true"></i>
-            No active calls
-          </div>
-        <?php else: ?>
-          <?php foreach ($summary['called'] as $item): ?>
-            <div class="card queue-ticket-card queue-ticket-card--called">
-              <div class="q-ticket-head">
-                <span class="q-ticket-code q-ticket-code--called"><?= esc($item['ticket_code']) ?></span>
-                <span class="q-ticket-time">Called <?= date('h:i A', strtotime($item['called_at'] ?? 'now')) ?></span>
-              </div>
-
-              <div class="q-ticket-patient text-truncate">
-                <?= esc($item['last_name'] . ', ' . $item['first_name']) ?>
-              </div>
-              <div class="q-ticket-meta q-mono">
-                ID: <?= esc($item['mis_id']) ?>
-              </div>
-
-              <div class="queue-card-actions">
-                <?php if ($unit === 'guidance'): ?>
-                  <?php if ($canOpenGuidanceSession): ?>
-                    <a href="<?= site_url('/guidance/cases/choose-for-ticket/' . $item['id']) ?>" class="btn btn-success btn-sm flex-grow-1" data-app-modal-open>
-                      <i class="bi bi-play-circle" aria-hidden="true"></i> Start Visit
-                    </a>
-                  <?php endif; ?>
-                <?php else: ?>
-                  <button type="button"
-                          class="btn btn-success btn-sm flex-grow-1"
-                          hx-post="<?= site_url($unit . '/queue/start/' . $item['id']) ?>"
-                          hx-target="#queue-board-container"
-                          hx-swap="innerHTML">
-                    <i class="bi bi-play-circle" aria-hidden="true"></i> Start Visit
-                  </button>
-                <?php endif; ?>
-                <form action="<?= site_url($unit . '/queue/skip/' . $item['id']) ?>" method="POST"
-                      hx-post="<?= site_url($unit . '/queue/skip/' . $item['id']) ?>"
-                      hx-target="#queue-board-container"
-                      hx-swap="innerHTML"
-                      hx-disabled-elt="find button"
-                      data-confirm="Move this ticket to Skipped? You can recall the patient within 60 minutes."
-                      data-confirm-title="Skip patient ticket"
-                      data-confirm-label="Skip ticket"
-                      data-confirm-tone="warning">
-                  <?= csrf_field() ?>
-                  <button type="submit" class="btn btn-outline-secondary btn-sm" title="Patient not answering - Recall allowed within 60 mins">
-                    <i class="bi bi-skip-forward" aria-hidden="true"></i> Skip
-                  </button>
-                </form>
-              </div>
-              <?= view('queue/no_show_action', ['item' => $item, 'unit' => $unit]) ?>
-            </div>
-          <?php endforeach; ?>
-        <?php endif; ?>
-      </div>
-    </div>
-  </div>
-
-  <!-- 3. IN CONSULTATION COLUMN -->
-  <div class="col-12 col-md-6 col-xl-3">
+  <!-- 2. IN CONSULTATION COLUMN (Direct Call Destination) -->
+  <div class="col-12 col-lg-4">
     <div class="card queue-column">
       <div class="card-header queue-column-header">
         <h6 class="queue-column-title">In Consultation</h6>
-        <span class="queue-column-count" aria-label="Patients in consultation"><?= count($summary['in_consultation']) ?></span>
+        <span class="queue-column-count" aria-label="Patients in consultation"><?= count($activeConsultation) ?></span>
       </div>
       <div class="card-body queue-column-body">
-        <?php if (empty($summary['in_consultation'])): ?>
+        <?php if (empty($activeConsultation)): ?>
           <div class="queue-column-empty">
             <i class="bi bi-person-check fs-2 d-block mb-1" aria-hidden="true"></i>
             No active session
           </div>
         <?php else: ?>
-          <?php foreach ($summary['in_consultation'] as $item): ?>
+          <?php foreach ($activeConsultation as $item): ?>
             <div class="card queue-ticket-card queue-ticket-card--session">
               <div class="q-ticket-head">
                 <span class="q-ticket-code q-ticket-code--session"><?= esc($item['ticket_code']) ?></span>
-                <span class="q-ticket-time">Started <?= date('h:i A', strtotime($item['started_at'] ?? 'now')) ?></span>
+                <span class="q-ticket-time">Called <?= date('h:i A', strtotime($item['started_at'] ?? $item['called_at'] ?? 'now')) ?></span>
               </div>
 
               <div class="q-ticket-patient text-truncate">
@@ -217,6 +151,20 @@ $canOpenGuidanceSession = is_array($queueActor) && (($queueActor['role'] ?? '') 
                     <i class="bi bi-clipboard2-pulse" aria-hidden="true"></i> Open Chart
                   </a>
                 <?php endif; ?>
+                <form action="<?= site_url($unit . '/queue/skip/' . $item['id']) ?>" method="POST"
+                      hx-post="<?= site_url($unit . '/queue/skip/' . $item['id']) ?>"
+                      hx-target="#queue-board-container"
+                      hx-swap="innerHTML"
+                      hx-disabled-elt="find button"
+                      data-confirm="Move this ticket to Skipped? You can recall the patient within 60 minutes."
+                      data-confirm-title="Skip patient ticket"
+                      data-confirm-label="Skip ticket"
+                      data-confirm-tone="warning">
+                  <?= csrf_field() ?>
+                  <button type="submit" class="btn btn-outline-secondary btn-sm" title="Patient not answering - Recall allowed within 60 mins">
+                    <i class="bi bi-skip-forward" aria-hidden="true"></i> Skip
+                  </button>
+                </form>
                 <button type="button"
                         class="btn btn-outline-success btn-sm"
                         title="Complete consultation"
@@ -234,8 +182,8 @@ $canOpenGuidanceSession = is_array($queueActor) && (($queueActor['role'] ?? '') 
     </div>
   </div>
 
-  <!-- 4. RECALL & COMPLETED TABBED COLUMN -->
-  <div class="col-12 col-md-6 col-xl-3">
+  <!-- 3. RECALL & COMPLETED TABBED COLUMN -->
+  <div class="col-12 col-lg-4">
     <div class="card queue-column">
       <div class="card-header queue-column-header">
         <ul class="nav queue-history-tabs" role="tablist" aria-label="Queue history">

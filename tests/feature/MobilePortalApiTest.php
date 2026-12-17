@@ -294,9 +294,6 @@ final class MobilePortalApiTest extends FreshDatabaseTestCase
             'person_id' => $student['person_id'],
             'blood_type' => 'O+',
             'allergies' => 'Penicillin',
-            'emergency_contact_name' => 'Maria Fixture',
-            'emergency_contact_phone' => '+63 900 000 0000',
-            'emergency_contact_relationship' => 'Mother',
             'created_at' => gmdate('Y-m-d H:i:s'),
             'updated_at' => gmdate('Y-m-d H:i:s'),
         ]);

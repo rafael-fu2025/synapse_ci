@@ -137,10 +137,25 @@ $evalIssueCanSelectProvider = !empty($evalIssueCanSelectProvider) && $evalIssueP
   const metaEl = modalRoot.querySelector('[data-eval-result-meta]');
 
   const personHidden = modalRoot.querySelector('[data-eval-person-id]');
+  const sessionSelect = modalRoot.querySelector('#evalIssueSessionId');
   const searchInput = modalRoot.querySelector('[data-eval-person-search]');
   const resultsList = modalRoot.querySelector('[data-eval-person-results]');
   const selectedNote = modalRoot.querySelector('[data-eval-person-selected]');
   let lookupTimer = null;
+
+  document.getElementById('issueEvalTokenModal')?.addEventListener('show.bs.modal', event => {
+    clearError();
+    resultWrap?.classList.add('d-none');
+    fieldsWrap?.classList.remove('d-none');
+    submitBtn?.classList.remove('d-none');
+    anotherBtn?.classList.add('d-none');
+    if (sessionSelect) {
+      const trigger = event.relatedTarget instanceof Element
+        ? event.relatedTarget.closest('[data-eval-session-id]')
+        : null;
+      sessionSelect.value = trigger?.getAttribute('data-eval-session-id') || '';
+    }
+  });
 
   function showError(msg) {
     if (!errBox) return;

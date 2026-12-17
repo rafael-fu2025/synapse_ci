@@ -30,6 +30,7 @@
             <file>tests/unit/LoginPipelineTest.php</file>
             <file>tests/unit/CarouselAssetStoreTest.php</file>
             <file>tests/unit/CarouselAccessPolicyTest.php</file>
+            <file>tests/unit/ClinicLabAttachmentTest.php</file>
         </testsuite>
         <testsuite name="Authorization remediation regressions">
             <file>tests/feature/BackendRoleAuthorizationTest.php</file>
@@ -77,6 +78,11 @@
             <file>tests/unit/AccessibilityViewContractTest.php</file>
             <file>tests/unit/GuidanceDocumentJobRetirementTest.php</file>
             <file>tests/unit/VerifyThrottleFilterTest.php</file>
+            <file>tests/unit/StrictThrottlerTest.php</file>
+            <file>tests/unit/HeavyActionThrottleFilterTest.php</file>
+            <file>tests/unit/LatexConcurrencyCapTest.php</file>
+            <file>tests/unit/CarouselDdosProtectionTest.php</file>
+            <file>tests/unit/RealtimeHubDdosLimitsTest.php</file>
             <file>tests/unit/TenantModelAutoScopeTest.php</file>
             <file>tests/unit/ServicesContainerTest.php</file>
             <file>tests/unit/ViteAssetHelperTest.php</file>

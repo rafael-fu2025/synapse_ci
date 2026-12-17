@@ -38,7 +38,7 @@ final class VerifyThrottleFilter implements FilterInterface
         $key = self::bucketKey($request->getIPAddress());
 
         try {
-            $throttler = $this->throttler ?? service('throttler');
+            $throttler = $this->throttler ?? service('strictThrottler');
             $allowed = $throttler->check($key, $this->capacity, $this->windowSeconds);
             if ($allowed) {
                 return null;

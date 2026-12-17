@@ -28,17 +28,17 @@ if (!empty($fixture['successMessage'])) session()->setFlashdata('success', $fixt
 $health = [
     'blood_type' => 'O+',
     'allergies' => '',
-    'emergency_contact_name' => 'Maria Santos',
-    'emergency_contact_phone' => '0917-123-4567',
-    'emergency_contact_relationship' => 'Mother',
 ];
-// The synthetic HTTP receiver owns persistence; render the authoritative values on every GET.
-foreach (['emergency_contact_name', 'emergency_contact_phone', 'emergency_contact_relationship'] as $field) {
-    if (array_key_exists($field, $fixture['contact'] ?? [])) $health[$field] = $fixture['contact'][$field];
+$student = $kind === 'student' ? ['program' => 'BSIT', 'year_level' => 3, 'section' => 'A', 'department' => 'CCS'] : null;
+$employee = $kind === 'employee' ? ['department' => 'CCS', 'position' => 'Instructor', 'employment_status' => 'Full-time'] : null;
+if (is_array($student)) {
+    $person = $student + $person;
+} elseif (is_array($employee)) {
+    $person = $employee + $person;
 }
 if (parse_url($fixture['path'], PHP_URL_PATH) === '/portal') {
     echo view('portal/index', [
-        'title' => 'My Health Portal',
+        'title' => 'Dashboard',
         'pageTitle' => $kind === 'student' ? 'Student Health Portal' : 'Employee Health Portal',
         'chart' => [
             'person' => $person,
@@ -64,7 +64,9 @@ if (parse_url($fixture['path'], PHP_URL_PATH) === '/portal') {
     // No fragment/modal flags or repaired shell markup: certify the production app layout itself.
     echo view('portal/settings', ['title' => 'Profile & Settings', 'actor' => $actor, 'person' => $person,
         'health' => $health,
-        'breadcrumbs' => [['label' => 'My Health Portal', 'url' => site_url('portal')], ['label' => 'Profile & Settings', 'url' => '']],
+        'student' => $student ?? [],
+        'employee' => $employee ?? [],
+        'breadcrumbs' => [['label' => 'Dashboard', 'url' => site_url('portal')], ['label' => 'Profile & Settings', 'url' => '']],
         'defaultAvatar' => \App\Services\ProfileAvatar::dataUri($person),
         'photoUrl' => $hasPhoto ? site_url('portal/settings/photo') : \App\Services\ProfileAvatar::dataUri($person), 'hasPhoto' => $hasPhoto]);
 }

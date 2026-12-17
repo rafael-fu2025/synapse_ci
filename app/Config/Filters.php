@@ -30,6 +30,7 @@ class Filters extends BaseFilters
         'csrf'          => CSRF::class,
         'login_throttle' => \App\Filters\LoginThrottleFilter::class,
         'verify_throttle' => \App\Filters\VerifyThrottleFilter::class,
+        'heavy_throttle' => \App\Filters\HeavyActionThrottleFilter::class,
         'web_secureheaders' => \App\Filters\WebSecurityHeaders::class,
                 'web_csrf'      => \App\Filters\WebCsrfFilter::class,
                 'web_access'    => \App\Filters\WebAccessFilter::class,

@@ -24,9 +24,6 @@ final class HealthProfileModel extends BranchModel
         'surgical_history',
         'immunization_notes',
         'family_history',
-        'emergency_contact_name',
-        'emergency_contact_phone',
-        'emergency_contact_relationship',
     ];
 
     protected $useTimestamps = true;
@@ -67,8 +64,7 @@ final class HealthProfileModel extends BranchModel
         $hasHealth = ($row['blood_type'] ?? null) !== null || ($row['allergies'] ?? null) !== null
             || ($row['chronic_conditions'] ?? null) !== null || ($row['medical_history_notes'] ?? null) !== null
             || ($row['surgical_history'] ?? null) !== null || ($row['immunization_notes'] ?? null) !== null
-            || ($row['family_history'] ?? null) !== null || ($row['emergency_contact_name'] ?? null) !== null
-            || ($row['emergency_contact_phone'] ?? null) !== null || ($row['emergency_contact_relationship'] ?? null) !== null;
+            || ($row['family_history'] ?? null) !== null;
         if (! $hasHealth) {
             return null;
         }

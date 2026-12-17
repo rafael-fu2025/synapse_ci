@@ -210,23 +210,25 @@ final class QueueService
                 return null;
             }
 
+            $now = SchedulingClock::timestamp();
             return $this->updateLockedEntry($next, [
-                'status' => 'called', 'called_at' => SchedulingClock::timestamp(),
+                'status' => 'in_consultation', 'called_at' => $now, 'started_at' => $now,
                 'called_by_user_id' => $calledByUserId, 'skip_until' => null,
             ]);
         });
     }
 
     /**
-     * Call a specific ticket.
+     * Call a specific ticket directly into active consultation.
      *
      * @return array<string, mixed>
      */
     public function callTicket(int $queueEntryId, int $calledByUserId, ?string $unit = null): array
     {
         $this->assertActor($calledByUserId);
+        $now = SchedulingClock::timestamp();
         return $this->transition($queueEntryId, $unit, 'waiting', [
-            'status' => 'called', 'called_at' => SchedulingClock::timestamp(),
+            'status' => 'in_consultation', 'called_at' => $now, 'started_at' => $now,
             'called_by_user_id' => $calledByUserId, 'skip_until' => null,
         ]);
     }
@@ -371,7 +373,7 @@ final class QueueService
     }
 
     /**
-     * Skip a called patient who is momentarily absent (60-minute recall window).
+     * Skip a called or unstarted in-consultation patient who is momentarily absent (60-minute recall window).
      *
      * @return array<string, mixed>
      */
@@ -383,10 +385,17 @@ final class QueueService
         $skipUntil = SchedulingClock::now()->modify("+{$recallWindowMinutes} minutes")->format('Y-m-d H:i:s');
         return $this->transaction(function () use ($queueEntryId, $unit, $skipUntil): array {
             $entry = $this->lockEntry($queueEntryId, $unit);
-            $this->assertState($entry, 'called');
+            if (! in_array($entry['status'], ['called', 'in_consultation'], true)) {
+                throw new \RuntimeException('Queue ticket state changed. Reload the board before trying again.', 409);
+            }
+            if ($entry['status'] === 'in_consultation'
+                && \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'patient_charts')) {
+                $this->assertNoClinicalRecord($entry);
+            }
             $updated = $this->updateLockedEntry($entry, [
                 'status' => 'skipped',
                 'skip_until' => $skipUntil,
+                'started_at' => null,
             ]);
             if (WorkflowNotifications::available($this->db)) {
                 WorkflowNotifications::record(
@@ -420,7 +429,7 @@ final class QueueService
             }
             return $this->updateLockedEntry($entry, [
                 'status' => 'waiting', 'skip_until' => null,
-                'called_at' => null, 'called_by_user_id' => null,
+                'called_at' => null, 'started_at' => null, 'called_by_user_id' => null,
             ]);
         });
     }

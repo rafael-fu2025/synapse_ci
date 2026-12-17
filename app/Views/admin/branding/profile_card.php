@@ -278,18 +278,26 @@ $formatLabel = match ($mimeType) {
     </div>
   </div>
 </section>
+<?= $this->endSection() ?>
 
+<?= $this->section('styles') ?>
 <style>
   .adm-branding-page {
     --bcs-stage-bg: var(--adm-surface-subtle, #f9fafb);
     --bcs-checker-a: #e5e7eb;
     --bcs-checker-b: #ffffff;
+    --bcs-seg-track: #eef0f4;
+    --bcs-seg-active-bg: #ffffff;
+    --bcs-seg-active-border: rgba(17, 24, 39, 0.1);
   }
 
   :is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .adm-branding-page {
     --bcs-stage-bg: #151515;
     --bcs-checker-a: #292929;
     --bcs-checker-b: #1e1e1e;
+    --bcs-seg-track: #141414;
+    --bcs-seg-active-bg: #2c2c2c;
+    --bcs-seg-active-border: rgba(255, 255, 255, 0.16);
   }
 
   /* Header Band */
@@ -415,11 +423,11 @@ $formatLabel = match ($mimeType) {
     padding: 2px;
     border-radius: 7px;
     border: 1px solid var(--adm-border);
-    background: var(--adm-surface-subtle);
+    background: var(--bcs-seg-track, var(--adm-surface-subtle));
   }
 
   .bcs-seg-btn {
-    border: 0;
+    border: 1px solid transparent;
     background: transparent;
     color: var(--adm-muted);
     font-size: 0.78rem;
@@ -427,7 +435,7 @@ $formatLabel = match ($mimeType) {
     padding: 0.3rem 0.75rem;
     border-radius: 5px;
     cursor: pointer;
-    transition: background-color 0.14s ease, color 0.14s ease;
+    transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
   }
 
   .bcs-seg-btn:hover {
@@ -435,9 +443,10 @@ $formatLabel = match ($mimeType) {
   }
 
   .bcs-seg-btn.is-active {
-    background: var(--adm-surface);
+    background: var(--bcs-seg-active-bg, var(--adm-surface));
+    border-color: var(--bcs-seg-active-border, transparent);
     color: var(--adm-heading);
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
   }
 
   /* Clean Flat Stage Surface */
@@ -853,116 +862,12 @@ $formatLabel = match ($mimeType) {
     flex: 1 1 auto;
   }
 </style>
+<?= $this->endSection() ?>
 
+<?= $this->section('scripts') ?>
 <script>
 (function () {
-  var input = document.getElementById('logo_file');
-  var dropzone = document.getElementById('logoDropzone');
-  var dzIdle = document.getElementById('dzIdle');
-  var dzSelected = document.getElementById('dzSelected');
-  var dzThumbImg = document.getElementById('dzThumbImg');
-  var dzFileName = document.getElementById('dzFileName');
-  var dzFileStats = document.getElementById('dzFileStats');
-  var dzClearBtn = document.getElementById('dzClearBtn');
-  var labelInput = document.getElementById('school_year_label');
-  var previews = document.querySelectorAll('[data-logo-preview]');
-  var statusText = document.getElementById('previewStatusText');
   var originalSrc = <?= json_encode($logoUrl) ?>;
-  var currentObjectUrl = null;
-
-  function formatBytes(bytes) {
-    if (bytes < 1024) { return bytes + ' B'; }
-    if (bytes < 1024 * 1024) { return (bytes / 1024).toFixed(1) + ' KB'; }
-    return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
-  }
-
-  function resetPreview() {
-    if (currentObjectUrl) {
-      URL.revokeObjectURL(currentObjectUrl);
-      currentObjectUrl = null;
-    }
-    previews.forEach(function (img) { img.src = originalSrc; });
-    if (dzIdle) { dzIdle.classList.remove('d-none'); }
-    if (dzSelected) { dzSelected.classList.add('d-none'); }
-    if (statusText) {
-      statusText.textContent = 'Showing active logo';
-      statusText.classList.remove('is-draft');
-    }
-  }
-
-  function applyFile(file) {
-    if (!file) {
-      resetPreview();
-      return;
-    }
-    if (currentObjectUrl) {
-      URL.revokeObjectURL(currentObjectUrl);
-    }
-    currentObjectUrl = URL.createObjectURL(file);
-    previews.forEach(function (img) { img.src = currentObjectUrl; });
-    if (dzThumbImg) { dzThumbImg.src = currentObjectUrl; }
-    if (dzFileName) { dzFileName.textContent = file.name; }
-    if (dzFileStats) { dzFileStats.textContent = formatBytes(file.size) + ' · Unsaved preview'; }
-    if (dzIdle) { dzIdle.classList.add('d-none'); }
-    if (dzSelected) { dzSelected.classList.remove('d-none'); }
-    if (statusText) {
-      statusText.textContent = 'Unsaved preview: ' + file.name;
-      statusText.classList.add('is-draft');
-    }
-  }
-
-  if (input) {
-    input.addEventListener('change', function () {
-      applyFile(input.files && input.files[0]);
-    });
-  }
-
-  if (dzClearBtn && input) {
-    dzClearBtn.addEventListener('click', function (e) {
-      e.preventDefault();
-      e.stopPropagation();
-      input.value = '';
-      resetPreview();
-    });
-  }
-
-  if (dropzone && input) {
-    ['dragenter', 'dragover'].forEach(function (evt) {
-      dropzone.addEventListener(evt, function (e) {
-        e.preventDefault();
-        dropzone.classList.add('is-dragover');
-      });
-    });
-    ['dragleave', 'drop'].forEach(function (evt) {
-      dropzone.addEventListener(evt, function (e) {
-        e.preventDefault();
-        dropzone.classList.remove('is-dragover');
-      });
-    });
-    dropzone.addEventListener('drop', function (e) {
-      var files = e.dataTransfer && e.dataTransfer.files;
-      if (files && files.length > 0) {
-        try {
-          var dt = new DataTransfer();
-          dt.items.add(files[0]);
-          input.files = dt.files;
-        } catch (_) {
-          // Older browser fallback still previews.
-        }
-        applyFile(files[0]);
-      }
-    });
-  }
-
-  document.querySelectorAll('[data-fill-label]').forEach(function (btn) {
-    btn.addEventListener('click', function () {
-      if (labelInput) {
-        labelInput.value = btn.getAttribute('data-fill-label') || '';
-        labelInput.focus();
-      }
-    });
-  });
-
   var personas = {
     student: {
       caption: 'Student Profile',
@@ -986,34 +891,174 @@ $formatLabel = match ($mimeType) {
     }
   };
 
-  document.querySelectorAll('[data-persona-switch]').forEach(function (btn) {
-    btn.addEventListener('click', function () {
-      var key = btn.getAttribute('data-persona-switch');
-      var data = personas[key];
-      if (!data) { return; }
+  function formatBytes(bytes) {
+    if (bytes < 1024) { return bytes + ' B'; }
+    if (bytes < 1024 * 1024) { return (bytes / 1024).toFixed(1) + ' KB'; }
+    return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+  }
 
-      document.querySelectorAll('[data-persona-switch]').forEach(function (other) {
-        var active = other === btn;
-        other.classList.toggle('is-active', active);
-        other.setAttribute('aria-pressed', active ? 'true' : 'false');
-      });
+  function mount(root) {
+    var container = root && root.querySelector ? root : document;
+    var scope = container.matches && container.matches('.adm-branding-page')
+      ? container
+      : container.querySelector('.adm-branding-page');
+    if (!scope || scope.dataset.brandingBound === '1') { return; }
+    scope.dataset.brandingBound = '1';
 
-      document.querySelectorAll('[data-persona-caption]').forEach(function (el) { el.textContent = data.caption; });
-      document.querySelectorAll('[data-persona-name]').forEach(function (el) { el.textContent = data.name; });
-      document.querySelectorAll('[data-persona-id]').forEach(function (el) { el.textContent = data.id; });
-      document.querySelectorAll('[data-persona-details]').forEach(function (dl) {
-        dl.textContent = '';
-        data.rows.forEach(function (pair) {
-          var dt = document.createElement('dt');
-          dt.textContent = pair[0];
-          var dd = document.createElement('dd');
-          dd.textContent = pair[1];
-          dl.appendChild(dt);
-          dl.appendChild(dd);
-        });
+    var controller = typeof AbortController === 'function' ? new AbortController() : null;
+    var listenerOpts = controller ? { signal: controller.signal } : undefined;
+    var input = scope.querySelector('#logo_file');
+    var dropzone = scope.querySelector('#logoDropzone');
+    var dzIdle = scope.querySelector('#dzIdle');
+    var dzSelected = scope.querySelector('#dzSelected');
+    var dzThumbImg = scope.querySelector('#dzThumbImg');
+    var dzFileName = scope.querySelector('#dzFileName');
+    var dzFileStats = scope.querySelector('#dzFileStats');
+    var dzClearBtn = scope.querySelector('#dzClearBtn');
+    var labelInput = scope.querySelector('#school_year_label');
+    var previews = scope.querySelectorAll('[data-logo-preview]');
+    var statusText = scope.querySelector('#previewStatusText');
+    var personaButtons = scope.querySelectorAll('[data-persona-switch]');
+    var currentObjectUrl = null;
+
+    function revokeObjectUrl() {
+      if (currentObjectUrl) {
+        URL.revokeObjectURL(currentObjectUrl);
+        currentObjectUrl = null;
+      }
+    }
+
+    function resetPreview() {
+      revokeObjectUrl();
+      previews.forEach(function (img) { img.src = originalSrc; });
+      if (dzIdle) { dzIdle.classList.remove('d-none'); }
+      if (dzSelected) { dzSelected.classList.add('d-none'); }
+      if (statusText) {
+        statusText.textContent = 'Showing active logo';
+        statusText.classList.remove('is-draft');
+      }
+    }
+
+    function applyFile(file) {
+      if (!file) {
+        resetPreview();
+        return;
+      }
+      revokeObjectUrl();
+      currentObjectUrl = URL.createObjectURL(file);
+      previews.forEach(function (img) { img.src = currentObjectUrl; });
+      if (dzThumbImg) { dzThumbImg.src = currentObjectUrl; }
+      if (dzFileName) { dzFileName.textContent = file.name; }
+      if (dzFileStats) { dzFileStats.textContent = formatBytes(file.size) + ' · Unsaved preview'; }
+      if (dzIdle) { dzIdle.classList.add('d-none'); }
+      if (dzSelected) { dzSelected.classList.remove('d-none'); }
+      if (statusText) {
+        statusText.textContent = 'Unsaved preview: ' + file.name;
+        statusText.classList.add('is-draft');
+      }
+    }
+
+    if (input) {
+      input.addEventListener('change', function () {
+        applyFile(input.files && input.files[0]);
+      }, listenerOpts);
+    }
+
+    if (dzClearBtn && input) {
+      dzClearBtn.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        input.value = '';
+        resetPreview();
+      }, listenerOpts);
+    }
+
+    if (dropzone && input) {
+      ['dragenter', 'dragover'].forEach(function (evt) {
+        dropzone.addEventListener(evt, function (e) {
+          e.preventDefault();
+          dropzone.classList.add('is-dragover');
+        }, listenerOpts);
       });
+      ['dragleave', 'drop'].forEach(function (evt) {
+        dropzone.addEventListener(evt, function (e) {
+          e.preventDefault();
+          dropzone.classList.remove('is-dragover');
+        }, listenerOpts);
+      });
+      dropzone.addEventListener('drop', function (e) {
+        var files = e.dataTransfer && e.dataTransfer.files;
+        if (files && files.length > 0) {
+          try {
+            var dt = new DataTransfer();
+            dt.items.add(files[0]);
+            input.files = dt.files;
+          } catch (_) {
+            // Older browser fallback still previews.
+          }
+          applyFile(files[0]);
+        }
+      }, listenerOpts);
+    }
+
+    scope.querySelectorAll('[data-fill-label]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        if (labelInput) {
+          labelInput.value = btn.getAttribute('data-fill-label') || '';
+          labelInput.focus();
+        }
+      }, listenerOpts);
     });
-  });
+
+    personaButtons.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var key = btn.getAttribute('data-persona-switch');
+        var data = personas[key];
+        if (!data) { return; }
+
+        personaButtons.forEach(function (other) {
+          var active = other === btn;
+          other.classList.toggle('is-active', active);
+          other.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+
+        scope.querySelectorAll('[data-persona-caption]').forEach(function (el) { el.textContent = data.caption; });
+        scope.querySelectorAll('[data-persona-name]').forEach(function (el) {
+          el.textContent = data.name;
+          el.setAttribute('title', data.name);
+        });
+        scope.querySelectorAll('[data-persona-id]').forEach(function (el) { el.textContent = data.id; });
+        scope.querySelectorAll('[data-persona-details]').forEach(function (dl) {
+          dl.textContent = '';
+          data.rows.forEach(function (pair) {
+            var dt = document.createElement('dt');
+            dt.textContent = pair[0];
+            var dd = document.createElement('dd');
+            dd.textContent = pair[1];
+            dd.setAttribute('title', pair[1]);
+            dl.appendChild(dt);
+            dl.appendChild(dd);
+          });
+        });
+      }, listenerOpts);
+    });
+
+    if (window.SynapseNavigation && typeof window.SynapseNavigation.registerCleanup === 'function') {
+      window.SynapseNavigation.registerCleanup(function () {
+        revokeObjectUrl();
+        if (controller) { controller.abort(); }
+      });
+    }
+  }
+
+  // Full page load: content is already in the DOM when #page-scripts executes.
+  // Soft navigation (navigation.js): scripts execute BEFORE #main swaps, so synapse:page-load mounts the new root.
+  if (document.querySelector('.adm-branding-page')) {
+    mount(document);
+  }
+  document.addEventListener('synapse:page-load', function (event) {
+    mount(event.detail && event.detail.root ? event.detail.root : document);
+  }, { once: true });
 })();
 </script>
 <?= $this->endSection() ?>

@@ -57,7 +57,7 @@ $pendingEvaluationsCount = count($pendingEvaluationsList);
 $evaluationsByAppointment = is_array($evaluationsByAppointment ?? null) ? $evaluationsByAppointment : [];
 $evaluatedAppointments = is_array($evaluatedAppointments ?? null) ? $evaluatedAppointments : [];
 $activePane = ($activePane ?? 'dashboard') === 'appointments' ? 'appointments' : 'dashboard';
-$overviewTooltip = 'Health Portal Overview: See upcoming visits, pending call slips, surveys, and recent announcements.';
+$overviewTooltip = 'Dashboard: See upcoming visits, pending call slips, surveys, and recent announcements.';
 $appointmentsTooltip = 'My appointments: View and filter your Clinic and Guidance appointment schedule.';
 $announcementsTooltip = 'Campus announcements: Read current notices from the Clinic and Guidance teams.'
     . ($unreadAnnouncementsCount > 0 ? ' (' . $unreadAnnouncementsCount . ' unread)' : '');
@@ -65,7 +65,7 @@ $surveysTooltip = 'Campus surveys: View eligible Guidance surveys and your submi
     . ($surveysBadgeCount > 0 ? ' (' . $surveysBadgeCount . ' available)' : '');
 $referralTooltip = 'Guidance referral: Submit confidential referrals for one or more students without leaving the portal.';
 $evaluationTooltip = 'Service evaluation: Redeem a pseudonymous Guidance evaluation token to share confidential feedback.';
-$settingsTooltip = 'Profile & settings: Manage your account photo, emergency contact, and personal settings.';
+$settingsTooltip = 'Profile & settings: Manage your account photo, contact details, and personal settings.';
 $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
     ? 'Guidance Call Slips: ' . $unacknowledgedCallSlipsCount . ' call slip(s) awaiting acknowledgment. Click to view call slips.'
     : ($callSlipsCount > 0
@@ -84,8 +84,8 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
     <span class="portal-app-icon" aria-hidden="true">
       <i class="bi bi-grid-1x2-fill" aria-hidden="true"></i>
     </span>
-    <span class="portal-app-label">Overview</span>
-    <span class="visually-hidden">Health Portal Overview</span>
+    <span class="portal-app-label">Dashboard</span>
+    <span class="visually-hidden">Health Portal Dashboard</span>
   </a>
 
   <a href="<?= esc(site_url('/portal/appointments')) ?>"
@@ -348,56 +348,6 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
             <?php endif; ?>
           </dl>
         </div>
-
-        <button type="button"
-                class="portal-emergency-toggle"
-                data-portal-emergency-toggle
-                aria-expanded="false"
-                aria-controls="portalEmergencyDrawer"
-                title="Emergency Contact"
-                aria-label="Toggle Emergency Contact card">
-          <i class="bi bi-telephone-plus-fill" aria-hidden="true"></i>
-        </button>
-      </div>
-
-      <!-- Emergency Contact Card (Stacked drawer behind the profile card) -->
-      <div id="portalEmergencyDrawer"
-           class="portal-emergency-drawer"
-           data-portal-emergency-drawer
-           aria-hidden="true">
-        <div class="portal-emergency-drawer-inner">
-          <div class="card border-0 shadow-sm p-3 mb-0 portal-emergency-card" data-portal-emergency-card aria-labelledby="portalEmergencyCardTitle">
-            <div class="d-flex justify-content-between align-items-center mb-2">
-              <h6 class="fw-bold mb-0 portal-emergency-title" id="portalEmergencyCardTitle">
-                <i class="bi bi-telephone-plus me-1" aria-hidden="true"></i> Emergency Contact
-              </h6>
-              <a href="<?= esc(site_url('portal/settings')) ?>" class="btn btn-sm py-0 portal-emergency-edit-btn">
-                <i class="bi bi-pencil me-1" aria-hidden="true"></i>Edit
-              </a>
-            </div>
-            <div data-portal-emergency-content>
-              <?php if (!empty($health['emergency_contact_name']) || !empty($health['emergency_contact_phone'])): ?>
-                <dl class="row mb-0 small portal-emergency-dl">
-                  <dt class="col-5 fw-normal">Contact:</dt>
-                  <dd class="col-7 fw-semibold mb-1 text-break"><?= esc($health['emergency_contact_name'] ?? '—') ?></dd>
-                  <?php if (!empty($health['emergency_contact_relationship'])): ?>
-                    <dt class="col-5 fw-normal">Relationship:</dt>
-                    <dd class="col-7 mb-1 text-break"><?= esc($health['emergency_contact_relationship']) ?></dd>
-                  <?php endif; ?>
-                  <?php if (!empty($health['emergency_contact_phone'])): ?>
-                    <dt class="col-5 fw-normal">Phone:</dt>
-                    <dd class="col-7 mb-0 text-break"><a href="tel:<?= esc(preg_replace('/[^\d+]/', '', $health['emergency_contact_phone'])) ?>" class="text-decoration-none portal-emergency-phone"><?= esc($health['emergency_contact_phone']) ?></a></dd>
-                  <?php endif; ?>
-                </dl>
-              <?php else: ?>
-                <p class="small mb-2 portal-emergency-empty">No emergency contact recorded yet. Add one so clinic staff know who to reach in an emergency.</p>
-                <a href="<?= esc(site_url('portal/settings')) ?>" class="btn btn-sm portal-emergency-edit-btn">
-                  <i class="bi bi-plus-circle me-1" aria-hidden="true"></i>Add emergency contact
-                </a>
-              <?php endif; ?>
-            </div>
-          </div>
-        </div>
       </div>
     </div>
 
@@ -448,7 +398,7 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
         </div>
         <div class="d-flex flex-wrap gap-2 portal-workspace-actions ms-auto">
           <a href="<?= esc(site_url('/portal'), 'attr') ?>" class="portal-back-btn">
-            <i class="bi bi-arrow-left" aria-hidden="true"></i>Back to My Health Portal
+            <i class="bi bi-arrow-left" aria-hidden="true"></i>Back to Dashboard
           </a>
         </div>
       </div>
@@ -759,156 +709,6 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
   .portal-profile-stack .portal-profile-card {
     position: relative;
     z-index: 2;
-  }
-  .portal-profile-stack .portal-profile-card .card-details {
-    padding-right: 2.5rem;
-  }
-  .portal-emergency-toggle {
-    position: absolute;
-    right: 0;
-    bottom: 0;
-    z-index: 3;
-    width: 40px;
-    height: 34px;
-    padding: 0;
-    border-radius: 10px 0 13px 0;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    background: #ffffff;
-    color: var(--fu-maroon, #800000);
-    border: 2px solid #ffffff;
-    font-size: 0.92rem;
-    cursor: pointer;
-    transition: background-color 0.22s ease, color 0.22s ease, border-color 0.22s ease;
-  }
-  .portal-emergency-toggle:hover,
-  .portal-emergency-toggle:focus-visible {
-    background: rgba(255, 255, 255, 0.92);
-    color: #5a0000;
-    outline: 2px solid rgba(255, 255, 255, 0.7);
-    outline-offset: -4px;
-  }
-  .portal-profile-stack.is-emergency-open .portal-emergency-toggle {
-    background: transparent;
-    color: #ffffff;
-    border-top: 2px solid #ffffff;
-    border-left: 2px solid #ffffff;
-    border-right: 0;
-    border-bottom: 0;
-  }
-  .portal-profile-stack.is-emergency-open .portal-emergency-toggle:hover,
-  .portal-profile-stack.is-emergency-open .portal-emergency-toggle:focus-visible {
-    background: rgba(255, 255, 255, 0.14);
-    color: #ffffff;
-  }
-  .portal-emergency-drawer {
-    position: relative;
-    z-index: 1;
-    display: grid;
-    grid-template-rows: 0fr;
-    opacity: 0;
-    visibility: hidden;
-    pointer-events: none;
-    margin-top: 0;
-    transition:
-      grid-template-rows 0.34s cubic-bezier(0.22, 1, 0.36, 1),
-      margin-top 0.34s cubic-bezier(0.22, 1, 0.36, 1),
-      opacity 0.24s ease,
-      visibility 0.34s;
-  }
-  .portal-emergency-drawer-inner {
-    min-height: 0;
-    overflow: hidden;
-  }
-  .portal-emergency-card {
-    padding-top: calc(1rem + 14px) !important;
-    border-radius: 0 0 14px 14px !important;
-    background: linear-gradient(180deg, #a62424 0%, #841818 100%);
-    color: #ffffff;
-    box-shadow: inset 0 8px 14px -6px rgba(0, 0, 0, 0.38) !important;
-    transform: translateY(-24px);
-    transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  .portal-profile-stack.is-emergency-open .portal-emergency-drawer {
-    grid-template-rows: 1fr;
-    margin-top: -14px;
-    opacity: 1;
-    visibility: visible;
-    pointer-events: auto;
-    filter: drop-shadow(0 12px 18px rgba(128, 0, 0, 0.25));
-  }
-  .portal-profile-stack.is-emergency-open .portal-emergency-card {
-    transform: translateY(0);
-  }
-  .portal-emergency-title {
-    color: #ffffff;
-    font-size: 0.85rem;
-  }
-  .portal-emergency-dl dt {
-    color: rgba(255, 255, 255, 0.72);
-  }
-  .portal-emergency-dl dd,
-  .portal-emergency-phone,
-  .portal-emergency-empty {
-    color: #ffffff;
-  }
-  .portal-emergency-phone:hover {
-    text-decoration: underline !important;
-  }
-  .portal-emergency-empty {
-    color: rgba(255, 255, 255, 0.85);
-  }
-  .portal-emergency-edit-btn {
-    color: #ffffff;
-    border: 1px solid rgba(255, 255, 255, 0.45);
-    background: rgba(255, 255, 255, 0.1);
-  }
-  .portal-emergency-edit-btn:hover,
-  .portal-emergency-edit-btn:focus-visible {
-    color: #800000;
-    background: #ffffff;
-    border-color: #ffffff;
-  }
-  [data-theme="dark"] .portal-emergency-card {
-    background: linear-gradient(180deg, #2d2020 0%, #1f1717 100%);
-    border: 1px solid rgba(255, 255, 255, 0.12) !important;
-    border-top: 0 !important;
-    box-shadow: inset 0 8px 14px -6px rgba(0, 0, 0, 0.55) !important;
-  }
-  [data-theme="dark"] .portal-profile-stack.is-emergency-open .portal-emergency-drawer {
-    filter: drop-shadow(0 12px 18px rgba(0, 0, 0, 0.45));
-  }
-  [data-theme="dark"] .portal-emergency-toggle {
-    background: #f0f0f0;
-    color: #1c1c1c;
-    border-color: #f0f0f0;
-  }
-  [data-theme="dark"] .portal-emergency-toggle:hover,
-  [data-theme="dark"] .portal-emergency-toggle:focus-visible {
-    background: #ffffff;
-    color: #000000;
-  }
-  [data-theme="dark"] .portal-profile-stack.is-emergency-open .portal-emergency-toggle {
-    background: transparent;
-    color: #f0f0f0;
-    border-top: 2px solid rgba(255, 255, 255, 0.72);
-    border-left: 2px solid rgba(255, 255, 255, 0.72);
-    border-right: 0;
-    border-bottom: 0;
-  }
-  [data-theme="dark"] .portal-emergency-edit-btn:hover,
-  [data-theme="dark"] .portal-emergency-edit-btn:focus-visible {
-    color: #1c1c1c;
-    background: #f0f0f0;
-    border-color: #f0f0f0;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .portal-emergency-toggle,
-    .portal-emergency-drawer,
-    .portal-emergency-card {
-      transition-duration: 0.01ms !important;
-    }
   }
   .portal-request-actions {
     width: 360px;
@@ -1234,16 +1034,6 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
     }
     .portal-profile-stack .portal-profile-card .card-details {
       font-size: 0.72rem;
-      padding-right: 2.35rem;
-    }
-    .portal-emergency-toggle {
-      width: 38px;
-      height: 32px;
-      border-radius: 9px 0 11px 0;
-    }
-    .portal-emergency-card {
-      padding: calc(0.85rem + 12px) 1rem 0.9rem !important;
-      border-radius: 0 0 12px 12px !important;
     }
     .portal-app-dock {
       gap: 0.4rem;

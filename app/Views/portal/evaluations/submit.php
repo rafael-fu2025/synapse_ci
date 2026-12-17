@@ -2,7 +2,7 @@
 
 <?= $this->section('page_actions') ?>
 <a href="<?= esc(site_url('/portal'), 'attr') ?>" class="portal-back-btn">
-  <i class="bi bi-arrow-left" aria-hidden="true"></i>Back to My Health Portal
+  <i class="bi bi-arrow-left" aria-hidden="true"></i>Back to Dashboard
 </a>
 <?= $this->endSection() ?>
 
@@ -49,7 +49,7 @@ $pendingEvaluations = is_array($pendingEvaluations ?? null) ? $pendingEvaluation
             Once you submit this form, your one-time token is marked redeemed and the evaluation record stores
             <strong>zero personal identifiers</strong> (no <code>person_id</code>, <code>student_id</code>, <code>session_id</code>, <code>episode_id</code>, or <code>token_id</code>).
             Individual evaluations are never disclosed to guidance providers; quantitative averages and moderated comments are only released when at least <strong>5</strong> responses have been collected.
-            <a href="<?= esc(site_url('privacy-policy'), 'attr') ?>" target="_blank" rel="noopener noreferrer" data-navigation="false">Read Foundation University Data Privacy Policy</a>.
+            For privacy-related concerns, contact the University DPO at <strong>dpo@foundationu.com</strong>.
           </span>
         </div>
       </div>

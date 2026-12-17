@@ -163,11 +163,16 @@ final class DashboardController extends BaseController
                             ->countAllResults()
                         : 0;
 
-                    $openReferrals = \App\Services\Database\SchemaCapabilities::tableExists($db, 'referrals')
-                        ? (int) $db->table('referrals')
+                    $openReferrals = 0;
+                    if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'referrals')) {
+                        $openRefBuilder = $db->table('referrals')
                             ->where('branch_id', $tenantId)
-                            ->whereIn('status', ['submitted', 'acknowledged'])->countAllResults()
-                        : 0;
+                            ->whereIn('status', ['submitted', 'acknowledged']);
+                        if (\App\Services\Database\SchemaCapabilities::fieldExists($db, 'referral_scope', 'referrals')) {
+                            $openRefBuilder->where('referral_scope', 'cross_unit');
+                        }
+                        $openReferrals = (int) $openRefBuilder->countAllResults();
+                    }
 
                     $todayActiveQueue = \App\Services\Database\SchemaCapabilities::tableExists($db, 'queue_entries')
                         ? (int) $db->table('queue_entries')

@@ -386,7 +386,15 @@
         },
         cancel: invalidate,
         async refresh(request) {
-          const refreshed = await load(new URL(request.url), false, 'none', request.cause === 'history', request.cause === 'history');
+          const rawUrl = new URL(request.url);
+          let targetUrl = rawUrl;
+          if (!validUrl(rawUrl)
+              && rawUrl.origin === endpoint.origin
+              && rawUrl.pathname.replace(/^\/index\.php(?=\/|$)/, '') === endpoint.pathname.replace(/^\/index\.php(?=\/|$)/, '')) {
+            targetUrl = new URL(endpoint);
+            targetUrl.search = rawUrl.search;
+          }
+          const refreshed = await load(targetUrl, false, 'none', request.cause === 'history', request.cause === 'history');
           return refreshed === true
             ? { status: 'refreshed', owner: regionalOwner, regions: request.regions, roots: [...currentRegions.values()] }
             : { status: 'failed', owner: regionalOwner, regions: request.regions, reason: 'live-filter' };

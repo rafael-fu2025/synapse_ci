@@ -5,6 +5,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const {
   ROOT,
+  PHP_BIN,
   EVIDENCE_ROOT,
   launchBrowser,
   loadDefenseCatalog,
@@ -14,7 +15,7 @@ const { runTrackB } = require('./track_b.cjs');
 const { runTrackC } = require('./track_c.cjs');
 
 function loadFixtures() {
-  const raw = execFileSync('php', [path.join(ROOT, 'tools/blackbox/dryrun/setup_fixtures.php')], {
+  const raw = execFileSync(PHP_BIN, [path.join(ROOT, 'tools/blackbox/dryrun/setup_fixtures.php')], {
     cwd: ROOT,
     encoding: 'utf8',
   });
@@ -32,7 +33,7 @@ function writeReport(allResults) {
     '# SYNAPSE Live Pre-Defense Black-Box Dry-Run Report',
     '',
     `- **Generated at:** ${new Date().toISOString()}`,
-    `- **Total Defense Sheet Cases:** ${allResults.length} (83 Web + 1 Mobile Skipped)`,
+    `- **Total Defense Sheet Cases:** ${allResults.length} (${counts.PASS + counts.FAIL} Web + ${counts.SKIPPED_MOBILE} Mobile Skipped)`,
     `- **PASS:** ${counts.PASS}`,
     `- **FAIL:** ${counts.FAIL}`,
     `- **SKIPPED_MOBILE:** ${counts.SKIPPED_MOBILE}`,
@@ -43,7 +44,7 @@ function writeReport(allResults) {
 
   const failures = allResults.filter((r) => r.status === 'FAIL');
   if (failures.length === 0) {
-    lines.push('None — all 83 web cases passed with recorded `.mp4` videos and zero console/HTTP 5xx errors.');
+    lines.push(`None — all ${counts.PASS} web cases passed with recorded \`.mp4\` videos and zero console/HTTP 5xx errors.`);
   } else {
     for (const f of failures) {
       lines.push(`- **${f.id} (${f.role})** — ${f.scenario}`);
@@ -53,11 +54,11 @@ function writeReport(allResults) {
     }
   }
 
-  lines.push('', '## Full Case Ledger', '', '| ID | Track | Role | Status | Time (ms) | Video | Notes |', '| --- | --- | --- | --- | ---: | --- | --- |');
+  lines.push('', '## Full Case Ledger', '', '| ID | Legacy ID | Track | Role | Status | Time (ms) | Video | Notes |', '| --- | --- | --- | --- | --- | ---: | --- | --- |');
   for (const r of allResults) {
     const vid = r.video ? `\`${path.basename(r.video)}\`` : '—';
     const note = (r.status === 'FAIL' ? r.error : r.observed).replace(/\|/g, '/').replace(/\s+/g, ' ').slice(0, 140);
-    lines.push(`| ${r.id} | ${r.track} | ${r.role} | ${r.status} | ${r.duration_ms} | ${vid} | ${note} |`);
+    lines.push(`| ${r.id} | ${r.defense_id || r.id} | ${r.track} | ${r.role} | ${r.status} | ${r.duration_ms} | ${vid} | ${note} |`);
   }
 
   fs.writeFileSync(path.join(EVIDENCE_ROOT, 'DRYRUN-REPORT.md'), lines.join('\n') + '\n', 'utf8');

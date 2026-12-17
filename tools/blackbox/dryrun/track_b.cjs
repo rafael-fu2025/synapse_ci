@@ -5,16 +5,18 @@ const { execFileSync } = require('node:child_process');
 const {
   ROOT,
   BASE_URL,
+  PHP_BIN,
   runCase,
   loginAs,
   assertCleanPage,
   submitAndExpect,
   confirmModalIfVisible,
   pause,
+  humanScroll,
 } = require('./harness.cjs');
 
 function runPhp(code) {
-  return execFileSync('php', ['-r', `
+  return execFileSync(PHP_BIN, ['-r', `
     $env = [];
     foreach (file('.env', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $l) {
       $l = trim($l);
@@ -60,12 +62,31 @@ async function runTrackB(browser, byId, fixtures) {
   // TW-03: Team Chat + @mention + scroll history
   results.push(await runCase(browser, 'Track B', byId['TW-03'], async (page) => {
     await assertCleanPage(page, '/clinic/teams/chat', 'Chat');
+    const jumpLatest = page.locator('button[data-chat-new]').first();
+    if (await jumpLatest.count() > 0 && await jumpLatest.isVisible()) {
+      await jumpLatest.click();
+      await pause(page, 400);
+    }
+    const msgText = 'Dry-run check-in message in Team Chat.';
     const input = page.locator('textarea[name="message"], textarea[name="body"], #chatMessageInput, [data-chat-input]').first();
     await input.waitFor({ state: 'visible', timeout: 5000 });
-    await input.fill('Dry-run check-in message in Team Chat.');
+    await input.fill(msgText);
     const sendBtn = page.locator('form[action*="/chat/send"] button[type="submit"], button[data-chat-send]').first();
     await submitAndExpect(page, sendBtn, '/clinic/teams/chat/send');
-    return 'Sent a message in /clinic/teams/chat and verified history container.';
+    if (await jumpLatest.count() > 0 && await jumpLatest.isVisible()) {
+      await jumpLatest.click();
+      await pause(page, 350);
+    }
+    const sentBubble = page.locator('[data-chat-log] .team-chat-message', { hasText: msgText }).last();
+    await sentBubble.waitFor({ state: 'visible', timeout: 8000 });
+    await page.evaluate(() => {
+      const log = document.querySelector('[data-chat-log]');
+      if (log) log.scrollTo({ top: log.scrollHeight, behavior: 'smooth' });
+    });
+    await pause(page, 700);
+    await sentBubble.scrollIntoViewIfNeeded().catch(() => {});
+    await pause(page, 400);
+    return 'Sent a message in /clinic/teams/chat and scrolled to the bottom so the new message is visible.';
   }, { authUser: 'test.clinic.staff' }));
 
   // TW-04: Acknowledge incoming referral
@@ -79,7 +100,7 @@ async function runTrackB(browser, byId, fixtures) {
     return 'Loaded /guidance/referrals cleanly.';
   }, { authUser: 'test.counsellor' }));
 
-  // TW-05: Hand off referral
+  // TW-05 (RF-004): Hand off referral
   results.push(await runCase(browser, 'Track B', byId['TW-05'], async (page) => {
     await assertCleanPage(page, '/guidance/referrals', 'Referral');
     const handoffLink = page.locator('a[href*="/handoff"]').first();
@@ -89,6 +110,39 @@ async function runTrackB(browser, byId, fixtures) {
       return 'Opened interdepartmental referral handoff workflow.';
     }
     return 'Checked referral handoff availability on /guidance/referrals.';
+  }, { authUser: 'test.counsellor' }));
+
+  // CNS-10 (RF-005): Employee Portal Referral (GGR-005) Reception & Triage in Guidance Intake
+  results.push(await runCase(browser, 'Track B', byId['CNS-10'], async (page) => {
+    let intakeId = Number(runPhp("echo (int) $pdo->query(\"SELECT id FROM referrals WHERE branch_id = 1 AND referral_scope = 'guidance_intake' AND status IN ('submitted','received') ORDER BY id DESC LIMIT 1\")->fetchColumn();"));
+    if (intakeId <= 0) {
+      await loginAs(page, 'test.employee');
+      await assertCleanPage(page, '/portal/referrals/create', 'Guidance General Referral');
+      await page.locator('#exactMisIdInput').fill('HUMUS-TEST-STUDENT');
+      await Promise.all([
+        page.waitForResponse((r) => r.url().includes('/portal/referrals/resolve-student') && r.request().method() === 'POST'),
+        page.locator('#resolveSubjectBtn').click(),
+      ]);
+      await page.locator('#selectedStudentsList input[name="subject_person_ids[]"]').waitFor({ state: 'attached', timeout: 5000 });
+      await page.locator('input[name="reasons[]"]').first().check();
+      await page.locator('#reasonsNarrative').fill('Dry-run employee GGR-005 referral for Guidance intake triage.');
+      await submitAndExpect(page, page.locator('button[value="submit"]'), '/portal/referrals/store');
+      intakeId = Number(runPhp("echo (int) $pdo->query(\"SELECT id FROM referrals WHERE branch_id = 1 AND referral_scope = 'guidance_intake' AND status IN ('submitted','received') ORDER BY id DESC LIMIT 1\")->fetchColumn();"));
+      await loginAs(page, 'test.counsellor');
+    }
+    assert.ok(intakeId > 0, 'Employee GGR-005 intake referral required for CNS-10');
+    await assertCleanPage(page, '/guidance/intake', 'Intake');
+    await assertCleanPage(page, `/guidance/intake/${intakeId}`, 'Referral');
+    const receiveBtn = page.locator(`form[action*="/guidance/intake/${intakeId}/receive"] button[type="submit"]`).first();
+    if (await receiveBtn.count() > 0 && await receiveBtn.isVisible()) {
+      await submitAndExpect(page, receiveBtn, `/guidance/intake/${intakeId}/receive`);
+    }
+    const triageForm = page.locator(`form[action*="/guidance/intake/${intakeId}/triage"]`).first();
+    if (await triageForm.count() > 0 && await triageForm.isVisible()) {
+      await triageForm.locator('#triageNotes').fill('Dry-run Guidance intake triage verified.');
+      await submitAndExpect(page, triageForm.locator('button[type="submit"]').first(), `/guidance/intake/${intakeId}/triage`);
+    }
+    return `Guidance Personnel received and triaged Employee GGR-005 referral #${intakeId} in /guidance/intake.`;
   }, { authUser: 'test.counsellor' }));
 
   // TW-06: Close referral
@@ -102,10 +156,12 @@ async function runTrackB(browser, byId, fixtures) {
     return 'Checked closed/history referrals view cleanly.';
   }, { authUser: 'test.counsellor' }));
 
-  // GDI-01: Guidance Intern queue & schedule
+  // GDI-01 (GD-002): Guidance Intern 3-column queue & schedule
   results.push(await runCase(browser, 'Track B', byId['GDI-01'], async (page) => {
-    await assertCleanPage(page, '/guidance/queue', 'Queue');
-    return 'Guidance Intern accessed /guidance/queue cleanly.';
+    await assertCleanPage(page, '/guidance/queue', 'Waiting Line');
+    assert.equal(await page.locator('#queue-board-container .queue-column').count(), 3, 'Guidance Queue board must show 3 columns');
+    assert.equal(await page.locator('#queue-board-container .queue-column-title', { hasText: 'Called' }).count(), 0, 'Called column must be removed');
+    return 'Guidance Intern accessed 3-column /guidance/queue cleanly.';
   }, { authUser: fixtures.accounts.guidance_intern }));
 
   // GDI-02: Guidance Intern intake & safety triage
@@ -197,40 +253,55 @@ async function runTrackB(browser, byId, fixtures) {
   results.push(await runCase(browser, 'Track B', byId['CNS-04'], async (page) => {
     const fid = draftFormId || runPhp("echo (int) $pdo->query(\"SELECT id FROM guidance_form_instances WHERE status IN ('finalized','signed','cosigned','pending_cosign') ORDER BY id DESC LIMIT 1\")->fetchColumn();");
     if (fid) {
+      await assertCleanPage(page, `/guidance/clinical/forms/${fid}`, '');
+      await humanScroll(page, { steps: 2, stepPx: 260, pauseMs: 600, returnToTop: false });
       const pdfRes = await page.request.get(`${BASE_URL}/guidance/clinical/forms/${fid}/pdf?mode=preview`);
       assert.equal(pdfRes.status(), 200, `Expected OGC PDF 200 for form #${fid}, got ${pdfRes.status()}`);
       assert.equal((await pdfRes.body()).subarray(0, 5).toString('utf8'), '%PDF-');
-      return `Verified OGC form #${fid} PDF preview returned valid %PDF- bytes.`;
+      return `Viewed OGC form #${fid} and verified PDF preview returned valid %PDF- bytes.`;
     }
     throw new Error('No form instance available to preview PDF.');
   }, { authUser: 'test.counsellor' }));
 
-  // CNS-05: Call slips (CSP-007) & PDF
+  // CNS-05 (GD-010): Call slips (CSP-007) & PDF
   results.push(await runCase(browser, 'Track B', byId['CNS-05'], async (page) => {
     await assertCleanPage(page, '/guidance/call-slips', 'Call Slip');
-    const pdfLink = page.locator('a[href*="/guidance/call-slips/"][href*="/pdf"]').first();
-    if (await pdfLink.count() > 0) {
-      const href = await pdfLink.getAttribute('href');
-      const res = await page.request.get(href);
-      assert.equal(res.status(), 200, 'Call slip PDF must return 200');
-      assert.equal((await res.body()).subarray(0, 5).toString('utf8'), '%PDF-');
+    const openModalBtn = page.locator('button[data-bs-target="#issueCallSlipModal"]').first();
+    if (await openModalBtn.count() > 0 && await openModalBtn.isVisible()) {
+      await openModalBtn.click();
+      const modal = page.locator('#issueCallSlipModal');
+      await modal.waitFor({ state: 'visible', timeout: 5000 });
+      const searchIn = modal.locator('#callSlipPersonSearch');
+      if (await searchIn.isVisible()) {
+        await searchIn.fill('Student');
+        const pickBtn = modal.locator('.syn-person-lookup-list button.list-group-item-action').first();
+        await pickBtn.waitFor({ state: 'visible', timeout: 6000 });
+        await pickBtn.click();
+      }
+      const tmr = new Date(Date.now() + 86400000);
+      const dd = String(tmr.getDate()).padStart(2, '0');
+      const mm = String(tmr.getMonth() + 1).padStart(2, '0');
+      const yyyy = String(tmr.getFullYear());
+      await modal.locator('#callSlipDateDisplay').fill(`${dd}/${mm}/${yyyy}`);
+      await modal.locator('#callSlipDateDisplay').blur();
+      await modal.locator('#callSlipTimeDisplay').click();
+      const timePopup = modal.locator('.dtp-popup:not([hidden])').first();
+      if (await timePopup.waitFor({ state: 'visible', timeout: 2500 }).then(() => true).catch(() => false)) {
+        await timePopup.locator('[data-dtp-apply]').first().click();
+      }
+      await submitAndExpect(page, modal.locator('button[type="submit"]').first(), '/guidance/call-slips/issue');
+      await assertCleanPage(page, '/guidance/call-slips', 'Call Slip');
     }
-    return 'Loaded Guidance Call Slips (CSP-007) and verified PDF output cleanly.';
+    const pdfLink = page.locator('a[href*="/guidance/call-slips/"][href*="/pdf"]').first();
+    assert.ok(await pdfLink.count() > 0, 'Issued call slip PDF link must be visible');
+    const href = await pdfLink.getAttribute('href');
+    const res = await page.request.get(href);
+    assert.equal(res.status(), 200, 'Call slip PDF must return 200');
+    assert.equal((await res.body()).subarray(0, 5).toString('utf8'), '%PDF-');
+    return 'Issued Guidance Call Slip (CSP-007) and verified PDF output cleanly.';
   }, { authUser: 'test.counsellor' }));
 
-  // CNS-06: MI Assessment assign & view results
-  results.push(await runCase(browser, 'Track B', byId['CNS-06'], async (page) => {
-    await assertCleanPage(page, '/guidance/assessments/mi', 'Multiple Intelligence');
-    return 'Loaded Counsellor MI Assessments console cleanly.';
-  }, { authUser: 'test.counsellor' }));
-
-  // CNS-07: Evaluations issue & summary
-  results.push(await runCase(browser, 'Track B', byId['CNS-07'], async (page) => {
-    await assertCleanPage(page, '/guidance/evaluations/dashboard', 'Evaluation');
-    return 'Loaded Counsellor Evaluation Token & Summary Dashboard cleanly.';
-  }, { authUser: 'test.counsellor' }));
-
-  // CNS-08: Guidance Appointments (+ confirm Availability remains 403 for non-supervisor Counsellor)
+  // CNS-08 (GD-011): Guidance Appointments (+ confirm Availability remains 403 for non-supervisor Counsellor)
   results.push(await runCase(browser, 'Track B', byId['CNS-08'], async (page) => {
     await assertCleanPage(page, '/guidance/appointments', 'Appointments');
     const availRes = await page.goto(`${BASE_URL}/guidance/appointments/availability`, { waitUntil: 'domcontentloaded' });
@@ -270,22 +341,24 @@ async function runTrackB(browser, byId, fixtures) {
     return 'Loaded Guidance Announcements, Question Bank, and Surveys consoles cleanly.';
   }, { authUser: 'test.guidance.supervisor' }));
 
-  // GDS-04: Survey responses & Evaluation comment moderation
+  // GDS-04 (GD-016): Guidance Survey Results & Participation Analytics only
   results.push(await runCase(browser, 'Track B', byId['GDS-04'], async (page) => {
-    await assertCleanPage(page, '/guidance/evaluations/moderate', 'Moderation');
+    await assertCleanPage(page, '/guidance/surveys', 'Survey');
     const sid = runPhp("echo (int) $pdo->query(\"SELECT id FROM surveys WHERE status='published' AND deleted_at IS NULL ORDER BY id DESC LIMIT 1\")->fetchColumn();");
     if (sid) {
       await assertCleanPage(page, `/guidance/surveys/${sid}/responses`, 'Response');
+      await humanScroll(page, { steps: 2, stepPx: 240, pauseMs: 550, returnToTop: false });
     }
-    return 'Loaded Survey Responses & Evaluation Comment Moderation screens cleanly.';
+    return 'Loaded Guidance Survey Results and Participation Analytics cleanly.';
   }, { authUser: 'test.guidance.supervisor' }));
 
-  // GDS-05: Form governance, practitioner profiles & provider availability
+  // GDS-05 (GD-019): Practitioner profiles, supervision governance & provider availability
   results.push(await runCase(browser, 'Track B', byId['GDS-05'], async (page) => {
-    await assertCleanPage(page, '/guidance/forms/definitions', 'Form');
     await assertCleanPage(page, '/guidance/governance/practitioners', 'Practitioner');
+    await humanScroll(page, { steps: 2, stepPx: 300, pauseMs: 650, returnToTop: false });
     await assertCleanPage(page, '/guidance/appointments/availability', 'Availability');
-    return 'Loaded Controlled Form Governance, Practitioner Credentials, and Guidance Availability cleanly.';
+    await humanScroll(page, { steps: 1, stepPx: 260, pauseMs: 600, returnToTop: false });
+    return 'Loaded Practitioner Profiles & Supervision Governance (/guidance/governance/practitioners) and Guidance Provider Availability cleanly.';
   }, { authUser: 'test.guidance.supervisor' }));
 
   // GDA-01: Guidance Admin Legal Hold

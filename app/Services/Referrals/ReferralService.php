@@ -641,6 +641,9 @@ final class ReferralService
             ->join('university_users p', 'p.id = r.patient_person_id AND p.branch_id = r.branch_id AND p.deleted_at IS NULL')
             ->join('user_accounts u', 'u.id = r.issuer_user_id AND u.branch_id = r.branch_id')
             ->join('university_users ip', 'ip.id = u.person_id AND ip.branch_id = r.branch_id AND ip.deleted_at IS NULL', 'left');
+        if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'referral_scope', 'referrals')) {
+            $builder->where('r.referral_scope', 'cross_unit');
+        }
         if ($tab === 'history') {
             $builder->whereIn('r.status', ['closed', 'declined'])->groupStart()->where('r.source_module', $unit)
                 ->orWhere('r.target_module', $unit)->groupEnd();
@@ -817,7 +820,10 @@ final class ReferralService
         if ($lock) {
             $db = $this->db;
             $table = $db->protectIdentifiers($db->prefixTable('referrals'));
-            $ref = $db->query("SELECT * FROM {$table} WHERE branch_id = ? AND id = ? FOR UPDATE", [CurrentBranch::id(), $id])->getRowArray();
+            $scopeClause = \App\Services\Database\SchemaCapabilities::fieldExists($db, 'referral_scope', 'referrals')
+                ? " AND referral_scope = 'cross_unit'"
+                : '';
+            $ref = $db->query("SELECT * FROM {$table} WHERE branch_id = ? AND id = ?{$scopeClause} FOR UPDATE", [CurrentBranch::id(), $id])->getRowArray();
         } else {
             $ref = $this->referralModel->scoped()->find($id);
         }

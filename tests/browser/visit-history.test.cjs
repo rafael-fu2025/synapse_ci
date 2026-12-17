@@ -314,7 +314,7 @@ test('actual view exposes GET filters, safe attendance, escaped staff and portal
   assert.match(await page.locator(rows).nth(1).textContent(), /By appointment/);
   assert.equal(await page.locator(`${rows} a`).count(), 0, 'Attendance entries never link to staff charts or clinical records');
   assert.match(await page.locator(scope).textContent(), /Confidential medical and counseling notes are not displayed/);
-  const links = page.locator('#main a').filter({ hasText: 'My Health Portal' });
+  const links = page.locator('#main a').filter({ hasText: 'Dashboard' });
   assert.ok(await links.count() >= 2, 'Page action and breadcrumb return to personal portal');
   for (const link of await links.all()) assert.equal(new URL(await link.getAttribute('href')).pathname, '/portal');
   const sidebar = page.locator('#app-sidebar a').filter({ hasText: 'Appointment History' });

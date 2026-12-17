@@ -79,11 +79,13 @@ final class AuthController extends BaseController
         session()->remove('_ci_old_input');
         $identifier = $this->request->getPost('identifier');
         $password = $this->request->getPost('password');
+        $privacyAccepted = $this->request->getPost('privacy_accepted');
         $allowStudentMis = PortalContext::allowsStudentLogin();
 
         $identifierMissing = !is_string($identifier) || trim($identifier) === '';
         $passwordMissing = !is_string($password) || trim($password) === '';
-        if ($identifierMissing || $passwordMissing) {
+        $privacyMissing = !is_string($privacyAccepted) || trim($privacyAccepted) !== '1';
+        if ($identifierMissing || $passwordMissing || $privacyMissing) {
             $fieldErrors = [];
             if ($identifierMissing) {
                 $fieldErrors['identifier'] = $allowStudentMis
@@ -93,9 +95,16 @@ final class AuthController extends BaseController
             if ($passwordMissing) {
                 $fieldErrors['password'] = 'Enter your password.';
             }
-            $message = $allowStudentMis
-                ? 'Please enter your student or employee ID number and password.'
-                : 'Please enter your employee ID number and password.';
+            if ($privacyMissing) {
+                $fieldErrors['privacy_accepted'] = 'Please read and agree to the Data Privacy Policy before signing in.';
+            }
+            if (!$identifierMissing && !$passwordMissing && $privacyMissing) {
+                $message = 'Please read and agree to the Foundation University Data Privacy Policy before signing in.';
+            } else {
+                $message = $allowStudentMis
+                    ? 'Please enter your student or employee ID number and password.'
+                    : 'Please enter your employee ID number and password.';
+            }
             return redirect()->back()
                 ->with('error', $message)
                 ->with('auth_field_errors', $fieldErrors);
@@ -155,18 +164,17 @@ final class AuthController extends BaseController
     }
 
     /**
-     * Public Foundation University Data Privacy Policy page (no authentication required).
+     * Redirect legacy standalone privacy-policy URL to login where the Data Privacy Policy modal lives.
      */
     public function privacyPolicy()
     {
         service('response')->setHeader('Cache-Control', 'private, no-store');
         $isLoggedIn = session('user') !== null && (new AuthenticatedUser())->current() !== null;
+        if ($isLoggedIn) {
+            return redirect()->to(site_url('/'))->setHeader('Cache-Control', 'private, no-store');
+        }
 
-        return view('auth/privacy_policy', [
-            'title'     => 'Data Privacy Policy',
-            'backUrl'   => $isLoggedIn ? site_url('/') : site_url('auth/login'),
-            'backLabel' => $isLoggedIn ? 'Back to Portal' : 'Back to Sign In',
-        ]);
+        return redirect()->to(site_url('auth/login'))->setHeader('Cache-Control', 'private, no-store');
     }
 
     /**

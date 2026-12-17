@@ -9,6 +9,7 @@ use App\Services\CurrentBranch;
 use App\Services\Realtime\Channel;
 use App\Services\Realtime\Publisher;
 use Closure;
+use CodeIgniter\Cache\CacheInterface;
 use CodeIgniter\HTTP\Files\UploadedFile;
 use RuntimeException;
 
@@ -17,19 +18,36 @@ final class CarouselService
     private CarouselSlideModel $slideModel;
     private CarouselAssetStore $assets;
     private ?Closure $publisher;
+    private ?CacheInterface $cache;
+    private ?int $cacheTtl;
 
     public function __construct(
         ?CarouselSlideModel $slideModel = null,
         ?callable $publisher = null,
-        ?CarouselAssetStore $assets = null
+        ?CarouselAssetStore $assets = null,
+        ?CacheInterface $cache = null,
+        ?int $cacheTtl = null
     ) {
         $this->slideModel = $slideModel ?? new CarouselSlideModel();
         $this->assets = $assets ?? new CarouselAssetStore();
         $this->publisher = $publisher === null ? null : Closure::fromCallable($publisher);
+        $this->cache = $cache;
+        $this->cacheTtl = $cacheTtl;
+    }
+
+    public static function loginSlidesCacheKey(int $tenantId): string
+    {
+        return CarouselLoginSlideCache::key($tenantId);
+    }
+
+    public static function invalidateLoginSlidesCache(int $tenantId, ?CacheInterface $cache = null): void
+    {
+        CarouselLoginSlideCache::invalidate($tenantId, $cache);
     }
 
     private function publishChanged(int $tenantId): void
     {
+        CarouselLoginSlideCache::invalidate($tenantId, $this->cache);
         try {
             $db = $this->slideModel->db;
             // Caller-owned transactions have no after-commit hook here; never hint early.
@@ -59,13 +77,24 @@ final class CarouselService
      */
     public function getSlidesForLogin(): array
     {
-        $slides = $this->slideModel->getActiveSlides();
-        if (!empty($slides)) {
-            return $slides;
+        $tenantId = CurrentBranch::id();
+        $ttl = $this->cacheTtl ?? (int) (config('Carousel')->loginSlideCacheTtl ?? 60);
+
+        if ($ttl > 0) {
+            $cached = CarouselLoginSlideCache::get($tenantId, $this->cache);
+            if ($cached !== null) {
+                return $cached;
+            }
         }
 
-        // Safe fallback list so login screen never breaks
-        return [$this->defaultSlide()];
+        $slides = $this->slideModel->getActiveSlides();
+        $resolved = !empty($slides) ? $slides : [$this->defaultSlide()];
+
+        if ($ttl > 0) {
+            CarouselLoginSlideCache::put($tenantId, $resolved, $ttl, $this->cache);
+        }
+
+        return $resolved;
     }
 
     /**

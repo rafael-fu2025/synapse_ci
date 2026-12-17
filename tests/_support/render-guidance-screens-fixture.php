@@ -529,7 +529,7 @@ switch ($screen) {
 
     case 'portal/index':
         echo view('portal/index', [
-            'title'               => 'My Health Portal',
+            'title'               => 'Dashboard',
             'pageTitle'           => 'Student Health Portal',
             'chart'               => [
                 'person'          => [

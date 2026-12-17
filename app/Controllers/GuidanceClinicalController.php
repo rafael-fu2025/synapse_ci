@@ -158,14 +158,18 @@ final class GuidanceClinicalController extends BaseController
                         $personId = (int) ($caseRow['person_id'] ?? 0);
                     }
                     if ($episodeId <= 0) {
-                        $epRow = $db->table('guidance_episodes')
-                            ->where('case_id', $caseId)
-                            ->where('branch_id', $tenantId)
-                            ->where('deleted_at', null)
-                            ->orderBy('id', 'DESC')
-                            ->get()->getRowArray();
-                        if ($epRow !== null) {
-                            $episodeId = (int) $epRow['id'];
+                        if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'guidance_episodes')) {
+                            $epRow = $db->table('guidance_episodes')
+                                ->where('case_id', $caseId)
+                                ->where('branch_id', $tenantId)
+                                ->where('deleted_at', null)
+                                ->orderBy('id', 'DESC')
+                                ->get()->getRowArray();
+                            if ($epRow !== null) {
+                                $episodeId = (int) $epRow['id'];
+                            }
+                        } else {
+                            $episodeId = $caseId;
                         }
                     }
                 }

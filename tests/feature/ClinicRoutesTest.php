@@ -214,11 +214,9 @@ final class ClinicRoutesTest extends InventoryDatabaseTestCase
     public function testUpdateHealthProfile(): void
     {
         $res = $this->withSession($this->authSession())->post('clinic/patients/' . $this->patientId . '/health', $this->csrfData() + [
-            'blood_type'                     => 'O+',
-            'allergies'                      => 'Penicillin, Shellfish',
-            'emergency_contact_name'         => 'Maria Patient',
-            'emergency_contact_phone'        => '09171234567',
-            'emergency_contact_relationship' => 'Mother',
+            'blood_type'         => 'O+',
+            'allergies'          => 'Penicillin, Shellfish',
+            'chronic_conditions' => 'Asthma',
         ]);
 
         $res->assertRedirectTo('/clinic/patients/' . $this->patientId);

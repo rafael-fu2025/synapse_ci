@@ -17,6 +17,12 @@ final class LoginCarouselController extends ApiV1Controller
     public function index(): ResponseInterface
     {
         return $this->run(function (): ResponseInterface {
+            if (! service('strictThrottler')->check(
+                'carousel-slides-ip-' . hash('sha256', $this->request->getIPAddress()), 180, 60
+            )) {
+                throw new RuntimeException('Too many carousel requests. Please try again shortly.', 429);
+            }
+
             $slides = [];
             foreach ((new CarouselService())->getSlidesForLogin() as $slide) {
                 $lightImage = $this->imagePath($slide['light_image'] ?? null);
@@ -41,7 +47,7 @@ final class LoginCarouselController extends ApiV1Controller
     public function realtime(): ResponseInterface
     {
         return $this->run(function (): ResponseInterface {
-            if (! service('throttler')->check(
+            if (! service('strictThrottler')->check(
                 'carousel-realtime-ip-' . hash('sha256', $this->request->getIPAddress()), 120, 60
             )) {
                 throw new RuntimeException('Too many realtime requests. Please try again shortly.', 429);

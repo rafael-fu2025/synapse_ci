@@ -37,8 +37,8 @@ final class CarouselAssetController extends BaseController
             return $this->unavailable(404);
         }
 
-        $bytes = @file_get_contents($absolute);
-        if ($bytes === false) {
+        $stat = @stat($absolute);
+        if (!is_array($stat)) {
             return $this->unavailable(503);
         }
 
@@ -48,12 +48,59 @@ final class CarouselAssetController extends BaseController
             return $this->unavailable(404);
         }
 
+        $etag = sprintf('W/"%x-%x"', (int) $stat['mtime'], (int) $stat['size']);
+        $ifNoneMatch = trim($this->request->getHeaderLine('If-None-Match'));
+        if ($ifNoneMatch !== '' && self::etagMatches($ifNoneMatch, $etag)) {
+            return $this->response
+                ->setStatusCode(304)
+                ->setHeader('ETag', $etag)
+                ->setHeader('X-Content-Type-Options', 'nosniff')
+                ->setBody('');
+        }
+
+        if ($this->xAccelEnabled()) {
+            // Offload file streaming to Nginx internal location (zero PHP memory copy).
+            return $this->response
+                ->setStatusCode(200)
+                ->setHeader('Content-Type', $type)
+                ->setHeader('ETag', $etag)
+                ->setHeader('X-Content-Type-Options', 'nosniff')
+                ->setHeader('X-Accel-Redirect', '/_internal/carousel/' . $scope . '/' . $name)
+                ->setBody('');
+        }
+
+        $bytes = @file_get_contents($absolute);
+        if ($bytes === false) {
+            return $this->unavailable(503);
+        }
+
         return $this->response
             ->setHeader('Content-Type', $type)
             ->setHeader('Content-Length', (string) strlen($bytes))
+            ->setHeader('ETag', $etag)
             ->setHeader('X-Content-Type-Options', 'nosniff')
             ->setHeader('Cache-Control', 'private, no-store')
             ->setBody($bytes);
+    }
+
+    private function xAccelEnabled(): bool
+    {
+        return filter_var(env('CAROUSEL_X_ACCEL_ENABLED', false), FILTER_VALIDATE_BOOL);
+    }
+
+    private static function etagMatches(string $header, string $currentEtag): bool
+    {
+        if ($header === '*') {
+            return true;
+        }
+        $normalize = static fn (string $tag): string => preg_replace('/^W\//', '', trim($tag)) ?? trim($tag);
+        $target = $normalize($currentEtag);
+        foreach (explode(',', $header) as $candidate) {
+            if ($normalize($candidate) === $target) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private function unavailable(int $status): ResponseInterface

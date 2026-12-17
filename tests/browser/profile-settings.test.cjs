@@ -280,7 +280,7 @@ async function assertSettingsPage(page, { standalone = false } = {}) {
     ['profilePhotoForm', 'emergencyContactForm', 'profilePhotoTitle', 'profileAccountTitle', 'profileEmergencyTitle']
       .every(id => panel.contains(document.getElementById(id))) && !panel.closest('[role="dialog"], .modal')), true);
   const back = page.locator(standalone ? '#main .page-actions' : '#portal-workspace-pane .portal-workspace-actions')
-    .getByRole('link', { name: 'Back to My Health Portal', exact: true });
+    .getByRole('link', { name: 'Back to Dashboard', exact: true });
   assert.equal(new URL(await back.getAttribute('href'), origin).href, origin + '/portal');
   assert.equal(await back.getAttribute('data-app-modal-close'), null);
   for (const [selector, action] of [['#profilePhotoForm', PHOTO], ['[data-profile-photo-remove]', REMOVE], ['#emergencyContactForm', CONTACT]]) {
@@ -603,7 +603,7 @@ test('contact saves only on explicit submit, adopts the normalized response base
   assert.deepEqual(state.posts[0].names.sort(), [...fields, 'csrf_test_name'].sort());
   assert.deepEqual(await contactValues(page), changedContact); assert.deepEqual(state.contact, changedContact);
   await recordConfirm(page, false); await rememberShell(page);
-  await page.locator('#portal-workspace-pane .portal-workspace-actions').getByRole('link', { name: 'Back to My Health Portal', exact: true }).click();
+  await page.locator('#portal-workspace-pane .portal-workspace-actions').getByRole('link', { name: 'Back to Dashboard', exact: true }).click();
   await page.waitForURL(origin + '/portal'); await ready(page, false);
   await assertSoftSwap(page, documents, documentCount);
   assert.deepEqual(await page.evaluate(() => window.fixtureConfirmMessages), []);
@@ -711,7 +711,7 @@ test('the fixed page action uses custom confirm modal: cancel keeps both drafts,
   const { page, state, documents } = await pageFor(t);
   const blob = await makeDraft(page, 'both'), address = page.url(), documentCount = documents.length;
   await rememberShell(page);
-  const back = page.locator('#portal-workspace-pane .portal-workspace-actions').getByRole('link', { name: 'Back to My Health Portal', exact: true });
+  const back = page.locator('#portal-workspace-pane .portal-workspace-actions').getByRole('link', { name: 'Back to Dashboard', exact: true });
   const canceled = await confirmModal(page, () => back.click(), false);
   assert.equal(canceled.error, undefined); assert.equal(page.url(), address);
   assert.equal(await page.evaluate(() => document.getElementById('main') === window.fixtureShell.main), true);

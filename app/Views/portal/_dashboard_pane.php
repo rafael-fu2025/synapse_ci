@@ -15,7 +15,7 @@ $previewAnnouncements = array_slice($recentAnnouncements, 0, 3);
 ?>
 <div class="portal-workspace-header pb-2 mb-3 border-bottom">
   <div>
-    <h2 class="h5 fw-bold mb-0 portal-workspace-title" id="portal-overview-title">Health Portal Overview</h2>
+    <h2 class="h5 fw-bold mb-0 portal-workspace-title" id="portal-overview-title">Dashboard</h2>
   </div>
 </div>
 

@@ -440,7 +440,7 @@ final class PatientHistoryService
     }
 
     /**
-     * Update health profile (allergies, chronic conditions, blood type, emergency contact).
+     * Update health profile (allergies, chronic conditions, blood type).
      *
      * @param array<string, mixed> $data
      * @return array<string, mixed>
@@ -470,9 +470,6 @@ final class PatientHistoryService
             'surgical_history'               => $pick('surgical_history'),
             'immunization_notes'             => $pick('immunization_notes'),
             'family_history'                 => $pick('family_history'),
-            'emergency_contact_name'         => $clean($data['emergency_contact_name'] ?? null),
-            'emergency_contact_phone'        => $clean($data['emergency_contact_phone'] ?? null),
-            'emergency_contact_relationship' => $clean($data['emergency_contact_relationship'] ?? null),
         ];
 
         if ($existing !== null) {
@@ -536,7 +533,7 @@ final class PatientHistoryService
 
         $db = \Config\Database::connect();
         $model = new ClinicLabResultModel($db);
-        $labId = $model->insert([
+        $insertData = [
             'branch_id'           => CurrentBranch::id(),
             'person_id'           => $personId,
             'encounter_id'        => $encounterId,
@@ -549,7 +546,21 @@ final class PatientHistoryService
             'requested_at'        => $requestedAt,
             'submitted_at'        => $submittedAt,
             'recorded_by_user_id' => $actorUserId,
-        ]);
+        ];
+        if (\App\Services\Database\SchemaCapabilities::fieldExists($db, 'attachment_disk_path', 'clinic_lab_results')) {
+            foreach ([
+                'attachment_disk_path',
+                'attachment_original_name',
+                'attachment_mime',
+                'attachment_size_bytes',
+                'attachment_sha256',
+            ] as $attachCol) {
+                if (array_key_exists($attachCol, $data)) {
+                    $insertData[$attachCol] = $data[$attachCol];
+                }
+            }
+        }
+        $labId = $model->insert($insertData);
         if ($labId === false) {
             throw new \RuntimeException('Could not save laboratory result.');
         }
@@ -728,30 +739,4 @@ final class PatientHistoryService
         return [$start->setTimezone($utc)->format('Y-m-d H:i:s'), $end->setTimezone($utc)->format('Y-m-d H:i:s')];
     }
 
-    /**
-     * Update only emergency contact fields, preserving existing clinical fields.
-     *
-     * @param array{emergency_contact_name?: ?string, emergency_contact_phone?: ?string, emergency_contact_relationship?: ?string} $data
-     * @return array<string, mixed>
-     */
-    public function updateEmergencyContact(int $personId, array $data): array
-    {
-        $existing = $this->healthModel->findByPersonId($personId);
-        $clean = static fn (?string $val): ?string => $val !== null && trim($val) !== '' ? trim($val) : null;
-        $payload = [
-            'branch_id'                      => CurrentBranch::id(),
-            'person_id'                      => $personId,
-            'emergency_contact_name'         => $clean($data['emergency_contact_name'] ?? null),
-            'emergency_contact_phone'        => $clean($data['emergency_contact_phone'] ?? null),
-            'emergency_contact_relationship' => $clean($data['emergency_contact_relationship'] ?? null),
-        ];
-
-        if ($existing !== null) {
-            $this->healthModel->update($existing['id'], $payload);
-        } else {
-            $this->healthModel->insert($payload);
-        }
-
-        return $this->healthModel->findByPersonId($personId);
-    }
 }

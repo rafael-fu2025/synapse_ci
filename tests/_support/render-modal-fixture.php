@@ -157,7 +157,7 @@ switch ($kind) {
         break;
     case 'portal':
         $view = 'portal/index';
-        $data = ['title' => 'My Health Portal', 'chart' => ['person' => $person, 'appointments' => []],
+        $data = ['title' => 'Dashboard', 'chart' => ['person' => $person, 'appointments' => []],
                     'activeTicket' => null, 'formModalPage' => false];
         break;
     default:

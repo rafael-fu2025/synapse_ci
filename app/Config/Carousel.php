@@ -19,4 +19,9 @@ final class Carousel extends BaseConfig
      * scope holds the permanent default image.
      */
     public string $storeRoot = WRITEPATH . 'uploads/carousel';
+
+    /**
+     * Seconds to cache active login carousel slides per tenant (0 disables caching).
+     */
+    public int $loginSlideCacheTtl = 60;
 }

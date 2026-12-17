@@ -96,7 +96,7 @@ final class QueueRoutesTest extends CIUnitTestCase
 
         $res->assertStatus(200);
         $res->assertSee($entry['ticket_code']);
-        $res->assertSee('Start Visit'); // Appears in Called column
+        $res->assertSee('Open Chart'); // Appears directly in In Consultation column
     }
 
     public function testPatientSearchApiReturnsJson(): void

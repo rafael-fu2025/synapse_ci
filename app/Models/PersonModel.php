@@ -44,9 +44,6 @@ final class PersonModel extends BranchModel
         'surgical_history',
         'immunization_notes',
         'family_history',
-        'emergency_contact_name',
-        'emergency_contact_phone',
-        'emergency_contact_relationship',
     ];
 
     protected $useTimestamps = true;

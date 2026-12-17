@@ -145,10 +145,11 @@ final class QueueTransitionTest extends TestCase
         foreach ([$emergency, $urgentFirst, $urgentTie, $urgentLate, $routine] as $id) {
             $result = $this->service->callNext('clinic', 7, self::DATE);
             $this->assertSame($id, (int) $result['id']);
-            $this->assertSame('called', $result['status']);
+            $this->assertSame('in_consultation', $result['status']);
             $this->assertSame(7, (int) $result['called_by_user_id']);
             $this->assertNotNull($result['called_at']);
-            $this->assertSame('called', $this->row($id)['status']);
+            $this->assertNotNull($result['started_at']);
+            $this->assertSame('in_consultation', $this->row($id)['status']);
         }
         $this->assertNull($this->service->callNext('clinic', 7, self::DATE));
         $this->assertSame($before, array_map(fn ($id) => $this->row($id), $excluded));
@@ -157,15 +158,16 @@ final class QueueTransitionTest extends TestCase
     public function testLifecycleSkipRecallAndCompletion(): void
     {
         $id = $this->ticket();
-        $this->assertSame('called', $this->service->callTicket($id, 7, 'clinic')['status']);
+        $this->assertSame('in_consultation', $this->service->callTicket($id, 7, 'clinic')['status']);
         $before = SchedulingClock::now()->modify('+60 minutes')->format('Y-m-d H:i:s');
         $skip = $this->service->skipTicket($id, 60, 'clinic');
         $this->assertSame('skipped', $skip['status']);
+        $this->assertNull($skip['started_at']);
         $this->assertGreaterThanOrEqual($before, $skip['skip_until']);
         $this->assertLessThanOrEqual(SchedulingClock::now()->modify('+60 minutes')->format('Y-m-d H:i:s'), $skip['skip_until']);
         $recalled = $this->service->recallTicket($id, 'clinic');
         $this->assertSame('waiting', $recalled['status']);
-        foreach (['called_at', 'called_by_user_id', 'skip_until'] as $field) {
+        foreach (['called_at', 'started_at', 'called_by_user_id', 'skip_until'] as $field) {
             $this->assertNull($recalled[$field]);
             $this->assertNull($this->row($id)[$field]);
         }
@@ -183,7 +185,7 @@ final class QueueTransitionTest extends TestCase
     {
         $allowed = [
             'call' => ['waiting'], 'start' => ['called', 'in_consultation'],
-            'complete' => ['in_consultation', 'done'], 'skip' => ['called'], 'recall' => ['skipped'],
+            'complete' => ['in_consultation', 'done'], 'skip' => ['called', 'in_consultation'], 'recall' => ['skipped'],
         ];
         foreach (['waiting', 'called', 'in_consultation', 'done', 'skipped'] as $status) {
             foreach ($allowed as $action => $states) {
@@ -434,9 +436,10 @@ final class QueueTransitionTest extends TestCase
             $this->assertSame([$first, $second], $claimed);
             foreach ($claimed as $id) {
                 $row = $this->row($id);
-                $this->assertSame('called', $row['status']);
+                $this->assertSame('in_consultation', $row['status']);
                 $this->assertSame(7, (int) $row['called_by_user_id']);
                 $this->assertNotNull($row['called_at']);
+                $this->assertNotNull($row['started_at']);
             }
             $this->assertNull($this->service->callNext('clinic', 7, self::DATE));
         } finally {

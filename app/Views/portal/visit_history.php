@@ -1,7 +1,7 @@
 <?= $this->extend('layouts/app') ?>
 <?= $this->section('page_actions') ?>
 <a href="<?= esc(site_url('/portal'), 'attr') ?>" class="portal-back-btn">
-  <i class="bi bi-arrow-left" aria-hidden="true"></i>Back to My Health Portal
+  <i class="bi bi-arrow-left" aria-hidden="true"></i>Back to Dashboard
 </a>
 <?= $this->endSection() ?>
 <?= $this->section('content') ?>
@@ -78,7 +78,11 @@ $visitCount = max(0, (int) ($pagination['total'] ?? 0));
             <colgroup><col class="pv-col-date"><col class="pv-col-service"><col class="pv-col-staff"><col class="pv-col-attendance"><col class="pv-col-summary"></colgroup>
             <thead role="rowgroup"><tr role="row"><th scope="col">Visit date</th><th scope="col">Service</th><th scope="col">Attending staff</th><th scope="col">Attendance</th><th scope="col">Summary</th></tr></thead>
             <tbody role="rowgroup">
-              <?php foreach ($visits as $visit): ?>
+              <?php foreach ($visits as $visitIdx => $visit): ?>
+                <?php
+                  $visitEval = $visitEvaluations[$visitIdx] ?? ['pending' => null, 'evaluated' => false];
+                  $visitEvalTokenId = (int) ($visitEval['pending']['token_id'] ?? 0);
+                ?>
                 <tr data-visit-row role="row">
                   <td class="pv-visit-date" data-label="Visit date" role="cell">
                     <span class="pv-cell-label" aria-hidden="true">Visit date</span>
@@ -104,6 +108,23 @@ $visitCount = max(0, (int) ($pagination['total'] ?? 0));
                     <span class="pv-cell-label" aria-hidden="true">Summary</span>
                     <span class="pv-status">Completed</span>
                     <span class="pv-summary-text"><?= esc($visit['summary']) ?></span>
+                    <?php if (($visit['unit'] ?? '') === 'guidance'): ?>
+                      <?php if ($visitEvalTokenId > 0): ?>
+                        <form method="POST" action="<?= esc(site_url('/portal/evaluations/open'), 'attr') ?>" class="mt-2" data-navigation-dirty="false">
+                          <?= csrf_field() ?>
+                          <input type="hidden" name="token_id" value="<?= $visitEvalTokenId ?>">
+                          <button type="submit" class="btn btn-primary btn-sm">
+                            <i class="bi bi-chat-square-heart me-1" aria-hidden="true"></i>Evaluate Service
+                          </button>
+                        </form>
+                      <?php elseif (!empty($visitEval['evaluated'])): ?>
+                        <div class="mt-1">
+                          <span class="badge text-bg-success-subtle text-success border border-success-subtle">
+                            <i class="bi bi-check-circle me-1" aria-hidden="true"></i>Service Evaluated
+                          </span>
+                        </div>
+                      <?php endif; ?>
+                    <?php endif; ?>
                   </td>
                 </tr>
               <?php endforeach; ?>

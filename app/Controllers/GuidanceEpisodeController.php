@@ -54,11 +54,16 @@ final class GuidanceEpisodeController extends BaseController
             }
 
             $db = Database::connect();
-            $baseBuilder = $db->table('guidance_episodes ge')
+            $hasEpisodesTable = \App\Services\Database\SchemaCapabilities::tableExists($db, 'guidance_episodes');
+            $counselorCol = $hasEpisodesTable ? 'ge.primary_counselor_user_id' : 'ge.counsellor_user_id';
+            $baseBuilder = $db->table($hasEpisodesTable ? 'guidance_episodes ge' : 'counselling_cases ge')
                 ->join('university_users p', 'p.id = ge.person_id AND p.branch_id = ge.branch_id')
-                ->join('user_accounts cu', 'cu.id = ge.primary_counselor_user_id AND cu.branch_id = ge.branch_id', 'left')
-                ->join('university_users cp', 'cp.id = cu.person_id AND cp.branch_id = cu.branch_id', 'left')
-                ->join('counselling_cases cc', 'cc.id = ge.case_id AND cc.branch_id = ge.branch_id', 'left')
+                ->join('user_accounts cu', "cu.id = {$counselorCol} AND cu.branch_id = ge.branch_id", 'left')
+                ->join('university_users cp', 'cp.id = cu.person_id AND cp.branch_id = cu.branch_id', 'left');
+            if ($hasEpisodesTable) {
+                $baseBuilder->join('counselling_cases cc', 'cc.id = ge.case_id AND cc.branch_id = ge.branch_id', 'left');
+            }
+            $baseBuilder
                 ->where('ge.branch_id', $tenantId)
                 ->where('p.deleted_at', null);
 
@@ -66,7 +71,7 @@ final class GuidanceEpisodeController extends BaseController
                 || in_array('guidance.cases.read_any', $perms, true)
                 || in_array($actor['role'] ?? '', ['guidance_admin', 'guidance_supervisor'], true);
             if (!$hasOversight) {
-                $baseBuilder->where('ge.primary_counselor_user_id', (int) $actor['id']);
+                $baseBuilder->where($counselorCol, (int) $actor['id']);
             }
 
             $statusCounts = [
@@ -109,10 +114,15 @@ final class GuidanceEpisodeController extends BaseController
 
             $totalForPage = $status === 'archived' ? $statusCounts['archived'] : $statusCounts[''];
             $pagination = $page->metadata($totalForPage, $statusCounts[$status]);
-            $episodes = $builder
+            $episodesQuery = $builder
                 ->select('ge.*, p.first_name, p.last_name, p.mis_id, p.kind')
-                ->select('cu.username AS counselor_username, cp.first_name AS counselor_first_name, cp.last_name AS counselor_last_name')
-                ->select('cc.case_number, cc.title AS case_title')
+                ->select('cu.username AS counselor_username, cp.first_name AS counselor_first_name, cp.last_name AS counselor_last_name');
+            if ($hasEpisodesTable) {
+                $episodesQuery->select('cc.case_number, cc.title AS case_title');
+            } else {
+                $episodesQuery->select('ge.id AS case_id, ge.counsellor_user_id AS primary_counselor_user_id, ge.case_number, ge.title AS case_title');
+            }
+            $episodes = $episodesQuery
                 ->orderBy('ge.opened_at', 'DESC')
                 ->orderBy('ge.id', 'DESC')
                 ->limit($pagination['per_page'], ($pagination['page'] - 1) * $pagination['per_page'])

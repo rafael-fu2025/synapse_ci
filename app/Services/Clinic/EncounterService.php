@@ -302,7 +302,7 @@ final class EncounterService
         if ($saved === false) {
             throw new \RuntimeException('Could not save vitals.');
         }
-        return $this->vitalsModel->findByEncounterId($encounterId);
+        return $this->vitalsModel->findByEncounterId($encounterId) ?? $data;
     }
 
     /**

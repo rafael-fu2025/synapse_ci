@@ -224,5 +224,55 @@
         revealTheme(nextTheme, origin.x, origin.y);
       });
     }
+
+    // Required Data Privacy Policy checkbox & modal acknowledgement handler.
+    const privacyCheckbox = document.getElementById('privacyPolicyAccepted');
+    const privacyError = document.getElementById('privacy-error');
+    const loginForm = document.querySelector('.auth-signin-form');
+    const privacyModalEl = document.getElementById('dataPrivacyPolicyModal');
+    const acceptPolicyBtn = document.querySelector('[data-privacy-accept]');
+
+    const clearPrivacyError = function () {
+      if (privacyCheckbox) {
+        privacyCheckbox.classList.remove('is-invalid');
+        privacyCheckbox.removeAttribute('aria-invalid');
+      }
+      if (privacyError) {
+        privacyError.classList.remove('d-block');
+      }
+    };
+
+    if (privacyCheckbox) {
+      privacyCheckbox.addEventListener('change', function () {
+        if (privacyCheckbox.checked) {
+          clearPrivacyError();
+        }
+      });
+    }
+
+    if (acceptPolicyBtn && privacyCheckbox) {
+      acceptPolicyBtn.addEventListener('click', function () {
+        privacyCheckbox.checked = true;
+        clearPrivacyError();
+        if (privacyModalEl && window.bootstrap && window.bootstrap.Modal) {
+          window.bootstrap.Modal.getOrCreateInstance(privacyModalEl).hide();
+        }
+      });
+    }
+
+    if (loginForm && privacyCheckbox) {
+      loginForm.addEventListener('submit', function (event) {
+        if (!privacyCheckbox.checked) {
+          event.preventDefault();
+          privacyCheckbox.classList.add('is-invalid');
+          privacyCheckbox.setAttribute('aria-invalid', 'true');
+          privacyCheckbox.setAttribute('aria-describedby', 'privacy-error');
+          if (privacyError) {
+            privacyError.classList.add('d-block');
+          }
+          privacyCheckbox.focus();
+        }
+      });
+    }
   });
 })();
