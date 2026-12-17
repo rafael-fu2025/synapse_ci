@@ -209,7 +209,7 @@ final class PortalHostPolicyTest extends CIUnitTestCase
         CurrentBranch::set(1);
         session()->set('branch_id', 1);
         $request = $this->request($host, 'auth/login', 'POST');
-        $request->setGlobal('post', ['identifier' => $role, 'password' => 'fixture-password']);
+        $request->setGlobal('post', ['identifier' => $role, 'password' => 'fixture-password', 'privacy_accepted' => '1']);
         $controller = new AuthController();
         $controller->initController($request, service('response'), service('logger'));
         $result = $controller->attemptLogin();
@@ -224,7 +224,7 @@ final class PortalHostPolicyTest extends CIUnitTestCase
         CurrentBranch::set(1);
         session()->set('branch_id', 1);
         $request = $this->request('clinic.localhost', 'auth/login', 'POST');
-        $request->setGlobal('post', ['identifier' => 'student', 'password' => 'fixture-password']);
+        $request->setGlobal('post', ['identifier' => 'student', 'password' => 'fixture-password', 'privacy_accepted' => '1']);
         $controller = new AuthController();
         $controller->initController($request, service('response'), service('logger'));
         $result = $controller->attemptLogin();
@@ -327,7 +327,7 @@ final class PortalHostPolicyTest extends CIUnitTestCase
 
         try {
             $request = $this->request('clinic.localhost', 'auth/login', 'POST');
-            $request->setGlobal('post', ['identifier' => 'MIS-CLINIC-03', 'password' => 'mis-secret']);
+            $request->setGlobal('post', ['identifier' => 'MIS-CLINIC-03', 'password' => 'mis-secret', 'privacy_accepted' => '1']);
             $controller = new AuthController();
             $controller->initController($request, service('response'), service('logger'));
             $result = $controller->attemptLogin();
@@ -352,8 +352,9 @@ final class PortalHostPolicyTest extends CIUnitTestCase
             $controller->attemptLogin();
             $this->assertSame($expectedError, session()->getFlashdata('error'));
             $this->assertSame([
-                'identifier' => $expectedField,
-                'password'   => 'Enter your password.',
+                'identifier'       => $expectedField,
+                'password'         => 'Enter your password.',
+                'privacy_accepted' => 'Please read and agree to the Data Privacy Policy before signing in.',
             ], session()->getFlashdata('auth_field_errors'));
         }
     }

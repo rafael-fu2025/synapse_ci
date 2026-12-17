@@ -120,8 +120,12 @@ final class BmgRotationService
         $detail = ['unit' => $unit, 'schedule' => $this->scheduleView($tenant, $id),
             'device' => $device === null ? null : $this->formatDevice($device),
             'hardware_enabled' => $this->hardwareEnabled()];
+        $recordTypes = ['commands' => 'command', 'runs' => 'run'];
         foreach ($pages as $kind => $page) {
-            $builder = $this->db->table('bmg_rotation_' . $kind)->where('branch_id', $tenant)->where('unit_id', $id);
+            $builder = $this->db->table('bmg_device_records')
+                ->where('branch_id', $tenant)
+                ->where('record_type', $recordTypes[$kind])
+                ->where('unit_id', $id);
             $total = (clone $builder)->countAllResults();
             $pagination = $page->metadata($total, $total);
             $detail[$kind . 'Pagination'] = $pagination;

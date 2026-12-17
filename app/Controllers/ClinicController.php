@@ -939,9 +939,6 @@ final class ClinicController extends BaseController
                 'surgical_history'               => $this->request->getPost('surgical_history'),
                 'immunization_notes'             => $this->request->getPost('immunization_notes'),
                 'family_history'                 => $this->request->getPost('family_history'),
-                'emergency_contact_name'         => $this->request->getPost('emergency_contact_name'),
-                'emergency_contact_phone'        => $this->request->getPost('emergency_contact_phone'),
-                'emergency_contact_relationship' => $this->request->getPost('emergency_contact_relationship'),
             ]);
         } catch (\Throwable $error) {
             if (!$this->request->isAJAX() && $this->inventoryErrorStatus($error) === 500) {
@@ -956,13 +953,69 @@ final class ClinicController extends BaseController
 
     public function saveLabResult(int $personId)
     {
+        $attachmentService = new \App\Services\Clinic\ClinicAttachmentService();
+        $uploadedMeta = null;
         try {
             $actorId = $this->authorizeClinicPermission('clinic.encounters.addendum');
-            $this->historyService->recordLabResult($personId, $this->request->getPost(), $actorId);
+            $postData = $this->request->getPost();
+            $file = $this->request->getFile('attachment');
+            if ($file !== null && $file->getError() !== UPLOAD_ERR_NO_FILE) {
+                $uploadedMeta = $attachmentService->storeUploadedFile($file, CurrentBranch::id(), $personId);
+                $postData += $uploadedMeta;
+            }
+            $this->historyService->recordLabResult($personId, $postData, $actorId);
             return redirect()->to('/clinic/patients/' . $personId . '#tab-labs')->with('success', 'Laboratory result saved.');
         } catch (\Throwable $e) {
-            return redirect()->to('/clinic/patients/' . $personId)->with('error', $e->getMessage());
+            if ($uploadedMeta !== null) {
+                $attachmentService->deleteRelativePath($uploadedMeta['attachment_disk_path'] ?? null);
+            }
+            return redirect()->to('/clinic/patients/' . $personId . '#tab-labs')->with('error', $e->getMessage());
         }
+    }
+
+    public function downloadLabAttachment(int $personId, int $labId)
+    {
+        $this->authorizeEncounter();
+        $sessionUser = session()->get('user') ?? [];
+        $selfPersonId = \App\Services\Access\InternRecordGuard::selfPersonId($sessionUser);
+        if ($selfPersonId !== null && $selfPersonId === $personId) {
+            return \App\Services\AuthenticatedUser::denied(
+                $this->request,
+                true,
+                'Clinic interns cannot access their own clinical attachments.',
+                '/clinic'
+            );
+        }
+
+        $person = $this->personModel->scoped()->find($personId);
+        if ($person === null) {
+            return $this->response->setStatusCode(404)->setBody('Patient record not found.');
+        }
+
+        $lab = (new \App\Models\ClinicLabResultModel())->scoped()
+            ->where('person_id', $personId)
+            ->find($labId);
+        if ($lab === null || empty($lab['attachment_disk_path'])) {
+            return $this->response->setStatusCode(404)->setBody('Lab attachment not found.');
+        }
+
+        $service = new \App\Services\Clinic\ClinicAttachmentService();
+        $fullPath = $service->resolvePath((string) $lab['attachment_disk_path']);
+        if ($fullPath === null) {
+            return $this->response->setStatusCode(404)->setBody('Lab attachment file unavailable.');
+        }
+
+        $mime = (string) ($lab['attachment_mime'] ?? 'application/octet-stream');
+        $downloadName = str_replace(['"', "\r", "\n"], ['', '', ''], (string) ($lab['attachment_original_name'] ?? ('lab_' . $labId)));
+        $disposition = $this->request->getGet('download') === '1' ? 'attachment' : 'inline';
+
+        return $this->response
+            ->setHeader('Content-Type', $mime)
+            ->setHeader('Content-Disposition', $disposition . '; filename="' . $downloadName . '"')
+            ->setHeader('X-Content-Type-Options', 'nosniff')
+            ->setHeader('Cache-Control', 'private, no-store')
+            ->setHeader('Content-Security-Policy', "default-src 'none'")
+            ->setBody((string) file_get_contents($fullPath));
     }
 
     public function saveEnrollmentClearance(int $personId)

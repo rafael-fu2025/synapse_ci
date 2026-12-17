@@ -14,7 +14,7 @@ final class SidebarRoleVisibilityTest extends CIUnitTestCase
 {
     public static function roles(): array
     {
-        $personal = ['My Health Portal'];
+        $personal = ['Dashboard'];
         $clinic = ['Clinic Workstation'];
         $guidance = ['Guidance Workstation'];
         $facilities = ['Facilities (BMG)'];

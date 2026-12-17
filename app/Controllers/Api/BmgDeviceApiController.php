@@ -49,7 +49,7 @@ final class BmgDeviceApiController extends BaseController
         try {
             $token = $this->request->getHeaderLine('X-Device-Token');
             // Bound unauthenticated traffic as well as aggregate traffic across device endpoints.
-            $throttler = service('throttler');
+            $throttler = service('strictThrottler');
             $ipLimit = $this->limit('BMG_DEVICE_API_IP_LIMIT', 120, 60, 6000);
             $tokenLimit = $this->limit('BMG_DEVICE_API_TOKEN_LIMIT', 60, 10, 600);
             if (!$throttler->check('bmg-rotation-ip-' . hash('sha256', $this->request->getIPAddress()), $ipLimit, 60)

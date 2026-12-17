@@ -101,9 +101,6 @@ final class MeController extends ApiV1Controller
                     'blood_type' => $health['blood_type'] ?? null,
                     'allergies' => $health['allergies'] ?? null,
                     'chronic_conditions' => $health['chronic_conditions'] ?? null,
-                    'emergency_contact_name' => $health['emergency_contact_name'] ?? null,
-                    'emergency_contact_phone' => $health['emergency_contact_phone'] ?? null,
-                    'emergency_contact_relationship' => $health['emergency_contact_relationship'] ?? null,
                 ],
             ]]);
         });

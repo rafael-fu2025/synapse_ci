@@ -249,6 +249,28 @@ final class AiSettingsStoreTest extends TestCase
         $store->enable(self::TENANT, self::ACTOR, $tested['version'])->assertDispatchAllowed(self::TENANT, 'clinic');
     }
 
+    public function testLegacyRecordWithTenantIdKeyLoadsAndUpgradesToBranchIdOnWrite(): void
+    {
+        $tested = $this->tested();
+        $record = $this->record();
+        $record['tenant_id'] = $record['branch_id'];
+        unset($record['branch_id']);
+        $this->replaceRecord($record);
+
+        $store = new SettingsStore($this->directory, $this->defaults);
+        $summary = $store->summary(self::TENANT);
+        self::assertTrue($summary['saved']);
+        self::assertTrue($summary['connection_tested']);
+        self::assertSame($tested['version'], $summary['version']);
+        self::assertSame((string) self::TENANT, $store->configuration()->approvedTenants);
+
+        // Next write persists canonical branch_id and drops legacy tenant_id.
+        $store->enable(self::TENANT, self::ACTOR, $tested['version'])->assertDispatchAllowed(self::TENANT, 'clinic');
+        $persisted = $this->record();
+        self::assertSame(self::TENANT, $persisted['branch_id']);
+        self::assertArrayNotHasKey('tenant_id', $persisted);
+    }
+
     public function testThinkingChangesRequireRetestAndCannotReusePreviousEvidence(): void
     {
         $tested = $this->tested(['thinking_mode' => '']);

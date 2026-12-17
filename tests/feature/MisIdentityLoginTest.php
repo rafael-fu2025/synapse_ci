@@ -506,7 +506,7 @@ final class MisIdentityLoginTest extends CIUnitTestCase
         return $this->withHeaders(['X-Requested-With' => 'XMLHttpRequest'])
             ->withSession(['theme' => 'dark', '_ci_previous_url' => site_url('auth/login')]
                 + ($csrf ? ['_ci_old_input' => ['post' => ['password' => self::PASSWORD]]] : []))
-            ->post('auth/login', $credentials + ['identifier' => $this->misId, 'password' => self::PASSWORD]
+            ->post('auth/login', $credentials + ['identifier' => $this->misId, 'password' => self::PASSWORD, 'privacy_accepted' => '1']
                 + ($csrf ? [config('Security')->tokenName => $hash] : []));
     }
 

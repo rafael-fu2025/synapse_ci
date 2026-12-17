@@ -572,6 +572,6 @@ test('portal shell places quick services in page actions, tickets above profile,
     await page.locator(`.portal-app-dock [data-portal-pane-link="${pane}"]`).click();
     await ready(page);
     assert.equal(await page.locator('#portal-workspace-pane .portal-workspace-title').innerText(), expectedTitle);
-    assert.equal(await page.locator('#portal-workspace-pane .portal-workspace-actions').getByRole('link', { name: 'Back to My Health Portal', exact: true }).count(), 1);
+    assert.equal(await page.locator('#portal-workspace-pane .portal-workspace-actions').getByRole('link', { name: 'Back to Dashboard', exact: true }).count(), 1);
   }
 });

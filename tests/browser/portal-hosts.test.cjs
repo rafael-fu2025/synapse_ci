@@ -75,7 +75,7 @@ for (const [host, portal] of Object.entries(hosts)) {
       for (const [workspace, title] of Object.entries({ clinic: 'Clinic Workstation', guidance: 'Guidance Workstation', bmg: 'Facilities (BMG)' })) {
         assert.equal(headings.some(text => text.trim() === title), portal === workspace && permitted(role, workspace), `${role}@${host}: ${title}`);
       }
-      const personal = page.locator('.sidebar-nav a').filter({ hasText: 'My Health Portal' });
+      const personal = page.locator('.sidebar-nav a').filter({ hasText: /^Dashboard$/ });
       const destination = new URL(await personal.getAttribute('href'));
       assert.equal(destination.hostname, 'synapse.localhost');
       assert.equal(destination.port, String(port));

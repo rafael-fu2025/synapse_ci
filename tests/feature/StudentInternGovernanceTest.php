@@ -464,7 +464,7 @@ final class StudentInternGovernanceTest extends CIUnitTestCase
         try {
             $this->httpHost = 'clinic.localhost';
             $req = $this->setupRequest('POST', 'auth/login');
-            $req->setGlobal('post', ['identifier' => '2026-0001', 'password' => 'student-secret']);
+            $req->setGlobal('post', ['identifier' => '2026-0001', 'password' => 'student-secret', 'privacy_accepted' => '1']);
             Services::injectMock('request', $req);
             $auth = new AuthController();
             $auth->initController($req, service('response'), service('logger'));

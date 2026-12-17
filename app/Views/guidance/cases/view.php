@@ -768,6 +768,15 @@ $statusDotClass = match ($caseStatus) {
                       <a href="<?= site_url('/guidance/sessions/' . $s['id'] . '/read') ?>" class="btn btn-outline-primary btn-sm" data-app-modal-open>
                         <i class="bi bi-eye" aria-hidden="true"></i> View Decrypted Note
                       </a>
+                      <?php if (($s['status'] ?? '') === 'completed' && !empty($actor['role']) && (in_array($actor['role'], ['counsellor', 'guidance_supervisor', 'guidance_admin', 'superadmin'], true) || in_array('guidance.evaluations.view_aggregates', $actorPerms, true))): ?>
+                        <button type="button"
+                                class="btn btn-outline-success btn-sm"
+                                data-bs-toggle="modal"
+                                data-bs-target="#issueEvalTokenModal"
+                                data-eval-session-id="<?= (int) $s['id'] ?>">
+                          <i class="bi bi-ticket-perforated" aria-hidden="true"></i> Service Evaluation
+                        </button>
+                      <?php endif; ?>
                     </div>
                   </div>
                 </div>

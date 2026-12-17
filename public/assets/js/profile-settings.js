@@ -3,7 +3,6 @@
   'use strict';
   if (window.SynapseProfileSettings || !window.fetch || !window.AbortController) return;
   const instances = new Map();
-  const contactNames = ['emergency_contact_name', 'emergency_contact_relationship', 'emergency_contact_phone'];
 
   function init(root = document) {
     for (const [panel, state] of instances) if (!panel.isConnected) state.destroy();
@@ -12,12 +11,10 @@
       if (instances.has(panel)) return;
       const form = panel.querySelector('[data-profile-photo-form]');
       const remove = panel.querySelector('[data-profile-photo-remove]');
-      const contact = panel.querySelector('[data-emergency-contact-form]');
-      if (!form || !remove || !contact) return;
+      if (!form || !remove) return;
       const input = form.querySelector('input[name="photo"]');
       const preview = form.querySelector('[data-profile-photo-preview]');
       const feedback = form.querySelector('[data-profile-photo-feedback]');
-      const contactFeedback = contact.querySelector('[data-emergency-contact-feedback]');
       const clearButton = panel.querySelector('[data-profile-photo-clear]');
       const adjuster = form.querySelector('[data-profile-photo-adjuster]');
       const stage = form.querySelector('[data-profile-photo-stage]');
@@ -27,19 +24,15 @@
       const zoomIn = form.querySelector('[data-profile-photo-zoom-in]');
       const zoomValue = form.querySelector('[data-profile-photo-zoom-value]');
       const adjustReset = form.querySelector('[data-profile-photo-adjust-reset]');
-      const fields = contactNames.map(name => contact.elements.namedItem(name));
       const events = new AbortController();
-      let baseline = fields.map(field => field.defaultValue);
       let url = null, version = 0, pending = null, stopped = false, suspended = false, cleanTimer = null;
       let crop = { image: null, width: 0, height: 0, zoom: 1, offsetX: 0, offsetY: 0, adjusted: false };
       let drag = null;
       const photoDirty = () => Boolean(input.files?.length);
-      const contactDirty = () => fields.some((field, index) => field.value !== baseline[index]);
       const active = () => !stopped && !suspended && panel.isConnected;
 
       function markClean() {
         if (!photoDirty()) window.SynapseNavigation?.markSaved(form);
-        if (!contactDirty()) window.SynapseNavigation?.markSaved(contact);
         if (clearButton) clearButton.hidden = !photoDirty();
       }
       const deferred = [];
@@ -116,25 +109,6 @@
       function photoMessage(message, error = false) {
         feedback.textContent = message;
         feedback.className = `small ${error ? 'text-danger' : 'text-muted'}`;
-      }
-      function contactMessage(message, tone = 'muted') {
-        const text = typeof message === 'string' ? message.trim() : '';
-        const hasToast = typeof window.SynapseToast?.show === 'function';
-        if (!text || hasToast) {
-          contactFeedback.textContent = '';
-          contactFeedback.className = 'small text-muted mb-0';
-          contactFeedback.hidden = true;
-          if (text && hasToast && (tone === 'success' || tone === 'danger')) {
-            window.SynapseToast.show(text, {
-              type: tone === 'success' ? 'success' : 'error',
-              key: 'emergency-contact',
-            });
-          }
-          return;
-        }
-        contactFeedback.textContent = text;
-        contactFeedback.className = `small text-${tone} mb-0`;
-        contactFeedback.hidden = false;
       }
       function previewSelection(announce = true) {
         clearPreview(); input.setCustomValidity('');
@@ -240,33 +214,23 @@
       form.addEventListener('reset', event => {
         afterSharedListener(() => { if (!event.defaultPrevented) previewSelection(); });
       }, { signal: events.signal });
-      function updateContactDraft() {
-        contactMessage('');
-        afterSharedListener();
-      }
-      contact.addEventListener('input', updateContactDraft, { signal: events.signal });
-      contact.addEventListener('change', updateContactDraft, { signal: events.signal });
-      contact.addEventListener('reset', event => {
-        afterSharedListener(() => { if (!event.defaultPrevented) contactMessage(''); });
-      }, { signal: events.signal });
 
       function guardNavigation(event) {
         if (!active()) return;
         markClean();
         if (pending) {
           event.preventDefault();
-          const message = 'Please wait for the current save to finish before leaving this page.';
-          if (pending.owner === contact) contactMessage(message); else photoMessage(message);
+          photoMessage('Please wait for the current save to finish before leaving this page.');
           return;
         }
         // Browser-restored values can be dirty without having dispatched an input event.
-        if ((photoDirty() || contactDirty()) && !window.SynapseNavigation?.hasUnsavedChanges()) {
+        if (photoDirty() && !window.SynapseNavigation?.hasUnsavedChanges()) {
           if (event.detail && typeof event.detail === 'object') event.detail.dirty = true;
           else if (!window.confirm('You have unsaved changes. Leave this page?')) event.preventDefault();
         }
       }
       function guardUnload(event) {
-        if (!active() || (!pending && !photoDirty() && !contactDirty())) return;
+        if (!active() || (!pending && !photoDirty())) return;
         event.preventDefault();
         event.returnValue = '';
       }
@@ -276,9 +240,8 @@
       async function save(event) {
         event.preventDefault();
         const owner = event.currentTarget;
-        const editingContact = owner === contact;
         const deleting = owner === remove;
-        const tell = (message, error = false) => editingContact ? contactMessage(message, error ? 'danger' : 'muted') : photoMessage(message, error);
+        const tell = (message, error = false) => photoMessage(message, error);
         if (!active() || pending || (deleting && remove.hidden)) return;
         if (document.body.classList.contains('is-navigating')) {
           tell('Please wait for page navigation to finish before saving.'); return;
@@ -286,7 +249,7 @@
         if (!owner.reportValidity()) return;
         let action, expected;
         try {
-          expected = new URL(editingContact ? panel.dataset.emergencyContactUrl : deleting ? panel.dataset.removeUrl : panel.dataset.uploadUrl, location.href);
+          expected = new URL(deleting ? panel.dataset.removeUrl : panel.dataset.uploadUrl, location.href);
           action = new URL(event.submitter?.getAttribute('formaction') || owner.action, location.href);
         } catch (_) { tell('The save address was invalid. Reload this page before trying again.', true); return; }
         const method = event.submitter?.getAttribute('formmethod') || owner.method;
@@ -295,10 +258,9 @@
           tell('This action must be submitted to a valid page on this site.', true); return;
         }
         const data = new FormData(owner);
-        const submitted = fields.map(field => field.value);
         const selected = input.files?.[0];
         const selectionVersion = version;
-        const cropSnapshot = (!editingContact && !deleting && crop.image && (crop.width !== crop.height || crop.adjusted))
+        const cropSnapshot = (!deleting && crop.image && (crop.width !== crop.height || crop.adjusted))
           ? { image: crop.image, width: crop.width, height: crop.height, zoom: crop.zoom, offsetX: crop.offsetX, offsetY: crop.offsetY, stage: stageSize() }
           : null;
         const controls = [...panel.querySelectorAll('input, button, select, textarea')].map(control => [control, control.disabled]);
@@ -307,12 +269,11 @@
         owner.setAttribute('aria-busy', 'true');
         let finishLoading = () => {};
         try {
-          finishLoading = window.SynapseLoading?.begin(owner, { label: editingContact ? 'Saving…' : deleting ? 'Removing picture…' : 'Compressing and saving…', button: event.submitter }) || finishLoading;
+          finishLoading = window.SynapseLoading?.begin(owner, { label: deleting ? 'Removing picture…' : 'Compressing and saving…', button: event.submitter }) || finishLoading;
         } catch (_) { /* Inline feedback remains available without the loading UI. */ }
         controls.forEach(([control]) => { control.disabled = true; });
-        if (editingContact) contactMessage('');
-        else tell(deleting ? 'Removing your picture…' : 'Uploading and compressing your picture…');
-        const timeout = setTimeout(() => job.controller.abort(), editingContact ? 45000 : 120000);
+        tell(deleting ? 'Removing your picture…' : 'Uploading and compressing your picture…');
+        const timeout = setTimeout(() => job.controller.abort(), 120000);
         let finished = false;
         job.finish = () => {
           if (finished) return;
@@ -359,45 +320,30 @@
           if (!current()) return;
           window.SynapseCsrf?.sync(payload?.csrf);
           if (!response.ok || payload?.success !== true) throw new Error(typeof payload?.message === 'string' ? payload.message.slice(0, 1500) : 'The change could not be saved. Your edits were kept.');
-          if (editingContact) {
-            const saved = payload.emergency_contact;
-            if (!saved || contactNames.some((name, index) => saved[name] !== null && (typeof saved[name] !== 'string' || [...saved[name]].length > Number(fields[index].maxLength)))) {
-              throw new Error('The save response was incomplete. Reload to check your contact details before retrying.');
-            }
-            const unchanged = fields.every((field, index) => field.value === submitted[index]);
-            baseline = contactNames.map(name => saved[name] ?? '');
-            fields.forEach((field, index) => {
-              if (unchanged) field.value = baseline[index];
-              field.defaultValue = baseline[index];
-            });
-            contactMessage(typeof payload.message === 'string' ? payload.message.slice(0, 1500) : 'Emergency contact updated.', 'success');
-            document.dispatchEvent(new CustomEvent('synapse:emergency-contact-updated', { detail: saved }));
-          } else {
-            if (typeof payload.has_photo !== 'boolean' || payload.has_photo === deleting || typeof payload.photo_url !== 'string') throw new Error('The save response was incomplete. Reload to check your picture before retrying.');
-            const fallback = panel.dataset.defaultAvatar;
-            let photo = fallback;
-            if (payload.has_photo) {
-              const destination = new URL(payload.photo_url, location.href);
-              const endpoint = new URL(panel.dataset.photoUrl, location.href);
-              if (destination.origin !== location.origin || destination.pathname !== endpoint.pathname || destination.username || destination.password || destination.hash) throw new Error('The saved picture address was invalid. Reload to check your picture.');
-              photo = destination.href;
-            }
-            if (selectionVersion === version && selected === input.files?.[0]) {
-              clearPreview(); input.value = ''; input.setCustomValidity('');
-            }
-            remove.hidden = !payload.has_photo;
-            for (const image of [...document.querySelectorAll('[data-profile-avatar]'), panel.querySelector('[data-profile-photo-current]')]) {
-              if (!image) continue;
-              image.onerror = () => { image.onerror = null; image.src = fallback; };
-              image.src = photo;
-            }
-            const savedMessage = typeof payload.message === 'string' ? payload.message.slice(0, 1500) : (deleting ? 'Profile picture removed.' : 'Profile picture updated.');
-            photoMessage(savedMessage);
-            if (typeof window.SynapseToast?.show === 'function') {
-              window.SynapseToast.show(savedMessage, { type: 'success', key: 'profile-photo' });
-            }
-            window.SynapseNavigation?.markSaved(remove);
+          if (typeof payload.has_photo !== 'boolean' || payload.has_photo === deleting || typeof payload.photo_url !== 'string') throw new Error('The save response was incomplete. Reload to check your picture before retrying.');
+          const fallback = panel.dataset.defaultAvatar;
+          let photo = fallback;
+          if (payload.has_photo) {
+            const destination = new URL(payload.photo_url, location.href);
+            const endpoint = new URL(panel.dataset.photoUrl, location.href);
+            if (destination.origin !== location.origin || destination.pathname !== endpoint.pathname || destination.username || destination.password || destination.hash) throw new Error('The saved picture address was invalid. Reload to check your picture.');
+            photo = destination.href;
           }
+          if (selectionVersion === version && selected === input.files?.[0]) {
+            clearPreview(); input.value = ''; input.setCustomValidity('');
+          }
+          remove.hidden = !payload.has_photo;
+          for (const image of [...document.querySelectorAll('[data-profile-avatar]'), panel.querySelector('[data-profile-photo-current]')]) {
+            if (!image) continue;
+            image.onerror = () => { image.onerror = null; image.src = fallback; };
+            image.src = photo;
+          }
+          const savedMessage = typeof payload.message === 'string' ? payload.message.slice(0, 1500) : (deleting ? 'Profile picture removed.' : 'Profile picture updated.');
+          photoMessage(savedMessage);
+          if (typeof window.SynapseToast?.show === 'function') {
+            window.SynapseToast.show(savedMessage, { type: 'success', key: 'profile-photo' });
+          }
+          window.SynapseNavigation?.markSaved(remove);
           markClean();
         } catch (error) {
           if (!active() || pending !== job) return;
@@ -410,14 +356,12 @@
       }
       form.addEventListener('submit', save, { signal: events.signal });
       remove.addEventListener('submit', save, { signal: events.signal });
-      contact.addEventListener('submit', save, { signal: events.signal });
       instances.set(panel, {
         suspend() {
           suspended = true;
           clearTimeout(cleanTimer); cleanTimer = null; deferred.length = 0; clearPreview();
           if (pending) {
-            if (pending.owner === contact) contactMessage('The save was interrupted and may have completed. Check your saved contact details before retrying.', 'danger');
-            else photoMessage('The save was interrupted and may have completed. Check your saved picture before retrying.', true);
+            photoMessage('The save was interrupted and may have completed. Check your saved picture before retrying.', true);
             pending.controller.abort(); pending.finish();
           }
         },

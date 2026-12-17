@@ -58,6 +58,14 @@ class Services extends BaseService
         return new \App\Services\LoginRateLimiter();
     }
 
+    public static function strictThrottler(bool $getShared = true): \App\Services\Security\StrictThrottler
+    {
+        if ($getShared) {
+            return static::getSharedInstance('strictThrottler');
+        }
+        return new \App\Services\Security\StrictThrottler();
+    }
+
     public static function misClient(bool $getShared = true): \App\Integrations\Mis\MisClientInterface
     {
         if ($getShared) {

@@ -25,6 +25,11 @@ final class ClinicLabResultModel extends BranchModel
         'requested_at',
         'submitted_at',
         'recorded_by_user_id',
+        'attachment_disk_path',
+        'attachment_original_name',
+        'attachment_mime',
+        'attachment_size_bytes',
+        'attachment_sha256',
     ];
 
     protected $useTimestamps = true;

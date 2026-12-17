@@ -137,7 +137,7 @@ $routes->group('', ['filter' => ['auth', 'web_csrf', 'portal_host', 'web_access'
     $routes->get('dashboard', 'DashboardController::index');
 
     $routes->get('reports/export', 'ReportExportController::index');
-    $routes->post('reports/export/operational', 'ReportExportController::operational');
+    $routes->post('reports/export/operational', 'ReportExportController::operational', ['filter' => 'heavy_throttle:export,10,60']);
 
     // Provider setup uses platform administration authority; clinical AI grants stay separate.
     $routes->get('admin/ai', 'AiConfigurationController::index');
@@ -163,8 +163,8 @@ $routes->group('', ['filter' => ['auth', 'web_csrf', 'portal_host', 'web_access'
     }
     $routes->group('admin/mis-sync', ['filter' => 'auth:mis.sync'], static function (RouteCollection $routes): void {
         $routes->get('', 'MisSyncController::index');
-        $routes->post('run', 'MisSyncController::sync');
-        $routes->post('people', 'MisSyncController::people');
+        $routes->post('run', 'MisSyncController::sync', ['filter' => 'heavy_throttle:mis_sync,6,60']);
+        $routes->post('people', 'MisSyncController::people', ['filter' => 'heavy_throttle:mis_sync,6,60']);
         $routes->get('people/status', 'MisSyncController::peopleStatus');
     });
 
@@ -199,7 +199,6 @@ $routes->group('', ['filter' => ['auth', 'web_csrf', 'portal_host', 'web_access'
     $routes->get('portal/settings/photo', 'ProfileSettingsController::photo');
     $routes->post('portal/settings/photo', 'ProfileSettingsController::upload');
     $routes->post('portal/settings/photo/remove', 'ProfileSettingsController::remove');
-    $routes->post('portal/settings/emergency-contact', 'ProfileSettingsController::updateEmergencyContact');
     $routes->post('portal/settings/contact-info', 'ProfileSettingsController::updateContactInfo');
 
     // Operational Teams tasks use department membership, not clinical record grants.
@@ -279,7 +278,7 @@ $routes->group('', ['filter' => ['auth', 'web_csrf', 'portal_host', 'web_access'
         $routes->get('(:num)/responses', 'SurveyController::responses/$1');
         $routes->get('(:num)/responses/(:num)', 'SurveyController::responseDetail/$1/$2');
         $routes->post('(:num)/responses/(:num)/interview', 'SurveyController::recordInterview/$1/$2');
-        $routes->post('(:num)/responses/export', 'SurveyController::exportResponses/$1');
+        $routes->post('(:num)/responses/export', 'SurveyController::exportResponses/$1', ['filter' => 'heavy_throttle:export,10,60']);
     });
 
     // Facilities (BMG) - Gated to BMG Operators & Admins
@@ -290,7 +289,7 @@ $routes->group('', ['filter' => ['auth', 'web_csrf', 'portal_host', 'web_access'
         $routes->get('facilities/unit/(:num)/usb', 'BmgUsbController::index/$1');
         $routes->get('facilities/unit/(:num)/usb/setup-status', 'BmgUsbController::setupStatus/$1');
         $routes->get('facilities/unit/(:num)/usb/sketch', 'BmgUsbController::sketch/$1');
-        $routes->post('facilities/unit/(:num)/usb/build', 'BmgUsbController::build/$1');
+        $routes->post('facilities/unit/(:num)/usb/build', 'BmgUsbController::build/$1', ['filter' => 'heavy_throttle:build,5,60']);
         $routes->get('facilities/unit/(:num)/usb/releases/([a-z0-9]+(?:-[a-z0-9]+)*)/manifest', 'BmgUsbController::manifest/$1/$2');
         $routes->get('facilities/unit/(:num)/usb/releases/([a-z0-9]+(?:-[a-z0-9]+)*)/parts/(:num)', 'BmgUsbController::part/$1/$2/$3');
         $routes->post('facilities/unit/(:num)/usb/authorize-flash', 'BmgUsbController::authorizeFlash/$1');
@@ -459,8 +458,8 @@ $routes->group('', ['filter' => ['auth', 'web_csrf', 'portal_host', 'web_access'
         $routes->get('guidance/call-slips', 'GuidanceCallSlipController::index');
         $routes->post('guidance/call-slips/issue', 'GuidanceCallSlipController::issue');
         $routes->post('guidance/call-slips/(:num)/status', 'GuidanceCallSlipController::updateStatus/$1');
-        $routes->get('guidance/call-slips/(:num)/pdf', 'GuidanceCallSlipController::pdf/$1');
-        $routes->get('guidance/appointments/(:num)/pdf', 'GuidanceCallSlipController::appointmentPdf/$1');
+        $routes->get('guidance/call-slips/(:num)/pdf', 'GuidanceCallSlipController::pdf/$1', ['filter' => 'heavy_throttle:pdf,12,60']);
+        $routes->get('guidance/appointments/(:num)/pdf', 'GuidanceCallSlipController::appointmentPdf/$1', ['filter' => 'heavy_throttle:pdf,12,60']);
 
         // Controlled Clinical Forms, Co-Sign Queue & Case Transfers
         $routes->get('guidance/clinical/cosign-queue', 'GuidanceClinicalController::cosignQueue');
@@ -474,7 +473,7 @@ $routes->group('', ['filter' => ['auth', 'web_csrf', 'portal_host', 'web_access'
         $routes->post('guidance/clinical/forms/(:num)/reassign-supervisor', 'GuidanceClinicalController::reassignSupervisor/$1');
         $routes->post('guidance/clinical/forms/(:num)/cosign', 'GuidanceClinicalController::coSignFinalize/$1');
         $routes->post('guidance/clinical/forms/(:num)/finalize', 'GuidanceClinicalController::finalizeDirect/$1');
-        $routes->get('guidance/clinical/forms/(:num)/pdf', 'GuidanceClinicalController::pdf/$1');
+        $routes->get('guidance/clinical/forms/(:num)/pdf', 'GuidanceClinicalController::pdf/$1', ['filter' => 'heavy_throttle:pdf,12,60']);
         $routes->post('guidance/clinical/cases/(:num)/transfer/request', 'GuidanceClinicalController::requestTransfer/$1');
         $routes->post('guidance/clinical/transfers/(:num)/respond', 'GuidanceClinicalController::respondTransfer/$1');
         $routes->post('guidance/clinical/cases/(:num)/reassign', 'GuidanceClinicalController::reassignCase/$1');
@@ -483,7 +482,7 @@ $routes->group('', ['filter' => ['auth', 'web_csrf', 'portal_host', 'web_access'
         $routes->get('guidance/evaluations/dashboard', 'GuidanceEvaluationController::dashboard');
         $routes->get('guidance/evaluations/moderate', 'GuidanceEvaluationController::moderate');
         $routes->post('guidance/evaluations/moderate/(:num)', 'GuidanceEvaluationController::moderateAction/$1');
-        $routes->get('guidance/evaluations/aggregate-pdf', 'GuidanceEvaluationController::aggregatePdf');
+        $routes->get('guidance/evaluations/aggregate-pdf', 'GuidanceEvaluationController::aggregatePdf', ['filter' => 'heavy_throttle:pdf,12,60']);
         $routes->post('guidance/evaluations/issue', 'GuidanceEvaluationController::issueToken');
     });
 
@@ -538,7 +537,7 @@ $routes->group('', ['filter' => ['auth', 'web_csrf', 'portal_host', 'web_access'
         $routes->post('clinic/encounters/(:num)/addendum', 'ClinicController::saveAddendum/$1');
         $routes->post('clinic/encounters/(:num)/archive', 'ClinicController::archiveEncounter/$1');
         $routes->post('clinic/encounters/(:num)/restore', 'ClinicController::restoreEncounter/$1');
-        $routes->get('clinic/encounters/(:num)/certificate', 'ClinicController::encounterCertificate/$1');
+        $routes->get('clinic/encounters/(:num)/certificate', 'ClinicController::encounterCertificate/$1', ['filter' => 'heavy_throttle:pdf,12,60']);
         $routes->post('clinic/encounters/start-for-ticket/(:num)', 'ClinicController::startForTicket/$1', ['filter' => 'inventory_csrf']);
         $routes->get('clinic/encounters/start-for-ticket/(:num)', static function () {
             return \App\Services\ErrorPageRenderer::htmlResponse(
@@ -572,8 +571,9 @@ $routes->group('', ['filter' => ['auth', 'web_csrf', 'portal_host', 'web_access'
         $routes->get('clinic/patients/(:num)', 'ClinicController::patientChart/$1');
         $routes->post('clinic/patients/(:num)/health', 'ClinicController::updateHealth/$1');
         $routes->post('clinic/patients/(:num)/labs', 'ClinicController::saveLabResult/$1');
+        $routes->get('clinic/patients/(:num)/labs/(:num)/attachment', 'ClinicController::downloadLabAttachment/$1/$2');
         $routes->post('clinic/patients/(:num)/clearances', 'ClinicController::saveEnrollmentClearance/$1');
-        $routes->get('clinic/clearances/(:num)/certificate', 'ClinicController::clearanceCertificate/$1');
+        $routes->get('clinic/clearances/(:num)/certificate', 'ClinicController::clearanceCertificate/$1', ['filter' => 'heavy_throttle:pdf,12,60']);
 
         $routes->get('clinic/isolation', 'ClinicIsolationController::index');
         $routes->post('clinic/isolation/store', 'ClinicIsolationController::store');
@@ -582,8 +582,8 @@ $routes->group('', ['filter' => ['auth', 'web_csrf', 'portal_host', 'web_access'
         $routes->post('clinic/isolation/(:num)/restore', 'ClinicIsolationController::restore/$1');
 
         $routes->get('clinic/reports', 'ClinicController::summaryReport');
-        $routes->get('clinic/reports/pdf', 'ClinicController::summaryReportPdf');
-        $routes->post('clinic/reports/pdf', 'ClinicController::summaryReportPdf');
+        $routes->get('clinic/reports/pdf', 'ClinicController::summaryReportPdf', ['filter' => 'heavy_throttle:pdf,12,60']);
+        $routes->post('clinic/reports/pdf', 'ClinicController::summaryReportPdf', ['filter' => 'heavy_throttle:pdf,12,60']);
 
         $routes->get('clinic/queue', 'QueueController::index/clinic');
         $routes->get('clinic/queue/board', 'QueueController::board/clinic');

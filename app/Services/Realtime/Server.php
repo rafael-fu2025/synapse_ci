@@ -32,7 +32,7 @@ final class Server
             }
             $connection->maxPackageSize = $this->config->maxPayloadBytes + 14;
             $connection->maxSendBufferSize = 1048576;
-            $hub->open($connection);
+            $hub->open($connection, null, $connection->getRemoteIp());
         };
         $worker->onWebSocketConnect = function (TcpConnection $connection, Request $request) use ($hub): void {
             if ($request->uri() !== '/' || ! $hub->handshake($connection, (string) $request->header('origin', ''))) {

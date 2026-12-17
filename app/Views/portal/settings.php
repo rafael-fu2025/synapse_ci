@@ -1,6 +1,6 @@
 <?= $this->extend('layouts/app') ?>
 <?= $this->section('page_actions') ?>
-<a class="portal-back-btn" href="<?= esc(site_url('portal')) ?>"><i class="bi bi-arrow-left" aria-hidden="true"></i>Back to My Health Portal</a>
+<a class="portal-back-btn" href="<?= esc(site_url('portal')) ?>"><i class="bi bi-arrow-left" aria-hidden="true"></i>Back to Dashboard</a>
 <?= $this->endSection() ?>
 <?= $this->section('content') ?>
 <?php
@@ -12,8 +12,17 @@ if ($fullName === '') {
 $misId = (string) ($person['mis_id'] ?? 'Not recorded');
 $kindLabel = ucfirst((string) ($person['kind'] ?? 'student'));
 $email = ($person['email'] ?? '') !== '' ? (string) $person['email'] : (string) ($actor['email'] ?? 'Not recorded');
+$isEmployee = (($person['kind'] ?? 'student') === 'employee');
+$student = $student ?? [];
+$employee = $employee ?? [];
+$program = trim((string) ($student['program'] ?? ($person['program'] ?? '')));
+$yearLevel = (string) ($student['year_level'] ?? ($person['year_level'] ?? ''));
+$section = trim((string) ($student['section'] ?? ($person['section'] ?? '')));
+$department = trim((string) ($isEmployee ? ($employee['department'] ?? ($person['department'] ?? '')) : ($student['department'] ?? ($person['department'] ?? ''))));
+$position = trim((string) ($employee['position'] ?? ($person['position'] ?? '')));
+$employmentStatus = trim((string) ($employee['employment_status'] ?? ($person['employment_status'] ?? '')));
 ?>
-<div class="ps-shell" data-profile-settings data-photo-url="<?= esc(site_url('account/photo')) ?>" data-upload-url="<?= esc(site_url('portal/settings/photo')) ?>" data-remove-url="<?= esc(site_url('portal/settings/photo/remove')) ?>" data-emergency-contact-url="<?= esc(site_url('portal/settings/emergency-contact')) ?>" data-default-avatar="<?= esc($defaultAvatar, 'attr') ?>">
+<div class="ps-shell" data-profile-settings data-photo-url="<?= esc(site_url('account/photo')) ?>" data-upload-url="<?= esc(site_url('portal/settings/photo')) ?>" data-remove-url="<?= esc(site_url('portal/settings/photo/remove')) ?>" data-default-avatar="<?= esc($defaultAvatar, 'attr') ?>">
   <div class="ps-sheet">
 
     <!-- Band 1: Profile Picture -->
@@ -100,11 +109,11 @@ $email = ($person['email'] ?? '') !== '' ? (string) $person['email'] : (string) 
       </div>
     </section>
 
-    <!-- Band 2: Official University Profile (Strictly Read-Only) -->
+    <!-- Band 2: Student / Employee Information (Strictly Read-Only, Managed by MIS) -->
     <section class="ps-band" aria-labelledby="profileAccountTitle">
       <div class="ps-band-intro">
         <div class="ps-band-heading-row">
-          <h2 class="ps-band-title" id="profileAccountTitle">Your university profile</h2>
+          <h2 class="ps-band-title" id="profileAccountTitle"><?= $isEmployee ? 'Employee information' : 'Student information' ?></h2>
           <span class="ps-band-scope">Managed by MIS</span>
         </div>
         <p class="ps-band-desc">These details are managed by MIS. Contact the university office for corrections; uploading a picture does not change your identity or access.</p>
@@ -128,71 +137,42 @@ $email = ($person['email'] ?? '') !== '' ? (string) $person['email'] : (string) 
             <dt>University email</dt>
             <dd class="text-break"><?= esc($email) ?></dd>
           </div>
+          <?php if ($isEmployee): ?>
+            <div class="ps-ledger-row">
+              <dt>Department</dt>
+              <dd class="text-break"><?= esc($department !== '' ? $department : 'Not recorded') ?></dd>
+            </div>
+            <div class="ps-ledger-row">
+              <dt>Position</dt>
+              <dd class="text-break"><?= esc($position !== '' ? $position : 'Not recorded') ?></dd>
+            </div>
+            <div class="ps-ledger-row">
+              <dt>Employment status</dt>
+              <dd><?= esc($employmentStatus !== '' ? ucwords(str_replace('_', ' ', $employmentStatus)) : 'Not recorded') ?></dd>
+            </div>
+          <?php else: ?>
+            <div class="ps-ledger-row">
+              <dt>Program / Course</dt>
+              <dd class="text-break"><?= esc($program !== '' ? $program : 'Not recorded') ?></dd>
+            </div>
+            <div class="ps-ledger-row">
+              <dt>Year level</dt>
+              <dd><?= $yearLevel !== '' && $yearLevel !== '0' ? 'Year ' . esc($yearLevel) : 'Not recorded' ?></dd>
+            </div>
+            <div class="ps-ledger-row">
+              <dt>Section</dt>
+              <dd><?= esc($section !== '' ? $section : 'Not recorded') ?></dd>
+            </div>
+            <div class="ps-ledger-row">
+              <dt>Department / College</dt>
+              <dd class="text-break"><?= esc($department !== '' ? $department : 'Not recorded') ?></dd>
+            </div>
+          <?php endif; ?>
         </dl>
       </div>
     </section>
 
-    <!-- Band 3: Emergency Contact -->
-    <section class="ps-band" aria-labelledby="profileEmergencyTitle">
-      <div class="ps-band-intro">
-        <div class="ps-band-heading-row">
-          <h2 class="ps-band-title" id="profileEmergencyTitle">Emergency contact</h2>
-          <span class="ps-band-scope">Clinic file</span>
-        </div>
-        <p class="ps-band-desc">In case of a medical emergency on campus, University Clinic staff will contact this person.</p>
-      </div>
-
-      <div class="ps-band-content">
-        <form id="emergencyContactForm" action="<?= esc(site_url('portal/settings/emergency-contact')) ?>" method="POST" data-emergency-contact-form>
-          <?= csrf_field() ?>
-          <div class="ps-form-grid ps-grid-emergency">
-            <div class="ps-field">
-              <label for="emergencyContactName" class="ps-field-label">Contact person</label>
-              <input type="text"
-                     name="emergency_contact_name"
-                     id="emergencyContactName"
-                     class="form-control ps-input"
-                     maxlength="150"
-                     placeholder="e.g. Maria Santos"
-                     value="<?= esc($health['emergency_contact_name'] ?? '') ?>"
-                     autocomplete="name">
-            </div>
-
-            <div class="ps-field">
-              <label for="emergencyContactRelationship" class="ps-field-label">Relationship</label>
-              <input type="text"
-                     name="emergency_contact_relationship"
-                     id="emergencyContactRelationship"
-                     class="form-control ps-input"
-                     maxlength="50"
-                     placeholder="e.g. Mother, Spouse"
-                     value="<?= esc($health['emergency_contact_relationship'] ?? '') ?>">
-            </div>
-
-            <div class="ps-field">
-              <label for="emergencyContactPhone" class="ps-field-label">Emergency phone</label>
-              <input type="tel"
-                     name="emergency_contact_phone"
-                     id="emergencyContactPhone"
-                     class="form-control ps-input"
-                     maxlength="50"
-                     placeholder="e.g. 0917 123 4567"
-                     value="<?= esc($health['emergency_contact_phone'] ?? '') ?>"
-                     autocomplete="tel">
-            </div>
-          </div>
-
-          <div class="ps-form-actions">
-            <button class="btn btn-primary ps-btn" type="submit">
-              <i class="bi bi-save" aria-hidden="true"></i>Save emergency contact
-            </button>
-            <p class="small text-muted mb-0" data-emergency-contact-feedback role="status" aria-live="polite" hidden></p>
-          </div>
-        </form>
-      </div>
-    </section>
-
-    <!-- Band 4: Contact Number & Current Residence -->
+    <!-- Band 3: Contact Number & Current Residence -->
     <section class="ps-band" aria-labelledby="profileCurrentContactTitle">
       <div class="ps-band-intro">
         <div class="ps-band-heading-row">

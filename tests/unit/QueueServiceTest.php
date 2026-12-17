@@ -92,8 +92,9 @@ final class QueueServiceTest extends FreshDatabaseTestCase
 
         $this->assertNotNull($called);
         $this->assertSame($emergency['id'], $called['id']);
-        $this->assertSame('called', $called['status']);
+        $this->assertSame('in_consultation', $called['status']);
         $this->assertNotNull($called['called_at']);
+        $this->assertNotNull($called['started_at']);
     }
 
     public function testQueueLifecycleTransitions(): void
@@ -103,14 +104,16 @@ final class QueueServiceTest extends FreshDatabaseTestCase
 
         $entry = $this->queueService->enqueueWalkIn('clinic', $p, 'routine', $today);
 
-        // 1. Call
+        // 1. Call directly advances into consultation
         $called = $this->queueService->callTicket((int) $entry['id'], $this->staffUserId);
-        $this->assertSame('called', $called['status']);
+        $this->assertSame('in_consultation', $called['status']);
+        $this->assertNotNull($called['called_at']);
+        $this->assertNotNull($called['started_at']);
 
-        // 2. Start consultation
+        // 2. Start consultation remains idempotent
         $inSession = $this->queueService->startConsultation((int) $entry['id']);
         $this->assertSame('in_consultation', $inSession['status']);
-        $this->assertNotNull($inSession['started_at']);
+        $this->assertSame($called['started_at'], $inSession['started_at']);
 
         // 3. Complete
         $done = $this->queueService->completeConsultation((int) $entry['id']);

@@ -6,11 +6,7 @@
   const STYLES_SELECTOR = '#portal-pane-styles';
   const DOCK_LINK_SELECTOR = '.portal-app-dock [data-portal-pane-link]';
   const CALLSLIPS_STRIP_SELECTOR = '[data-portal-callslips-strip]';
-  const EMERGENCY_CARD_SELECTOR = '[data-portal-emergency-card]';
-  const EMERGENCY_TOGGLE_SELECTOR = '[data-portal-emergency-toggle]';
-  const PROFILE_STACK_SELECTOR = '[data-portal-profile-stack]';
-  const EMERGENCY_DRAWER_SELECTOR = '[data-portal-emergency-drawer]';
-  const PROFILE_SETTINGS_FORM_SELECTOR = '[data-profile-photo-form], [data-profile-photo-remove], [data-emergency-contact-form]';
+  const PROFILE_SETTINGS_FORM_SELECTOR = '[data-profile-photo-form], [data-profile-photo-remove]';
   const AUTH_PATH_RE = /(?:^|\/)(?:auth|login|logout|sign-in|sign-out|signin|signout)(?:\/|$)/i;
   const IGNORED_CLICK_SELECTOR = [
     '[data-navigation="false"]',
@@ -46,8 +42,6 @@
   let activeRequest = null;
   let badgeRefreshTimer = null;
   let badgeRefreshAbort = null;
-  let emergencyObserver = null;
-  let emergencyTimer = null;
   let isHydratingShell = false;
   let hydrationAbort = null;
   let shellUnavailable = false;
@@ -158,18 +152,6 @@
     if (photoForm && photoForm !== exceptForm) {
       const photoInput = photoForm.querySelector('input[type="file"]');
       if (photoInput?.files?.length) return true;
-    }
-
-    const contactForm = settingsRoot.querySelector('[data-emergency-contact-form]');
-    if (contactForm && contactForm !== exceptForm) {
-      const fields = [
-        contactForm.querySelector('[name="emergency_contact_name"]'),
-        contactForm.querySelector('[name="emergency_contact_relationship"]'),
-        contactForm.querySelector('[name="emergency_contact_phone"]'),
-      ].filter(Boolean);
-      if (fields.some((field) => field.value !== field.defaultValue)) {
-        return true;
-      }
     }
 
     return false;
@@ -396,59 +378,6 @@
     } else if (currentStrip && !incomingStrip) {
       currentStrip.remove();
     }
-
-    const currentEmergencyCard = document.querySelector(EMERGENCY_CARD_SELECTOR);
-    const incomingEmergencyCard = doc.querySelector(EMERGENCY_CARD_SELECTOR);
-    if (currentEmergencyCard && incomingEmergencyCard) {
-      const currentContent = currentEmergencyCard.querySelector('[data-portal-emergency-content]');
-      const incomingContent = incomingEmergencyCard.querySelector('[data-portal-emergency-content]');
-      if (currentContent && incomingContent) {
-        currentContent.replaceWith(document.importNode(incomingContent, true));
-      } else {
-        currentEmergencyCard.replaceWith(document.importNode(incomingEmergencyCard, true));
-      }
-    }
-  }
-
-  /** Stop observing any pending emergency contact feedback node. */
-  function stopEmergencyObserver() {
-    if (emergencyObserver) {
-      emergencyObserver.disconnect();
-      emergencyObserver = null;
-    }
-    if (emergencyTimer) {
-      clearTimeout(emergencyTimer);
-      emergencyTimer = null;
-    }
-  }
-
-  /** Sync the left-rail Emergency Contact card once profile-settings.js reports save success. */
-  function watchEmergencyContactSave(pane) {
-    stopEmergencyObserver();
-    const settingsRoot = pane.querySelector('[data-profile-settings]') || pane;
-    const feedback = settingsRoot.querySelector('[data-emergency-contact-feedback]');
-    if (!feedback) return;
-
-    emergencyObserver = new MutationObserver(() => {
-      if (!feedback.isConnected) {
-        stopEmergencyObserver();
-        return;
-      }
-      if (feedback.classList.contains('text-success') && feedback.textContent.trim() !== '') {
-        stopEmergencyObserver();
-        scheduleBadgeRefresh();
-      } else if (feedback.classList.contains('text-danger') && feedback.textContent.trim() !== '') {
-        stopEmergencyObserver();
-      }
-    });
-    emergencyObserver.observe(feedback, {
-      childList: true,
-      characterData: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ['class'],
-    });
-    emergencyTimer = window.setTimeout(stopEmergencyObserver, 15000);
   }
 
   /** Older synthetic hosts may omit the helper, but must never mount unready CSS links. */
@@ -679,7 +608,6 @@
       }
 
       if (isNativePortalPane(paneKey)) syncDockAndStripFromDocument(incomingDoc);
-      stopEmergencyObserver();
       document.dispatchEvent(
         new CustomEvent('synapse:before-swap', {
           detail: { url: finalUrl.href, root: pane, portalPaneSwap: true },
@@ -974,16 +902,6 @@
     if (!target) return;
 
     const pane = getPane();
-    const emergencyToggle = target.closest(EMERGENCY_TOGGLE_SELECTOR);
-    if (emergencyToggle) {
-      event.preventDefault();
-      const stack = emergencyToggle.closest(PROFILE_STACK_SELECTOR);
-      const isOpen = stack?.classList.toggle('is-emergency-open') ?? false;
-      emergencyToggle.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
-      stack?.querySelector(EMERGENCY_DRAWER_SELECTOR)?.setAttribute('aria-hidden', isOpen ? 'false' : 'true');
-      return;
-    }
-
     const link = target.closest('a[href]');
     if (!link || !shouldInterceptLink(link, pane)) return;
 
@@ -1006,15 +924,6 @@
     const pane = getPane();
     const form = event.target;
     if (!pane || !(form instanceof HTMLFormElement) || !pane.contains(form)) {
-      return;
-    }
-
-    if (form.matches('[data-emergency-contact-form]')) {
-      watchEmergencyContactSave(pane);
-      return;
-    }
-
-    if (event.defaultPrevented) {
       return;
     }
 
@@ -1362,7 +1271,6 @@
           hydrationAbort.abort();
         }
         if (!root || !pane || (root !== pane && !root.contains(pane))) return;
-        stopEmergencyObserver();
         clearTimeout(badgeRefreshTimer);
         badgeRefreshAbort?.abort();
         if (!event.detail.portalPaneSwap) activeRequest?.abort();
@@ -1373,9 +1281,6 @@
         }
       });
       document.addEventListener('refresh_committed', () => {
-        if (getPane()) scheduleBadgeRefresh();
-      });
-      document.addEventListener('synapse:emergency-contact-updated', () => {
         if (getPane()) scheduleBadgeRefresh();
       });
     }

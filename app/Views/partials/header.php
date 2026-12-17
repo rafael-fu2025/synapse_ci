@@ -72,7 +72,7 @@
           <div class="user-menu-body">
             <a class="user-menu-item" href="<?= \App\Services\PortalContext::urlFor('main', 'portal') ?>">
               <span class="user-menu-icon" aria-hidden="true"><i class="bi bi-person" aria-hidden="true"></i></span>
-              <span>My Health Portal</span>
+              <span>Dashboard</span>
             </a>
             <?php if ($profilePersonId > 0 && $role !== 'guest'): ?>
               <a class="user-menu-item" data-navigation href="<?= esc(\App\Services\PortalContext::urlFor('main', 'portal/settings')) ?>">

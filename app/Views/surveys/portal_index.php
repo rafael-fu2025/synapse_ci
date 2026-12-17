@@ -23,7 +23,7 @@ if (isset($miCounts) && is_array($miCounts)) {
 <?= $this->extend('layouts/app') ?>
 <?= $this->section('page_actions') ?>
 <a href="<?= esc(site_url('/portal'), 'attr') ?>" class="portal-back-btn">
-  <i class="bi bi-arrow-left" aria-hidden="true"></i>Back to My Health Portal
+  <i class="bi bi-arrow-left" aria-hidden="true"></i>Back to Dashboard
 </a>
 <?= $this->endSection() ?>
 <?= $this->section('content') ?>

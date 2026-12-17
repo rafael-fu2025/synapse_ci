@@ -30,17 +30,16 @@ $actor = ['id' => 1, 'person_id' => $person['id'], 'person_kind' => $kind, 'bran
     'avatar_initials' => \App\Services\ProfileAvatar::initials($person)];
 session()->set(['user' => $actor, 'branch_id' => $actor['branch_id']]);
 $path = parse_url($fixture['path'], PHP_URL_PATH);
-$data = ['actor' => $actor, 'person' => $person, 'breadcrumbs' => [['label' => 'My Health Portal', 'url' => site_url('portal')]],
+$data = ['actor' => $actor, 'person' => $person, 'breadcrumbs' => [['label' => 'Dashboard', 'url' => site_url('portal')]],
     'baseUrl' => site_url('portal/surveys')];
-$health = array_replace(['blood_type' => 'O+', 'allergies' => '', 'emergency_contact_name' => 'Maria Santos',
-    'emergency_contact_relationship' => 'Mother', 'emergency_contact_phone' => '0917-123-4567'], $fixture['contact'] ?? []);
+$health = ['blood_type' => 'O+', 'allergies' => ''];
 $survey = ['id' => 1, 'title' => 'Campus wellbeing', 'description' => 'Synthetic identified survey', 'external_url' => '',
     'submitted' => (bool) ($fixture['submitted'] ?? false), 'closed' => false, 'status' => 'published', 'ends_at' => '2030-12-31 04:00:00',
     'questions' => [
         ['type' => 'single', 'label' => 'Preferred support', 'required' => true, 'options' => ['Study', 'Wellbeing'], 'allow_other' => true],
     ]];
 if ($path === '/portal') {
-    echo view('portal/index', $data + ['title' => 'My Health Portal', 'pageTitle' => ucfirst($kind) . ' Health Portal',
+    echo view('portal/index', $data + ['title' => 'Dashboard', 'pageTitle' => ucfirst($kind) . ' Health Portal',
         'chart' => ['person' => $person, 'health_profile' => $health,
             'student_profile' => $kind === 'student' ? ['program' => 'BSIT', 'year_level' => 3, 'section' => 'A', 'department' => 'CCS'] : null,
             'employee_profile' => $kind === 'employee' ? ['department' => 'CCS', 'position' => 'Instructor', 'employment_status' => 'Full-time'] : null,

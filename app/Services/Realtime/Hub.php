@@ -11,6 +11,8 @@ use Throwable;
 final class Hub
 {
     private array $clients = [];
+    /** @var array<string, int> */
+    private array $connectionsByIp = [];
     private readonly TicketSigner $signer;
 
     public function __construct(private readonly Realtime $config)
@@ -19,15 +21,32 @@ final class Hub
         $this->signer = new TicketSigner($config->signingKey, $config->ticketTtl);
     }
 
-    public function open(object $connection, ?int $now = null): void
+    public function open(object $connection, ?int $now = null, ?string $remoteIp = null): void
     {
+        $now ??= time();
         if (count($this->clients) >= $this->config->maxConnections) {
             $connection->destroy();
             return;
         }
+
+        if ($remoteIp === null && method_exists($connection, 'getRemoteIp')) {
+            $remoteIp = (string) $connection->getRemoteIp();
+        }
+        $ipKey = self::normalizeIp($remoteIp);
+        if ($ipKey !== null && $this->config->maxConnectionsPerIp > 0
+            && ($this->connectionsByIp[$ipKey] ?? 0) >= $this->config->maxConnectionsPerIp) {
+            $connection->destroy();
+            return;
+        }
+
+        if ($ipKey !== null) {
+            $this->connectionsByIp[$ipKey] = ($this->connectionsByIp[$ipKey] ?? 0) + 1;
+        }
+
         $this->clients[spl_object_id($connection)] = [
             'connection' => $connection, 'origin' => null, 'channels' => [],
-            'deadline' => ($now ?? time()) + $this->config->authTimeout, 'authenticated' => false,
+            'deadline' => $now + $this->config->authTimeout, 'authenticated' => false,
+            'ip' => $ipKey, 'msg_window' => $now, 'msg_count' => 0,
         ];
     }
 
@@ -49,6 +68,17 @@ final class Hub
         $client = $this->clients[$id] ?? null;
         if ($client === null || $client['origin'] === null || $client['deadline'] <= $now
             || strlen($payload) > $this->config->maxPayloadBytes) {
+            $this->disconnect($connection);
+            return;
+        }
+
+        if ($client['msg_window'] === $now) {
+            $this->clients[$id]['msg_count']++;
+        } else {
+            $this->clients[$id]['msg_window'] = $now;
+            $this->clients[$id]['msg_count'] = 1;
+        }
+        if ($this->clients[$id]['msg_count'] > $this->config->maxMessagesPerSecond) {
             $this->disconnect($connection);
             return;
         }
@@ -117,7 +147,31 @@ final class Hub
 
     public function forget(object $connection): void
     {
-        unset($this->clients[spl_object_id($connection)]);
+        $id = spl_object_id($connection);
+        $ip = $this->clients[$id]['ip'] ?? null;
+        unset($this->clients[$id]);
+        if (is_string($ip) && isset($this->connectionsByIp[$ip])) {
+            $this->connectionsByIp[$ip]--;
+            if ($this->connectionsByIp[$ip] <= 0) {
+                unset($this->connectionsByIp[$ip]);
+            }
+        }
+    }
+
+    private static function normalizeIp(?string $raw): ?string
+    {
+        if ($raw === null || trim($raw) === '') {
+            return null;
+        }
+        $packed = @inet_pton(trim($raw));
+        if ($packed === false) {
+            return trim($raw);
+        }
+        if (strlen($packed) === 16 && substr($packed, 0, 12) === str_repeat("\x00", 10) . "\xff\xff") {
+            $packed = substr($packed, 12);
+        }
+
+        return inet_ntop($packed) ?: trim($raw);
     }
 
     private function disconnect(object $connection): void

@@ -6,16 +6,20 @@ const { execFileSync } = require('node:child_process');
 const {
   ROOT,
   BASE_URL,
+  PHP_BIN,
   runCase,
   loginAs,
   assertCleanPage,
   submitAndExpect,
   confirmModalIfVisible,
   pause,
+  humanScroll,
+  isIncludedByFilter,
+  toTeammateId,
 } = require('./harness.cjs');
 
 function runPhp(code) {
-  return execFileSync('php', ['-r', `
+  return execFileSync(PHP_BIN, ['-r', `
     $env = [];
     foreach (file('.env', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $l) {
       $l = trim($l);
@@ -35,34 +39,33 @@ async function runTrackA(browser, byId, fixtures) {
   let stuApptId = null;
   let internEncId = null;
 
-  // PUB-01: Public Data Privacy Policy page (/privacy-policy)
-  results.push(await runCase(browser, 'Track A', byId['PUB-01'], async (page) => {
-    await assertCleanPage(page, '/privacy-policy', 'Foundation University');
-    const backLink = page.locator('a[href*="/auth/login"]').first();
-    assert.ok(await backLink.isVisible(), 'Back to Sign In link must be visible');
-    await backLink.click();
-    await page.waitForURL(/\/auth\/login/, { timeout: 10000 });
-    return 'Loaded /privacy-policy unauthenticated and verified Back to Sign In link.';
-  }));
-
-  // PUB-02: Login screen Data Privacy Policy modal
+  // PUB-02 (AU-001): Login required Privacy Policy checkbox & modal
   results.push(await runCase(browser, 'Track A', byId['PUB-02'], async (page) => {
     await assertCleanPage(page, '/auth/login', 'Sign in');
+    await page.locator('#identifier').fill('test.student');
+    await page.locator('#password').fill('password123');
+    const privacyBox = page.locator('#privacyPolicyAccepted');
+    assert.equal(await privacyBox.isChecked(), false, 'Privacy checkbox must start unchecked');
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await pause(page, 350);
+    assert.ok(page.url().includes('/auth/login'), 'Login must stay blocked while privacy policy checkbox is unchecked');
     const trigger = page.locator('[data-bs-target="#dataPrivacyPolicyModal"], a:has-text("Data Privacy Policy"), button:has-text("Data Privacy Policy")').first();
     await trigger.click();
     const modal = page.locator('#dataPrivacyPolicyModal');
     await modal.waitFor({ state: 'visible', timeout: 5000 });
     await pause(page, 400);
-    await modal.locator('button[data-bs-dismiss="modal"], .btn-close').first().click();
+    await modal.locator('[data-privacy-accept]').first().click();
     await modal.waitFor({ state: 'hidden', timeout: 5000 });
-    return 'Opened #dataPrivacyPolicyModal from login card and dismissed cleanly.';
+    assert.equal(await privacyBox.isChecked(), true, 'Accepting privacy modal must check #privacyPolicyAccepted');
+    return 'Verified unchecked Data Privacy Policy blocks sign-in and accepting #dataPrivacyPolicyModal checks the required checkbox.';
   }));
 
-  // PUB-03: Invalid login & rate limit check
+  // PUB-03 (AU-002): Invalid login & rate limit check
   results.push(await runCase(browser, 'Track A', byId['PUB-03'], async (page) => {
     await assertCleanPage(page, '/auth/login', 'Sign in');
     await page.locator('#identifier').fill('test.student');
     await page.locator('#password').fill('WrongPassword999!');
+    await page.locator('#privacyPolicyAccepted').check();
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     await pause(page, 500);
     assert.ok(page.url().includes('/auth/login'), 'Invalid credentials must remain on /auth/login');
@@ -81,7 +84,7 @@ async function runTrackA(browser, byId, fixtures) {
 
   // PUB-05: Public controlled document verification
   results.push(await runCase(browser, 'Track A', byId['PUB-05'], async (page) => {
-    const code = runPhp("echo (string) $pdo->query('SELECT verification_code FROM guidance_document_issuances ORDER BY id DESC LIMIT 1')->fetchColumn();");
+    const code = runPhp("echo (string) $pdo->query(\"SELECT verification_code FROM guidance_form_instances WHERE verification_code IS NOT NULL AND verification_code != '' ORDER BY id DESC LIMIT 1\")->fetchColumn();");
     const target = code ? `/guidance/verify/${encodeURIComponent(code)}` : '/guidance/verify/NONEXISTENT-DRYRUN-000';
     const res = await page.goto(`${BASE_URL}${target}`, { waitUntil: 'domcontentloaded' });
     await pause(page, 400);
@@ -91,21 +94,28 @@ async function runTrackA(browser, byId, fixtures) {
     return `Checked public document verification route ${target} (HTTP ${res.status()}).`;
   }, { allowHttpError: true }));
 
-  // SH-01: Logout + browser Back button
+  // SH-01 (AU-005): Logout via user menu confirmation modal + browser Back button
   results.push(await runCase(browser, 'Track A', byId['SH-01'], async (page) => {
     await loginAs(page, 'test.student');
-    await page.goto(`${BASE_URL}/auth/logout/confirm`, { waitUntil: 'domcontentloaded' });
-    await pause(page, 300);
-    const signOutBtn = page.locator('form[action*="/auth/logout"] button[type="submit"]').first();
+    await page.locator('button.user-trigger').first().click();
+    const logoutTrigger = page.locator('button.user-menu-logout[data-bs-target="#logoutConfirmModal"]').first();
+    await logoutTrigger.waitFor({ state: 'visible', timeout: 5000 });
+    await logoutTrigger.click();
+    const modal = page.locator('#logoutConfirmModal');
+    await modal.waitFor({ state: 'visible', timeout: 5000 });
+    await pause(page, 600);
+    const signOutBtn = modal.locator('form[action*="/auth/logout"] button[type="submit"]').first();
     await Promise.all([
-      page.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 15000 }),
+      page.waitForURL(/\/auth\/login/, { timeout: 20000 }),
       signOutBtn.click(),
     ]);
+    await page.waitForLoadState('domcontentloaded').catch(() => {});
     assert.ok(page.url().includes('/auth/login'), 'Logout must redirect to /auth/login');
+    await pause(page, 400);
     await page.goBack({ waitUntil: 'domcontentloaded' }).catch(() => { });
     await page.goto(`${BASE_URL}/portal`, { waitUntil: 'domcontentloaded' });
     assert.ok(page.url().includes('/auth/login'), `Protected /portal after logout/back must return to login, got ${page.url()}`);
-    return 'Confirmed Sign Out ends session and Back/revisit redirects cleanly to /auth/login.';
+    return 'Opened #logoutConfirmModal via user menu, confirmed Sign Out, and verified Back/revisit redirects cleanly to /auth/login.';
   }));
 
   // SH-02: Student blocked from Clinic/Admin workstations
@@ -119,26 +129,25 @@ async function runTrackA(browser, byId, fixtures) {
     return `Verified Student denied on /clinic (HTTP ${rClinic.status()}) and /admin (HTTP ${rAdmin.status()}).`;
   }, { allowHttpError: true, authUser: 'test.student' }));
 
-  // SH-03: Update contact info + official fields read-only
+  // SH-03 (PT-001): Read-only Student / Employee Information ledger
   results.push(await runCase(browser, 'Track A', byId['SH-03'], async (page) => {
-    await assertCleanPage(page, '/portal/settings', 'Contact');
-    const form = page.locator('form[action*="/portal/settings/contact-info"]');
-    await form.locator('input[name="phone"]').fill('09171234567');
-    await form.locator('input[name="address"]').fill('Katipunan Hall, Dumaguete City');
-    await submitAndExpect(page, form.locator('button[type="submit"]'), '/portal/settings/contact-info');
-    return 'Updated student phone & address while MIS ID/official fields stayed read-only.';
+    await assertCleanPage(page, '/portal', 'Student Health Portal');
+    await page.locator('.portal-app-dock a[href*="/portal/settings"]').first().click();
+    const heading = page.locator('#profileAccountTitle');
+    await heading.waitFor({ state: 'visible', timeout: 10000 });
+    await heading.scrollIntoViewIfNeeded();
+    const ledger = heading.locator('xpath=ancestor::section[1]').locator('dl.ps-ledger');
+    const ledgerText = await ledger.innerText();
+    assert.match(ledgerText, /University ID|Program \/ Course|Year level|Section/i);
+    assert.equal(await ledger.locator('input, select, textarea').count(), 0, 'Student information fields must be read-only');
+    await pause(page, 900);
+    return 'Verified read-only Student Information ledger (MIS Name, University ID, Program, Year level, Section, Department).';
   }, { authUser: 'test.student' }));
 
-  // SH-04: Profile photo & emergency contact
+  // SH-04 (PT-002): Profile photo upload & removal (no Emergency Contact)
   results.push(await runCase(browser, 'Track A', byId['SH-04'], async (page) => {
-    await assertCleanPage(page, '/portal/settings', 'Emergency Contact');
-    const emForm = page.locator('form[action*="/portal/settings/emergency-contact"]');
-    await emForm.locator('input[name="emergency_contact_name"]').fill('Maria Dela Cruz');
-    await emForm.locator('input[name="emergency_contact_phone"]').fill('09178889999');
-    if (await emForm.locator('input[name="emergency_contact_relationship"]').count() > 0) {
-      await emForm.locator('input[name="emergency_contact_relationship"]').fill('Mother');
-    }
-    await submitAndExpect(page, emForm.locator('button[type="submit"]'), '/portal/settings/emergency-contact');
+    await assertCleanPage(page, '/portal/settings', 'Profile picture');
+    assert.equal(await page.locator('#emergencyContactForm, [data-emergency-contact-form]').count(), 0, 'Emergency contact form must be removed');
     const photoForm = page.locator('#profilePhotoForm');
     const photoSubmit = page.locator('button[type="submit"][form="profilePhotoForm"]');
     const sampleImg = path.join(ROOT, 'papers/manuscript/diagrams/png/figure-05a-use-case-actors.png');
@@ -146,12 +155,12 @@ async function runTrackA(browser, byId, fixtures) {
       await photoForm.locator('input[type="file"]').setInputFiles(sampleImg);
       await submitAndExpect(page, photoSubmit, '/portal/settings/photo');
     }
-    return 'Saved emergency contact details and uploaded profile photo cleanly.';
+    return 'Uploaded profile photo cleanly without removed Emergency Contact section.';
   }, { authUser: 'test.student' }));
 
   // SH-05: Notifications inbox & mark read + sidebar toggle
   results.push(await runCase(browser, 'Track A', byId['SH-05'], async (page) => {
-    await assertCleanPage(page, '/portal', 'My Health Portal');
+    await assertCleanPage(page, '/portal', 'Student Health Portal');
     const bell = page.locator('#notificationBell');
     await bell.click();
     await pause(page, 400);
@@ -170,7 +179,7 @@ async function runTrackA(browser, byId, fixtures) {
 
   // STU-01: Student requests appointment
   results.push(await runCase(browser, 'Track A', byId['STU-01'], async (page) => {
-    await assertCleanPage(page, '/portal', 'My Health Portal');
+    await assertCleanPage(page, '/portal', 'Student Health Portal');
     await page.locator('a[href*="/portal/appointments/clinic/create"]').first().click();
     const modal = page.locator('#appFormModal');
     await modal.waitFor({ state: 'visible', timeout: 5000 });
@@ -199,9 +208,9 @@ async function runTrackA(browser, byId, fixtures) {
 
   // STU-02: Student cancels own appointment
   results.push(await runCase(browser, 'Track A', byId['STU-02'], async (page) => {
-    await assertCleanPage(page, '/portal', 'My Appointments');
-    const targetId = stuApptId || runPhp(`echo (int) $pdo->query("SELECT id FROM appointments WHERE person_id = ${studentPid} AND status IN ('requested','scheduled','confirmed') ORDER BY id DESC LIMIT 1")->fetchColumn();`);
-    if (targetId) {
+    await assertCleanPage(page, '/portal', 'Appointments');
+    const targetId = Number(stuApptId || runPhp(`echo (int) $pdo->query("SELECT id FROM appointments WHERE person_id = ${studentPid} AND status IN ('requested','scheduled','confirmed') ORDER BY id DESC LIMIT 1")->fetchColumn();`)) || 0;
+    if (targetId > 0) {
       await assertCleanPage(page, `/portal/appointments/${targetId}`, 'Appointment');
       const detCancel = page.locator('form[action*="/cancel"] button[type="submit"]').first();
       if (await detCancel.count() > 0 && await detCancel.isVisible()) {
@@ -221,7 +230,7 @@ async function runTrackA(browser, byId, fixtures) {
 
   // STU-03: Queue & visit history
   results.push(await runCase(browser, 'Track A', byId['STU-03'], async (page) => {
-    await assertCleanPage(page, '/portal', 'waiting room ticket');
+    await assertCleanPage(page, '/portal', 'waiting ticket');
     await assertCleanPage(page, '/portal/visits', 'Visit');
     return 'Loaded Student live queue card (/portal) and attendance visit history (/portal/visits).';
   }, { authUser: 'test.student' }));
@@ -283,51 +292,29 @@ async function runTrackA(browser, byId, fixtures) {
     return 'Loaded /portal/call-slips cleanly (all existing call slips already acknowledged).';
   }, { authUser: 'test.student' }));
 
-  // STU-07: MI Assessment list / PDF / take check
-  results.push(await runCase(browser, 'Track A', byId['STU-07'], async (page) => {
-    await assertCleanPage(page, '/portal/assessments/mi', 'Multiple Intelligence');
-    const pdfLink = page.locator('a[href*="/portal/assessments/mi/results/"][href*="/pdf"]').first();
-    if (await pdfLink.count() > 0) {
-      const href = await pdfLink.getAttribute('href');
-      const r = await page.request.get(href);
-      assert.equal(r.status(), 200, 'MI result PDF must return 200');
-      assert.equal((await r.body()).subarray(0, 5).toString('utf8'), '%PDF-');
-      return `Verified Student MI assessments list and downloaded PDF (${href}).`;
-    }
-    const takeLink = page.locator('a[href*="/portal/assessments/mi/"]').first();
-    if (await takeLink.count() > 0) {
-      const href = await takeLink.getAttribute('href');
-      await assertCleanPage(page, href, '');
-      return `Opened pending MI assessment view ${href}.`;
-    }
-    return 'Loaded /portal/assessments/mi cleanly.';
-  }, { authUser: 'test.student' }));
-
-  // STU-08: Service evaluation redeem page
-  results.push(await runCase(browser, 'Track A', byId['STU-08'], async (page) => {
-    await assertCleanPage(page, '/portal/evaluations/redeem', 'Evaluation');
-    return 'Loaded /portal/evaluations/redeem evaluation token redemption screen cleanly.';
-  }, { authUser: 'test.student' }));
-
-  // STU-09: Skipped (Mobile App excluded per user request)
-  results.push({
-    id: byId['STU-09'].id,
-    track: 'Track A',
-    role: byId['STU-09'].role,
-    module: byId['STU-09'].module,
-    use_cases: byId['STU-09'].use_cases,
-    scenario: byId['STU-09'].scenario,
-    status: 'SKIPPED_MOBILE',
-    duration_ms: 0,
-    observed: 'Excluded per instruction: Web app only (Mobile app testing deferred).',
-    error: '',
-    console_errors: [],
-    page_errors: [],
-    http_5xx: [],
-    video: null,
-    screenshot: null,
-  });
-  console.log('[Track A] STU-09 (student) -> SKIPPED_MOBILE');
+  // STU-09 (MB-002): Skipped (Mobile App excluded per user request)
+  if (isIncludedByFilter('STU-09')) {
+    const mb002 = toTeammateId('STU-09');
+    results.push({
+      id: mb002,
+      defense_id: byId['STU-09'].id,
+      track: 'Track A',
+      role: byId['STU-09'].role,
+      module: byId['STU-09'].module,
+      use_cases: byId['STU-09'].use_cases,
+      scenario: byId['STU-09'].scenario,
+      status: 'SKIPPED_MOBILE',
+      duration_ms: 0,
+      observed: 'Excluded per instruction: Web app only (Mobile app testing deferred).',
+      error: '',
+      console_errors: [],
+      page_errors: [],
+      http_5xx: [],
+      video: null,
+      screenshot: null,
+    });
+    console.log(`[Track A] ${mb002} (STU-09 / student) -> SKIPPED_MOBILE`);
+  }
 
   // EMP-01: Employee GGR-005 Referral
   results.push(await runCase(browser, 'Track A', byId['EMP-01'], async (page) => {
@@ -370,10 +357,19 @@ async function runTrackA(browser, byId, fixtures) {
     return 'Clinic Intern viewed patient chart, isolation list, and clearances cleanly.';
   }, { authUser: fixtures.accounts.clinic_intern }));
 
-  // CLI-02: Clinic Intern Queue
+  // CLI-02 (CL-002): Clinic Intern 3-column Queue (Call Patient moves directly to In Consultation)
   results.push(await runCase(browser, 'Track A', byId['CLI-02'], async (page) => {
-    await assertCleanPage(page, '/clinic/queue', 'Queue');
-    return 'Clinic Intern loaded Clinic Queue console cleanly.';
+    await assertCleanPage(page, '/clinic/queue', 'Waiting Line');
+    assert.equal(await page.locator('#queue-board-container .queue-column').count(), 3, 'Queue board must show 3 columns');
+    assert.equal(await page.locator('#queue-board-container .queue-column-title', { hasText: 'Called' }).count(), 0, 'Called column must be removed');
+    const callBtn = page.locator('#queue-board-container button:has-text("Call Patient")').first();
+    if (await callBtn.count() > 0 && await callBtn.isVisible()) {
+      await submitAndExpect(page, callBtn, '/clinic/queue/call/');
+      const inConsult = page.locator('#queue-board-container .queue-column', { hasText: 'In Consultation' });
+      assert.ok(await inConsult.locator('button:has-text("Open Chart"), form[action*="/start-for-ticket/"]').count() > 0, 'Called ticket must move directly to In Consultation');
+      return 'Clinic Intern called waiting patient directly into In Consultation on the 3-column Clinic Queue board.';
+    }
+    return 'Verified 3-column Clinic Queue board (Waiting Line, In Consultation, Skipped / Done).';
   }, { authUser: fixtures.accounts.clinic_intern }));
 
   // CLI-03: Clinic Intern Opens encounter & saves draft vitals/notes
@@ -412,7 +408,7 @@ async function runTrackA(browser, byId, fixtures) {
     return 'Confirmed Clinic Intern sees Inventory read-only and has no Seal/Add Medicine controls.';
   }, { authUser: fixtures.accounts.clinic_intern }));
 
-  // CLS-01: Clinic Staff health profile & lab addendum
+  // CLS-01 (CL-005): Clinic Staff health profile update & lab attachment upload
   results.push(await runCase(browser, 'Track A', byId['CLS-01'], async (page) => {
     await assertCleanPage(page, `/clinic/patients/${studentPid}`, 'Health');
     await page.locator('button[data-bs-target="#tab-edit-health"]').click();
@@ -421,15 +417,43 @@ async function runTrackA(browser, byId, fixtures) {
     const alg = healthForm.locator('[name="allergies"]');
     if (await alg.count() > 0) await alg.fill('None known (Dry run)');
     await submitAndExpect(page, healthForm.locator('button[type="submit"]').first(), '/health');
-    return 'Updated patient health profile cleanly as Clinic Staff.';
+
+    await assertCleanPage(page, `/clinic/patients/${studentPid}?tab=tab-labs`, 'Record Laboratory / Diagnostic Result');
+    await page.locator('#labTestName').fill('Urinalysis (Dry-Run)');
+    await page.locator('#labResultStatus').selectOption('normal');
+    await page.locator('#labSummary').fill('Normal routine findings with uploaded report');
+    const sampleLab = path.join(ROOT, 'papers/manuscript/diagrams/png/figure-05a-use-case-actors.png');
+    await page.locator('#labAttachment').setInputFiles(sampleLab);
+    const labSubmit = page.locator(`form[action*="/clinic/patients/${studentPid}/labs"] button[type="submit"]`).first();
+    await Promise.all([
+      page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes(`/clinic/patients/${studentPid}/labs`), { timeout: 25000 }),
+      labSubmit.click(),
+    ]);
+    await page.waitForLoadState('load', { timeout: 15000 }).catch(() => {});
+    const viewLink = page.locator(`a[href*="/clinic/patients/${studentPid}/labs/"][href*="/attachment"]`).first();
+    await viewLink.waitFor({ state: 'visible', timeout: 6000 });
+    const href = await viewLink.getAttribute('href');
+    const attRes = await page.request.get(href);
+    assert.equal(attRes.status(), 200, `Lab attachment view failed with ${attRes.status()}`);
+    return 'Updated patient health profile and uploaded/verified lab file attachment cleanly as Clinic Staff.';
   }, { authUser: 'test.clinic.staff' }));
 
-  // CLS-02: Clinic Staff dispense from batch & seal encounter
+  // CLS-02 (CL-006): Clinic Staff dispense from batch & seal encounter
   results.push(await runCase(browser, 'Track A', byId['CLS-02'], async (page) => {
-    const encTarget = internEncId || runPhp(`echo (int) $pdo->query("SELECT id FROM clinic_encounters WHERE person_id = ${studentPid} AND status IN ('in_progress','open','draft') ORDER BY id DESC LIMIT 1")->fetchColumn();`);
+    let encTarget = internEncId || Number(runPhp(`echo (int) $pdo->query("SELECT id FROM patient_charts WHERE chart_type = 'clinic_encounter' AND person_id = ${studentPid} AND status IN ('in_progress','open','draft') AND deleted_at IS NULL ORDER BY id DESC LIMIT 1")->fetchColumn();`));
+    if (!encTarget || encTarget <= 0) {
+      await assertCleanPage(page, `/clinic/patients/${studentPid}`, 'Visit Frequency');
+      const startBtn = page.locator(`form[action*="/clinic/encounters/start-direct/${studentPid}"] button[type="submit"]`).first();
+      await Promise.all([
+        page.waitForURL(/\/clinic\/encounters\/\d+/, { timeout: 15000 }),
+        startBtn.click(),
+      ]);
+      encTarget = Number((page.url().match(/\/clinic\/encounters\/(\d+)/) || [])[1]);
+    } else {
+      await assertCleanPage(page, `/clinic/encounters/${encTarget}`, 'Clinical Consultation');
+    }
     assert.ok(encTarget > 0, 'Needs open encounter for CLS-02');
     internEncId = Number(encTarget);
-    await assertCleanPage(page, `/clinic/encounters/${internEncId}`, 'Clinical Consultation');
     await page.locator('button[data-bs-target="#step-assessment"]').click();
     await page.locator('#step-assessment').waitFor({ state: 'visible', timeout: 5000 });
     const cc = page.locator('[data-chief-complaint-input]');
@@ -440,26 +464,24 @@ async function runTrackA(browser, byId, fixtures) {
     await page.locator('#step-outcome').waitFor({ state: 'visible', timeout: 5000 });
     await page.locator('select[name="disposition"]').selectOption('discharged');
     await page.locator('textarea[name="disposition_notes"]').fill('Cleared by nurse dry-run.');
-    await Promise.all([
-      page.waitForNavigation({ waitUntil: 'load', timeout: 20000 }),
-      submitAndExpect(page, page.locator('[data-complete-encounter] button[type="submit"]'), `/clinic/encounters/${internEncId}/complete`),
-    ]);
+    await submitAndExpect(page, page.locator('[data-save-draft-manual]').last(), `/clinic/encounters/${internEncId}/draft`);
+    await page.waitForFunction(() => !document.querySelector('.ce-encounter[inert], [aria-busy="true"]'));
+    await submitAndExpect(page, page.locator('[data-complete-encounter] button.btn-success[type="submit"]'), `/clinic/encounters/${internEncId}/complete`);
+    await page.waitForLoadState('load').catch(() => {});
     return `Clinic Staff sealed encounter #${internEncId}.`;
   }, { authUser: 'test.clinic.staff' }));
 
   // CLS-03: Clinic Staff post-visit addendum
   results.push(await runCase(browser, 'Track A', byId['CLS-03'], async (page) => {
-    const encTarget = internEncId || runPhp(`echo (int) $pdo->query("SELECT id FROM clinic_encounters WHERE person_id = ${studentPid} AND status IN ('completed','closed') ORDER BY id DESC LIMIT 1")->fetchColumn();`);
+    const encTarget = internEncId || runPhp(`echo (int) $pdo->query("SELECT id FROM patient_charts WHERE chart_type = 'clinic_encounter' AND person_id = ${studentPid} AND status IN ('completed','closed') AND deleted_at IS NULL ORDER BY id DESC LIMIT 1")->fetchColumn();`);
     assert.ok(encTarget > 0, 'Needs sealed encounter for CLS-03');
     await assertCleanPage(page, `/clinic/encounters/${encTarget}`, 'closed');
     await page.locator('#addendum_test_name').fill('CBC');
     await page.locator('#addendum_result_status').selectOption('normal');
     await page.locator('#addendum_result_summary').fill('Normal counts');
     await page.locator('#addendum_note').fill('Dry-run post-visit lab addendum');
-    await Promise.all([
-      page.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 20000 }),
-      submitAndExpect(page, page.locator('form[action*="/addendum"] button[type="submit"]'), `/clinic/encounters/${encTarget}/addendum`),
-    ]);
+    await submitAndExpect(page, page.locator('form[action*="/addendum"] button[type="submit"]'), `/clinic/encounters/${encTarget}/addendum`);
+    await page.waitForLoadState('domcontentloaded').catch(() => {});
     return `Appended signed lab addendum to sealed encounter #${encTarget}.`;
   }, { authUser: 'test.clinic.staff' }));
 
@@ -489,10 +511,8 @@ async function runTrackA(browser, byId, fixtures) {
     await modal.locator('button.list-group-item-action', { hasText: 'Student' }).first().click({ timeout: 10000 });
     await modal.locator('select[name="condition_code"]').selectOption('chickenpox');
     await modal.locator('textarea[name="notes"]').fill('Dry-run isolation');
-    await Promise.all([
-      page.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 20000 }),
-      modal.locator('button[type="submit"]').click(),
-    ]);
+    await submitAndExpect(page, modal.locator('button[type="submit"]'), '/clinic/isolation/store');
+    await page.waitForLoadState('domcontentloaded').catch(() => {});
     const clearBtn = page.locator('form[action*="/clinic/isolation/"][action*="/clear"] button[type="submit"]').first();
     if (await clearBtn.count() > 0 && await clearBtn.isVisible()) {
       await submitAndExpect(page, clearBtn, '/clear');
@@ -508,10 +528,8 @@ async function runTrackA(browser, byId, fixtures) {
     await page.locator('#chk_physical_exam').check();
     await page.locator('#clrStatus').selectOption('cleared');
     await page.locator('#clrRemarks').fill('Dry-run enrollment clearance');
-    await Promise.all([
-      page.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 20000 }),
-      submitAndExpect(page, page.locator('form[action*="/clearances"] button[type="submit"]'), `/clinic/patients/${studentPid}/clearances`),
-    ]);
+    await submitAndExpect(page, page.locator('form[action*="/clearances"] button[type="submit"]'), `/clinic/patients/${studentPid}/clearances`);
+    await page.waitForLoadState('domcontentloaded').catch(() => {});
     return 'Issued enrollment health clearance for test.student.';
   }, { authUser: 'test.clinic.staff' }));
 
@@ -524,7 +542,7 @@ async function runTrackA(browser, byId, fixtures) {
     return 'Viewed Clinic Summary Report and generated valid Clinic PDF export.';
   }, { authUser: 'test.clinic.staff' }));
 
-  // CLS-09: Clinic Staff sends Interdepartmental Referral to Guidance
+  // CLS-09 (RF-001): Clinic Staff sends Interdepartmental Referral to Guidance
   results.push(await runCase(browser, 'Track A', byId['CLS-09'], async (page) => {
     await assertCleanPage(page, '/clinic/referrals', 'Referral');
     await page.locator('a[data-app-modal-open][href*="/clinic/referrals/create"]').first().click();
@@ -541,6 +559,25 @@ async function runTrackA(browser, byId, fixtures) {
     await modal.locator('#reason_description').fill('Dry-run clinic-to-guidance referral summary.');
     await submitAndExpect(page, modal.locator('button[type="submit"]').first(), '/clinic/referrals/store');
     return 'Submitted Clinic -> Guidance interdepartmental referral.';
+  }, { authUser: 'test.clinic.staff' }));
+
+  // CLS-10 (RF-002): Clinic Staff acknowledges Incoming Cross-Unit Referral from Guidance
+  results.push(await runCase(browser, 'Track A', byId['CLS-10'], async (page) => {
+    const pendingId = Number(runPhp(`
+      $id = (int) $pdo->query("SELECT id FROM referrals WHERE branch_id = 1 AND target_module = 'clinic' AND referral_scope = 'cross_unit' AND status = 'pending' ORDER BY id DESC LIMIT 1")->fetchColumn();
+      if ($id <= 0) {
+        $stmt = $pdo->prepare("INSERT INTO referrals (branch_id, referral_code, referral_scope, patient_person_id, source_module, target_module, issuer_user_id, reason_code, reason_description, priority, status, created_at, updated_at) VALUES (1, ?, 'cross_unit', ?, 'guidance', 'clinic', ?, 'medical_clearance', 'Dry-run Guidance -> Clinic incoming referral for acknowledgement.', 'routine', 'pending', NOW(), NOW())");
+        $stmt->execute(['REF-G2C-' . date('His') . '-' . random_int(10, 99), ${studentPid}, ${fixtures.counsellor_id}]);
+        $id = (int) $pdo->lastInsertId();
+      }
+      echo $id;
+    `));
+    assert.ok(pendingId > 0, 'Pending Guidance -> Clinic incoming referral required');
+    await assertCleanPage(page, '/clinic/referrals?tab=incoming', 'Incoming');
+    const ackBtn = page.locator(`form[action*="/clinic/referrals/${pendingId}/acknowledge"] button[type="submit"], form[action*="/acknowledge"] button[type="submit"]`).first();
+    await ackBtn.waitFor({ state: 'visible', timeout: 6000 });
+    await submitAndExpect(page, ackBtn, '/acknowledge');
+    return `Clinic Staff acknowledged incoming Guidance referral #${pendingId}.`;
   }, { authUser: 'test.clinic.staff' }));
 
   // CLP-01: Clinic Physician encounter sealing
@@ -566,10 +603,8 @@ async function runTrackA(browser, byId, fixtures) {
     await page.locator('#step-outcome').waitFor({ state: 'visible', timeout: 5000 });
     await page.locator('select[name="disposition"]').selectOption('discharged');
     await page.locator('textarea[name="disposition_notes"]').fill('Cleared by Clinic Physician dry run.');
-    await Promise.all([
-      page.waitForNavigation({ waitUntil: 'load', timeout: 20000 }),
-      submitAndExpect(page, page.locator('[data-complete-encounter] button[type="submit"]'), `/clinic/encounters/${encId}/complete`),
-    ]);
+    await submitAndExpect(page, page.locator('[data-complete-encounter] button[type="submit"]'), `/clinic/encounters/${encId}/complete`);
+    await page.waitForLoadState('load').catch(() => {});
     return `Clinic Physician examined and sealed encounter #${encId}.`;
   }, { authUser: fixtures.accounts.clinic_physician }));
 

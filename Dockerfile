@@ -37,17 +37,22 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 # Production PHP hardening defaults
+ENV PHP_FPM_MAX_CHILDREN=32
 RUN { \
         echo "expose_php = Off"; \
         echo "display_errors = Off"; \
         echo "log_errors = On"; \
         echo "memory_limit = 256M"; \
+        echo "max_execution_time = 30"; \
+        echo "max_input_time = 15"; \
         echo "upload_max_filesize = 10M"; \
         echo "post_max_size = 12M"; \
         echo "opcache.enable = 1"; \
         echo "opcache.validate_timestamps = 0"; \
         echo "opcache.memory_consumption = 128"; \
     } > /usr/local/etc/php/conf.d/99-synapse.ini
+
+COPY docker/php-fpm-pool.conf /usr/local/etc/php-fpm.d/zz-synapse.conf
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 

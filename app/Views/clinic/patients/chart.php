@@ -185,7 +185,7 @@ $allergiesText = trim((string) ($health['allergies'] ?? ''));
       <p class="small text-muted d-print-none">Complete patient history is loaded for printing; no history page limits apply.</p>
     <?php endif; ?>
     <div class="cp-chart-grid">
-      <!-- Left Column: Clinical Summary, Visit Frequency, Isolation, Emergency Contact -->
+      <!-- Left Column: Clinical Summary, Visit Frequency, Isolation -->
       <aside class="cp-sidebar-stack">
         <div class="cp-side-card">
           <div class="cp-side-head">
@@ -307,28 +307,6 @@ $allergiesText = trim((string) ($health['allergies'] ?? ''));
           </div>
         <?php endif; ?>
 
-        <div class="cp-side-card">
-          <div class="cp-side-head">
-            <i class="bi bi-telephone-plus" aria-hidden="true"></i>
-            <h3 class="cp-side-title">Emergency Contact</h3>
-          </div>
-          <div class="cp-side-body">
-            <div class="cp-kv-list">
-              <div class="cp-kv-row">
-                <span class="cp-kv-key">Name</span>
-                <strong class="cp-kv-val"><?= esc($health['emergency_contact_name'] ?? '—') ?></strong>
-              </div>
-              <div class="cp-kv-row">
-                <span class="cp-kv-key">Relationship</span>
-                <strong class="cp-kv-val"><?= esc($health['emergency_contact_relationship'] ?? '—') ?></strong>
-              </div>
-              <div class="cp-kv-row">
-                <span class="cp-kv-key">Phone</span>
-                <strong class="cp-kv-val cp-mono"><?= esc($health['emergency_contact_phone'] ?? '—') ?></strong>
-              </div>
-            </div>
-          </div>
-        </div>
       </aside>
 
       <!-- Right Column: Tabbed Clinical History & Editors -->
@@ -559,27 +537,6 @@ $allergiesText = trim((string) ($health['allergies'] ?? ''));
                     <div class="col-md-6">
                       <label for="family_history" class="form-label">Family Medical History</label>
                       <textarea name="family_history" id="family_history" rows="2" class="form-control" placeholder="e.g. Hypertension, Diabetes in family"><?= esc($health['family_history'] ?? '') ?></textarea>
-                    </div>
-                  </div>
-                </div>
-
-                <div class="cp-health-section">
-                  <div class="cp-section-head">
-                    <span class="cp-section-num">03</span>
-                    <h4 class="cp-section-title">Emergency contact</h4>
-                  </div>
-                  <div class="row g-3">
-                    <div class="col-md-5">
-                      <label for="emergency_contact_name" class="form-label">Emergency Contact Person</label>
-                      <input type="text" name="emergency_contact_name" id="emergency_contact_name" class="form-control" value="<?= esc($health['emergency_contact_name'] ?? '') ?>">
-                    </div>
-                    <div class="col-md-4">
-                      <label for="emergency_contact_phone" class="form-label">Emergency Phone Number</label>
-                      <input type="text" name="emergency_contact_phone" id="emergency_contact_phone" class="form-control" value="<?= esc($health['emergency_contact_phone'] ?? '') ?>">
-                    </div>
-                    <div class="col-md-3">
-                      <label for="emergency_contact_relationship" class="form-label">Relationship</label>
-                      <input type="text" name="emergency_contact_relationship" id="emergency_contact_relationship" class="form-control" placeholder="e.g. Mother, Spouse" value="<?= esc($health['emergency_contact_relationship'] ?? '') ?>">
                     </div>
                   </div>
                 </div>

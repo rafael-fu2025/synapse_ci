@@ -183,11 +183,11 @@ final class PortalController extends BaseController
         }
 
         return view('portal/index', [
-            'title'        => $activePane === 'appointments' ? 'My Appointments' : 'My Health Portal',
+            'title'        => $activePane === 'appointments' ? 'My Appointments' : 'Dashboard',
             'pageTitle'    => match ($user['role']) {
                 'student' => 'Student Health Portal',
                 'employee' => 'Employee Health Portal',
-                default => 'My Health Portal',
+                default => 'Personal Health Portal',
             },
             'activePane'   => $activePane,
             'chart'        => $chart,
@@ -210,12 +210,12 @@ final class PortalController extends BaseController
             'profileCardLogoUrl' => $profileCardLogoUrl,
             'breadcrumbs'  => $activePane === 'appointments'
                 ? [
-                    ['label' => 'My Health Portal', 'url' => site_url('/portal')],
+                    ['label' => 'Dashboard', 'url' => site_url('/portal')],
                     ['label' => 'My Appointments', 'url' => ''],
                 ]
                 : [
                     ['label' => 'Campus Portal', 'url' => site_url('/portal')],
-                    ['label' => 'Overview', 'url' => ''],
+                    ['label' => 'Dashboard', 'url' => ''],
                 ],
         ]);
     }
@@ -317,7 +317,7 @@ final class PortalController extends BaseController
             'baseUrl'       => site_url('/portal/call-slips'),
             'portalBackUrl' => site_url('/portal'),
             'breadcrumbs'   => [
-                ['label' => 'My Health Portal', 'url' => site_url('/portal')],
+                ['label' => 'Dashboard', 'url' => site_url('/portal')],
                 ['label' => 'Guidance Call Slips', 'url' => ''],
             ],
         ]);

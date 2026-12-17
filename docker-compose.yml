@@ -8,24 +8,34 @@ services:
       - .env
     environment:
       CI_ENVIRONMENT: ${CI_ENVIRONMENT:-production}
+      PHP_FPM_MAX_CHILDREN: ${PHP_FPM_MAX_CHILDREN:-32}
+      CAROUSEL_X_ACCEL_ENABLED: "true"
       database.default.hostname: db
       database.default.port: 3306
       database.default.database: ${MYSQL_DATABASE:-humus_db}
       database.default.username: ${MYSQL_USER:-synapse}
       database.default.password: ${MYSQL_PASSWORD:-change-me-in-env}
       cache.handler: redis
-      cache.redis.host: redis
+      cache.redis.host: redis-cache
       cache.redis.port: 6379
       session.driver: CodeIgniter\Session\Handlers\RedisHandler
-      session.savePath: tcp://redis:6379
+      session.savePath: tcp://redis-session:6379
       queue.defaultHandler: database
     volumes:
       - synapse_writable:/var/www/html/writable
     depends_on:
       db:
         condition: service_healthy
-      redis:
+      redis-session:
         condition: service_healthy
+      redis-cache:
+        condition: service_healthy
+    pids_limit: 256
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2G
     healthcheck:
       test: ["CMD-SHELL", "php -r 'exit(0);'"]
       interval: 30s
@@ -39,9 +49,17 @@ services:
       - "${APP_HTTP_PORT:-8080}:80"
     volumes:
       - ./public:/var/www/html/public:ro
+      - synapse_writable:/var/www/html/writable:ro
       - ./docker/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./docker/nginx-realip.inc:/etc/nginx/conf.d/realip.inc:ro
     depends_on:
       - app
+    pids_limit: 128
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 256M
 
   worker:
     build:
@@ -58,7 +76,7 @@ services:
       database.default.username: ${MYSQL_USER:-synapse}
       database.default.password: ${MYSQL_PASSWORD:-change-me-in-env}
       cache.handler: redis
-      cache.redis.host: redis
+      cache.redis.host: redis-cache
       cache.redis.port: 6379
       queue.defaultHandler: database
     command: ["php", "spark", "queue:work", "notifications,emails,default", "--stop-when-empty=0"]
@@ -67,8 +85,14 @@ services:
     depends_on:
       db:
         condition: service_healthy
-      redis:
+      redis-cache:
         condition: service_healthy
+    pids_limit: 128
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
 
   db:
     image: mariadb:10.11
@@ -85,18 +109,46 @@ services:
       - --transaction-isolation=READ-COMMITTED
     volumes:
       - synapse_db_data:/var/lib/mysql
+    pids_limit: 256
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2G
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 10s
       timeout: 5s
       retries: 10
 
-  redis:
+  redis-session:
     image: redis:7.4-alpine
     restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
     volumes:
-      - synapse_redis_data:/data
+      - synapse_redis_session_data:/data
+    pids_limit: 64
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  redis-cache:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    pids_limit: 64
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 384M
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
@@ -105,5 +157,5 @@ services:
 
 volumes:
   synapse_db_data:
-  synapse_redis_data:
+  synapse_redis_session_data:
   synapse_writable:

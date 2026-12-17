@@ -100,16 +100,16 @@ $unitName = $unit === 'clinic' ? 'University Clinic' : 'Guidance & Counseling';
   </dl>
 
   <?php if (in_array($status, ['requested', 'scheduled', 'confirmed'], true)): ?>
-    <p class="pa-detail-note">You can cancel this appointment below or from My Health Portal.</p>
+    <p class="pa-detail-note">You can cancel this appointment below or from your Dashboard.</p>
   <?php elseif ($status === 'completed'): ?>
     <p class="pa-detail-note">This visit is complete. Contact the department if you need a follow-up appointment.</p>
   <?php elseif (in_array($status, ['cancelled', 'no_show'], true)): ?>
-    <p class="pa-detail-note">This appointment is no longer active. You can request a new appointment from My Health Portal.</p>
+    <p class="pa-detail-note">This appointment is no longer active. You can request a new appointment from your Dashboard.</p>
   <?php endif; ?>
 
   <div class="pa-detail-actions">
     <?php if (in_array($status, ['requested', 'scheduled', 'confirmed'], true)): ?>
-      <form action="<?= site_url('/portal/appointments/' . $unit . '/cancel/' . (int) $appointment['id']) ?>" method="POST" class="d-inline" data-background-submit
+      <form action="<?= site_url('/portal/appointments/' . $unit . '/cancel/' . (int) $appointment['id']) ?>" method="POST" class="d-inline" data-modal-submit
             data-confirm-reason
             data-confirm="Cancel this appointment or pending request? Any reserved slot will be released."
             data-confirm-title="Cancel appointment"

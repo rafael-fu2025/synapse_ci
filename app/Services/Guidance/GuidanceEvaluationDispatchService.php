@@ -218,13 +218,25 @@ final class GuidanceEvaluationDispatchService
     }
 
     /**
-     * Return pending 1-click evaluation invitations and evaluated appointment IDs for a signed-in person.
+     * Return pending 1-click evaluation invitations and evaluated appointment/session IDs for a signed-in person.
      *
-     * @return array{pending: list<array<string, mixed>>, by_appointment: array<int, array<string, mixed>>, evaluated_appointments: array<int, true>}
+     * @return array{
+     *     pending: list<array<string, mixed>>,
+     *     by_appointment: array<int, array<string, mixed>>,
+     *     by_session: array<int, array<string, mixed>>,
+     *     evaluated_appointments: array<int, true>,
+     *     evaluated_sessions: array<int, true>
+     * }
      */
     public function portalSummaryForPerson(int $personId, ?int $tenantId = null): array
     {
-        $empty = ['pending' => [], 'by_appointment' => [], 'evaluated_appointments' => []];
+        $empty = [
+            'pending'                => [],
+            'by_appointment'         => [],
+            'by_session'             => [],
+            'evaluated_appointments' => [],
+            'evaluated_sessions'     => [],
+        ];
         if ($personId <= 0 || ! \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'guidance_service_evaluations')) {
             return $empty;
         }
@@ -250,7 +262,9 @@ final class GuidanceEvaluationDispatchService
 
         $pending = [];
         $byAppointment = [];
+        $bySession = [];
         $evaluatedAppointments = [];
+        $evaluatedSessions = [];
 
         // PRV-01: prefer the appointment-side completion flag when migrated so redeemed tokens hold no person_id.
         if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'evaluation_completed', 'appointments')) {
@@ -272,36 +286,49 @@ final class GuidanceEvaluationDispatchService
             }
         }
 
-        // PRV-01 fallback: for redeemed appointment tokens whose person_id was purged and where no
-        // appointments row/column exists (e.g. standalone fixtures), match via the non-reversible eligibility HMAC.
+        // PRV-01 fallback: for redeemed tokens whose person_id was purged, match via non-reversible eligibility HMAC.
         $purgedRedeemedRows = $this->db->table('guidance_service_evaluations')
-            ->select('appointment_id, evaluation_type, eligibility_hmac')
+            ->select('appointment_id, session_id, evaluation_type, eligibility_hmac')
             ->where('branch_id', $tid)
             ->where('record_kind', 'token')
             ->where('token_status', 'redeemed')
             ->where('person_id', null)
-            ->where('appointment_id !=', null)
+            ->groupStart()
+                ->where('appointment_id !=', null)
+                ->orWhere('session_id !=', null)
+            ->groupEnd()
             ->orderBy('id', 'DESC')
             ->limit(50)
             ->get()
             ->getResultArray();
         foreach ($purgedRedeemedRows as $redeemedRow) {
-            $apptId = (int) ($redeemedRow['appointment_id'] ?? 0);
-            if ($apptId <= 0 || isset($evaluatedAppointments[$apptId])) {
+            $apptId = ! empty($redeemedRow['appointment_id']) ? (int) $redeemedRow['appointment_id'] : null;
+            $sessId = ! empty($redeemedRow['session_id']) ? (int) $redeemedRow['session_id'] : null;
+            if (($apptId === null || isset($evaluatedAppointments[$apptId]))
+                && ($sessId === null || isset($evaluatedSessions[$sessId]))) {
                 continue;
             }
             $hmac = (string) ($redeemedRow['eligibility_hmac'] ?? '');
             $evalType = (string) ($redeemedRow['evaluation_type'] ?? GuidanceServiceEvaluationService::TYPE_PSYCHOSOCIAL);
-            if ($hmac !== '' && $this->evaluationService->verifyEligibilityHmac($hmac, $tid, $personId, $evalType, null, null, $apptId)) {
-                $evaluatedAppointments[$apptId] = true;
+            if ($hmac !== '' && $this->evaluationService->verifyEligibilityHmac($hmac, $tid, $personId, $evalType, null, $sessId, $apptId)) {
+                if ($apptId !== null) {
+                    $evaluatedAppointments[$apptId] = true;
+                }
+                if ($sessId !== null) {
+                    $evaluatedSessions[$sessId] = true;
+                }
             }
         }
 
         foreach ($rows as $row) {
             $appointmentId = ! empty($row['appointment_id']) ? (int) $row['appointment_id'] : 0;
+            $sessionId = ! empty($row['session_id']) ? (int) $row['session_id'] : 0;
             if (($row['status'] ?? '') === 'redeemed') {
                 if ($appointmentId > 0) {
                     $evaluatedAppointments[$appointmentId] = true;
+                }
+                if ($sessionId > 0) {
+                    $evaluatedSessions[$sessionId] = true;
                 }
                 continue;
             }
@@ -325,6 +352,7 @@ final class GuidanceEvaluationDispatchService
             $item = [
                 'token_id'        => (int) $row['id'],
                 'appointment_id'  => $appointmentId > 0 ? $appointmentId : null,
+                'session_id'      => $sessionId > 0 ? $sessionId : null,
                 'evaluation_type' => $evalType,
                 'form_code'       => GuidanceServiceEvaluationService::FORM_CODES[$evalType]
                     ?? GuidanceServiceEvaluationService::FORM_CODE_PSYCHOSOCIAL,
@@ -340,12 +368,17 @@ final class GuidanceEvaluationDispatchService
             if ($appointmentId > 0 && ! isset($byAppointment[$appointmentId])) {
                 $byAppointment[$appointmentId] = $item;
             }
+            if ($sessionId > 0 && ! isset($bySession[$sessionId])) {
+                $bySession[$sessionId] = $item;
+            }
         }
 
         return [
             'pending'                => $pending,
             'by_appointment'         => $byAppointment,
+            'by_session'             => $bySession,
             'evaluated_appointments' => $evaluatedAppointments,
+            'evaluated_sessions'     => $evaluatedSessions,
         ];
     }
 

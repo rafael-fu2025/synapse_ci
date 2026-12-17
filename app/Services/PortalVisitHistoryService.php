@@ -21,6 +21,58 @@ final class PortalVisitHistoryService
 
     public function snapshot(array $filters = []): array
     {
+        return $this->loadSnapshot($filters)['snapshot'];
+    }
+
+    /**
+     * Map visible Guidance completed visits (by row index) to pending 1-click evaluation tokens or completed status.
+     *
+     * @return array<int, array{pending: array<string, mixed>|null, evaluated: bool}>
+     */
+    public function evaluationMap(array $filters = []): array
+    {
+        $loaded = $this->loadSnapshot($filters);
+        $rows = $loaded['rows'];
+        if ($rows === []) {
+            return [];
+        }
+
+        $evalSummary = (new \App\Services\Guidance\GuidanceEvaluationDispatchService($loaded['db']))
+            ->portalSummaryForPerson($loaded['person'], $loaded['tenant']);
+        $bySession = $evalSummary['by_session'] ?? [];
+        $byAppointment = $evalSummary['by_appointment'] ?? [];
+        $evaluatedSessions = $evalSummary['evaluated_sessions'] ?? [];
+        $evaluatedAppointments = $evalSummary['evaluated_appointments'] ?? [];
+
+        $map = [];
+        foreach ($rows as $index => $row) {
+            if (($row['unit'] ?? '') !== 'guidance') {
+                continue;
+            }
+            $sessionId = (int) ($row['source_id'] ?? 0);
+            $appointmentId = ! empty($row['appointment_id']) ? (int) $row['appointment_id'] : 0;
+
+            $pending = ($sessionId > 0 ? ($bySession[$sessionId] ?? null) : null)
+                ?? ($appointmentId > 0 ? ($byAppointment[$appointmentId] ?? null) : null);
+            $evaluated = ($sessionId > 0 && isset($evaluatedSessions[$sessionId]))
+                || ($appointmentId > 0 && isset($evaluatedAppointments[$appointmentId]));
+
+            if ($pending !== null || $evaluated) {
+                $map[$index] = [
+                    'pending'   => $pending,
+                    'evaluated' => $evaluated,
+                ];
+            }
+        }
+
+        return $map;
+    }
+
+    /**
+     * @return array{db: BaseConnection, tenant: int, person: int, rows: list<array<string, mixed>>, snapshot: array<string, mixed>}
+     */
+    private function loadSnapshot(array $filters = []): array
+    {
         $actor = $this->identity !== null ? ($this->identity)() : (new AuthenticatedUser())->current();
         if ($actor === null) throw new RuntimeException('Please sign in to continue.', 401);
         $tenant = $this->tenant !== null ? ($this->tenant)() : CurrentBranch::id();
@@ -76,13 +128,14 @@ final class PortalVisitHistoryService
         $pages = max(1, (int) ceil($total / self::PER_PAGE));
         $page = min($page, $pages);
         $offset = ($page - 1) * self::PER_PAGE;
+        $rows = [];
         $visits = [];
         if ($total > 0) {
             // Bound the union before staff resolution. Source IDs are ordering keys only;
             // UNION ALL deliberately preserves distinct visits sharing an appointment.
             $union = implode(' UNION ALL ', $queries);
             $limit = self::PER_PAGE;
-            $rows = $db->query("SELECT v.unit, v.started_at, v.completed_at, v.appointment_id,
+            $rows = $db->query("SELECT v.unit, v.source_id, v.started_at, v.completed_at, v.appointment_id,
                     p.first_name, p.last_name, u.username
                 FROM (SELECT * FROM ({$union}) history
                     ORDER BY started_at DESC, unit ASC, source_id DESC LIMIT {$limit} OFFSET {$offset}) v
@@ -108,10 +161,16 @@ final class PortalVisitHistoryService
             }
         }
         return [
-            'visits' => $visits,
-            'filters' => ['service' => $service],
-            'pagination' => ['page' => $page, 'pages' => $pages, 'per_page' => self::PER_PAGE, 'total' => $total,
-                'from' => $total > 0 ? $offset + 1 : 0, 'to' => $total > 0 ? $offset + count($visits) : 0],
+            'db'     => $db,
+            'tenant' => $tenant,
+            'person' => $person,
+            'rows'   => $rows,
+            'snapshot' => [
+                'visits' => $visits,
+                'filters' => ['service' => $service],
+                'pagination' => ['page' => $page, 'pages' => $pages, 'per_page' => self::PER_PAGE, 'total' => $total,
+                    'from' => $total > 0 ? $offset + 1 : 0, 'to' => $total > 0 ? $offset + count($visits) : 0],
+            ],
         ];
     }
 

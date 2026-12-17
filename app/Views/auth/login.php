@@ -121,6 +121,7 @@
       $fieldErrors = is_array($rawFieldErrors) ? $rawFieldErrors : [];
       $identifierError = is_string($fieldErrors['identifier'] ?? null) ? $fieldErrors['identifier'] : '';
       $passwordError = is_string($fieldErrors['password'] ?? null) ? $fieldErrors['password'] : '';
+      $privacyError = is_string($fieldErrors['privacy_accepted'] ?? null) ? $fieldErrors['privacy_accepted'] : '';
       $hasAlert = (bool) (
           session()->getFlashdata('error')
           || session()->getFlashdata('warning')
@@ -241,6 +242,29 @@
             <?php endif; ?>
           </div>
 
+          <!-- Required Data Privacy Policy Acknowledgement -->
+          <div class="auth-privacy-consent">
+            <div class="form-check">
+              <input class="form-check-input<?= $privacyError !== '' ? ' is-invalid' : '' ?>"
+                     type="checkbox"
+                     id="privacyPolicyAccepted"
+                     name="privacy_accepted"
+                     value="1"
+                     <?= $privacyError !== '' ? 'aria-invalid="true" aria-describedby="privacy-error"' : '' ?>
+                     required>
+              <label class="form-check-label" for="privacyPolicyAccepted">
+                I have read and agree to the Foundation University
+                <button type="button"
+                        class="auth-privacy-inline-link"
+                        data-bs-toggle="modal"
+                        data-bs-target="#dataPrivacyPolicyModal">Data Privacy Policy</button>.
+              </label>
+              <div id="privacy-error" class="invalid-feedback<?= $privacyError !== '' ? ' d-block' : '' ?>">
+                <?= esc($privacyError !== '' ? $privacyError : 'Please confirm that you have read and agree to the Foundation University Data Privacy Policy before signing in.') ?>
+              </div>
+            </div>
+          </div>
+
           <!-- Submit Button -->
           <div class="d-grid">
             <button type="submit" class="btn btn-primary auth-submit-btn">
@@ -313,16 +337,6 @@
         <p class="auth-help text-center text-muted mb-0">
           Trouble signing in? Contact your system administrator.
         </p>
-
-        <div class="auth-privacy-bar">
-          <button type="button"
-                  class="auth-privacy-trigger"
-                  data-bs-toggle="modal"
-                  data-bs-target="#dataPrivacyPolicyModal">
-            <i class="bi bi-shield-check" aria-hidden="true"></i>
-            <span>Data Privacy Policy</span>
-          </button>
-        </div>
       </div>
 
     </section>
@@ -348,14 +362,11 @@
       <div class="modal-body">
         <?= $this->include('partials/privacy_policy_content') ?>
       </div>
-      <div class="modal-footer justify-content-between">
-        <a href="<?= esc(site_url('privacy-policy'), 'attr') ?>"
-           target="_blank"
-           rel="noopener noreferrer"
-           class="btn btn-outline-secondary btn-sm">
-          <i class="bi bi-box-arrow-up-right me-1" aria-hidden="true"></i>Open Full Page
-        </a>
-        <button type="button" class="btn btn-primary btn-sm auth-privacy-close-btn" data-bs-dismiss="modal">Close</button>
+      <div class="modal-footer justify-content-end gap-2">
+        <button type="button" class="btn btn-outline-secondary btn-sm auth-privacy-close-btn" data-bs-dismiss="modal">Close</button>
+        <button type="button" class="btn btn-primary btn-sm auth-privacy-accept-btn" data-privacy-accept>
+          <i class="bi bi-check2-circle me-1" aria-hidden="true"></i>I Have Read &amp; Accept
+        </button>
       </div>
     </div>
   </div>

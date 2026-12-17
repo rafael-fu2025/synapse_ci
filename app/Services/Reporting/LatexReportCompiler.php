@@ -17,6 +17,7 @@ class LatexReportCompiler
     private const MAX_PDF = 2_097_152;
     private const MAX_TOTAL = 20_971_520;
     private const FAILURE = 'PDF report compilation is unavailable.';
+    private const BUSY = 'PDF report compilation is busy. Please retry shortly.';
 
     /**
      * Canonical LaTeX escaping conventions for all plain text inputs.
@@ -49,9 +50,11 @@ class LatexReportCompiler
     {
         $directory = null;
         $process = null;
+        $slotLock = null;
         $hardDeadline = hrtime(true) + 45_000_000_000;
         $deadline = $hardDeadline - 500_000_000;
         $failed = false;
+        $busy = false;
         $pdf = null;
 
         try {
@@ -62,6 +65,13 @@ class LatexReportCompiler
             $config = config(ReportExport::class);
             $deadline = min($deadline, hrtime(true) + max(1, min(45, $config->timeoutSeconds)) * 1_000_000_000);
             if ($config->pdflatex === '' || str_contains($config->pdflatex, "\0")) {
+                throw new RuntimeException();
+            }
+
+            $maxConcurrent = max(1, min(32, (int) ($config->maxConcurrentCompiles ?? 3)));
+            $slotLock = self::acquireCompileSlot($maxConcurrent);
+            if (!is_resource($slotLock)) {
+                $busy = true;
                 throw new RuntimeException();
             }
 
@@ -179,13 +189,57 @@ class LatexReportCompiler
                     }
                 } while (true);
             }
+            if (is_resource($slotLock)) {
+                @flock($slotLock, LOCK_UN);
+                @fclose($slotLock);
+            }
         }
         // Throw only after cleanup: throwing in finally can implicitly chain the
         // original exception, potentially revealing source or private paths.
+        if ($busy) {
+            throw new RuntimeException(self::BUSY, 503);
+        }
         if ($failed || !is_string($pdf)) {
             throw new RuntimeException(self::FAILURE, 503);
         }
         return $pdf;
+    }
+
+    /** Directory holding process-level pdflatex concurrency semaphore locks. */
+    public static function slotDirectory(): string
+    {
+        return rtrim(defined('WRITEPATH') ? WRITEPATH : sys_get_temp_dir(), '/\\')
+            . DIRECTORY_SEPARATOR . 'report-temp'
+            . DIRECTORY_SEPARATOR . 'slots';
+    }
+
+    /**
+     * Acquire one non-blocking compile slot so concurrent requests cannot spawn unbounded pdflatex processes.
+     *
+     * @return resource|null
+     */
+    private static function acquireCompileSlot(int $maxSlots): mixed
+    {
+        $dir = self::slotDirectory();
+        if ((!is_dir($dir) && !@mkdir($dir, 0700, true)) || is_link($dir)) {
+            throw new RuntimeException();
+        }
+        for ($i = 0; $i < $maxSlots; $i++) {
+            $path = $dir . DIRECTORY_SEPARATOR . 'slot-' . $i . '.lock';
+            if (is_link($path)) {
+                continue;
+            }
+            $fp = @fopen($path, 'c+');
+            if (!is_resource($fp)) {
+                continue;
+            }
+            if (@flock($fp, LOCK_EX | LOCK_NB)) {
+                return $fp;
+            }
+            @fclose($fp);
+        }
+
+        return null;
     }
 
     /** Protected seam lets DB-free tests run a deterministic fake child, not TeX. */

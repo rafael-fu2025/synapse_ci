@@ -347,6 +347,11 @@ final class SettingsStore
                 $encrypted = @file_get_contents($file);
                 if (!is_string($encrypted)) { throw new AiFailure('settings_unavailable'); }
                 $record = $cipher->decrypt(1, 'configuration', 'provider-settings', $encrypted);
+                // Profiles persisted before the tenant_id -> branch_id rename carry integer tenant_id.
+                if (!array_key_exists('branch_id', $record) && is_int($record['tenant_id'] ?? null)) {
+                    $record['branch_id'] = $record['tenant_id'];
+                    unset($record['tenant_id']);
+                }
                 if (($record['schema'] ?? null) !== 1 || !is_int($record['branch_id'] ?? null)
                     || !is_string($record['version'] ?? null) || !preg_match('/\A[a-f0-9]{32}\z/D', $record['version'])
                     || !is_bool($record['enabled'] ?? null) || !is_bool($record['allow_private_network'] ?? null)

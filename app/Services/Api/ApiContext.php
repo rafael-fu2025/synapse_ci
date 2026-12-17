@@ -15,6 +15,11 @@ final class ApiContext
         self::$state = ['identity' => $identity, 'token_hash' => $tokenHash];
     }
 
+    public static function hasIdentity(): bool
+    {
+        return self::$state !== null;
+    }
+
     /** @return array<string, mixed> */
     public static function identity(): array
     {

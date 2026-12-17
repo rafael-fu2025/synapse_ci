@@ -105,6 +105,7 @@ final class GuidanceController extends BaseController
             // 3. Pending incoming referrals to guidance
             $pendingReferrals = $canReadReferrals ? $excludeSelf($db->table('referrals'), 'patient_person_id')
                 ->where('branch_id', $tenantId)->where('target_module', 'guidance')
+                ->where('referral_scope', 'cross_unit')
                 ->whereIn('status', ['submitted', 'acknowledged'])->countAllResults() : 0;
 
             // 4. Sessions (completed + in-progress)

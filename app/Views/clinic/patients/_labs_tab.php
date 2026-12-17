@@ -16,6 +16,7 @@
                       <th scope="col">SY / Context</th>
                       <th scope="col">Status</th>
                       <th scope="col">Summary &amp; Notes</th>
+                      <th scope="col">Attachment</th>
                       <th scope="col">Submitted (Manila)</th>
                     </tr>
                   </thead>
@@ -46,6 +47,26 @@
                             <div class="text-muted small mt-1"><?= esc($lab['clinical_notes']) ?></div>
                           <?php endif; ?>
                         </td>
+                        <td data-label="Attachment">
+                          <?php if (!empty($lab['attachment_disk_path'])): ?>
+                            <?php
+                              $attachUrl = site_url('/clinic/patients/' . (int) $person['id'] . '/labs/' . (int) $lab['id'] . '/attachment');
+                              $attachSizeKb = max(1, (int) round(((int) ($lab['attachment_size_bytes'] ?? 0)) / 1024));
+                            ?>
+                            <div class="small fw-semibold text-break"><?= esc($lab['attachment_original_name'] ?? 'Lab document') ?></div>
+                            <div class="d-flex flex-wrap align-items-center gap-2 mt-1">
+                              <a href="<?= esc($attachUrl) ?>" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-sm py-0 px-2">
+                                <i class="bi bi-paperclip" aria-hidden="true"></i> View
+                              </a>
+                              <a href="<?= esc($attachUrl . '?download=1') ?>" class="btn btn-outline-secondary btn-sm py-0 px-2">
+                                <i class="bi bi-download" aria-hidden="true"></i> Download
+                              </a>
+                              <span class="badge text-bg-light border"><?= $attachSizeKb ?> KB</span>
+                            </div>
+                          <?php else: ?>
+                            <span class="text-muted small">—</span>
+                          <?php endif; ?>
+                        </td>
                         <td data-label="Submitted (Manila)">
                           <span class="cp-mono small"><?= esc($formatManila($lab['submitted_at'] ?? $lab['created_at'] ?? null)) ?></span>
                           <div class="text-muted small"><?= esc($lab['recorded_by_name'] ?? 'Clinic staff') ?></div>
@@ -65,7 +86,7 @@
           <?php if (!empty($canWriteLabs) && empty($printChart)): ?>
             <div class="cp-subform-panel">
               <h4 class="cp-subform-title"><i class="bi bi-plus-circle" aria-hidden="true"></i>Record Laboratory / Diagnostic Result</h4>
-              <form method="POST" action="<?= site_url('/clinic/patients/' . (int) $person['id'] . '/labs') ?>">
+              <form method="POST" action="<?= site_url('/clinic/patients/' . (int) $person['id'] . '/labs') ?>" enctype="multipart/form-data">
                 <?= csrf_field() ?>
                 <div class="row g-3">
                   <div class="col-md-5">
@@ -104,6 +125,11 @@
                   <div class="col-12">
                     <label for="labNotes" class="form-label">Clinical Interpretation / Follow-up Notes</label>
                     <textarea name="clinical_notes" id="labNotes" rows="2" class="form-control" maxlength="2000"></textarea>
+                  </div>
+                  <div class="col-12">
+                    <label for="labAttachment" class="form-label">Supporting Document / Scan</label>
+                    <input type="file" name="attachment" id="labAttachment" class="form-control" accept=".pdf,image/jpeg,image/png,image/webp">
+                    <div class="form-text">Optional — upload a scanned laboratory report or medical history attachment (PDF, JPG, PNG, or WebP, max 5 MB).</div>
                   </div>
                 </div>
                 <div class="mt-3 d-flex flex-column-reverse flex-sm-row justify-content-sm-end gap-2">
