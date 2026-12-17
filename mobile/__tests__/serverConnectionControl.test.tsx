@@ -532,6 +532,7 @@ it('preserves sign-in fields and allows changing server during a pending sign-in
   act(() => {
     const inputs = renderer!.root.findAllByType(TextInput);
     inputs[0].props.onChangeText('Keep identifier'); inputs[1].props.onChangeText('Keep password');
+    renderer!.root.findByProps({ testID: 'privacy-policy-checkbox' }).props.onPress();
   });
   press('Sign in');
   expect(actions('Sign in')[0].props.loading).toBe(true);

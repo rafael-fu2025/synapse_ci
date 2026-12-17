@@ -210,21 +210,19 @@ it('uses Manila today across the UTC/device date boundary and human as-of times'
   expect(text()).not.toContain('2026-11-04T16:00:00Z');
   expect(jest.getTimerCount()).toBe(0);
 });
-it('shows stage badges, elapsed called/consultation time and passed holds without automatic no-show', () => {
+it('shows stage badges, elapsed consultation time and passed holds without automatic no-show or called lane', () => {
   const unit = data.data[0];
   state = { ...state, data: { ...data, data: [{ ...unit, tickets: { ...unit.tickets,
-    called: [{ ...ticket, id: 4, ticket_code: 'C-004', status: 'called', priority: 'emergency', called_at: '2026-11-05T09:58:00Z' }],
-    in_consultation: [{ ...ticket, id: 5, ticket_code: 'C-005', status: 'in_consultation', started_at: '2026-11-05T09:57:00Z' }],
+    in_consultation: [{ ...ticket, id: 5, ticket_code: 'C-005', status: 'in_consultation', priority: 'emergency', started_at: '2026-11-05T09:57:00Z' }],
     skipped: [{ ...ticket, id: 6, ticket_code: 'C-006', status: 'skipped', skip_until: '2026-11-05T09:59:00Z' }],
   } }] } };
   render();
-  expect(text()).toContain('Called 2m');
+  expect(text()).not.toContain('Called');
   expect(text()).toContain('In Session 3m');
   expect(text()).toContain('Deadline Passed');
   expect(text()).toContain('No-Show');
   const pills = renderer.root.findAllByType(require('../src/components/StatusPill').StatusPill);
   expect(pills.some(n => n.props.tone === 'danger' && n.props.children === 'Emergency')).toBe(true);
-  expect(pills.some(n => n.props.tone === 'info' && n.props.children === 'Called')).toBe(true);
   expect(pills.some(n => n.props.tone === 'success' && n.props.children === 'In Consultation')).toBe(true);
 });
 

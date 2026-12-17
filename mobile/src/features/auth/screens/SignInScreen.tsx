@@ -1,15 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Image, Keyboard, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Eye, EyeOff, Moon, Sun, ShieldCheck, TriangleAlert } from 'lucide-react-native';
+import { Check, Eye, EyeOff, Moon, Sun, ShieldCheck, TriangleAlert } from 'lucide-react-native';
 import { Action } from '../../../components/Action';
 import { TextField } from '../../../components/TextField';
 import { ApiError, NetworkError } from '../../../api/client';
 import { useAuth } from '../../../store/auth';
 import { Theme, font, type, memoizeStyles } from '../../../theme/tokens';
 import { useTheme } from '../../../theme/ThemeProvider';
+import { DataPrivacyPolicyModal } from '../components/DataPrivacyPolicyModal';
 import { LoginCarousel } from '../components/LoginCarousel';
 import { LOGIN_SOCIAL_LINKS } from '../loginContent';
+import { PRIVACY_CONSENT_ERROR } from '../privacyPolicyContent';
 import { useSignInCooldown } from '../useSignInCooldown';
 import { ServerConnectionControl } from '../../connection/ServerConnectionControl';
 
@@ -21,6 +23,8 @@ export function SignInScreen() {
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [passwordVisible, setPasswordVisible] = useState(false);
+  const [privacyAccepted, setPrivacyAccepted] = useState(false);
+  const [privacyModalVisible, setPrivacyModalVisible] = useState(false);
   const [keyboardVisible, setKeyboardVisible] = useState(() => Keyboard.isVisible());
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
   const [notice, setNotice] = useState<string | null>(null);
@@ -56,6 +60,9 @@ export function SignInScreen() {
     if (password === '') {
       nextErrors.password = ['Enter your password.'];
     }
+    if (!privacyAccepted) {
+      nextErrors.privacy = [PRIVACY_CONSENT_ERROR];
+    }
     setFieldErrors(nextErrors);
     setNotice(null);
     if (Object.keys(nextErrors).length > 0) {
@@ -76,7 +83,7 @@ export function SignInScreen() {
           startCooldown(error.retryAfterSeconds);
         } else {
           setFieldErrors(error.fields);
-          setNotice(error.fields.identifier || error.fields.password ? null : error.message);
+          setNotice(error.fields.identifier || error.fields.password || error.fields.privacy ? null : error.message);
         }
       } else if (error instanceof NetworkError) {
         setNotice(error.message);
@@ -188,6 +195,53 @@ export function SignInScreen() {
               }
             />
 
+            <View style={styles.privacyWrap}>
+              <View style={styles.privacyRow}>
+                <Pressable
+                  testID="privacy-policy-checkbox"
+                  accessibilityRole="checkbox"
+                  accessibilityLabel="I have read and agree to the Foundation University Data Privacy Policy."
+                  accessibilityState={{ checked: privacyAccepted, disabled: submitting }}
+                  disabled={submitting}
+                  onPress={() => {
+                    setPrivacyAccepted(value => {
+                      const next = !value;
+                      if (next) {
+                        setFieldErrors(prev => {
+                          if (!prev.privacy) { return prev; }
+                          const updated = { ...prev };
+                          delete updated.privacy;
+                          return updated;
+                        });
+                      }
+                      return next;
+                    });
+                  }}
+                  style={styles.privacyCheckTap}>
+                  <View style={[styles.checkbox, privacyAccepted && styles.checkboxChecked, fieldErrors.privacy?.[0] ? styles.checkboxError : null]}>
+                    {privacyAccepted ? <Check size={12} color="#ffffff" /> : null}
+                  </View>
+                </Pressable>
+                <View style={styles.privacyTextWrap}>
+                  <Text style={styles.privacyLabel}>I have read and agree to the Foundation University </Text>
+                  <Pressable
+                    testID="privacy-policy-link"
+                    accessibilityRole="button"
+                    accessibilityLabel="Data Privacy Policy"
+                    disabled={submitting}
+                    onPress={() => setPrivacyModalVisible(true)}>
+                    <Text style={styles.privacyLink}>Data Privacy Policy</Text>
+                  </Pressable>
+                  <Text style={styles.privacyLabel}>.</Text>
+                </View>
+              </View>
+              {fieldErrors.privacy?.[0] ? (
+                <Text style={styles.privacyError} accessibilityRole="alert">
+                  {fieldErrors.privacy[0]}
+                </Text>
+              ) : null}
+            </View>
+
             <View style={styles.actionWrap}>
               <Action full onPress={onSubmit} loading={submitting} disabled={remainingSeconds > 0}>
                 Sign in
@@ -236,6 +290,20 @@ export function SignInScreen() {
           {theme.mode === 'dark' ? <Sun size={20} color={theme.ink900} /> : <Moon size={20} color={theme.ink900} />}
         </Pressable>
       )} />
+      <DataPrivacyPolicyModal
+        visible={privacyModalVisible}
+        onClose={() => setPrivacyModalVisible(false)}
+        onAccept={() => {
+          setPrivacyAccepted(true);
+          setFieldErrors(prev => {
+            if (!prev.privacy) { return prev; }
+            const updated = { ...prev };
+            delete updated.privacy;
+            return updated;
+          });
+          setPrivacyModalVisible(false);
+        }}
+      />
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -265,7 +333,17 @@ function createStyles(theme: Theme) {
     title: { ...type.hero, color: theme.ink900 },
     subtitle: { marginTop: 3, color: theme.ink500, fontSize: 11.5, lineHeight: 16, fontFamily: font.body },
     eyeButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-    actionWrap: { marginTop: 20 },
+    privacyWrap: { marginTop: 14 },
+    privacyRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+    privacyCheckTap: { minWidth: 28, minHeight: 28, alignItems: 'center', justifyContent: 'center', marginTop: -2 },
+    checkbox: { width: 18, height: 18, borderRadius: 5, borderWidth: 1.5, borderColor: theme.ink400, backgroundColor: theme.surface, alignItems: 'center', justifyContent: 'center' },
+    checkboxChecked: { backgroundColor: theme.brand, borderColor: theme.brand },
+    checkboxError: { borderColor: '#a33b3b' },
+    privacyTextWrap: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
+    privacyLabel: { color: theme.ink700, fontSize: 11, lineHeight: 16, fontFamily: font.body },
+    privacyLink: { color: theme.brandText, fontSize: 11, lineHeight: 16, fontWeight: '700', fontFamily: font.body, textDecorationLine: 'underline' },
+    privacyError: { marginTop: 4, color: theme.mode === 'dark' ? '#f4a7a7' : '#a33b3b', fontSize: 10, lineHeight: 14, fontFamily: font.body },
+    actionWrap: { marginTop: 16 },
     socialHeading: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 22, marginBottom: 12 },
     divider: { flex: 1, height: 1, backgroundColor: theme.line },
     socialTitle: { color: theme.ink500, fontSize: 9, fontWeight: '700', letterSpacing: 1.1, fontFamily: font.body },

@@ -6,6 +6,7 @@ import { Action } from '../src/components/Action';
 import { TextField } from '../src/components/TextField';
 import { LoginCarousel } from '../src/features/auth/components/LoginCarousel';
 import { SignInScreen } from '../src/features/auth/screens/SignInScreen';
+import { PRIVACY_CONSENT_ERROR } from '../src/features/auth/privacyPolicyContent';
 import { useAuth } from '../src/store/auth';
 
 jest.mock('../src/lib/config', () => ({ config: { apiBaseUrl: 'https://api.test' } }));
@@ -26,6 +27,7 @@ jest.mock('react-native/Libraries/Components/Keyboard/KeyboardAvoidingView', () 
   default: jest.requireActual('react-native').View,
 }));
 jest.mock('lucide-react-native', () => ({
+  Check: () => null,
   Eye: () => null,
   EyeOff: () => null,
   ShieldCheck: () => null,
@@ -74,6 +76,12 @@ function fillCredentials() {
   act(() => {
     fields()[0].props.onChangeText(' student@foundationu.com ');
     fields()[1].props.onChangeText(' private password ');
+  });
+}
+
+function acceptPrivacy() {
+  act(() => {
+    renderer!.root.findByProps({ testID: 'privacy-policy-checkbox' }).props.onPress();
   });
 }
 
@@ -239,6 +247,7 @@ describe('password visibility and submission', () => {
     signIn.mockImplementationOnce(() => new Promise<void>(resolve => { resolveSignIn = resolve; }));
     await renderSignIn();
     fillCredentials();
+    acceptPrivacy();
     expect(fields()[1].props.returnKeyType).toBe('go');
     const submitFromKeyboard = fields()[1].props.onSubmitEditing;
     const submitFromButton = renderer!.root.findByType(Action).props.onPress;
@@ -270,12 +279,14 @@ describe('password visibility and submission', () => {
     expect(signIn).not.toHaveBeenCalled();
     expect(hasText('Enter your ID number or university email.')).toBe(true);
     expect(hasText('Enter your password.')).toBe(true);
+    expect(hasText(PRIVACY_CONSENT_ERROR)).toBe(true);
   });
 
   it('does not bypass a 429 cooldown through the password keyboard or a visibility toggle', async () => {
     signIn.mockRejectedValueOnce(new ApiError(429, { code: 'rate_limited', message: 'Please wait.' }, 2));
     await renderSignIn();
     fillCredentials();
+    acceptPrivacy();
     const originalSubmit = fields()[1].props.onSubmitEditing;
     await act(async () => originalSubmit());
     expect(hasText('Too many sign-in attempts. Please try again in 0:02.')).toBe(true);

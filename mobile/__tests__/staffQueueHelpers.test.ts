@@ -4,8 +4,8 @@ import type { StaffQueueSummary, StaffQueueTicket } from '../src/api/endpoints/s
 export const snapshot = '2026-11-05T10:00:00Z';
 export const ticket: StaffQueueTicket = { id: 1, ticket_code: 'C-001', priority: 'routine', status: 'waiting', created_at: '2026-11-05T09:50:00Z', called_at: null, started_at: null, skip_until: null };
 export function summary(unit: 'clinic' | 'guidance' = 'clinic'): StaffQueueSummary {
-  return { unit, counts: { total: 8, waiting: 2, called: 1, in_consultation: 1, done: 2, skipped: 1, no_show: 1 },
-    tickets: { waiting: [ticket, { ...ticket, id: 2, ticket_code: 'C-002', priority: 'urgent' }], called: [{ ...ticket, id: 3, status: 'called', called_at: '2026-11-05T09:59:00Z' }], in_consultation: [], skipped: [{ ...ticket, id: 4, status: 'skipped', skip_until: '2026-11-05T10:05:00Z' }] },
+  return { unit, counts: { total: 8, waiting: 2, in_consultation: 1, done: 2, skipped: 1, no_show: 1 },
+    tickets: { waiting: [ticket, { ...ticket, id: 2, ticket_code: 'C-002', priority: 'urgent' }], in_consultation: [{ ...ticket, id: 3, status: 'in_consultation', started_at: '2026-11-05T09:59:00Z' }], skipped: [{ ...ticket, id: 4, status: 'skipped', skip_until: '2026-11-05T10:05:00Z' }] },
     metrics: { active: 5, priority_mix: { routine: 3, urgent: 1, emergency: 1 }, waiting_age: { sample_count: 2, total_seconds: 900, oldest_seconds: 600, average_seconds: 450 } } };
 }
 
@@ -46,8 +46,8 @@ describe('staff queue snapshot helpers', () => {
     expect(laneTickets(summary(), 'waiting', filters).map(row => row.rank)).toEqual([2]);
     expect(laneTickets(summary('guidance'), 'waiting', filters).map(row => row.rank)).toEqual([2]);
     expect(laneTickets(summary(), 'waiting', { ...filters, unit: 'guidance' })).toEqual([]);
-    expect(laneTickets(summary(), 'waiting', { ...filters, stage: 'called' })).toEqual([]);
-    expect(laneTickets(summary(), 'called', initialFilters)[0].rank).toBeNull();
+    expect(laneTickets(summary(), 'waiting', { ...filters, stage: 'in_consultation' })).toEqual([]);
+    expect(laneTickets(summary(), 'in_consultation', initialFilters)[0].rank).toBeNull();
     expect(summary().tickets.waiting[0].id).toBe(1);
   });
 });

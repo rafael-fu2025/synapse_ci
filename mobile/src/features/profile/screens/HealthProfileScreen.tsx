@@ -5,9 +5,8 @@ import { Skeleton } from '../../../components/Skeleton';
 import { loadingState } from '../../../lib/loadingState';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { CircleAlert, HeartPulse, LockKeyhole, Phone, WifiOff } from 'lucide-react-native';
+import { CircleAlert, HeartPulse, LockKeyhole, WifiOff } from 'lucide-react-native';
 import { Action } from '../../../components/Action';
-import { DetailRow } from '../../../components/DetailRow';
 import { EmptyState } from '../../../components/EmptyState';
 import { PageHeader } from '../../../components/PageHeader';
 import { ProfileCard } from '../../../components/ProfileCard';
@@ -60,9 +59,6 @@ export function HealthProfileScreen() {
 
   const allergies = filled(data.health.allergies);
   const chronic = filled(data.health.chronic_conditions);
-  const contactName = filled(data.health.emergency_contact_name);
-  const contactPhone = filled(data.health.emergency_contact_phone);
-  const relationship = filled(data.health.emergency_contact_relationship);
   const card = profileCardFromSummary(data);
 
   return (
@@ -98,26 +94,6 @@ export function HealthProfileScreen() {
         </View>
       ) : null}
 
-      <Text style={styles.sectionLabel}>EMERGENCY CONTACT</Text>
-      {contactName || contactPhone ? (
-        <View style={styles.card}>
-          <DetailRow
-            icon={<Phone size={17} color={theme.brandIcon} />}
-            label="Contact person"
-            value={`${contactName ?? '—'}${relationship ? ` (${relationship})` : ''}`}
-          />
-          <DetailRow icon={<Phone size={17} color={theme.brandIcon} />} label="Phone" value={contactPhone ?? '—'} last />
-        </View>
-      ) : (
-        <View style={styles.flag}>
-          <Phone size={20} color={theme.brandIcon} />
-          <View style={styles.flagCopy}>
-            <Text style={styles.flagTitle}>No emergency contact recorded yet</Text>
-            <Text style={styles.flagBody}>Ask the clinic to add one so staff know who to reach in an emergency.</Text>
-          </View>
-        </View>
-      )}
-
       <View style={styles.privacy}>
         <LockKeyhole size={18} color={palette.violet600} />
         <Text style={styles.privacyText}>
@@ -149,13 +125,6 @@ function createStyles(theme: Theme) {
     flagCopy: { flex: 1 },
     flagTitle: { fontSize: 11.5, fontWeight: '700', fontFamily: font.body, color: theme.ink900 },
     flagBody: { marginTop: 2, color: theme.ink500, fontSize: 10, lineHeight: 14, fontFamily: font.body },
-    card: {
-      paddingHorizontal: 14,
-      borderRadius: 13,
-      borderWidth: 1,
-      borderColor: theme.line,
-      backgroundColor: theme.surface,
-    },
     privacy: {
       flexDirection: 'row',
       alignItems: 'flex-start',

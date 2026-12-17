@@ -17,9 +17,6 @@ export interface HealthSummary {
     blood_type: string | null;
     allergies: string | null;
     chronic_conditions: string | null;
-    emergency_contact_name: string | null;
-    emergency_contact_phone: string | null;
-    emergency_contact_relationship: string | null;
   };
 }
 

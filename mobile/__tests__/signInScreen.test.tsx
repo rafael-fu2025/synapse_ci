@@ -5,6 +5,7 @@ import { ApiError, NetworkError } from '../src/api/client';
 import { Action } from '../src/components/Action';
 import { SignInScreen } from '../src/features/auth/screens/SignInScreen';
 import { useSignInCooldown } from '../src/features/auth/useSignInCooldown';
+import { PRIVACY_CONSENT_ERROR, PRIVACY_POLICY_TITLE } from '../src/features/auth/privacyPolicyContent';
 import { useAuth } from '../src/store/auth';
 
 jest.mock('../src/lib/config', () => ({ config: { apiBaseUrl: 'http://api.test' } }));
@@ -14,7 +15,7 @@ jest.mock('../src/theme/ThemeProvider', () => ({
   useTheme: () => ({ theme: jest.requireActual('../src/theme/tokens').lightTheme }),
 }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: jest.requireActual('react-native').View }));
-jest.mock('lucide-react-native', () => ({ Eye: () => null, EyeOff: () => null, ShieldCheck: () => null, TriangleAlert: () => null, Moon: () => null, Sun: () => null }));
+jest.mock('lucide-react-native', () => ({ Check: () => null, Eye: () => null, EyeOff: () => null, ShieldCheck: () => null, TriangleAlert: () => null, Moon: () => null, Sun: () => null }));
 jest.mock('../src/features/auth/components/LoginCarousel', () => ({ LoginCarousel: () => null }));
 
 let renderer: ReactTestRenderer | undefined;
@@ -38,6 +39,7 @@ async function renderSignIn() {
     const fields = renderer!.root.findAllByType(TextInput);
     fields[0].props.onChangeText(' student@university.edu ');
     fields[1].props.onChangeText('password');
+    renderer!.root.findByProps({ testID: 'privacy-policy-checkbox' }).props.onPress();
   });
 }
 
@@ -144,6 +146,37 @@ describe('SignInScreen', () => {
     expect(hasText('ID number or email')).toBe(false);
     expect(renderer!.root.findAllByType(TextInput)[0].props.placeholder).toBe('Enter your ID number');
   });
+
+  it('requires accepting the Data Privacy Policy before signing in and lets the modal accept it', async () => {
+    await render(<SignInScreen />);
+    act(() => {
+      const fields = renderer!.root.findAllByType(TextInput);
+      fields[0].props.onChangeText('student@university.edu');
+      fields[1].props.onChangeText('password');
+    });
+    await act(async () => action().props.onPress());
+    expect(signIn).not.toHaveBeenCalled();
+    expect(hasText(PRIVACY_CONSENT_ERROR)).toBe(true);
+
+    act(() => {
+      renderer!.root.findByProps({ testID: 'privacy-policy-link' }).props.onPress();
+    });
+    expect(hasText(PRIVACY_POLICY_TITLE)).toBe(true);
+
+    act(() => {
+      const acceptButton = renderer!.root.findAllByType(Action).find(node =>
+        typeof node.props.children === 'string' && node.props.children.includes('I Have Read'),
+      )!;
+      acceptButton.props.onPress();
+    });
+    expect(hasText(PRIVACY_POLICY_TITLE)).toBe(false);
+    expect(hasText(PRIVACY_CONSENT_ERROR)).toBe(false);
+    expect(renderer!.root.findByProps({ testID: 'privacy-policy-checkbox' }).props.accessibilityState.checked).toBe(true);
+
+    await act(async () => action().props.onPress());
+    expect(signIn).toHaveBeenCalledTimes(1);
+  });
+
   it('blocks same-tick duplicate submits and releases the guard after success', async () => {
     let resolveSignIn!: () => void;
     signIn.mockImplementationOnce(() => new Promise<void>(resolve => {

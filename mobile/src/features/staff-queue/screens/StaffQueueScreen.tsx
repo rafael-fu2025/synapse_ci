@@ -49,7 +49,6 @@ import {
 
 const stageTone: Record<QueueStage, StatusTone> = {
   waiting: 'neutral',
-  called: 'info',
   in_consultation: 'success',
   skipped: 'warning',
 };
@@ -164,8 +163,8 @@ export function StaffQueueScreen() {
               {theme.mode === 'dark' ? <CardOutline testID="staffQueueOutline" radius={15} /> : null}
             </View>
 
-            <View style={styles.flow} accessible accessibilityLabel={`Queue flow: ${(['waiting', 'called', 'in_consultation', 'skipped'] as QueueStage[]).map(stage => `${stageLabel[stage]} ${totals.counts[stage]}`).join(', ')}`}>
-              {(['waiting', 'called', 'in_consultation', 'skipped'] as QueueStage[]).map(stage => (
+            <View style={styles.flow} accessible accessibilityLabel={`Queue flow: ${(['waiting', 'in_consultation', 'skipped'] as QueueStage[]).map(stage => `${stageLabel[stage]} ${totals.counts[stage]}`).join(', ')}`}>
+              {(['waiting', 'in_consultation', 'skipped'] as QueueStage[]).map(stage => (
                 <View key={stage} style={styles.flowStep}>
                   <Text style={styles.flowNumber}>{totals.counts[stage]}</Text>
                   <Text style={styles.flowLabel}>{stageLabel[stage]}</Text>
@@ -265,7 +264,7 @@ function UnitBalance({ summary }: { summary: StaffQueueSummary }) {
   const guidance = summary.unit === 'guidance';
   const box = guidance ? GUIDANCE_ART_VIEWBOX : CLINIC_ART_VIEWBOX;
   return (
-    <View style={styles.balance} accessible accessibilityLabel={`${unitLabel(summary.unit)}. ${summary.metrics.active} Active. Waiting ${c.waiting}, called ${c.called}, in consultation ${c.in_consultation}. Oldest waiting-ticket age ${duration(summary.metrics.waiting_age.oldest_seconds)}. ${c.total} issued, ${c.done} completed, ${c.skipped} held, ${c.no_show} no-show.`}>
+    <View style={styles.balance} accessible accessibilityLabel={`${unitLabel(summary.unit)}. ${summary.metrics.active} Active. Waiting ${c.waiting}, in consultation ${c.in_consultation}, held ${c.skipped}. Oldest waiting-ticket age ${duration(summary.metrics.waiting_age.oldest_seconds)}. ${c.total} issued, ${c.done} completed, ${c.skipped} held, ${c.no_show} no-show.`}>
       <View style={styles.balanceTop}>
         <View style={styles.balanceIcon}>
           <SvgXml
@@ -281,8 +280,8 @@ function UnitBalance({ summary }: { summary: StaffQueueSummary }) {
       </View>
       <View style={styles.balanceStats}>
         <MiniStat value={c.waiting} label="Waiting" />
-        <MiniStat value={c.called} label="Called" />
         <MiniStat value={c.in_consultation} label="In Room" />
+        <MiniStat value={c.skipped} label="Held" />
       </View>
       <View style={styles.balanceFooter}>
         <Clock3 size={11} color={theme.ink500} />
@@ -325,15 +324,14 @@ function FilterGroup({ label, values, selected, onSelect }: { label: string; val
 function OperationalTicket({ ticket, unit, rank, stage, snapshot }: { ticket: StaffQueueTicket; unit: QueueUnit; rank: number | null; stage: QueueStage; snapshot: string }) {
   const styles = makeStyles(useTheme().theme);
   const { theme } = useTheme();
-  const eventLabel = stage === 'called' ? 'Called' : stage === 'in_consultation' ? 'Started' : stage === 'skipped' ? 'Hold Until' : 'Issued';
-  const eventTime = stage === 'called' ? ticket.called_at : stage === 'in_consultation' ? ticket.started_at : stage === 'skipped' ? ticket.skip_until : ticket.created_at;
+  const eventLabel = stage === 'in_consultation' ? 'Started' : stage === 'skipped' ? 'Hold Until' : 'Issued';
+  const eventTime = stage === 'in_consultation' ? ticket.started_at : stage === 'skipped' ? ticket.skip_until : ticket.created_at;
   const age = duration(ageSeconds(ticket.created_at, snapshot));
   const instant = timestamp(eventTime);
   const at = timestamp(snapshot);
   const event = instant !== null && at !== null && (stage === 'skipped' || instant <= at) ? formatTime(eventTime) : 'Unavailable';
-  const elapsed = stage === 'called' ? `Called ${duration(ageSeconds(ticket.called_at, snapshot))}`
-    : stage === 'in_consultation' ? `In Session ${duration(ageSeconds(ticket.started_at, snapshot))}`
-      : stage === 'skipped' ? instant === null || at === null ? 'Deadline Unavailable' : instant <= at ? 'Deadline Passed' : `${duration((instant - at) / 1000)} Remaining` : null;
+  const elapsed = stage === 'in_consultation' ? `In Session ${duration(ageSeconds(ticket.started_at, snapshot))}`
+    : stage === 'skipped' ? instant === null || at === null ? 'Deadline Unavailable' : instant <= at ? 'Deadline Passed' : `${duration((instant - at) / 1000)} Remaining` : null;
   const label = `${unitLabel(unit)} ticket ${ticket.ticket_code}. ${stageLabel[stage]}. ${ticket.priority} priority.${rank ? ` Unit waiting rank ${rank}.` : ''} Ticket age ${age} at snapshot. ${eventLabel}: ${event}. ${elapsed ?? ''}.`;
 
   return (

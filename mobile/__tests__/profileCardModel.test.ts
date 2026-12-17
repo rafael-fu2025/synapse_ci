@@ -14,8 +14,7 @@ function summary(
     },
     health: {
       blood_type: '  O+  ', allergies: null, chronic_conditions: null,
-      emergency_contact_name: null, emergency_contact_phone: null,
-      emergency_contact_relationship: null, ...health,
+      ...health,
     },
   };
 }

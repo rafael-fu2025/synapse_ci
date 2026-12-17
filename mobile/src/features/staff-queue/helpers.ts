@@ -8,9 +8,9 @@ export function manilaBusinessDate(now: number): string {
   return `${part('year')}-${part('month')}-${part('day')}`;
 }
 
-export const stages: QueueStage[] = ['called', 'in_consultation', 'waiting', 'skipped'];
+export const stages: QueueStage[] = ['in_consultation', 'waiting', 'skipped'];
 export const stageLabel: Record<QueueStage, string> = {
-  waiting: 'Waiting', called: 'Called', in_consultation: 'In Consultation', skipped: 'Held',
+  waiting: 'Waiting', in_consultation: 'In Consultation', skipped: 'Held',
 };
 export const priorities: QueuePriority[] = ['routine', 'urgent', 'emergency'];
 export interface QueueFilters {
@@ -55,7 +55,7 @@ export function holdRemaining(deadline: string | null, snapshot: string): string
   return end <= at ? 'Hold deadline passed · still held' : `Hold remaining ${duration((end - at) / 1000)}`;
 }
 export function overview(summaries: StaffQueueSummary[]) {
-  const counts = { total: 0, waiting: 0, called: 0, in_consultation: 0, done: 0, skipped: 0, no_show: 0 };
+  const counts = { total: 0, waiting: 0, in_consultation: 0, done: 0, skipped: 0, no_show: 0 };
   const mix = { routine: 0, urgent: 0, emergency: 0 };
   let active = 0;
   let samples = 0;

@@ -49,7 +49,7 @@ export function CancelAppointmentScreen() {
     }
     const trimmed = reason.trim();
     if (trimmed === '') {
-      setReasonError('Tell the department why you are cancelling.');
+      setReasonError(`Tell ${appointment ? unitLabel(appointment.unit) : 'Clinic or Guidance'} staff why you are cancelling.`);
       return;
     }
     if (Array.from(trimmed).length > 255) {

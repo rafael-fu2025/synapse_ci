@@ -668,7 +668,7 @@ describe('Cancellation and appointment loading', () => {
     expect(textContent(renderer!.root)).toContain('1052');
     await act(async () => action('Yes, cancel appointment').props.onPress());
     expect(cancelRequest).not.toHaveBeenCalled();
-    expect(hasText('Tell the department why you are cancelling.')).toBe(true);
+    expect(hasText('Tell Clinic staff why you are cancelling.')).toBe(true);
     act(() => renderer!.root.findByType(TextInput).props.onChangeText('  Schedule changed  '));
     const submit = action('Yes, cancel appointment').props.onPress;
     act(() => { submit(); submit(); });

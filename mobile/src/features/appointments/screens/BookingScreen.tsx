@@ -147,7 +147,7 @@ export function BookingScreen() {
           </View>
           <Text style={styles.successTitle}>Request received</Text>
           <Text style={styles.successBody}>
-            Your preferred {unitLabel(received.unit).toLowerCase()} time has been sent for review. This is not confirmed yet—the department will notify you when staff responds.
+            Your preferred {unitLabel(received.unit).toLowerCase()} time has been sent for review. This is not confirmed yet—{unitLabel(received.unit)} staff will notify you when they respond.
           </Text>
           <View style={styles.ticket}>
             <View style={styles.ticketDate}>
@@ -346,7 +346,7 @@ export function BookingScreen() {
               <View style={styles.notice}>
                 <Check size={14} color={theme.brandIcon} />
                 <Text style={styles.noticeText}>
-                  This is a preferred time, not a confirmed appointment. The department will review your request and notify you when a time is confirmed.
+                  This is a preferred time, not a confirmed appointment. {unitLabel(unit)} staff will review your request and notify you when a time is confirmed.
                 </Text>
               </View>
               <Pressable

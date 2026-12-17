@@ -141,4 +141,9 @@ it.each(['loading', 'error', 'loaded'])('keeps the health profile header fixed i
   expect(root.findByType(Screen).props.header.props.edgeToEdge).toBe(true);
   expect(root.findByType(PageHeader).props.title).toBe('Health profile');
   root.findAllByType(ScrollView).forEach(viewport => expect(viewport.findAllByType(PageHeader)).toHaveLength(0));
+  if (state === 'loaded') {
+    const labels = root.findAllByType(Text).map(node => node.props.children);
+    expect(labels).not.toContain('EMERGENCY CONTACT');
+    expect(labels).not.toContain('No emergency contact recorded yet');
+  }
 });

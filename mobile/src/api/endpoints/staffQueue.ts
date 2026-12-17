@@ -1,14 +1,14 @@
 import { bindApiClient, request, type ApiBinding } from '../client';
 
 export type QueueUnit = 'clinic' | 'guidance';
-export type QueueStage = 'waiting' | 'called' | 'in_consultation' | 'skipped';
+export type QueueStage = 'waiting' | 'in_consultation' | 'skipped';
 export type QueuePriority = 'routine' | 'urgent' | 'emergency';
 
 /** Operational identifiers only. Never add patient information to this projection. */
 export interface StaffQueueTicket {
   id: number;
   ticket_code: string;
-  status: QueueStage;
+  status: QueueStage | 'called';
   priority: QueuePriority;
   created_at: string | null;
   called_at: string | null;
@@ -32,13 +32,13 @@ export interface StaffQueueSummary {
   counts: {
     total: number;
     waiting: number;
-    called: number;
+    called?: number;
     in_consultation: number;
     done: number;
     skipped: number;
     no_show: number;
   };
-  tickets: Record<QueueStage, StaffQueueTicket[]>;
+  tickets: Record<QueueStage, StaffQueueTicket[]> & { called?: StaffQueueTicket[] };
   metrics: StaffQueueMetrics;
 }
 

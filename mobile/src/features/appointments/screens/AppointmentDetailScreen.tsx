@@ -182,7 +182,7 @@ export function AppointmentDetailScreen() {
 
       {appointment.status === 'requested' ? (
         <View style={styles.cancelNote}>
-          <Text style={styles.cancelNoteText}>This is a preferred time, not yet confirmed. The department will review your request and notify you when a time is confirmed.</Text>
+          <Text style={styles.cancelNoteText}>This is a preferred time, not yet confirmed. {unitLabel(appointment.unit)} staff will review your request and notify you when a time is confirmed.</Text>
         </View>
       ) : null}
       <View style={styles.card}>

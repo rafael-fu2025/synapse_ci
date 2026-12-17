@@ -118,7 +118,7 @@ export function QueueBoardScreen() {
       <View style={styles.notice}>
         <BellRing size={18} color={palette.blue600} />
         <Text style={styles.noticeText}>
-          Each department manages its own queue. Keep this app nearby; staff will call your number when it is your turn.
+          Clinic and Guidance each manage its own queue. Keep this app nearby; staff will call your number when it is your turn.
         </Text>
       </View>
       {lastUpdated ? <Text style={styles.lastUpdated}>Updated {lastUpdated} · refreshes every 15s</Text> : null}
