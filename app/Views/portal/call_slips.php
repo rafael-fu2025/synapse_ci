@@ -158,7 +158,7 @@ $tabs = [
                 <?php if (!empty($cs['acknowledged_at']) && $csStatus !== 'pending'): ?>
                   <div class="pa-cs-ack-note">
                     <i class="bi bi-check2" aria-hidden="true"></i>
-                    <span>Acknowledged on <?= esc(date('M j, Y · g:i A', strtotime((string) $cs['acknowledged_at']) ?: time())) ?></span>
+                    <span>Acknowledged on <?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) $cs['acknowledged_at'], 'M j, Y · g:i A')) ?></span>
                   </div>
                 <?php endif; ?>
               </div>

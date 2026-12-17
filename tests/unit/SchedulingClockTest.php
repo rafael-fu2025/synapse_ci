@@ -240,6 +240,25 @@ final class SchedulingClockTest extends TestCase
         self::assertSame('Nov 3', SchedulingClock::formatManila('2026-11-02 16:30:00', 'M j'));
     }
 
+    public function testSafeHelpersConvertUtcAndPreserveLocalWallClockAcrossPhpTimezones(): void
+    {
+        foreach (['UTC', 'America/New_York', 'Asia/Manila'] as $timezone) {
+            date_default_timezone_set($timezone);
+            // Dec 17 20:29 UTC == Dec 18 4:29 AM Asia/Manila
+            self::assertSame('Dec 18, 2026 4:29 AM', SchedulingClock::formatManilaSafe('2026-12-17 20:29:00', 'M j, Y g:i A'));
+            self::assertSame('Dec 18, 2026 4:29 AM', SchedulingClock::formatManilaSafe('2026-12-17 20:29:00.123456', 'M j, Y g:i A'));
+            self::assertSame('Dec 18, 2026 4:29 AM', SchedulingClock::formatManilaSafe('2026-12-17T20:29:00Z', 'M j, Y g:i A'));
+            self::assertSame('—', SchedulingClock::formatManilaSafe(null, 'M j, Y'));
+            self::assertSame('N/A', SchedulingClock::formatManilaSafe('   ', 'M j, Y', 'N/A'));
+            self::assertSame('—', SchedulingClock::formatManilaSafe('not-a-timestamp', 'M j, Y'));
+
+            // Manila wall-clock values must never be shifted +8 hours
+            self::assertSame('9:00 AM', SchedulingClock::formatLocalWallClock('2026-12-18 09:00:00', 'g:i A'));
+            self::assertSame('9:00 AM', SchedulingClock::formatLocalWallClock('09:00', 'g:i A'));
+            self::assertSame('—', SchedulingClock::formatLocalWallClock('', 'g:i A'));
+        }
+    }
+
     private function serviceWithoutDatabase(): AppointmentService
     {
         return (new ReflectionClass(AppointmentService::class))->newInstanceWithoutConstructor();

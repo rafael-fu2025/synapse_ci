@@ -149,7 +149,9 @@ final class DetailFormsPaginationViewTest extends CIUnitTestCase
             self::assertSame(['tab' => 'clinical-forms', 'forms_page' => $link->getAttribute('data-table-page'), 'per_page' => '25'], $query);
             self::assertSame('tab-clinical-forms', parse_url($link->getAttribute('href'), PHP_URL_FRAGMENT));
         }
-        self::assertCount(1, $xpath->query('//*[@data-refresh-owner="guidance.case.101"]//*[@data-refresh-region="workspace"]'));
+        self::assertCount(1, $xpath->query('//*[@data-refresh-owner="guidance.case.101"]//*[@data-refresh-region="clinical-forms-pane"]'));
+        self::assertCount(1, $xpath->query('//*[@data-refresh-owner="guidance.case.101"]//*[@data-refresh-region="case-header"]'));
+        self::assertCount(1, $xpath->query('//*[@data-refresh-owner="guidance.case.101"]//*[@data-refresh-region="followups-pane"]'));
         self::assertCount(1, $xpath->query('//*[@id="tab-timeline"]//a[contains(@href,"/guidance/sessions/301/read") and @data-app-modal-open]'));
         self::assertStringContainsString('Synthetic follow-up', $html);
         self::assertStringContainsString("document.addEventListener('synapse:before-swap'", $html);

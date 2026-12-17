@@ -130,8 +130,8 @@ $canMisNavigation = $canMain && in_array($role, ['superadmin', 'clinic_admin', '
           <?= $sidebarGroup('Front Desk & Intake', 'bi bi-inbox', [
               ['portal' => 'guidance', 'path' => 'guidance/queue', 'label' => 'Guidance Queue', 'icon' => 'bi bi-clock-history', 'permissions' => ['guidance.queue.read']],
               ['portal' => 'guidance', 'path' => 'guidance/appointments', 'label' => 'Appointments', 'icon' => 'bi bi-calendar-check', 'permissions' => ['guidance.schedule.read']],
-              ['portal' => 'guidance', 'path' => 'guidance/referrals', 'label' => 'Referrals', 'icon' => 'bi bi-arrow-left-right', 'permissions' => ['referrals.read']],
-              ['portal' => 'guidance', 'path' => 'guidance/intake', 'label' => 'Intake & Safety Triage', 'icon' => 'bi bi-inbox', 'permissions' => ['guidance.intake.process']],
+              ['portal' => 'guidance', 'path' => 'guidance/referrals', 'label' => 'Clinic Referrals', 'icon' => 'bi bi-arrow-left-right', 'permissions' => ['referrals.read']],
+              ['portal' => 'guidance', 'path' => 'guidance/intake', 'label' => 'Employee & Intake Referrals', 'icon' => 'bi bi-inbox', 'permissions' => ['guidance.intake.process']],
               ['portal' => 'guidance', 'path' => 'guidance/call-slips', 'label' => 'Call Slips', 'icon' => 'bi bi-ticket-perforated', 'permissions' => ['guidance.call_slips.issue']],
           ]) ?>
           <?= $sidebarGroup('Clients & Counseling', 'bi bi-folder2-open', [

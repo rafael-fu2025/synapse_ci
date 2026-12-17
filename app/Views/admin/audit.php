@@ -189,8 +189,8 @@ foreach (['event_type', 'action', 'entity_type', 'entity_id', 'actor_user_id', '
                 </td>
                 <td class="pe-3">
                   <div class="adm-audit-time">
-                    <span class="adm-audit-date"><?= date('M j, Y', strtotime($ev['occurred_at'])) ?></span>
-                    <span class="adm-audit-clock adm-mono text-muted small"><?= date('h:i:s A', strtotime($ev['occurred_at'])) ?></span>
+                    <span class="adm-audit-date"><?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) ($ev['occurred_at'] ?? ''), 'M j, Y')) ?></span>
+                    <span class="adm-audit-clock adm-mono text-muted small"><?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) ($ev['occurred_at'] ?? ''), 'h:i:s A')) ?></span>
                   </div>
                 </td>
               </tr>

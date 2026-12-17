@@ -213,25 +213,29 @@ $shiftNow = method_exists(\App\Services\Scheduling\SchedulingClock::class, 'now'
     </article>
 
     <!-- Cell 4: Incoming Referrals -->
+    <?php $totalPendingReferrals = $pendingReferrals + $pendingIntakes; ?>
     <article class="cdc-deck-cell">
       <div class="cdc-deck-head">
         <span class="cdc-deck-label">Incoming Referrals</span>
-        <?php if ($pendingReferrals > 0): ?>
+        <?php if ($totalPendingReferrals > 0): ?>
           <span class="cdc-deck-badge cdc-deck-badge--amber cdc-mono">Action needed</span>
         <?php else: ?>
-          <span class="cdc-deck-badge">Clinic Handoff</span>
+          <span class="cdc-deck-badge">Clinic &amp; Employee</span>
         <?php endif; ?>
       </div>
       <div class="cdc-deck-main">
-        <strong class="cdc-deck-num"><?= number_format($pendingReferrals) ?></strong>
+        <strong class="cdc-deck-num"><?= number_format($totalPendingReferrals) ?></strong>
         <span class="cdc-deck-unit">awaiting review</span>
       </div>
       <div class="cdc-deck-foot">
-        <span class="cdc-deck-foot-info <?= $pendingReferrals > 0 ? 'warn' : '' ?>">
-          <i class="bi bi-hospital" aria-hidden="true"></i>
-          <span>From University Clinic</span>
+        <span class="cdc-deck-foot-info <?= $totalPendingReferrals > 0 ? 'warn' : '' ?>">
+          <i class="bi bi-inbox" aria-hidden="true"></i>
+          <span><span class="cdc-mono"><?= $pendingReferrals ?></span> Clinic · <span class="cdc-mono"><?= $pendingIntakes ?></span> Employee/Intake</span>
         </span>
-        <a href="<?= site_url('/guidance/referrals') ?>" class="cdc-micro-link">Inbox <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        <div class="d-flex align-items-center gap-2">
+          <a href="<?= site_url('/guidance/intake') ?>" class="cdc-micro-link">Intake <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+          <a href="<?= site_url('/guidance/referrals') ?>" class="cdc-micro-link">Clinic <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </div>
       </div>
     </article>
   </section>
@@ -543,7 +547,7 @@ $shiftNow = method_exists(\App\Services\Scheduling\SchedulingClock::class, 'now'
         <?php else: ?>
           <?php foreach ($todaySchedule as $appt): ?>
             <?php
-              $apptTime = $formatManilaTime($appt['starts_at'] ?? null) ?: '—';
+              $apptTime = \App\Services\Scheduling\SchedulingClock::formatLocalWallClock($appt['starts_at'] ?? null, 'g:i A', '—');
               $apptStatus = (string) ($appt['status'] ?? 'confirmed');
               $apptDot = match ($apptStatus) {
                   'confirmed', 'completed' => 'cdc-dot--emerald',
@@ -638,7 +642,13 @@ $shiftNow = method_exists(\App\Services\Scheduling\SchedulingClock::class, 'now'
         </h3>
         <span class="cdc-panel-sub">Aggregate, non-PII counts across Manila calendar dates (up to 366 days per report)</span>
       </div>
-      <a id="gd-summary-csv" href="<?= esc(site_url('/guidance/reports/summary?from=' . date('Y-m-01') . '&to=' . date('Y-m-d') . '&format=csv'), 'attr') ?>" class="btn btn-outline-secondary btn-sm">
+      <?php
+        $manilaMonthStartIso = $shiftNow->format('Y-m-01');
+        $manilaMonthStartDisp = $shiftNow->format('01/m/Y');
+        $manilaTodayIso = $shiftNow->format('Y-m-d');
+        $manilaTodayDisp = $shiftNow->format('d/m/Y');
+      ?>
+      <a id="gd-summary-csv" href="<?= esc(site_url('/guidance/reports/summary?from=' . $manilaMonthStartIso . '&to=' . $manilaTodayIso . '&format=csv'), 'attr') ?>" class="btn btn-outline-secondary btn-sm">
         <i class="bi bi-download" aria-hidden="true"></i> Download CSV Summary
       </a>
     </div>
@@ -647,13 +657,13 @@ $shiftNow = method_exists(\App\Services\Scheduling\SchedulingClock::class, 'now'
       <div class="cdc-summary-toolbar">
         <div class="cdc-summary-field">
           <label for="gd-summary-from-display" class="form-label">Period Start</label>
-          <input id="gd-summary-from-display" type="text" class="form-control form-control-sm" data-datepicker data-target="#gd-summary-from" value="<?= esc(date('d/m/Y', strtotime(date('Y-m-01'))), 'attr') ?>" autocomplete="off">
-          <input id="gd-summary-from" type="hidden" value="<?= esc(date('Y-m-01'), 'attr') ?>">
+          <input id="gd-summary-from-display" type="text" class="form-control form-control-sm" data-datepicker data-target="#gd-summary-from" value="<?= esc($manilaMonthStartDisp, 'attr') ?>" autocomplete="off">
+          <input id="gd-summary-from" type="hidden" value="<?= esc($manilaMonthStartIso, 'attr') ?>">
         </div>
         <div class="cdc-summary-field">
           <label for="gd-summary-to-display" class="form-label">Period End</label>
-          <input id="gd-summary-to-display" type="text" class="form-control form-control-sm" data-datepicker data-target="#gd-summary-to" value="<?= esc(date('d/m/Y'), 'attr') ?>" autocomplete="off">
-          <input id="gd-summary-to" type="hidden" value="<?= esc(date('Y-m-d'), 'attr') ?>">
+          <input id="gd-summary-to-display" type="text" class="form-control form-control-sm" data-datepicker data-target="#gd-summary-to" value="<?= esc($manilaTodayDisp, 'attr') ?>" autocomplete="off">
+          <input id="gd-summary-to" type="hidden" value="<?= esc($manilaTodayIso, 'attr') ?>">
         </div>
         <div>
           <button type="button" id="gd-summary-load" class="btn btn-primary btn-sm">

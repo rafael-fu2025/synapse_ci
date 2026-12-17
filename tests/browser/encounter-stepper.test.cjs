@@ -96,12 +96,18 @@ before(async () => {
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   origin = `http://127.0.0.1:${server.address().port}`;
-  let executablePath = chromium.executablePath();
+  let executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || chromium.executablePath();
   if (!fs.existsSync(executablePath)) {
     const cache = path.join(os.homedir(), 'AppData/Local/ms-playwright');
-    executablePath = fs.existsSync(cache) && fs.readdirSync(cache).filter(name => /^chromium-\d+$/.test(name))
+    executablePath = (fs.existsSync(cache) && fs.readdirSync(cache).filter(name => /^chromium-\d+$/.test(name))
       .sort((a, b) => Number(b.split('-')[1]) - Number(a.split('-')[1]))
-      .map(name => path.join(cache, name, 'chrome-win64/chrome.exe')).find(file => fs.existsSync(file));
+      .map(name => path.join(cache, name, 'chrome-win64/chrome.exe')).find(file => fs.existsSync(file)))
+      || [
+        'C:/Program Files/Google/Chrome/Application/chrome.exe',
+        'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
+        'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+        'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
+      ].find(file => fs.existsSync(file));
   }
   assert.ok(executablePath, 'Install Playwright Chromium before running encounter stepper tests');
   browser = await chromium.launch({ headless: true, executablePath, timeout: 20000 });
@@ -164,9 +170,9 @@ async function active(page, name) {
 async function saved(page) {
   await page.waitForFunction(() => document.querySelector('[data-encounter-save-status]').textContent === 'Saved' && !document.querySelector('[data-encounter-stepper]').inert);
 }
-async function errorShown(page, message) {
+async function errorShown(page, message, expectRetry = true) {
   await page.waitForFunction(message => document.querySelector('[data-encounter-save-status]').textContent.includes(message), message);
-  assert.equal(await page.locator('[data-save-draft]').isVisible(), true);
+  assert.equal(await page.locator('[data-save-draft]').isVisible(), expectRetry);
   assert.equal(await page.locator('[data-encounter-stepper]').evaluate(el => el.inert), false);
 }
 async function setValues(page, values) {
@@ -395,11 +401,11 @@ test('pending medicine blocks continue and completion; discard requires explicit
   await page.locator('[name="medicine_id"]').selectOption('7');
   await page.locator('[name="quantity"]').fill('3');
   await page.locator('[name="instructions"]').fill('After food');
-  await page.locator('[data-continue-outcome]').click(); await errorShown(page, 'Medicine has not been dispensed');
+  await page.locator('[data-continue-outcome]').click(); await errorShown(page, 'Medicine has not been dispensed', false);
   await active(page, 'dispense');
   await tab(page, 'outcome').click(); await active(page, 'outcome');
   await page.getByRole('button', { name: 'Complete encounter', exact: true }).click();
-  await active(page, 'dispense'); await errorShown(page, 'Medicine has not been dispensed');
+  await active(page, 'dispense'); await errorShown(page, 'Medicine has not been dispensed', false);
   assert.equal(posts.length, 0, 'Neither tab switches nor completion may dispense an unfinished entry');
   await page.locator('[data-discard-medicine]').click();
   assert.equal(dialogs.length, 1); assert.equal(dialogs[0].type, 'confirm');
@@ -468,7 +474,7 @@ test('before-navigate allows clean state, blocks pending medicine, and saves dir
   assert.equal(await unloadBlocked(page), false);
   await setValues(page, { instructions: 'Unfinished medicine' });
   assert.equal(await beforeNavigate(page), true);
-  await active(page, 'dispense'); await errorShown(page, 'Medicine has not been dispensed');
+  await active(page, 'dispense'); await errorShown(page, 'Medicine has not been dispensed', false);
   assert.equal(posts.length, 0); assert.equal(page.url(), origin + '/encounter');
   assert.equal(await unloadBlocked(page), true);
   state.acceptDialog = true;
@@ -603,7 +609,7 @@ test('pending medicine also prevents ordinary leave links without saving or disp
   const { page, posts } = await pageFor(t);
   await setValues(page, { quantity: '2' });
   await page.locator('#leave span').click(); await active(page, 'dispense');
-  await errorShown(page, 'Medicine has not been dispensed');
+  await errorShown(page, 'Medicine has not been dispensed', false);
   assert.equal(page.url(), origin + '/encounter');
   assert.equal(posts.length, 0);
   assert.equal(await page.locator('[name="quantity"]').inputValue(), '2');

@@ -31,6 +31,7 @@ final class NotificationService
             // Resolve the host before appending a fragment: the server cannot route it.
             'portal' => PortalContext::urlFor(PortalContext::PORTAL_MAIN, 'portal') . '#my-appointments',
             'portalQueue' => PortalContext::urlFor(PortalContext::PORTAL_MAIN, 'portal'),
+            'portalReferrals' => PortalContext::urlFor(PortalContext::PORTAL_MAIN, 'portal/referrals/create'),
             'callSlips' => PortalContext::urlFor(PortalContext::PORTAL_MAIN, 'portal/call-slips'),
             'clinicReferrals' => PortalContext::urlFor(PortalContext::PORTAL_CLINIC, 'clinic/referrals?tab=incoming'),
             'guidanceReferrals' => PortalContext::urlFor(PortalContext::PORTAL_GUIDANCE, 'guidance/referrals?tab=incoming'),

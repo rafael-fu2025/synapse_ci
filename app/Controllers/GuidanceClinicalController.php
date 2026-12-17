@@ -720,6 +720,7 @@ final class GuidanceClinicalController extends BaseController
             return [
                 '/guidance/cases/' . $caseId,
                 'Case transfer request submitted.',
+                $this->refreshRegionsOrNavigate('guidance.case.' . $caseId, ['case-header', 'case-actions'], site_url('/guidance/cases/' . $caseId), site_url('/guidance/cases/' . $caseId)),
             ];
         }, site_url('/guidance/cases/' . $caseId));
     }
@@ -749,7 +750,13 @@ final class GuidanceClinicalController extends BaseController
             $target = ($accept && $caseId > 0) ? '/guidance/cases/' . $caseId : '/guidance/cases';
             $verb = $accept ? 'accepted' : 'declined';
 
-            return [$target, 'Case transfer offer ' . $verb . '.'];
+            return [
+                $target,
+                'Case transfer offer ' . $verb . '.',
+                ($accept && $caseId > 0)
+                    ? $this->refreshRegionsOrNavigate('guidance.case.' . $caseId, ['case-header', 'case-actions'], site_url($target), site_url($target))
+                    : null,
+            ];
         }, $fallback);
     }
 
@@ -772,6 +779,7 @@ final class GuidanceClinicalController extends BaseController
             return [
                 '/guidance/cases/' . $caseId,
                 'Case reassigned successfully.',
+                $this->refreshRegionsOrNavigate('guidance.case.' . $caseId, ['case-header', 'case-actions'], site_url('/guidance/cases/' . $caseId), site_url('/guidance/cases/' . $caseId)),
             ];
         }, site_url('/guidance/cases/' . $caseId));
     }

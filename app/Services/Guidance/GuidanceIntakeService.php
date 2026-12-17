@@ -18,6 +18,7 @@ use App\Services\Database\SchemaCapabilities;
 use App\Services\Email\TransactionalEmailService;
 use App\Services\Logging\SafeExceptionLogger;
 use App\Services\Referrals\ReferralService;
+use App\Services\Scheduling\SchedulingClock;
 use App\Services\WorkflowNotifications;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
@@ -525,11 +526,16 @@ final class GuidanceIntakeService
             $this->referralModel->update($referralId, $update);
             $record = $this->referralModel->scoped($tenantId)->find($referralId);
             $this->audit('guidance.intake.submitted', $referralId, $authority);
+            $actorId = (int) ($authority['id'] ?? 0);
+            $this->recordWorkflowEvent('guidance_intake_submitted', $referralId, 'submitted', $actorId > 0 ? $actorId : null);
+            if ((string) ($record['priority_hint'] ?? $record['priority'] ?? 'routine') === 'crisis') {
+                $this->recordWorkflowEvent('guidance_intake_crisis_submitted', $referralId, 'crisis_submitted', $actorId > 0 ? $actorId : null);
+            }
             $this->pendingSubmittedEmails[] = [
                 'branch_id'       => $tenantId,
                 'referral_id'     => $referralId,
                 'referral_number' => (string) ($record['referral_number'] ?? ''),
-                'actor_user_id'   => (int) ($authority['id'] ?? 0),
+                'actor_user_id'   => $actorId,
             ];
 
             return $this->decryptPayload($record);
@@ -570,6 +576,9 @@ final class GuidanceIntakeService
 
             $record = $this->referralModel->scoped($tenantId)->find($referralId);
             $this->syncBridgedClinicReferral($record, 'receive', $authority);
+            if (empty($record['clinic_referral_id'])) {
+                $this->recordWorkflowEvent('guidance_intake_received', $referralId, 'received', (int) ($authority['id'] ?? 0) ?: null);
+            }
             $this->audit('guidance.intake.received', $referralId, $authority);
 
             return $this->decryptPayload($record);
@@ -611,15 +620,19 @@ final class GuidanceIntakeService
             throw new RuntimeException("Cannot triage closed, declined, or withdrawn referral. Current status: {$referral['status']}.", 409);
         }
 
-        return $this->transaction(function () use ($referralId, $tenantId, $priorityHint, $triageNotes, $authority): array {
+        return $this->transaction(function () use ($referralId, $referral, $tenantId, $priorityHint, $triageNotes, $authority): array {
             $now = date('Y-m-d H:i:s');
-            $this->referralModel->update($referralId, [
+            $update = [
                 'priority_hint' => $priorityHint,
                 'triage_notes' => $triageNotes !== null ? trim($triageNotes) : null,
                 'status' => 'triaged',
                 'triaged_at' => $now,
                 'updated_at' => $now,
-            ]);
+            ];
+            if (empty($referral['received_at'])) {
+                $update['received_at'] = $now;
+            }
+            $this->referralModel->update($referralId, $update);
 
             $record = $this->referralModel->scoped($tenantId)->find($referralId);
             $this->syncBridgedClinicReferral($record, 'triage', $authority);
@@ -664,13 +677,16 @@ final class GuidanceIntakeService
             }
         }
 
-        return $this->transaction(function () use ($referralId, $tenantId, $assignedCounsellorUserId, $authority): array {
+        return $this->transaction(function () use ($referralId, $referral, $tenantId, $assignedCounsellorUserId, $authority): array {
             $now = date('Y-m-d H:i:s');
             $update = [
                 'status' => 'accepted',
                 'responded_at' => $now,
                 'updated_at' => $now,
             ];
+            if (empty($referral['received_at'])) {
+                $update['received_at'] = $now;
+            }
 
             if ($assignedCounsellorUserId !== null) {
                 $update['assigned_counsellor_user_id'] = $assignedCounsellorUserId;
@@ -679,6 +695,9 @@ final class GuidanceIntakeService
             $this->referralModel->update($referralId, $update);
             $record = $this->referralModel->scoped($tenantId)->find($referralId);
             $this->syncBridgedClinicReferral($record, 'accept', $authority);
+            if (empty($record['clinic_referral_id'])) {
+                $this->recordWorkflowEvent('guidance_intake_accepted', $referralId, 'accepted', (int) ($authority['id'] ?? 0) ?: null);
+            }
             $this->audit('guidance.intake.accepted', $referralId, $authority);
 
             return $this->decryptPayload($record);
@@ -734,6 +753,9 @@ final class GuidanceIntakeService
 
             $record = $this->referralModel->scoped($tenantId)->find($referralId);
             $this->syncBridgedClinicReferral($record, 'decline', $authority);
+            if (empty($record['clinic_referral_id'])) {
+                $this->recordWorkflowEvent('guidance_intake_declined', $referralId, 'declined', (int) ($authority['id'] ?? 0) ?: null);
+            }
             $this->audit('guidance.intake.declined', $referralId, $authority, ['reason' => $cleanReason]);
 
             return $this->decryptPayload($record);
@@ -775,12 +797,13 @@ final class GuidanceIntakeService
                 $caseId = $existingCaseId;
             } else {
                 $counsellorUserId = (int) ($referral['assigned_counsellor_user_id'] ?? $authority['id']);
+                $caseCategory = $this->inferCaseCategory($referral);
                 try {
                     $newCase = $this->guidanceCaseService->createCase(
                         personId: (int) $referral['subject_person_id'],
                         counsellorUserId: $counsellorUserId,
                         title: 'Intake Referral ' . $referral['referral_number'],
-                        category: 'personal',
+                        category: $caseCategory,
                         summaryNotes: 'Created via Guidance Intake Referral ' . $referral['referral_number'],
                         actor: $authority
                     );
@@ -793,7 +816,7 @@ final class GuidanceIntakeService
                             'counsellor_user_id' => $counsellorUserId,
                             'case_number' => $this->caseModel->nextCaseNumber(),
                             'title' => 'Intake Referral ' . $referral['referral_number'],
-                            'category' => 'personal',
+                            'category' => $caseCategory,
                             'status' => 'open',
                             'opened_at' => date('Y-m-d H:i:s'),
                             'summary_notes' => 'Created via Guidance Intake Referral ' . $referral['referral_number'],
@@ -805,14 +828,21 @@ final class GuidanceIntakeService
             }
 
             $now = date('Y-m-d H:i:s');
-            $this->referralModel->update($referralId, [
+            $linkUpdate = [
                 'status' => 'case_linked',
                 'linked_case_id' => $caseId,
                 'updated_at' => $now,
-            ]);
+            ];
+            if (empty($referral['received_at'])) {
+                $linkUpdate['received_at'] = $now;
+            }
+            $this->referralModel->update($referralId, $linkUpdate);
 
             $record = $this->referralModel->scoped($tenantId)->find($referralId);
             $this->syncBridgedClinicReferral($record, 'link_case', $authority, $caseId);
+            if (empty($record['clinic_referral_id'])) {
+                $this->recordWorkflowEvent('guidance_intake_case_linked', $referralId, 'case_' . $caseId, (int) ($authority['id'] ?? 0) ?: null);
+            }
             $this->audit('guidance.intake.case_linked', $referralId, $authority, ['linked_case_id' => $caseId]);
 
             return $this->decryptPayload($record);
@@ -862,6 +892,9 @@ final class GuidanceIntakeService
             $this->referralModel->update($referralId, $update);
             $record = $this->referralModel->scoped($tenantId)->find($referralId);
             $this->syncBridgedClinicReferral($record, 'close', $authority);
+            if (empty($record['clinic_referral_id'])) {
+                $this->recordWorkflowEvent('guidance_intake_closed', $referralId, 'closed', (int) ($authority['id'] ?? 0) ?: null);
+            }
             $this->audit('guidance.intake.closed', $referralId, $authority);
 
             return $this->decryptPayload($record);
@@ -1236,15 +1269,16 @@ final class GuidanceIntakeService
      */
     private function generateReferralNumber(int $tenantId): string
     {
+        $manilaDate = SchedulingClock::now()->format('Ymd');
         for ($i = 0; $i < 10; $i++) {
-            $code = 'GIR-' . date('Ymd') . '-' . strtoupper(bin2hex(random_bytes(2)));
+            $code = 'GIR-' . $manilaDate . '-' . strtoupper(bin2hex(random_bytes(2)));
             $exists = $this->referralModel->scoped($tenantId)->where('referral_code', $code)->first();
             if ($exists === null) {
                 return $code;
             }
         }
 
-        return 'GIR-' . date('Ymd') . '-' . strtoupper(bin2hex(random_bytes(4)));
+        return 'GIR-' . $manilaDate . '-' . strtoupper(bin2hex(random_bytes(4)));
     }
 
     /**
@@ -1291,6 +1325,147 @@ final class GuidanceIntakeService
                 }
             }
             throw $e;
+        }
+    }
+
+    /**
+     * Select the active Guidance counselor with the fewest open counseling cases in the tenant.
+     */
+    public function selectLeastLoadedCounselor(int $tenantId, ?int $excludePersonId = null): ?int
+    {
+        if ($tenantId < 1) {
+            return null;
+        }
+
+        $builder = $this->db->table('user_accounts u')
+            ->select('u.id, COUNT(cc.id) AS active_case_count', false)
+            ->join(
+                'counselling_cases cc',
+                "cc.counsellor_user_id = u.id AND cc.branch_id = u.branch_id AND cc.deleted_at IS NULL AND cc.status IN ('open', 'active', 'monitoring')",
+                'left'
+            )
+            ->where('u.branch_id', $tenantId)
+            ->where('u.status', 'active')
+            ->where('u.deleted_at', null)
+            ->whereIn('u.role', ['counsellor', 'guidance_supervisor', 'guidance_admin']);
+
+        if ($excludePersonId !== null && $excludePersonId > 0) {
+            $builder->groupStart()
+                ->where('u.person_id', null)
+                ->orWhere('u.person_id !=', $excludePersonId)
+                ->groupEnd();
+        }
+
+        $row = $builder
+            ->groupBy('u.id')
+            ->orderBy('active_case_count', 'ASC')
+            ->orderBy('u.id', 'ASC')
+            ->limit(1)
+            ->get()
+            ->getRowArray();
+
+        return $row !== null ? (int) $row['id'] : null;
+    }
+
+    /**
+     * Infer a counseling case category from priority hint and concern selections.
+     *
+     * @param array<string, mixed> $referral
+     */
+    public function inferCaseCategory(array $referral): string
+    {
+        $priority = (string) ($referral['priority_hint'] ?? $referral['priority'] ?? 'routine');
+        $decoded = isset($referral['selections']) && is_array($referral['selections'])
+            ? $referral
+            : $this->decryptPayload($referral);
+        $codes = $this->extractSelectionCodes($decoded['selections'] ?? []);
+
+        $crisisCodes = [
+            'self_harming_tendencies',
+            'victim_of_physical_abuse',
+            'victim_of_sexual_abuse',
+            'out_of_touch_with_reality',
+        ];
+        if ($priority === 'crisis' || array_intersect($codes, $crisisCodes) !== []) {
+            return 'crisis';
+        }
+
+        $behavioralCodes = [
+            'disruptive_behaviors',
+            'bullying',
+            'fighting',
+            'stealing',
+            'anger_management_issues',
+            'extreme_behavioral_changes',
+        ];
+        if (array_intersect($codes, $behavioralCodes) !== []) {
+            return 'behavioral';
+        }
+
+        $academicCodes = ['absenteeism', 'tardiness', 'inattentiveness', 'cheating'];
+        if (array_intersect($codes, $academicCodes) !== []) {
+            return 'academic';
+        }
+
+        if (in_array('family_concerns', $codes, true)) {
+            return 'family';
+        }
+
+        return 'personal';
+    }
+
+    /**
+     * Infer a default Guidance Call Slip purpose from decrypted concern selections.
+     *
+     * @param array<string, mixed> $decryptedReferral
+     */
+    public function inferCallSlipPurpose(array $decryptedReferral): string
+    {
+        $codes = $this->extractSelectionCodes($decryptedReferral['selections'] ?? []);
+        $academicOnly = ['absenteeism', 'tardiness', 'inattentiveness', 'cheating'];
+        if ($codes !== [] && array_diff($codes, $academicOnly) === []) {
+            return 'academic_counseling';
+        }
+
+        return 'personal_counseling';
+    }
+
+    /**
+     * @param mixed $selections
+     * @return list<string>
+     */
+    private function extractSelectionCodes(mixed $selections): array
+    {
+        if (!is_array($selections)) {
+            return [];
+        }
+        $raw = isset($selections['items']) && is_array($selections['items'])
+            ? $selections['items']
+            : $selections;
+        $codes = [];
+        foreach ($raw as $k => $v) {
+            $code = is_string($v) ? $v : (is_string($k) ? $k : '');
+            if ($code !== '') {
+                $codes[] = $code;
+            }
+        }
+
+        return array_values(array_unique($codes));
+    }
+
+    private function recordWorkflowEvent(string $kind, int $referralId, string $occurrence, ?int $actorUserId = null): void
+    {
+        if (!WorkflowNotifications::available($this->db)) {
+            return;
+        }
+        try {
+            WorkflowNotifications::record($this->db, $kind, 'guidance', $referralId, $occurrence, $actorUserId);
+            $this->workflowEventsRecorded = true;
+        } catch (Throwable $e) {
+            SafeExceptionLogger::log($e, 'guidance.intake.workflow_event', [
+                'referral_id' => $referralId,
+                'kind'        => $kind,
+            ], 'warning');
         }
     }
 

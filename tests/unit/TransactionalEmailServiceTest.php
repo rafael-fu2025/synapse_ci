@@ -434,4 +434,54 @@ final class TransactionalEmailServiceTest extends CIUnitTestCase
             self::assertSame('unsupported_event', $res['reason']);
         }
     }
+
+    public function testGuidanceIntakeFeedbackEmailsUseNeutralCopyAndPortalReferralLink(): void
+    {
+        $sent = [];
+        $config = new EmailConfig();
+        $config->SMTPHost = 'smtp.gmail.com';
+        $config->SMTPUser = 'synapse-noreply@foundationu.com';
+        $config->SMTPPass = 'app-password';
+
+        $service = new TransactionalEmailService(
+            db: $this->conn,
+            mailer: static function (array $payload) use (&$sent): bool {
+                $sent[] = $payload;
+                return true;
+            },
+            emailConfig: $config,
+            notificationsEnabled: true
+        );
+
+        foreach ([
+            TransactionalEmailService::EVENT_GUIDANCE_INTAKE_RECEIVED,
+            TransactionalEmailService::EVENT_GUIDANCE_INTAKE_ACCEPTED,
+            TransactionalEmailService::EVENT_GUIDANCE_INTAKE_CASE_LINKED,
+            TransactionalEmailService::EVENT_GUIDANCE_INTAKE_DECLINED,
+            TransactionalEmailService::EVENT_GUIDANCE_INTAKE_CLOSED,
+        ] as $eventKind) {
+            self::assertTrue(TransactionalEmailService::isSupportedEvent($eventKind));
+            self::assertTrue(TransactionalEmailService::isWorkflowEmailEvent($eventKind));
+
+            $result = $service->send(1, [
+                'event_kind'        => $eventKind,
+                'subject_id'        => 44,
+                'recipient_user_id' => 10,
+                'meta'              => [
+                    'unit'           => 'guidance',
+                    'reference_code' => 'GIR-20261218-ABCD',
+                    'narrative'      => 'Confidential self-harm narrative must be stripped',
+                ],
+            ]);
+
+            self::assertTrue($result['sent']);
+        }
+
+        self::assertCount(5, $sent);
+        foreach ($sent as $msg) {
+            self::assertStringContainsString('/portal/referrals/create', $msg['url']);
+            self::assertStringContainsString('GIR-20261218-ABCD', $msg['html']);
+            self::assertStringNotContainsString('Confidential self-harm', $msg['html'] . $msg['text']);
+        }
+    }
 }

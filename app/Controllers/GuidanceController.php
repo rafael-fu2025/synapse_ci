@@ -779,7 +779,7 @@ final class GuidanceController extends BaseController
     {
         return $this->mutate(function (array $actor) use ($caseId): array {
             $this->caseService()->openSession($caseId, (int) $actor['id'], $this->postedSessionType(), actor: $actor);
-            return ['/guidance/cases/' . $caseId, 'Counseling session opened.', $this->caseRefresh($caseId)];
+            return ['/guidance/cases/' . $caseId, 'Counseling session opened.', $this->caseRefresh($caseId, ['case-header', 'case-actions', 'case-tabs-nav', 'session-pane', 'timeline-pane'])];
         }, permission: 'guidance.cases.create');
     }
 
@@ -789,7 +789,7 @@ final class GuidanceController extends BaseController
             $this->requireConfirmation();
             $this->caseService()->closeCase($caseId, confirmed: true,
                 closureDisposition: $this->postedOutcome('closure_disposition'), actor: $actor);
-            return ['/guidance/cases/' . $caseId, 'Case closed.', $this->caseRefresh($caseId)];
+            return ['/guidance/cases/' . $caseId, 'Case closed.', $this->caseRefresh($caseId, ['case-header', 'case-actions'])];
         });
     }
 
@@ -798,7 +798,7 @@ final class GuidanceController extends BaseController
         return $this->mutate(function (array $actor) use ($caseId): array {
             $this->requireConfirmation();
             $this->caseService()->monitorCase($caseId, $actor);
-            return ['/guidance/cases/' . $caseId, 'Case moved to monitoring.', $this->caseRefresh($caseId)];
+            return ['/guidance/cases/' . $caseId, 'Case moved to monitoring.', $this->caseRefresh($caseId, ['case-header', 'case-actions'])];
         });
     }
 
@@ -875,7 +875,7 @@ final class GuidanceController extends BaseController
                 $msg = 'Draft notes autosaved.';
             }
 
-            return ['/guidance/cases/' . $session['case_id'], $msg, $this->caseRefresh((int) $session['case_id'])];
+            return ['/guidance/cases/' . $session['case_id'], $msg, $this->caseRefresh((int) $session['case_id'], ['case-tabs-nav', 'session-pane', 'timeline-pane'])];
         });
     }
 
@@ -980,7 +980,7 @@ final class GuidanceController extends BaseController
                 $this->caseService()->closeSession($sessionId, $actor);
             }
 
-            return ['/guidance/cases/' . $session['case_id'], $message, $this->caseRefresh((int) $session['case_id'])];
+            return ['/guidance/cases/' . $session['case_id'], $message, $this->caseRefresh((int) $session['case_id'], ['case-header', 'case-actions', 'case-tabs-nav', 'session-pane', 'timeline-pane', 'clinical-forms-pane'])];
         });
     }
 
@@ -996,7 +996,7 @@ final class GuidanceController extends BaseController
                 throw new \InvalidArgumentException('Due date and action plan are required.', 422);
             }
             $this->caseService()->addFollowup($caseId, null, $dueDate, $actionPlan, $actor);
-            return ['/guidance/cases/' . $caseId, 'Action item assigned.', $this->caseRefresh($caseId)];
+            return ['/guidance/cases/' . $caseId, 'Action item assigned.', $this->caseRefresh($caseId, ['case-tabs-nav', 'followups-pane'])];
         });
     }
 
@@ -1011,7 +1011,7 @@ final class GuidanceController extends BaseController
                 throw new \RuntimeException('Action item not found.', 404);
             }
             $this->caseService()->completeFollowup($followupId, $this->postedOutcome('completion_notes'), $actor);
-            return ['/guidance/cases/' . $followup['case_id'], 'Commitment marked as completed.', $this->caseRefresh((int) $followup['case_id'])];
+            return ['/guidance/cases/' . $followup['case_id'], 'Commitment marked as completed.', $this->caseRefresh((int) $followup['case_id'], ['case-tabs-nav', 'followups-pane'])];
         });
     }
 
@@ -1020,7 +1020,7 @@ final class GuidanceController extends BaseController
         return $this->mutate(function (array $actor) use ($followupId): array {
             $this->requireConfirmation();
             $followup = $this->caseService()->missFollowup($followupId, $actor);
-            return ['/guidance/cases/' . $followup['case_id'], 'Commitment explicitly marked missed.', $this->caseRefresh((int) $followup['case_id'])];
+            return ['/guidance/cases/' . $followup['case_id'], 'Commitment explicitly marked missed.', $this->caseRefresh((int) $followup['case_id'], ['case-tabs-nav', 'followups-pane'])];
         });
     }
 
@@ -1133,11 +1133,14 @@ final class GuidanceController extends BaseController
         }];
     }
 
-    private function caseRefresh(int $caseId): ?array
-    {
+    /** @param list<string> $regions */
+    private function caseRefresh(
+        int $caseId,
+        array $regions = ['case-header', 'case-actions', 'case-tabs-nav', 'session-pane', 'timeline-pane', 'followups-pane', 'clinical-forms-pane']
+    ): ?array {
         $url = site_url('/guidance/cases/' . $caseId);
 
-        return $this->refreshRegionsOrNavigate('guidance.case.' . $caseId, ['workspace'], $url, $url);
+        return $this->refreshRegionsOrNavigate('guidance.case.' . $caseId, $regions, $url, $url);
     }
 
     private function navigationRefresh(string $url, string $rolloutOwner): ?array

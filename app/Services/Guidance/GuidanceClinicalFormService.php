@@ -23,6 +23,7 @@ use App\Models\UserModel;
 use App\Services\Audit\AuditService;
 use App\Services\Crypto\EncryptionService;
 use App\Services\Crypto\GuidanceFormCipher;
+use App\Services\Scheduling\SchedulingClock;
 use App\Services\CurrentBranch;
 use App\Services\Email\TransactionalEmailService;
 use CodeIgniter\Database\BaseConnection;
@@ -238,7 +239,7 @@ class GuidanceClinicalFormService
             throw new InvalidArgumentException('Clinical form validation failed: ' . json_encode($errors), 422);
         }
 
-        $year = date('Y');
+        $year = SchedulingClock::now()->format('Y');
         $instanceNumber = sprintf('OGC-%s-%06d', $year, random_int(1, 999999));
 
         $instanceInsert = [

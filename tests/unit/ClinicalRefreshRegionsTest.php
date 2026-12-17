@@ -95,7 +95,8 @@ final class ClinicalRefreshRegionsTest extends CIUnitTestCase
 
         self::assertSame(site_url('/guidance/cases/42'), $payload['redirect']);
         self::assertSame([
-            'mode' => 'regions', 'owner' => 'guidance.case.42', 'regions' => ['workspace'],
+            'mode' => 'regions', 'owner' => 'guidance.case.42',
+            'regions' => ['case-header', 'case-actions', 'case-tabs-nav', 'session-pane', 'timeline-pane', 'followups-pane', 'clinical-forms-pane'],
             'url' => site_url('/guidance/cases/42'),
         ], $payload['refresh']);
         service('request')->removeHeader('X-Synapse-Refresh-Owner');
@@ -200,7 +201,7 @@ final class ClinicalRefreshRegionsTest extends CIUnitTestCase
     {
         $contracts = [
             'guidance/cases/index.php' => ['guidance.case-list', ['list']],
-            'guidance/cases/view.php' => ['guidance.case.', ['workspace']],
+            'guidance/cases/view.php' => ['guidance.case.', ['case-header', 'case-actions', 'case-tabs-nav', 'session-pane', 'timeline-pane', 'followups-pane', 'clinical-forms-pane']],
             'clinic/patients/chart.php' => ['clinic.patient.', ['profile', 'history']],
             'clinic/encounters/index.php' => ['clinic.encounters', ['list']],
             'clinic/encounters/stepper.php' => ['clinic.encounter.', ['dispensed-items', 'dispense-form']],

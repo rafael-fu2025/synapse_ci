@@ -172,7 +172,7 @@
     function medicineReady() {
       if (!pendingMedicine()) return true;
       showStep('#step-dispense');
-      announce('Medicine has not been dispensed. Dispense it explicitly or discard the unfinished entry before continuing.', true);
+      announce('Medicine has not been dispensed. Dispense it explicitly or discard the unfinished entry before continuing.', true, false);
       return false;
     }
     function validateAll() {
@@ -441,6 +441,7 @@
       medicineFields.forEach((field, index) => {
         field.value = medicineDefaults[index];
         field.dispatchEvent(new Event('change', { bubbles: true }));
+        if (field.tagName === 'SELECT') field.dispatchEvent(new Event('bd-select:sync'));
       });
       announce(dirty() ? 'Unsaved changes' : 'Saved');
     });

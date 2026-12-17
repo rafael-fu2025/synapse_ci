@@ -67,7 +67,7 @@ $actor = $actor ?? [];
               </div>
               <div class="small"><?= esc((string) ($tr['reason'] ?? '')) ?></div>
               <?php if (!empty($tr['requested_at'])): ?>
-                <div class="small text-muted mt-1">Requested <?= esc(date('M j, Y g:i A', strtotime((string) $tr['requested_at']))) ?></div>
+                <div class="small text-muted mt-1">Requested <?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) $tr['requested_at'], 'M j, Y g:i A')) ?></div>
               <?php endif; ?>
             </div>
             <div class="d-flex flex-wrap gap-2">
@@ -239,7 +239,7 @@ $actor = $actor ?? [];
                     <?php endif; ?>
                   </td>
                   <td data-label="Opened">
-                    <div class="ce-date-primary ce-mono"><?= date('M j, Y', strtotime((string) $c['opened_at'])) ?></div>
+                    <div class="ce-date-primary ce-mono"><?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) ($c['opened_at'] ?? ''), 'M j, Y')) ?></div>
                   </td>
                   <td data-label="Action" class="text-end">
                     <?php if (!empty($c['deleted_at'])): ?>

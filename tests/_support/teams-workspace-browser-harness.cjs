@@ -37,12 +37,20 @@ function localPlaywright() {
   return require(module);
 }
 function installedChromium(chromium) {
+  const envPath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
+  if (envPath && fs.existsSync(envPath)) return envPath;
   if (fs.existsSync(chromium.executablePath())) return chromium.executablePath();
   const cache = path.join(os.homedir(), 'AppData/Local/ms-playwright');
-  const installed = fs.existsSync(cache) ? fs.readdirSync(cache).filter(name => /^chromium-\d+$/.test(name))
+  const installed = (fs.existsSync(cache) ? fs.readdirSync(cache).filter(name => /^chromium-\d+$/.test(name))
     .sort((a, b) => Number(b.split('-')[1]) - Number(a.split('-')[1]))
     .flatMap(name => ['chrome-win64/chrome.exe', 'chrome-win/chrome.exe'].map(file => path.join(cache, name, file)))
-    .find(file => fs.existsSync(file)) : null;
+    .find(file => fs.existsSync(file)) : null)
+    || [
+      'C:/Program Files/Google/Chrome/Application/chrome.exe',
+      'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
+      'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+      'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
+    ].find(file => fs.existsSync(file));
   assert.ok(installed, `Existing Chromium required at ${cache}; this harness never downloads a browser`);
   return installed;
 }

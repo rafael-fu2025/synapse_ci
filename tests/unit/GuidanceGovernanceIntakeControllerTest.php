@@ -397,4 +397,77 @@ final class GuidanceGovernanceIntakeControllerTest extends FreshDatabaseTestCase
         ])->acknowledgeEscalation((int) $escRow['id']);
         $this->assertSame(200, $ackRes->getStatusCode());
     }
+
+    public function testOneClickAcceptAutomatesCounselorAssignmentCaseCreationAndCallSlip(): void
+    {
+        $this->practitionerService->registerProfile(
+            $this->supervisorUserId,
+            'guidance_supervisor',
+            'RGC-00888',
+            null,
+            ['intake', 'counseling', 'safety_triage'],
+            ['id' => $this->supervisorUserId, 'branch_id' => 1]
+        );
+
+        $ctrl = $this->makeIntakeController($this->supervisorUserId, $this->facultyUserId, 'POST', [
+            'source_type'        => 'employee_teacher',
+            'subject_person_ids' => [$this->studentPersonId],
+            'reasons'            => ['absenteeism'],
+            'reasons_narrative'  => 'Repeated unexcused absences in major subjects.',
+            'priority_hint'      => 'urgent',
+            'action'             => 'submit',
+        ]);
+        $beforeMaxId = (int) ($this->db->table('guidance_intake_referrals')->selectMax('id')->get()->getRowArray()['id'] ?? 0);
+        $this->assertSame(200, $ctrl->portalStore()->getStatusCode());
+
+        $row = $this->db->table('guidance_intake_referrals')
+            ->where('id >', $beforeMaxId)
+            ->orderBy('id', 'DESC')
+            ->get()
+            ->getRowArray();
+        $this->assertNotNull($row);
+        $refId = (int) $row['id'];
+
+        $acceptRes = $this->makeIntakeController($this->supervisorUserId, $this->facultyUserId, 'POST', [
+            'assigned_counsellor_user_id' => 'auto',
+            'auto_open_case'              => '1',
+            'auto_issue_call_slip'        => '1',
+            'call_date'                   => date('Y-m-d', strtotime('+1 day')),
+            'call_time'                   => '10:30',
+            'call_purpose'                => 'academic_counseling',
+            'call_delivery_notes'         => 'Guidance Room 1',
+        ])->accept($refId);
+        $this->assertSame(200, $acceptRes->getStatusCode());
+        $acceptJson = json_decode((string) $acceptRes->getBody(), true, 512, JSON_THROW_ON_ERROR);
+        $this->assertTrue($acceptJson['success']);
+        $this->assertStringContainsString('Counseling Case #', $acceptJson['message']);
+        $this->assertStringContainsString('Call Slip CS-', $acceptJson['message']);
+
+        $updatedRef = $this->intakeService->getReferral($refId);
+        $this->assertSame('case_linked', $updatedRef['status']);
+        $this->assertNotNull($updatedRef['received_at']);
+        $this->assertNotEmpty($updatedRef['linked_case_id']);
+
+        $slipRow = $this->db->table('guidance_call_slips')
+            ->where('branch_id', 1)
+            ->where('person_id', $this->studentPersonId)
+            ->orderBy('id', 'DESC')
+            ->get()
+            ->getRowArray();
+        $this->assertNotNull($slipRow);
+        $this->assertSame('academic_counseling', $slipRow['purpose']);
+        $this->assertSame('pending', $slipRow['attendance_status']);
+
+        // Student received Call Slip notification in-app
+        $studentBellCount = $this->db->table('notifications')
+            ->where('branch_id', 1)
+            ->where('recipient_person_id', $this->studentPersonId)
+            ->where('type', 'workflow_alert')
+            ->countAllResults();
+        $this->assertGreaterThanOrEqual(1, $studentBellCount);
+
+        // Intake show page reflects the issued call slip
+        $viewHtml = $this->makeIntakeController($this->supervisorUserId, $this->facultyUserId, 'GET', [], [], false)->show($refId);
+        $this->assertStringContainsString((string) $slipRow['call_slip_number'], $viewHtml);
+    }
 }

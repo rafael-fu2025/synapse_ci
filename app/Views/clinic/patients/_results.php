@@ -70,7 +70,7 @@ $patientFiltered = (int) ($pagination['filtered'] ?? count($patientRows));
                   <span class="cp-mono fw-semibold"><?= $vCount ?></span> <span class="text-muted small"><?= $vCount === 1 ? 'visit' : 'visits' ?></span>
                 <?php endif; ?>
                 <?php if (!empty($p['last_visit_at'])): ?>
-                  <span class="cp-person-sub">Last: <?= esc(date('M j, Y', strtotime((string) $p['last_visit_at'] . ' UTC'))) ?></span>
+                  <span class="cp-person-sub">Last: <?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) $p['last_visit_at'], 'M j, Y')) ?></span>
                 <?php endif; ?>
               </td>
               <td class="text-end cp-cell-actions">

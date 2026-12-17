@@ -145,7 +145,8 @@ $assignedCount = (int) ($assignedCount ?? count(array_filter($pendingForms, stat
               }
               $isMineToSign = ((int) ($row['assigned_supervisor_user_id'] ?? 0) === $actorId) && $canCoSign;
               $reviewLabel = $isMineToSign ? 'Review & Co-Sign' : 'Inspect';
-              $submittedAt = ! empty($row['submitted_for_cosign_at']) ? strtotime((string) $row['submitted_for_cosign_at']) : false;
+              $submittedRaw = (string) ($row['submitted_for_cosign_at'] ?? '');
+              $submittedAtom = trim($submittedRaw) !== '' ? \App\Services\Scheduling\SchedulingClock::formatManilaSafe($submittedRaw, DATE_ATOM, '') : '';
               ?>
               <tr data-form-id="<?= $id ?>">
                 <td data-label="Form / Instance" class="gcq-form-cell">
@@ -172,10 +173,10 @@ $assignedCount = (int) ($assignedCount ?? count(array_filter($pendingForms, stat
                   <?php endif; ?>
                 </td>
                 <td data-label="Submitted">
-                  <?php if ($submittedAt !== false): ?>
-                    <time class="gcq-submitted" datetime="<?= esc(date(DATE_ATOM, $submittedAt), 'attr') ?>">
-                      <span class="ce-date-primary ce-mono"><?= esc(date('M d, Y', $submittedAt)) ?></span>
-                      <span class="ce-date-sub ce-mono"><?= esc(date('g:i A', $submittedAt)) ?></span>
+                  <?php if ($submittedAtom !== ''): ?>
+                    <time class="gcq-submitted" datetime="<?= esc($submittedAtom, 'attr') ?>">
+                      <span class="ce-date-primary ce-mono"><?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe($submittedRaw, 'M d, Y')) ?></span>
+                      <span class="ce-date-sub ce-mono"><?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe($submittedRaw, 'g:i A')) ?></span>
                     </time>
                   <?php else: ?>
                     <span class="text-muted">—</span>

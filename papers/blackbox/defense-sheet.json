@@ -944,7 +944,7 @@
       "id": "CNS-10",
       "role": "counsellor",
       "module": "Interdepartmental Referrals",
-      "function": "Employee Referrals / Guidance Intake Reception & Triage",
+      "function": "Employee Referrals / Guidance Intake Reception, Triage & Automated Handoff",
       "use_cases": [
         "UC-GD-02",
         "UC-RF-05"
@@ -952,13 +952,13 @@
       "mapped_cases": [
         "RF-005"
       ],
-      "scenario": "Verify Guidance Personnel can receive and triage an employee-submitted student referral (GGR-005) in Guidance Intake",
+      "scenario": "Verify Guidance Personnel receive immediate alert of an employee-submitted student referral (GGR-005), mark it received/triaged, and complete 1-click automated handoff (auto-assign counselor, open/link Counseling Case, issue optional Call Slip, and notify both employee and student)",
       "steps": [
-        "Employee submits a student referral (GGR-005) via Portal.",
-        "Sign in as Counsellor and open Guidance Intake (/guidance/intake).",
-        "Open the incoming employee referral, click Mark Received, and save Priority Hint / Triage Notes."
+        "Employee submits a student referral (GGR-005) via Employee Portal and verify Guidance receives an immediate alert and unified referral counter on Dashboard / Referrals.",
+        "Sign in as Guidance Personnel, open Guidance Intake (/guidance/intake), open the referral, click Mark Received, and save Priority Hint / Triage Notes.",
+        "Under Accept Referral & Automate Handoff, keep Auto-assign (least-loaded counselor) and Automatically open/link Counseling Case checked, optionally check Also issue a Guidance Call Slip (using the custom date and time pickers), and click Accept & Process."
       ],
-      "expected": "The employee-submitted referral appears in Guidance Intake, transitions cleanly on Mark Received, and saves triage updates.",
+      "expected": "The referral updates cleanly, auto-assigns the least-loaded counselor, opens/links a Counseling Case, issues the Call Slip when selected, and sends two-way status notifications to the referring employee and student.",
       "remarks": ""
     },
     {

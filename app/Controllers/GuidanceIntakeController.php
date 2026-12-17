@@ -8,9 +8,11 @@ use App\Libraries\TablePage;
 use App\Services\Access\InternRecordGuard;
 use App\Services\AuthenticatedUser;
 use App\Services\Guidance\GuidanceAccessPolicy;
+use App\Services\Guidance\GuidanceCallSlipService;
 use App\Services\Guidance\GuidanceIntakeService;
 use App\Services\Guidance\GuidanceSafetyService;
 use App\Services\PortalContext;
+use App\Services\Scheduling\SchedulingClock;
 use Closure;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
@@ -175,7 +177,7 @@ final class GuidanceIntakeController extends BaseController
                     return [
                         '/portal/referrals/create',
                         "Referral {$submitted['referral_number']} submitted to Guidance.",
-                        $this->workspaceRefresh('/portal/referrals/create', 'portal.referrals'),
+                        $this->portalReferralsRefresh(['referral-list']),
                     ];
                 }
 
@@ -198,7 +200,7 @@ final class GuidanceIntakeController extends BaseController
                     $keepDraft
                         ? ($count === 1 ? 'Referral draft saved.' : "{$count} referral drafts saved.")
                         : ($count === 1 ? 'Referral submitted to Guidance.' : "{$count} referrals submitted to Guidance."),
-                    $this->workspaceRefresh('/portal/referrals/create', 'portal.referrals'),
+                    $this->portalReferralsRefresh(['referral-form', 'referral-list']),
                 ];
             },
             '/portal/referrals/create'
@@ -243,7 +245,7 @@ final class GuidanceIntakeController extends BaseController
                     return [
                         '/guidance/intake',
                         "Walk-in referral draft {$draft['referral_number']} saved.",
-                        $this->workspaceRefresh('/guidance/intake', 'guidance.intake'),
+                        $this->refreshRegionsOrNavigate('guidance.intake.queue', ['walkin-form', 'queue'], site_url('/guidance/intake'), site_url('/guidance/intake')),
                     ];
                 }
 
@@ -252,7 +254,7 @@ final class GuidanceIntakeController extends BaseController
                 return [
                     '/guidance/intake/' . (int) $submitted['id'],
                     "Referral {$submitted['referral_number']} submitted to Guidance intake queue.",
-                    $this->workspaceRefresh('/guidance/intake', 'guidance.intake'),
+                    $this->refreshRegionsOrNavigate('guidance.intake.queue', ['walkin-form', 'queue'], site_url('/guidance/intake'), site_url('/guidance/intake')),
                 ];
             },
             '/guidance/intake'
@@ -519,6 +521,38 @@ final class GuidanceIntakeController extends BaseController
             $hasSafetyTriage    = $isSuper || in_array('guidance.safety.triage', $permissions, true);
             $isQualifiedSafety  = $hasSafetyTriage && $this->safetyService->canPerformSafetyAssessment((int) $actor['id'], $tenantId);
 
+            $callSlipService          = new GuidanceCallSlipService(accessPolicy: $this->accessPolicy, db: $this->db);
+            $hasCallSlipPerm          = $isSuper || in_array('guidance.call_slips.issue', $permissions, true);
+            $actorEligibleForCallSlip = $this->isCallSlipEligible($callSlipService, (int) $actor['id'], $tenantId);
+            $eligibleCounselorIds     = [];
+            foreach ($counselors as $c) {
+                $cid = (int) ($c['id'] ?? 0);
+                if ($cid > 0 && $this->isCallSlipEligible($callSlipService, $cid, $tenantId)) {
+                    $eligibleCounselorIds[] = $cid;
+                }
+            }
+            $canIssueCallSlip = $hasCallSlipPerm && ($actorEligibleForCallSlip || $eligibleCounselorIds !== []);
+
+            $issuedCallSlips = [];
+            if (!empty($referral['subject_person_id'])) {
+                $slipQuery = $this->db->table('guidance_call_slips')
+                    ->select('id, call_slip_number, call_date, call_time, purpose, attendance_status, created_at')
+                    ->where('branch_id', $tenantId)
+                    ->where('person_id', (int) $referral['subject_person_id'])
+                    ->where('deleted_at', null);
+                if (!empty($referral['created_at'])) {
+                    $slipQuery->where('created_at >=', (string) $referral['created_at']);
+                }
+                $issuedCallSlips = $slipQuery->orderBy('id', 'DESC')->limit(5)->get()->getResultArray();
+            }
+
+            $nowManila = SchedulingClock::now();
+            $defaultCallDate = ((int) $nowManila->format('H')) < 15
+                ? $nowManila->format('Y-m-d')
+                : $nowManila->modify('next weekday')->format('Y-m-d');
+            $defaultCallTime    = '09:00';
+            $defaultCallPurpose = $this->intakeService->inferCallSlipPurpose($referral);
+
             $safetyHistory = null;
             $safetyDenied  = false;
             try {
@@ -530,23 +564,31 @@ final class GuidanceIntakeController extends BaseController
             $catalog = $this->intakeService->getConcernCatalog();
 
             return view('guidance/intake/view', [
-                'title'             => 'Referral ' . $referral['referral_number'],
-                'pageTitle'         => 'Intake Referral ' . $referral['referral_number'],
-                'referral'          => $referral,
-                'subjectPerson'     => $subjectPerson,
-                'studentProfile'    => $studentProfile,
-                'counselors'        => $counselors,
-                'existingCases'     => $existingCases,
-                'catalogChecklist'  => $catalog['checklist'] ?? [],
-                'priorityHints'     => GuidanceIntakeService::PRIORITY_HINTS,
-                'riskLevels'        => GuidanceSafetyService::RISK_LEVELS,
-                'escalationChannels'=> GuidanceSafetyService::ESCALATION_CHANNELS,
-                'safetyHistory'     => $safetyHistory,
-                'safetyDenied'      => $safetyDenied,
-                'isQualifiedSafety' => $isQualifiedSafety,
-                'canLinkCase'       => $isSuper || in_array('guidance.cases.write', $permissions, true),
-                'actor'             => $actor,
-                'breadcrumbs'       => [
+                'title'                    => 'Referral ' . $referral['referral_number'],
+                'pageTitle'                => 'Intake Referral ' . $referral['referral_number'],
+                'referral'                 => $referral,
+                'subjectPerson'            => $subjectPerson,
+                'studentProfile'           => $studentProfile,
+                'counselors'               => $counselors,
+                'existingCases'            => $existingCases,
+                'catalogChecklist'         => $catalog['checklist'] ?? [],
+                'priorityHints'            => GuidanceIntakeService::PRIORITY_HINTS,
+                'riskLevels'               => GuidanceSafetyService::RISK_LEVELS,
+                'escalationChannels'       => GuidanceSafetyService::ESCALATION_CHANNELS,
+                'safetyHistory'            => $safetyHistory,
+                'safetyDenied'             => $safetyDenied,
+                'isQualifiedSafety'        => $isQualifiedSafety,
+                'canLinkCase'              => $isSuper || in_array('guidance.cases.write', $permissions, true),
+                'canIssueCallSlip'         => $canIssueCallSlip,
+                'actorEligibleForCallSlip' => $actorEligibleForCallSlip,
+                'eligibleCounselorIds'     => $eligibleCounselorIds,
+                'issuedCallSlips'          => $issuedCallSlips,
+                'callSlipPurposeLabels'    => GuidanceCallSlipService::PURPOSE_LABELS,
+                'defaultCallDate'          => $defaultCallDate,
+                'defaultCallTime'          => $defaultCallTime,
+                'defaultCallPurpose'       => $defaultCallPurpose,
+                'actor'                    => $actor,
+                'breadcrumbs'              => [
                     ['label' => 'Guidance', 'url' => site_url('/guidance')],
                     ['label' => 'Intake Queue', 'url' => site_url('/guidance/intake')],
                     ['label' => $referral['referral_number'], 'url' => ''],
@@ -567,7 +609,7 @@ final class GuidanceIntakeController extends BaseController
             return [
                 '/guidance/intake/' . $id,
                 'Referral marked as received.',
-                $this->intakeRefresh($id),
+                $this->intakeRefresh($id, ['header', 'receive-action', 'chronology']),
             ];
         }, '/guidance/intake/' . $id, 'guidance.intake.process');
     }
@@ -590,7 +632,7 @@ final class GuidanceIntakeController extends BaseController
             return [
                 '/guidance/intake/' . $id,
                 'Intake priority attention hint and triage notes updated.',
-                $this->intakeRefresh($id),
+                $this->intakeRefresh($id, ['header', 'payload', 'receive-action', 'triage-form', 'chronology']),
             ];
         }, '/guidance/intake/' . $id, 'guidance.safety.triage');
     }
@@ -601,20 +643,116 @@ final class GuidanceIntakeController extends BaseController
     public function accept(int $id)
     {
         return $this->mutateGuidance(function (array $actor) use ($id): array {
-            $assignedRaw = $this->request->getPost('assigned_counsellor_user_id');
-            $assignedId  = ($assignedRaw !== null && $assignedRaw !== '') ? (int) $assignedRaw : null;
-            if ($assignedId !== null && $assignedId <= 0) {
-                $assignedId = null;
+            $tenantId    = (int) $actor['branch_id'];
+            $permissions = $actor['permissions'] ?? [];
+            $isSuper     = ($actor['role'] ?? '') === 'superadmin';
+
+            $assignedRaw = trim((string) ($this->request->getPost('assigned_counsellor_user_id') ?? ''));
+            $assignedId  = null;
+            if ($assignedRaw === 'auto') {
+                $referralBefore = $this->intakeService->getReferral($id, $tenantId, false, $actor);
+                $assignedId     = $this->intakeService->selectLeastLoadedCounselor($tenantId, (int) ($referralBefore['subject_person_id'] ?? 0));
+            } elseif ($assignedRaw !== '' && (int) $assignedRaw > 0) {
+                $assignedId = (int) $assignedRaw;
             }
 
-            $this->intakeService->acceptReferral($id, $assignedId, $actor);
+            $autoOpenCase      = in_array((string) ($this->request->getPost('auto_open_case') ?? ''), ['1', 'true', 'on', 'yes'], true);
+            $existingRaw       = $this->request->getPost('existing_case_id');
+            $existingCaseId    = ($existingRaw !== null && $existingRaw !== '' && (int) $existingRaw > 0) ? (int) $existingRaw : null;
+            $autoIssueCallSlip = in_array((string) ($this->request->getPost('auto_issue_call_slip') ?? ''), ['1', 'true', 'on', 'yes'], true);
+
+            if ($autoOpenCase && !$isSuper && !in_array('guidance.cases.write', $permissions, true)) {
+                throw new DomainException('You are not authorized to open or link counseling cases.', 403);
+            }
+
+            $callSlipService   = null;
+            $callSlipPayload   = null;
+            $issuingCounselorId = null;
+            if ($autoIssueCallSlip) {
+                if (!$isSuper && !in_array('guidance.call_slips.issue', $permissions, true)) {
+                    throw new DomainException('You are not authorized to issue guidance call slips.', 403);
+                }
+
+                $callDate         = trim((string) ($this->request->getPost('call_date') ?? ''));
+                $callTime         = trim((string) ($this->request->getPost('call_time') ?? ''));
+                $callPurpose      = trim((string) ($this->request->getPost('call_purpose') ?? ''));
+                $callPurposeOther = trim((string) ($this->request->getPost('call_purpose_other') ?? ''));
+                $deliveryNotes    = trim((string) ($this->request->getPost('call_delivery_notes') ?? ''));
+
+                if ($callDate === '' || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $callDate) || !strtotime($callDate)) {
+                    throw new InvalidArgumentException('Valid call_date (YYYY-MM-DD) is required when issuing a Call Slip.', 422);
+                }
+                if ($callTime === '' || !preg_match('/^\d{1,2}:\d{2}(:\d{2})?$/', $callTime)) {
+                    throw new InvalidArgumentException('Valid call_time (HH:MM) is required when issuing a Call Slip.', 422);
+                }
+                if (!in_array($callPurpose, GuidanceCallSlipService::VALID_PURPOSES, true)) {
+                    throw new InvalidArgumentException('Select a valid Call Slip purpose.', 422);
+                }
+                if ($callPurpose === 'others' && $callPurposeOther === '') {
+                    throw new InvalidArgumentException('Specify the Call Slip purpose when Others is selected.', 422);
+                }
+
+                $callSlipService = new GuidanceCallSlipService(accessPolicy: $this->accessPolicy, db: $this->db);
+                $actorId = (int) $actor['id'];
+                if ($this->isCallSlipEligible($callSlipService, $actorId, $tenantId)) {
+                    $issuingCounselorId = $actorId;
+                } elseif ($assignedId !== null && $this->isCallSlipEligible($callSlipService, $assignedId, $tenantId)) {
+                    $issuingCounselorId = $assignedId;
+                } else {
+                    throw new DomainException('Professional eligibility required: active qualified practitioner profile not found to issue a call slip.', 403);
+                }
+
+                $callSlipPayload = [
+                    'call_date'                 => $callDate,
+                    'call_time'                 => $callTime,
+                    'purpose'                   => $callPurpose,
+                    'purpose_other'             => $callPurposeOther !== '' ? $callPurposeOther : null,
+                    'delivery_notes'            => $deliveryNotes !== '' ? $deliveryNotes : null,
+                    'issuing_counselor_user_id' => $issuingCounselorId,
+                    'actor'                     => $actor,
+                ];
+            }
+
+            $accepted = $this->intakeService->acceptReferral($id, $assignedId, $actor);
+
+            $linkedCaseId = !empty($accepted['linked_case_id']) ? (int) $accepted['linked_case_id'] : null;
+            if ($autoOpenCase && $linkedCaseId === null) {
+                $linked       = $this->intakeService->linkToCase($id, $existingCaseId, $actor);
+                $linkedCaseId = !empty($linked['linked_case_id']) ? (int) $linked['linked_case_id'] : null;
+            }
+
+            $callSlipNumber = null;
+            if ($autoIssueCallSlip && $callSlipService !== null && $callSlipPayload !== null) {
+                $callSlipPayload['person_id'] = (int) $accepted['subject_person_id'];
+                $slip           = $callSlipService->issueCallSlip($callSlipPayload, $tenantId);
+                $callSlipNumber = (string) ($slip['call_slip_number'] ?? '');
+            }
+
+            $message = 'Referral accepted into Guidance caseload.';
+            if ($autoOpenCase && $linkedCaseId !== null && $callSlipNumber !== null && $callSlipNumber !== '') {
+                $message = "Referral accepted, linked to Counseling Case #{$linkedCaseId}, and Call Slip {$callSlipNumber} issued (student notified).";
+            } elseif ($autoOpenCase && $linkedCaseId !== null) {
+                $message = "Referral accepted and linked to Counseling Case #{$linkedCaseId}.";
+            } elseif ($callSlipNumber !== null && $callSlipNumber !== '') {
+                $message = "Referral accepted and Call Slip {$callSlipNumber} issued (student notified).";
+            }
 
             return [
                 '/guidance/intake/' . $id,
-                'Referral accepted into Guidance caseload.',
+                $message,
                 $this->intakeRefresh($id),
             ];
         }, '/guidance/intake/' . $id, 'guidance.intake.process');
+    }
+
+    private function isCallSlipEligible(GuidanceCallSlipService $service, int $userId, int $tenantId): bool
+    {
+        try {
+            $service->assertPractitionerEligibility($userId, $tenantId);
+            return true;
+        } catch (DomainException) {
+            return false;
+        }
     }
 
     /**
@@ -679,7 +817,7 @@ final class GuidanceIntakeController extends BaseController
                 return [
                     $redirect,
                     'Referral withdrawn prior to triage.',
-                    $isGuidanceStaff ? $this->intakeRefresh($id) : $this->workspaceRefresh('/portal/referrals/create', 'portal.referrals'),
+                    $isGuidanceStaff ? $this->intakeRefresh($id) : $this->portalReferralsRefresh(['referral-list']),
                 ];
             },
             '/portal/referrals/create'
@@ -742,7 +880,7 @@ final class GuidanceIntakeController extends BaseController
             return [
                 $target,
                 "Clinic referral bridged as {$bridged['referral_number']}.",
-                $this->navigationRefresh($target, 'guidance.intake'),
+                $this->navigationRefresh($target, 'guidance.intake.queue'),
             ];
         }, '/guidance/intake', 'guidance.intake.process');
     }
@@ -810,7 +948,7 @@ final class GuidanceIntakeController extends BaseController
             return [
                 $fallback,
                 'Authoritative clinical safety assessment recorded.',
-                $intakeReferralId > 0 ? $this->intakeRefresh($intakeReferralId) : null,
+                $intakeReferralId > 0 ? $this->intakeRefresh($intakeReferralId, ['safety']) : null,
             ];
         }, $fallback, 'guidance.safety.triage');
     }
@@ -854,7 +992,7 @@ final class GuidanceIntakeController extends BaseController
             return [
                 $fallback,
                 'Crisis safety escalation logged and internal Guidance supervisors notified. Confirm any required external/offline SOP contact directly.',
-                $intakeReferralId > 0 ? $this->intakeRefresh($intakeReferralId) : null,
+                $intakeReferralId > 0 ? $this->intakeRefresh($intakeReferralId, ['safety']) : null,
             ];
         }, $fallback, 'guidance.safety.triage');
     }
@@ -885,7 +1023,7 @@ final class GuidanceIntakeController extends BaseController
             return [
                 $fallback,
                 'Safety escalation acknowledgement recorded.',
-                $intakeReferralId > 0 ? $this->intakeRefresh($intakeReferralId) : null,
+                $intakeReferralId > 0 ? $this->intakeRefresh($intakeReferralId, ['safety']) : null,
             ];
         }, $fallback, 'guidance.safety.triage');
     }
@@ -1074,9 +1212,25 @@ final class GuidanceIntakeController extends BaseController
         return redirect()->to($url)->with('success', $message);
     }
 
-    private function intakeRefresh(int $referralId): ?array
+    /** @param list<string> $regions */
+    private function intakeRefresh(
+        int $referralId,
+        array $regions = ['header', 'payload', 'receive-action', 'triage-form', 'workflow-forms', 'chronology']
+    ): ?array {
+        return $this->refreshRegionsOrNavigate(
+            'guidance.intake.' . $referralId,
+            $regions,
+            site_url('/guidance/intake/' . $referralId),
+            site_url('/guidance/intake/' . $referralId)
+        );
+    }
+
+    /** @param list<string> $regions */
+    private function portalReferralsRefresh(array $regions = ['referral-form', 'referral-list']): ?array
     {
-        return $this->workspaceRefresh('/guidance/intake/' . $referralId, 'guidance.intake.' . $referralId);
+        $target = site_url('/portal/referrals/create');
+
+        return $this->refreshRegionsOrNavigate('portal.referrals', $regions, $target, $target);
     }
 
     private function workspaceRefresh(string $url, string $rolloutOwner): ?array

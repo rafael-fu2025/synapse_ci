@@ -206,7 +206,7 @@ final class GuidanceGovernanceController extends BaseController
             return [
                 '/guidance/governance/practitioners',
                 'Practitioner credential profile saved.',
-                $this->workspaceRefresh('/guidance/governance/practitioners', 'guidance.governance.practitioners'),
+                $this->practitionersRefresh(['ledgers', 'practitioner-form']),
             ];
         }, '/guidance/governance/practitioners', 'guidance.disclosures.govern');
     }
@@ -237,7 +237,7 @@ final class GuidanceGovernanceController extends BaseController
             return [
                 '/guidance/governance/practitioners',
                 'Supervision assignment updated.',
-                $this->workspaceRefresh('/guidance/governance/practitioners', 'guidance.governance.practitioners'),
+                $this->practitionersRefresh(['ledgers', 'supervision-form']),
             ];
         }, '/guidance/governance/practitioners', 'guidance.cases.reassign');
     }
@@ -359,10 +359,11 @@ final class GuidanceGovernanceController extends BaseController
         return redirect()->to($url)->with('success', $message);
     }
 
-    private function workspaceRefresh(string $url, string $rolloutOwner): ?array
+    /** @param list<string> $regions */
+    private function practitionersRefresh(array $regions = ['ledgers', 'practitioner-form', 'supervision-form']): ?array
     {
-        $target = site_url($url);
+        $target = site_url('/guidance/governance/practitioners');
 
-        return $this->refreshRegionsOrNavigate($rolloutOwner, ['workspace'], $target, $target);
+        return $this->refreshRegionsOrNavigate('guidance.governance.practitioners', $regions, $target, $target);
     }
 }

@@ -27,11 +27,11 @@ $statusTone = static fn (string $status): string => match ($status) {
 <div class="portal-referral-workspace"
      data-refresh-owner="portal.referrals"
      data-refresh-url="<?= esc((string) current_url(true), 'attr') ?>">
-  <div data-refresh-region="workspace" data-refresh-heading tabindex="-1">
+  <div>
 
     <div class="rf-layout">
       <!-- Primary Form Sheet -->
-      <section class="rf-sheet" aria-labelledby="referralFormHeading">
+      <section class="rf-sheet" aria-labelledby="referralFormHeading" data-refresh-region="referral-form" data-refresh-heading tabindex="-1">
         <div class="rf-band">
           <div class="rf-header-row">
             <div>
@@ -186,7 +186,7 @@ $statusTone = static fn (string $status): string => match ($status) {
       </section>
 
       <!-- My Submitted & Draft Referrals Sheet -->
-      <aside class="rf-sheet" aria-labelledby="myReferralsHeading">
+      <aside class="rf-sheet" aria-labelledby="myReferralsHeading" data-refresh-region="referral-list">
         <div class="rf-history-head">
           <h2 class="rf-title" id="myReferralsHeading">My Submitted &amp; Draft Referrals</h2>
           <?php if ($myReferrals !== []): ?>
@@ -437,6 +437,7 @@ $statusTone = static fn (string $status): string => match ($status) {
   document.addEventListener('DOMContentLoaded', initReferralForm);
   document.addEventListener('synapse:page-ready', initReferralForm);
   document.addEventListener('synapse:page-load', initReferralForm);
+  document.addEventListener('synapse:region-load', initReferralForm);
   initReferralForm();
 })();
 </script>

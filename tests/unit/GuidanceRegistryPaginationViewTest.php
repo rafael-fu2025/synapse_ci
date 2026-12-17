@@ -165,9 +165,9 @@ final class GuidanceRegistryPaginationViewTest extends CIUnitTestCase
         self::assertCount(1, $xpath->query('//*[@data-filter-form]//input[@name="intake_page" and @value="2"]'));
         self::assertCount(1, $xpath->query('//*[@data-filter-form]//input[@name="incoming_page" and @value="3"]'));
         self::assertCount(0, $xpath->query('//*[@data-filter-region]//*[@data-filter-form]'));
-        self::assertCount(1, $xpath->query('//*[@data-filter-region="workspace" and @data-refresh-region="workspace"]'));
-        self::assertCount(2, $xpath->query('//*[@data-filter-region="workspace"]//*[@data-table-pagination]'));
-        self::assertCount(1, $xpath->query('//*[@data-filter-region="workspace"]//*[@id="staffWalkinReferralCard"]//form[@data-background-submit]'));
+        self::assertCount(1, $xpath->query('//*[@data-filter-region="queue" and @data-refresh-region="queue"]'));
+        self::assertCount(2, $xpath->query('//*[@data-filter-region="queue"]//*[@data-table-pagination]'));
+        self::assertCount(1, $xpath->query('//*[@data-refresh-region="walkin-form"]//*[@id="staffWalkinReferralCard"]//form[@data-background-submit]'));
         self::assertCount(1, $xpath->query('//*[@id="intakeStatusFilter" and contains(@onchange,"intake_page") and not(contains(@onchange,"incoming_page"))]'));
         self::assertCount(1, $xpath->query('//*[@id="intakePerPage" and contains(@onchange,"intake_page") and contains(@onchange,"incoming_page")]'));
         self::assertCount(1, $xpath->query('//form[@data-filter-form and contains(@class,"ce-intake-filter-form")]'));
@@ -178,8 +178,8 @@ final class GuidanceRegistryPaginationViewTest extends CIUnitTestCase
             ['status' => 'submitted', 'priority_hint' => 'crisis', 'incoming_page' => '3', 'per_page' => '20']);
         $this->assertPagerLinks($xpath, '//*[@data-table-pagination and @data-page-param="incoming_page"]', 'incoming_page',
             ['status' => 'submitted', 'priority_hint' => 'crisis', 'intake_page' => '2', 'per_page' => '20']);
-        self::assertCount(1, $xpath->query('//*[@data-filter-region="workspace"]//*[contains(@class,"ce-tag") and normalize-space(.)="63 records"]'));
-        self::assertCount(1, $xpath->query('//*[@data-filter-region="workspace"]//*[contains(@class,"ce-tag") and normalize-space(.)="65 clinic referrals"]'));
+        self::assertCount(1, $xpath->query('//*[@data-filter-region="queue"]//*[contains(@class,"ce-tag") and normalize-space(.)="63 records"]'));
+        self::assertCount(1, $xpath->query('//*[@data-filter-region="queue"]//*[contains(@class,"ce-tag") and normalize-space(.)="65 clinic referrals"]'));
     }
 
     public function testPractitionerNamedPagersStayInWorkspaceAndSelectorsAreNotPageLimited(): void
@@ -198,8 +198,9 @@ final class GuidanceRegistryPaginationViewTest extends CIUnitTestCase
         self::assertCount(0, $xpath->query('//*[@data-filter-region]//*[@data-filter-form]'));
         self::assertCount(1, $xpath->query('//*[@data-filter-form]//input[@name="profiles_page" and @value="2"]'));
         self::assertCount(1, $xpath->query('//*[@data-filter-form]//input[@name="supervision_page" and @value="3"]'));
-        self::assertCount(2, $xpath->query('//*[@data-filter-region="workspace" and @data-refresh-region="workspace"]//*[@data-table-pagination]'));
-        self::assertCount(2, $xpath->query('//*[@data-filter-region="workspace"]//form[@data-background-submit]'));
+        self::assertCount(2, $xpath->query('//*[@data-filter-region="ledgers" and @data-refresh-region="ledgers"]//*[@data-table-pagination]'));
+        self::assertCount(1, $xpath->query('//*[@data-refresh-region="practitioner-form"]//form[@data-background-submit]'));
+        self::assertCount(1, $xpath->query('//*[@data-refresh-region="supervision-form"]//form[@data-background-submit]'));
         self::assertCount(66, $xpath->query('//*[@id="prac-user-id"]/option'));
         self::assertCount(66, $xpath->query('//*[@id="sup-associate"]/option'));
         self::assertCount(66, $xpath->query('//*[@id="sup-supervisor"]/option'));

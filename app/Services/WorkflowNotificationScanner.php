@@ -264,10 +264,11 @@ final class WorkflowNotificationScanner
     private function intakeReferral(array $row): void
     {
         if (($row['deleted_at'] ?? null) !== null || ($row['status'] ?? '') !== 'submitted') return;
-        if (!$this->patientExists((int) ($row['subject_person_id'] ?? 0))) return;
+        $subjectPersonId = (int) ($row['patient_person_id'] ?? $row['subject_person_id'] ?? 0);
+        if (!$this->patientExists($subjectPersonId)) return;
         $submittedAt = (string) ($row['submitted_at'] ?? $row['created_at'] ?? '');
         if ($submittedAt === '') return;
-        $priority = (string) ($row['priority_hint'] ?? 'routine');
+        $priority = (string) ($row['priority'] ?? $row['priority_hint'] ?? 'routine');
         $slaHours = $this->referralSlaHours($priority);
         $cutoff = $this->appNow()->modify("-{$slaHours} hours")->format('Y-m-d H:i:s');
         if ($submittedAt <= $cutoff) {

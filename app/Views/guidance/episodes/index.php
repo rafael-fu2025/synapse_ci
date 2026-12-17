@@ -195,8 +195,8 @@ $perPage = (int) $pagination['per_page'];
                 </td>
                 <td data-label="Opened">
                   <?php if (! empty($ep['opened_at'])): ?>
-                    <div class="ce-date-primary ce-mono"><?= esc(date('M d, Y', strtotime((string) $ep['opened_at']))) ?></div>
-                    <div class="ce-date-sub ce-mono"><?= esc(date('g:i A', strtotime((string) $ep['opened_at']))) ?></div>
+                    <div class="ce-date-primary ce-mono"><?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) $ep['opened_at'], 'M d, Y')) ?></div>
+                    <div class="ce-date-sub ce-mono"><?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) $ep['opened_at'], 'g:i A')) ?></div>
                   <?php else: ?>
                     <span class="text-muted">—</span>
                   <?php endif; ?>

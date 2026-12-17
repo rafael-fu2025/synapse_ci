@@ -326,13 +326,16 @@
         void load(linkUrl(url), false, 'push', true, false, false, target.dataset.filterScroll || null, closeRegion);
       }
     }, options);
+    const inFilterRegion = target => [...currentRegions.values()].some(region => region.contains(target));
     for (const type of ['input', 'change']) root.addEventListener(type, event => {
+      if (!inFilterRegion(event.target)) return;
       const owner = event.target.form;
       if ((owner && owner !== form && owner.method.toLowerCase() !== 'get') || event.target.isContentEditable) {
         dirty.add(owner || event.target); ++edits; invalidate(); paused();
       }
     }, options);
     root.addEventListener('submit', event => {
+      if (!inFilterRegion(event.target)) return;
       if (event.target !== form && event.target.method?.toLowerCase() !== 'get') { dirty.add(event.target); ++edits; invalidate(); }
     }, { ...options, capture: true });
     document.addEventListener('show.bs.modal', event => {
@@ -381,11 +384,15 @@
           return request.regions.length === regionalRegions.length && request.regions.every(name => regionalRegions.includes(name));
         },
         canRefresh(request) {
-          if (request.cause === 'mutation' && request.source instanceof HTMLFormElement) dirty.delete(request.source);
+          if (request.cause === 'mutation') {
+            if (request.source instanceof HTMLFormElement) dirty.delete(request.source);
+            return !(composing || asking || syncing || editorOpen() || hasDrafts());
+          }
           return !(pending || timer !== null || composing || asking || syncing || editorOpen() || hasDrafts());
         },
         cancel: invalidate,
         async refresh(request) {
+          clearTimeout(live); live = null;
           const rawUrl = new URL(request.url);
           let targetUrl = rawUrl;
           if (!validUrl(rawUrl)

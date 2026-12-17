@@ -81,7 +81,7 @@ $pendingEvaluations = is_array($pendingEvaluations ?? null) ? $pendingEvaluation
                     <div>
                       <div class="fw-semibold"><?= esc((string) ($ev['title'] ?? 'Psychosocial Support Evaluation')) ?></div>
                       <?php if (!empty($ev['issued_at'])): ?>
-                        <div class="small text-muted">Completed <?= esc(date('M j, Y', strtotime((string) $ev['issued_at']))) ?></div>
+                        <div class="small text-muted">Completed <?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) $ev['issued_at'], 'M j, Y')) ?></div>
                       <?php endif; ?>
                     </div>
                     <?php if (!empty($ev['token_id'])): ?>

@@ -16,6 +16,7 @@ use App\Models\PersonModel;
 use App\Services\Audit\AuditService;
 use App\Services\Crypto\GuidanceFormCipher;
 use App\Services\CurrentBranch;
+use App\Services\Scheduling\SchedulingClock;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
 use DomainException;
@@ -104,7 +105,7 @@ class GuidanceFormService
         ], $authority);
         $authority = $context['authority'];
 
-        $year = date('Y');
+        $year = SchedulingClock::now()->format('Y');
         $instanceNumber = sprintf('OGC-%s-%06d', $year, random_int(1, 999999));
 
         $instanceId = $this->instanceModel->insert([

@@ -9,7 +9,7 @@
 <section class="rw-workspace" data-refresh-owner="<?= esc($refreshOwner, 'attr') ?>" data-refresh-url="<?= esc((string) current_url(true), 'attr') ?>">
   <div data-refresh-region="referrals.folders">
     <div class="rw-header">
-      <p class="rw-subtitle mb-0"><?= ucfirst($unit) ?> Workstation · <?= $unit === 'clinic' ? 'Send to Guidance; receive from Guidance.' : 'Send to Clinic; receive from Clinic.' ?> Shared handoff summaries only.</p>
+      <p class="rw-subtitle mb-0"><?= ucfirst($unit) ?> Workstation · <?= $unit === 'clinic' ? 'Send to Guidance; receive from Guidance.' : 'Clinic ↔ Guidance cross-unit handoffs. Employee &amp; walk-in student referrals are managed in Intake &amp; Safety Triage.' ?> Shared handoff summaries only.</p>
     </div>
 
     <div class="rw-folder-bar">
@@ -26,6 +26,13 @@
           </a>
         <?php endforeach; ?>
       </nav>
+      <?php if ($unit === 'guidance' && !empty($canProcessIntake)): ?>
+        <a href="<?= esc(site_url('/guidance/intake')) ?>" class="btn btn-outline-primary btn-sm d-inline-flex align-items-center gap-2">
+          <i class="bi bi-inbox-fill" aria-hidden="true"></i>
+          <span>Employee &amp; Walk-In Intake</span>
+          <span class="badge text-bg-<?= ((int) ($pendingIntakeCount ?? 0)) > 0 ? 'warning' : 'secondary' ?>"><?= (int) ($pendingIntakeCount ?? 0) ?></span>
+        </a>
+      <?php endif; ?>
     </div>
   </div>
 

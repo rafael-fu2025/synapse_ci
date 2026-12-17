@@ -48,6 +48,11 @@ final class TransactionalEmailService
     public const EVENT_REFERRAL_DECLINED             = 'referral_declined';
     public const EVENT_REFERRAL_OVERDUE              = 'referral_overdue';
     public const EVENT_GUIDANCE_INTAKE_SUBMITTED     = 'guidance_intake_referral_submitted';
+    public const EVENT_GUIDANCE_INTAKE_RECEIVED      = 'guidance_intake_received';
+    public const EVENT_GUIDANCE_INTAKE_ACCEPTED      = 'guidance_intake_accepted';
+    public const EVENT_GUIDANCE_INTAKE_CASE_LINKED   = 'guidance_intake_case_linked';
+    public const EVENT_GUIDANCE_INTAKE_DECLINED      = 'guidance_intake_declined';
+    public const EVENT_GUIDANCE_INTAKE_CLOSED        = 'guidance_intake_closed';
     public const EVENT_GUIDANCE_INTAKE_OVERDUE       = 'guidance_intake_overdue';
     public const EVENT_GUIDANCE_SAFETY_ESCALATION    = 'guidance_safety_escalation';
     public const EVENT_GUIDANCE_SAFETY_ESCALATION_OVERDUE = 'guidance_safety_escalation_overdue';
@@ -83,6 +88,11 @@ final class TransactionalEmailService
         self::EVENT_REFERRAL_DECLINED,
         self::EVENT_REFERRAL_OVERDUE,
         self::EVENT_GUIDANCE_INTAKE_SUBMITTED,
+        self::EVENT_GUIDANCE_INTAKE_RECEIVED,
+        self::EVENT_GUIDANCE_INTAKE_ACCEPTED,
+        self::EVENT_GUIDANCE_INTAKE_CASE_LINKED,
+        self::EVENT_GUIDANCE_INTAKE_DECLINED,
+        self::EVENT_GUIDANCE_INTAKE_CLOSED,
         self::EVENT_GUIDANCE_INTAKE_OVERDUE,
         self::EVENT_GUIDANCE_SAFETY_ESCALATION,
         self::EVENT_GUIDANCE_SAFETY_ESCALATION_OVERDUE,
@@ -120,6 +130,11 @@ final class TransactionalEmailService
         self::EVENT_REFERRAL_CLOSED,
         self::EVENT_REFERRAL_DECLINED,
         self::EVENT_REFERRAL_OVERDUE,
+        self::EVENT_GUIDANCE_INTAKE_RECEIVED,
+        self::EVENT_GUIDANCE_INTAKE_ACCEPTED,
+        self::EVENT_GUIDANCE_INTAKE_CASE_LINKED,
+        self::EVENT_GUIDANCE_INTAKE_DECLINED,
+        self::EVENT_GUIDANCE_INTAKE_CLOSED,
         self::EVENT_GUIDANCE_INTAKE_OVERDUE,
         self::EVENT_GUIDANCE_SAFETY_ESCALATION,
         self::EVENT_GUIDANCE_SAFETY_ESCALATION_OVERDUE,
@@ -933,6 +948,61 @@ HTML;
                 'cta_label'      => 'Open Guidance Intake',
                 'portal'         => PortalContext::PORTAL_GUIDANCE,
                 'path'           => 'guidance/intake',
+                'reference_note' => $refCode !== null ? "Reference: {$refCode}" : null,
+            ],
+            self::EVENT_GUIDANCE_INTAKE_RECEIVED => [
+                'subject'        => $refCode !== null
+                    ? "SYNAPSE — Guidance Referral Received ({$refCode})"
+                    : 'SYNAPSE — Guidance Referral Received',
+                'headline'       => 'Guidance Referral Received',
+                'summary'        => 'The Guidance Office has received a student referral you submitted. Sign in to SYNAPSE to check its status.',
+                'cta_label'      => 'View My Referrals',
+                'portal'         => PortalContext::PORTAL_MAIN,
+                'path'           => 'portal/referrals/create',
+                'reference_note' => $refCode !== null ? "Reference: {$refCode}" : null,
+            ],
+            self::EVENT_GUIDANCE_INTAKE_ACCEPTED => [
+                'subject'        => $refCode !== null
+                    ? "SYNAPSE — Guidance Referral Accepted ({$refCode})"
+                    : 'SYNAPSE — Guidance Referral Accepted',
+                'headline'       => 'Guidance Referral Accepted',
+                'summary'        => 'The Guidance Office has accepted a student referral you submitted. Sign in to SYNAPSE to view its current status.',
+                'cta_label'      => 'View My Referrals',
+                'portal'         => PortalContext::PORTAL_MAIN,
+                'path'           => 'portal/referrals/create',
+                'reference_note' => $refCode !== null ? "Reference: {$refCode}" : null,
+            ],
+            self::EVENT_GUIDANCE_INTAKE_CASE_LINKED => [
+                'subject'        => $refCode !== null
+                    ? "SYNAPSE — Guidance Referral Linked to Case ({$refCode})"
+                    : 'SYNAPSE — Guidance Referral Linked to Case',
+                'headline'       => 'Guidance Referral Linked to Case',
+                'summary'        => 'The Guidance Office has linked a student referral you submitted to a counseling case. Sign in to SYNAPSE to track status.',
+                'cta_label'      => 'View My Referrals',
+                'portal'         => PortalContext::PORTAL_MAIN,
+                'path'           => 'portal/referrals/create',
+                'reference_note' => $refCode !== null ? "Reference: {$refCode}" : null,
+            ],
+            self::EVENT_GUIDANCE_INTAKE_DECLINED => [
+                'subject'        => $refCode !== null
+                    ? "SYNAPSE — Guidance Referral Declined ({$refCode})"
+                    : 'SYNAPSE — Guidance Referral Declined',
+                'headline'       => 'Guidance Referral Declined',
+                'summary'        => 'The Guidance Office declined a student referral you submitted. Sign in to SYNAPSE to review your submitted referrals.',
+                'cta_label'      => 'View My Referrals',
+                'portal'         => PortalContext::PORTAL_MAIN,
+                'path'           => 'portal/referrals/create',
+                'reference_note' => $refCode !== null ? "Reference: {$refCode}" : null,
+            ],
+            self::EVENT_GUIDANCE_INTAKE_CLOSED => [
+                'subject'        => $refCode !== null
+                    ? "SYNAPSE — Guidance Referral Closed ({$refCode})"
+                    : 'SYNAPSE — Guidance Referral Closed',
+                'headline'       => 'Guidance Referral Closed',
+                'summary'        => 'The Guidance Office has closed a student referral you submitted. Sign in to SYNAPSE to view your referral history.',
+                'cta_label'      => 'View My Referrals',
+                'portal'         => PortalContext::PORTAL_MAIN,
+                'path'           => 'portal/referrals/create',
                 'reference_note' => $refCode !== null ? "Reference: {$refCode}" : null,
             ],
             self::EVENT_GUIDANCE_INTAKE_OVERDUE => [

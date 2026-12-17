@@ -288,6 +288,7 @@ for (const theme of ['light', 'dark']) {
       const list = await taskGeometry(page);
       assert.ok(list.document <= list.viewport, JSON.stringify(list)); assert.deepEqual(list.overflow, [], JSON.stringify(list)); assert.equal(list.table.rows, 1);
       assert.equal(list.table.role, 'table'); assert.equal(list.table.mobileCards, 0);
+      await page.locator('.tws-action-cell [data-bs-toggle="dropdown"]').first().click();
       await page.getByRole('link', { name: 'Edit', exact: true }).click(); await modalReady(page);
       const modal = await page.locator('#appFormModal').evaluate(root => {
         const body = root.querySelector('.modal-body'), footer = root.querySelector('.modal-footer'), dialog = root.querySelector('.modal-dialog').getBoundingClientRect();

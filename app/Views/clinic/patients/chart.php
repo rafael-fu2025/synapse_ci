@@ -300,9 +300,11 @@ $allergiesText = trim((string) ($health['allergies'] ?? ''));
                   </li>
                 <?php endforeach; ?>
               </ul>
-              <div class="d-print-none" data-chart-history-pager="isolation">
-                <?= $historyPager('isolation', $chartTab) ?>
-              </div>
+              <?php if (! $printChart && ((int) ($historyPagination['isolation']['pages'] ?? 1) > 1)): ?>
+                <div class="d-print-none cp-iso-pager" data-chart-history-pager="isolation">
+                  <?= $historyPager('isolation', $chartTab) ?>
+                </div>
+              <?php endif; ?>
             </div>
           </div>
         <?php endif; ?>
@@ -456,7 +458,7 @@ $allergiesText = trim((string) ($health['allergies'] ?? ''));
                       <?php foreach ($vitalsHistory as $v): ?>
                         <?php $tempVal = isset($v['temp_c']) && is_numeric($v['temp_c']) ? (float) $v['temp_c'] : null; ?>
                         <tr class="cp-row">
-                          <td class="cp-cell-header cp-mono fw-semibold"><?= esc(date('M j, Y · h:i A', strtotime((string) $v['recorded_at']))) ?></td>
+                          <td class="cp-cell-header cp-mono fw-semibold"><?= esc($formatManila($v['recorded_at'] ?? null)) ?></td>
                           <td data-label="BP (mmHg)" class="cp-mono">
                             <?= (!empty($v['bp_systolic']) && !empty($v['bp_diastolic'])) ? esc($v['bp_systolic'] . '/' . $v['bp_diastolic']) : '—' ?>
                           </td>

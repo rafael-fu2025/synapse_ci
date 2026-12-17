@@ -116,9 +116,14 @@ $dueOptions = [
                 <?php foreach ($rosterMembers as $member): $isYou = (int) ($member['id'] ?? 0) === $actorId; ?>
                   <li>
                     <span class="tws-avatar is-<?= esc($avatarTone($member['id'] ?? $member['name'])) ?>" aria-hidden="true"><?= $memberAvatarHtml(isset($member['id']) ? (int) $member['id'] : null, $initialsOf($member['name']), (string) $member['name']) ?></span>
-                    <span class="tws-member-name"><?= esc($member['name']) ?><?php if ($isYou): ?> <span class="tws-you-chip">You</span><?php endif; ?></span>
+                    <div class="tws-member-meta">
+                      <span class="tws-member-name">
+                        <span class="tws-member-label" title="<?= esc($member['name'], 'attr') ?>"><?= esc($member['name']) ?></span>
+                        <?php if ($isYou): ?><span class="tws-you-chip">You</span><?php endif; ?>
+                      </span>
+                      <small class="tws-member-role"><?= esc(ucwords(str_replace('_', ' ', $member['role']))) ?></small>
+                    </div>
                     <span class="tws-tier-badge is-<?= esc($member['tier'] ?? 'trainee') ?>"><?= esc($tierLabel[$member['tier'] ?? 'trainee'] ?? 'Member') ?></span>
-                    <small><?= esc(ucwords(str_replace('_', ' ', $member['role']))) ?></small>
                   </li>
                 <?php endforeach; ?>
               </ul>
@@ -332,7 +337,62 @@ $dueOptions = [
                     <span class="tws-cell-label" aria-hidden="true">Due date</span>
                     <span class="tws-date <?= $isOverdue ? 'tws-due-pill tws-overdue' : '' ?>"><?= esc($task['due_date'] ?? 'No due date') ?><?= $isOverdue ? ' · Overdue' : '' ?></span>
                   </td>
-                  <td class="tws-action-cell" role="cell"><span class="tws-cell-label" aria-hidden="true">Actions</span><?php if (!empty($archivedMode) || !empty($task['deleted_at'])): ?><?php if (!empty($canArchive)): ?><form method="post" action="<?= esc($baseUrl . '/' . $task['id'] . '/restore') ?>" class="d-inline" data-archive-async="restore" data-archive-undo-url="<?= esc($baseUrl . '/' . $task['id'] . '/archive', 'attr') ?>" data-archive-undo-label="Re-archive"><?= csrf_field() ?><button type="submit" class="btn btn-outline-primary btn-sm">Restore</button></form><?php else: ?><span class="text-muted small">Archived</span><?php endif; ?><?php else: ?><div class="d-inline-flex align-items-center gap-1"><?php if (!empty($task['canEditAuthority'])): ?><a class="btn btn-outline-primary btn-sm" href="<?= esc($baseUrl . '/' . $task['id'] . '/edit') ?>" data-app-modal-open>Edit</a><?php elseif (!empty($task['canEdit'])): ?><a class="btn btn-outline-secondary btn-sm" href="<?= esc($baseUrl . '/' . $task['id'] . '/edit') ?>" data-app-modal-open>Update progress</a><?php else: ?><a class="btn btn-outline-secondary btn-sm" href="<?= esc($baseUrl . '/' . $task['id']) ?>" data-app-modal-open>View</a><?php endif; ?><?php if (!empty($canArchive) && ($task['status'] ?? '') === 'done'): ?><form method="post" action="<?= esc($baseUrl . '/' . $task['id'] . '/archive') ?>" class="d-inline" data-archive-async="archive" data-archive-undo-url="<?= esc($baseUrl . '/' . $task['id'] . '/restore', 'attr') ?>" data-archive-undo-label="Undo"><?= csrf_field() ?><button type="submit" class="btn btn-outline-warning btn-sm">Archive</button></form><?php endif; ?></div><?php endif; ?></td>
+                  <td class="tws-action-cell" role="cell">
+                    <span class="tws-cell-label" aria-hidden="true">Actions</span>
+                    <?php if (!empty($archivedMode) || !empty($task['deleted_at'])): ?>
+                      <?php if (!empty($canArchive)): ?>
+                        <div class="dropdown tws-action-menu">
+                          <button type="button"
+                                  class="btn btn-sm tws-action-trigger"
+                                  data-bs-toggle="dropdown"
+                                  data-bs-popper-config='{"strategy":"fixed"}'
+                                  aria-expanded="false"
+                                  aria-label="<?= esc('Actions for ' . $task['title'], 'attr') ?>">
+                            <i class="bi bi-three-dots-vertical" aria-hidden="true"></i>
+                          </button>
+                          <ul class="dropdown-menu dropdown-menu-end tws-action-dropdown">
+                            <li>
+                              <form method="post" action="<?= esc($baseUrl . '/' . $task['id'] . '/restore') ?>" data-archive-async="restore" data-archive-undo-url="<?= esc($baseUrl . '/' . $task['id'] . '/archive', 'attr') ?>" data-archive-undo-label="Re-archive">
+                                <?= csrf_field() ?>
+                                <button type="submit" class="dropdown-item"><i class="bi bi-arrow-counterclockwise me-2" aria-hidden="true"></i>Restore</button>
+                              </form>
+                            </li>
+                          </ul>
+                        </div>
+                      <?php else: ?>
+                        <span class="text-muted small">Archived</span>
+                      <?php endif; ?>
+                    <?php else: ?>
+                      <div class="dropdown tws-action-menu">
+                        <button type="button"
+                                class="btn btn-sm tws-action-trigger"
+                                data-bs-toggle="dropdown"
+                                data-bs-popper-config='{"strategy":"fixed"}'
+                                aria-expanded="false"
+                                aria-label="<?= esc('Actions for ' . $task['title'], 'attr') ?>">
+                          <i class="bi bi-three-dots-vertical" aria-hidden="true"></i>
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end tws-action-dropdown">
+                          <?php if (!empty($task['canEditAuthority'])): ?>
+                            <li><a class="dropdown-item" href="<?= esc($baseUrl . '/' . $task['id'] . '/edit') ?>" data-app-modal-open><i class="bi bi-pencil me-2" aria-hidden="true"></i>Edit</a></li>
+                          <?php elseif (!empty($task['canEdit'])): ?>
+                            <li><a class="dropdown-item" href="<?= esc($baseUrl . '/' . $task['id'] . '/edit') ?>" data-app-modal-open><i class="bi bi-pencil-square me-2" aria-hidden="true"></i>Update progress</a></li>
+                          <?php else: ?>
+                            <li><a class="dropdown-item" href="<?= esc($baseUrl . '/' . $task['id']) ?>" data-app-modal-open><i class="bi bi-eye me-2" aria-hidden="true"></i>View</a></li>
+                          <?php endif; ?>
+                          <?php if (!empty($canArchive) && ($task['status'] ?? '') === 'done'): ?>
+                            <li><hr class="dropdown-divider"></li>
+                            <li>
+                              <form method="post" action="<?= esc($baseUrl . '/' . $task['id'] . '/archive') ?>" data-archive-async="archive" data-archive-undo-url="<?= esc($baseUrl . '/' . $task['id'] . '/restore', 'attr') ?>" data-archive-undo-label="Undo">
+                                <?= csrf_field() ?>
+                                <button type="submit" class="dropdown-item tws-action-archive"><i class="bi bi-archive me-2" aria-hidden="true"></i>Archive</button>
+                              </form>
+                            </li>
+                          <?php endif; ?>
+                        </ul>
+                      </div>
+                    <?php endif; ?>
+                  </td>
                 </tr>
               <?php endforeach; ?>
               <?php if ($tasks === []): ?><tr role="row"><td colspan="6" class="tws-empty-cell" role="cell">No matching tasks. Create a task or adjust your filters.</td></tr><?php endif; ?>

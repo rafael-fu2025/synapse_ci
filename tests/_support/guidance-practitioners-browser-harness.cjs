@@ -189,7 +189,7 @@ function responsePayload(state, status, pathname, origin) {
     csrf: { name: 'fixture_csrf', hash: state.csrf } };
   if (status === 200) {
     payload.redirect = origin + listPath;
-    if (state.regionalEnabled) payload.refresh = { mode: 'regions', owner, regions: ['workspace'], url: origin + listPath };
+    if (state.regionalEnabled) payload.refresh = { mode: 'regions', owner, regions: pathname === registerPath ? ['ledgers', 'practitioner-form'] : ['ledgers', 'supervision-form'], url: origin + listPath };
   }
   return payload;
 }

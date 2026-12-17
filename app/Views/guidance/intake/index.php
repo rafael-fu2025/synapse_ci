@@ -104,7 +104,7 @@ $statusDot = static fn (string $status): string => match ($status) {
     </div>
     <button type="button" class="btn btn-outline-danger btn-sm flex-shrink-0" data-filter-retry>Retry</button>
   </div>
-  <div class="d-flex flex-column gap-3" data-filter-region="workspace" data-refresh-region="workspace" data-refresh-heading tabindex="-1">
+  <div class="d-flex flex-column gap-3">
 
     <div class="ce-notice ce-notice-sky">
       <div class="ce-notice-body">
@@ -116,6 +116,7 @@ $statusDot = static fn (string $status): string => match ($status) {
     </div>
 
     <!-- Walk-in / Teacher-Accompanied Referral Drawer -->
+    <div data-refresh-region="walkin-form">
     <div class="collapse" id="staffWalkinReferralCard">
       <div class="ce-card">
         <div class="ce-card-header">
@@ -196,7 +197,9 @@ $statusDot = static fn (string $status): string => match ($status) {
         </div>
       </div>
     </div>
+    </div>
 
+    <div class="d-flex flex-column gap-3" data-filter-region="queue" data-refresh-region="queue" data-refresh-heading tabindex="-1">
     <!-- Intake Referrals Table -->
     <div class="ce-card">
       <div class="ce-card-header">
@@ -278,11 +281,12 @@ $statusDot = static fn (string $status): string => match ($status) {
                     <?php endif; ?>
                   </td>
                   <td data-label="Submitted">
+                    <?php $submittedTs = !empty($row['submitted_at']) ? (string) $row['submitted_at'] : (string) ($row['created_at'] ?? ''); ?>
                     <div class="ce-date-primary ce-mono">
-                      <?= !empty($row['submitted_at']) ? esc(date('M j, Y', strtotime((string) $row['submitted_at']))) : esc(date('M j, Y', strtotime((string) $row['created_at']))) ?>
+                      <?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe($submittedTs, 'M j, Y')) ?>
                     </div>
                     <?php if (!empty($row['submitted_at'])): ?>
-                      <div class="ce-date-sub ce-mono"><?= esc(date('g:i A', strtotime((string) $row['submitted_at']))) ?></div>
+                      <div class="ce-date-sub ce-mono"><?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) $row['submitted_at'], 'g:i A')) ?></div>
                     <?php endif; ?>
                   </td>
                   <td data-label="Action" class="text-end">
@@ -415,6 +419,7 @@ $statusDot = static fn (string $status): string => match ($status) {
           'paginationCardFooter' => true,
       ]) ?>
     </div>
+    </div>
 
   </div>
 </section>
@@ -516,6 +521,7 @@ $statusDot = static fn (string $status): string => match ($status) {
     document.addEventListener('DOMContentLoaded', initIntakeWalkin);
     document.addEventListener('synapse:page-ready', initIntakeWalkin);
     document.addEventListener('synapse:page-load', initIntakeWalkin);
+    document.addEventListener('synapse:region-load', initIntakeWalkin);
     initIntakeWalkin();
   })();
 </script>

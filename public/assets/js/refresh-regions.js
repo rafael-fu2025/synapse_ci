@@ -270,6 +270,15 @@
   }
   function status(result, request, extra = {}) {
     const value = { status: result, owner: request.owner, regions: request.regions, ...extra };
+    if (result === 'failed' || result === 'blocked') {
+      console.warn('[SynapseRefreshRegions]', {
+        status: result,
+        owner: request.owner,
+        regions: request.regions,
+        reason: extra.reason,
+        url: request.url,
+      });
+    }
     telemetry(result === 'refreshed' ? 'refresh_committed' : result === 'security' ? 'refresh_security_escalated'
       : result === 'superseded' ? 'refresh_stale_ignored' : result === 'not-owned' ? 'refresh_unclaimed_fallback'
         : result === 'blocked' ? 'refresh_canceled' : 'refresh_failed', { ...request, ...value });
@@ -425,7 +434,10 @@
     if (!isCurrent(request)) return status('superseded', request);
     const adapter = adapters.get(request.owner);
     if (!adapter) return genericRefresh(request);
-    if (!adapter.root?.isConnected || (adapter.owns && !adapter.owns(request))) return status('not-owned', request);
+    if (!adapter.root?.isConnected) return status('not-owned', request);
+    if (adapter.owns && !adapter.owns(request)) {
+      return rootsFor(request.owner, request.regions) ? genericRefresh(request) : status('not-owned', request);
+    }
     if (adapter.canRefresh && !await adapter.canRefresh(request)) return status('blocked', request, { reason: 'owner-busy' });
     try {
       const result = await adapter.refresh(request);
@@ -486,8 +498,11 @@
     }
     return Boolean(window.SynapseNavigation && !window.SynapseNavigation.hasUnsavedChanges(form));
   }
-  function warning(target, message, options) {
-    window.SynapseToast?.show('Saved, but the page could not be refreshed. Do not submit again. Finish any affected edits, then retry the page refresh.', {
+  function warning(target, message, options, reason = null) {
+    const text = reason === 'unsaved' || reason === 'new-edits'
+      ? `${message ? `${message} ` : ''}Saved, but the page refresh was paused to keep your unsaved edits in another form. Finish or undo those edits, then click Retry refresh.`
+      : 'Saved, but the page could not be refreshed. Do not submit again. Finish any affected edits, then retry the page refresh.';
+    window.SynapseToast?.show(text, {
       type: 'warning', key: options.key, duration: 0,
       action: target ? { label: 'Retry refresh', run: () => reconcile(target.href, message, options) } : undefined,
     });
@@ -537,7 +552,7 @@
           window.SynapseToast?.show(message || 'Saved successfully.', { type: 'success', key: settings.key });
           return true;
         }
-        warning(target, message, { ...settings, descriptor });
+        warning(target, message, { ...settings, descriptor }, result.reason);
         return false;
       }
       if (!target) throw new Error('Invalid return address');

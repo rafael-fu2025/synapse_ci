@@ -112,13 +112,13 @@ $kindMeta = [
       <div class="ce-flag-cell ce-flag-cell--wide">
         <span class="ce-flag-label"><i class="bi bi-calendar2-plus" aria-hidden="true"></i> Opened At</span>
         <span class="ce-flag-value ce-mono">
-          <?= ! empty($episode['opened_at']) ? esc(date('M d, Y g:i A', strtotime((string) $episode['opened_at']))) : '—' ?>
+          <?= ! empty($episode['opened_at']) ? esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) $episode['opened_at'], 'M d, Y g:i A')) : '—' ?>
         </span>
       </div>
       <div class="ce-flag-cell ce-flag-cell--wide">
         <span class="ce-flag-label"><i class="bi bi-calendar2-check" aria-hidden="true"></i> Closed At</span>
         <span class="ce-flag-value ce-mono">
-          <?= ! empty($episode['closed_at']) ? esc(date('M d, Y g:i A', strtotime((string) $episode['closed_at']))) : '—' ?>
+          <?= ! empty($episode['closed_at']) ? esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) $episode['closed_at'], 'M d, Y g:i A')) : '—' ?>
         </span>
       </div>
       <div class="ce-flag-cell">
@@ -270,7 +270,7 @@ $kindMeta = [
                   </div>
                 </div>
                 <div class="ge-timeline-time ce-mono">
-                  <?= $ts !== '' ? esc(date('M d, Y g:i A', strtotime($ts))) : '—' ?>
+                  <?= $ts !== '' ? esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe($ts, 'M d, Y g:i A')) : '—' ?>
                 </div>
               </div>
             </div>

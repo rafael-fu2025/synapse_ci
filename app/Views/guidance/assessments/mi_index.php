@@ -267,8 +267,8 @@ if ($unassignedRows !== []) {
                     $fullName = trim(($row['last_name'] ?? '') . ', ' . ($row['first_name'] ?? '') . (!empty($row['middle_name']) ? ' ' . $row['middle_name'] : ''));
                     $status = (string) ($row['status'] ?? '');
                     $isDone = $status === 'completed' && !empty($row['submission_id']);
-                    $assignedAt = !empty($row['assigned_at']) ? strtotime((string) $row['assigned_at']) : false;
-                    $completedAt = !empty($row['completed_at']) ? strtotime((string) $row['completed_at']) : false;
+                    $assignedRaw = (string) ($row['assigned_at'] ?? '');
+                    $completedRaw = (string) ($row['completed_at'] ?? '');
                     $dueAt = !empty($row['due_at']) ? strtotime((string) $row['due_at']) : false;
                     ?>
                     <tr class="gmi-assignment-row">
@@ -284,12 +284,14 @@ if ($unassignedRows !== []) {
                         <?php endif; ?>
                       </td>
                       <td data-label="Schedule">
-                        <div class="gmi-meta">Assigned <?= $assignedAt !== false ? '<time class="ce-mono" datetime="' . esc(date('Y-m-d', $assignedAt), 'attr') . '">' . esc(date('M j, Y', $assignedAt)) . '</time>' : '—' ?></div>
+                        <?php $assignedIso = trim($assignedRaw) !== '' ? \App\Services\Scheduling\SchedulingClock::formatManilaSafe($assignedRaw, 'Y-m-d', '') : ''; ?>
+                        <div class="gmi-meta">Assigned <?= $assignedIso !== '' ? '<time class="ce-mono" datetime="' . esc($assignedIso, 'attr') . '">' . esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe($assignedRaw, 'M j, Y')) . '</time>' : '—' ?></div>
                         <?php if ($dueAt !== false): ?>
                           <div class="gmi-meta">Due <time class="ce-mono" datetime="<?= esc(date('Y-m-d', $dueAt), 'attr') ?>"><?= esc(date('M j, Y', $dueAt)) ?></time></div>
                         <?php endif; ?>
-                        <?php if ($completedAt !== false): ?>
-                          <div class="gmi-meta">Completed <time class="ce-mono" datetime="<?= esc(date('Y-m-d', $completedAt), 'attr') ?>"><?= esc(date('M j, Y', $completedAt)) ?></time></div>
+                        <?php $completedIso = trim($completedRaw) !== '' ? \App\Services\Scheduling\SchedulingClock::formatManilaSafe($completedRaw, 'Y-m-d', '') : ''; ?>
+                        <?php if ($completedIso !== ''): ?>
+                          <div class="gmi-meta">Completed <time class="ce-mono" datetime="<?= esc($completedIso, 'attr') ?>"><?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe($completedRaw, 'M j, Y')) ?></time></div>
                         <?php endif; ?>
                       </td>
                       <td data-label="Status"><span class="ce-status-dot <?= $statusColor($status) ?>"><?= esc($statusLabels[$status] ?? ucwords(str_replace('_', ' ', $status))) ?></span></td>

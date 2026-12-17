@@ -40,7 +40,7 @@
           <?= !empty($note['is_draft']) ? 'Draft Note (v' . (int) $note['version'] . ')' : 'Finalized Note (v' . (int) $note['version'] . ')' ?>
         </span>
         <small class="text-muted">
-          Recorded: <?= date('F j, Y · h:i A', strtotime((string) $note['created_at'])) ?>
+          Recorded: <?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) ($note['created_at'] ?? ''), 'F j, Y · h:i A')) ?>
         </small>
       </div>
       <div class="gc-note-body"><?= esc($note['text']) ?></div>

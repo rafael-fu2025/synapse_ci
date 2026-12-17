@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit;
 
+use App\Controllers\GuidanceIntakeController;
 use App\Database\Seeds\PermissionsAndRolesSeeder;
 use App\Models\CounsellingCaseModel;
 use App\Models\GuidanceIntakeReferralModel;
@@ -17,9 +18,14 @@ use App\Services\CurrentBranch;
 use App\Services\Guidance\GuidanceAccessPolicy;
 use App\Services\Guidance\GuidanceCaseService;
 use App\Services\Guidance\GuidanceIntakeService;
+use App\Services\Guidance\GuidancePractitionerService;
+use App\Services\Guidance\GuidanceSafetyService;
+use CodeIgniter\HTTP\Response;
 use CodeIgniter\Test\DatabaseTestTrait;
+use Config\Services;
 use DomainException;
 use InvalidArgumentException;
+use Psr\Log\NullLogger;
 use RuntimeException;
 use Tests\Support\FreshDatabaseTestCase;
 
@@ -730,5 +736,238 @@ final class GuidanceIntakeServiceTest extends FreshDatabaseTestCase
         // 4. Repeated bridge call is idempotent and returns the same intake record
         $bridgedSecondTime = $this->intakeService->bridgeClinicReferral($clinicRefId, $counsellorActor);
         $this->assertSame((int) $bridged['id'], (int) $bridgedSecondTime['id']);
+    }
+
+    public function testEmployeeReferralTriggersTwoWayInAppNotificationsAndSmartDefaults(): void
+    {
+        $referrerActor = $this->signInUser($this->referrerUserId);
+        $created = $this->intakeService->createEmployeeReferrals(
+            [$this->studentPersonId],
+            'employee_teacher',
+            ['absenteeism', 'tardiness'],
+            'Missed 6 consecutive morning lectures.',
+            'Spoke briefly after class.',
+            'urgent',
+            true,
+            $referrerActor
+        );
+        $referralId = (int) $created[0]['id'];
+
+        // 1. Guidance staff receives workflow notification on employee submission
+        $submitEvents = $this->db->table('workflow_events')
+            ->where('branch_id', 1)
+            ->where('subject_kind', 'guidance_intake_referrals')
+            ->where('subject_id', $referralId)
+            ->where('event_kind', 'guidance_intake_submitted')
+            ->get()
+            ->getResultArray();
+        $this->assertCount(1, $submitEvents);
+
+        $counsellorSubmittedNotices = $this->db->table('notifications')
+            ->where('branch_id', 1)
+            ->where('recipient_user_id', $this->counsellorUserId)
+            ->where('workflow_event_id', (int) $submitEvents[0]['id'])
+            ->get()
+            ->getResultArray();
+        $this->assertCount(1, $counsellorSubmittedNotices);
+
+        // 2. Direct accept auto-populates received_at and notifies the referring employee
+        $counsellorActor = $this->signInUser($this->counsellorUserId);
+        // Seed an open case on every other active Guidance counselor so $this->counsellorUserId is uniquely least-loaded.
+        $otherCounselors = $this->db->table('user_accounts')
+            ->select('id')
+            ->where('branch_id', 1)
+            ->where('status', 'active')
+            ->where('deleted_at', null)
+            ->whereIn('role', ['counsellor', 'guidance_supervisor', 'guidance_admin'])
+            ->where('id !=', $this->counsellorUserId)
+            ->get()
+            ->getResultArray();
+        foreach ($otherCounselors as $otherRow) {
+            $this->caseModel->insert([
+                'branch_id'          => 1,
+                'person_id'          => $this->secondStudentPersonId,
+                'counsellor_user_id' => (int) $otherRow['id'],
+                'case_number'        => 'LOAD-' . (int) $otherRow['id'] . '-' . bin2hex(random_bytes(3)),
+                'title'              => 'Existing caseload item',
+                'category'           => 'personal',
+                'status'             => 'open',
+                'opened_at'          => date('Y-m-d H:i:s'),
+            ]);
+        }
+
+        $leastLoadedId = $this->intakeService->selectLeastLoadedCounselor(1, $this->studentPersonId);
+        $this->assertSame($this->counsellorUserId, $leastLoadedId);
+
+        $accepted = $this->intakeService->acceptReferral($referralId, $leastLoadedId, $counsellorActor);
+        $this->assertSame('accepted', $accepted['status']);
+        $this->assertNotNull($accepted['received_at']);
+
+        // 3. linkToCase infers academic category from absenteeism + tardiness selections
+        $linked = $this->intakeService->linkToCase($referralId, null, $counsellorActor);
+        $this->assertSame('case_linked', $linked['status']);
+        $linkedCase = $this->caseModel->find((int) $linked['linked_case_id']);
+        $this->assertNotNull($linkedCase);
+        $this->assertSame('academic', $linkedCase['category']);
+
+        // Referring employee received workflow notifications for acceptance and case link
+        $referrerEventIds = array_map(
+            static fn (array $r): int => (int) $r['id'],
+            $this->db->table('workflow_events')
+                ->where('branch_id', 1)
+                ->where('subject_kind', 'guidance_intake_referrals')
+                ->where('subject_id', $referralId)
+                ->whereIn('event_kind', ['guidance_intake_accepted', 'guidance_intake_case_linked'])
+                ->get()
+                ->getResultArray()
+        );
+        $this->assertCount(2, $referrerEventIds);
+
+        $referrerNotices = $this->db->table('notifications')
+            ->where('branch_id', 1)
+            ->where('recipient_user_id', $this->referrerUserId)
+            ->whereIn('workflow_event_id', $referrerEventIds)
+            ->get()
+            ->getResultArray();
+        $this->assertCount(2, $referrerNotices);
+    }
+
+    public function testOneClickAcceptAutomatesCounselorAssignmentCaseCreationAndCallSlip(): void
+    {
+        (new \App\Services\Guidance\GuidanceFormDefinitionService())->syncManifestToDatabase(1);
+        (new GuidancePractitionerService(db: $this->db))->registerProfile(
+            $this->counsellorUserId,
+            'licensed_counselor',
+            'RGC-00888',
+            null,
+            ['intake', 'counseling', 'safety_triage'],
+            ['id' => $this->counsellorUserId, 'branch_id' => 1]
+        );
+
+        $makeController = function (string $method, array $post = [], bool $ajax = true): GuidanceIntakeController {
+            $request = Services::incomingrequest(null, false);
+            $request->setMethod($method);
+            foreach (['HX-Request', 'X-Requested-With', 'Accept', 'Content-Type'] as $h) {
+                $request->removeHeader($h);
+            }
+            if ($ajax) {
+                $request->setHeader('X-Requested-With', 'XMLHttpRequest');
+                $request->setHeader('Accept', 'application/json');
+            }
+            $request->setGlobal('post', $post);
+            $request->setGlobal('get', []);
+            Services::injectMock('request', $request);
+
+            $response = new Response(config('App'));
+            Services::injectMock('response', $response);
+
+            $actorResolver = fn (?string $perm = null): array => $this->accessPolicy->authorize(
+                ['id' => $this->counsellorUserId, 'branch_id' => 1],
+                $perm,
+                null,
+                false
+            );
+            $portalActorResolver = fn (): array => $this->signInUser($this->referrerUserId);
+
+            $controller = new GuidanceIntakeController(
+                intakeService: $this->intakeService,
+                safetyService: new GuidanceSafetyService(db: $this->db),
+                accessPolicy: $this->accessPolicy,
+                db: $this->db,
+                actorResolver: $actorResolver,
+                portalActorResolver: $portalActorResolver
+            );
+            $controller->initController($request, $response, new NullLogger());
+            return $controller;
+        };
+
+        $beforeMaxId = (int) ($this->db->table('referrals')->selectMax('id')->get()->getRowArray()['id'] ?? 0);
+        $storeRes = $makeController('POST', [
+            'source_type'        => 'employee_teacher',
+            'subject_person_ids' => [$this->studentPersonId],
+            'reasons'            => ['absenteeism'],
+            'reasons_narrative'  => 'Repeated unexcused absences in major subjects.',
+            'priority_hint'      => 'urgent',
+            'action'             => 'submit',
+        ])->portalStore();
+        $this->assertSame(200, $storeRes->getStatusCode());
+
+        $row = $this->db->table('referrals')
+            ->where('referral_scope', 'guidance_intake')
+            ->where('id >', $beforeMaxId)
+            ->orderBy('id', 'DESC')
+            ->get()
+            ->getRowArray();
+        $this->assertNotNull($row);
+        $refId = (int) $row['id'];
+
+        $this->signInUser($this->counsellorUserId);
+        $acceptRes = $makeController('POST', [
+            'assigned_counsellor_user_id' => 'auto',
+            'auto_open_case'              => '1',
+            'auto_issue_call_slip'        => '1',
+            'call_date'                   => date('Y-m-d', strtotime('+1 day')),
+            'call_time'                   => '10:30',
+            'call_purpose'                => 'academic_counseling',
+            'call_delivery_notes'         => 'Guidance Room 1',
+        ])->accept($refId);
+        $this->assertSame(200, $acceptRes->getStatusCode());
+
+        $acceptJson = json_decode((string) $acceptRes->getBody(), true, 512, JSON_THROW_ON_ERROR);
+        $this->assertTrue($acceptJson['success']);
+        $this->assertStringContainsString('Counseling Case #', $acceptJson['message']);
+        $this->assertStringContainsString('Call Slip CS-', $acceptJson['message']);
+
+        $updatedRef = $this->intakeService->getReferral($refId);
+        $this->assertSame('case_linked', $updatedRef['status']);
+        $this->assertNotNull($updatedRef['received_at']);
+        $this->assertNotEmpty($updatedRef['linked_case_id']);
+
+        $slipRow = $this->db->table('guidance_call_slips')
+            ->where('branch_id', 1)
+            ->where('person_id', $this->studentPersonId)
+            ->orderBy('id', 'DESC')
+            ->get()
+            ->getRowArray();
+        $this->assertNotNull($slipRow);
+        $this->assertSame('academic_counseling', $slipRow['purpose']);
+        $this->assertSame('pending', $slipRow['attendance_status']);
+
+        // Student received Call Slip notification in-app
+        $studentBellCount = $this->db->table('notifications')
+            ->where('branch_id', 1)
+            ->where('recipient_person_id', $this->studentPersonId)
+            ->where('type', 'workflow_alert')
+            ->countAllResults();
+        $this->assertGreaterThanOrEqual(1, $studentBellCount);
+
+        // Referring employee received acceptance/case-link workflow notifications
+        $referrerEventIds = array_map(
+            static fn (array $r): int => (int) $r['id'],
+            $this->db->table('workflow_events')
+                ->where('branch_id', 1)
+                ->where('subject_kind', 'guidance_intake_referrals')
+                ->where('subject_id', $refId)
+                ->whereIn('event_kind', ['guidance_intake_accepted', 'guidance_intake_case_linked'])
+                ->get()
+                ->getResultArray()
+        );
+        $this->assertCount(2, $referrerEventIds);
+        $referrerBellCount = $this->db->table('notifications')
+            ->where('branch_id', 1)
+            ->where('recipient_user_id', $this->referrerUserId)
+            ->whereIn('workflow_event_id', $referrerEventIds)
+            ->countAllResults();
+        $this->assertCount(2, $this->db->table('notifications')
+            ->where('branch_id', 1)
+            ->where('recipient_user_id', $this->referrerUserId)
+            ->whereIn('workflow_event_id', $referrerEventIds)
+            ->get()
+            ->getResultArray());
+
+        // Intake show page renders the issued Call Slip number and automation controls cleanly
+        $viewHtml = $makeController('GET', [], false)->show($refId);
+        $this->assertStringContainsString((string) $slipRow['call_slip_number'], $viewHtml);
+        $this->assertStringContainsString('Accept Referral &amp; Automate Handoff', $viewHtml);
     }
 }

@@ -194,6 +194,20 @@ if ($medCount === 0) {
     $exp = date('Y-m-d', strtotime('+365 days'));
     $pdo->prepare('INSERT INTO clinic_medicine_batches (branch_id, medicine_id, batch_number, expiration_date, initial_quantity, remaining_quantity, status, created_at, updated_at) VALUES (?, ?, "LOT-DEFENSE-01", ?, 100, 100, "active", ?, ?)')
         ->execute([$tenantId, $medId, $exp, $now, $now]);
+    $batchId = (int) $pdo->lastInsertId();
+    $seedKey = 'defense-seed-batch-' . $batchId;
+    $seedHash = hash('sha256', json_encode([
+        'type' => 'receipt',
+        'branch_id' => $tenantId,
+        'medicine_id' => $medId,
+        'batch_id' => $batchId,
+        'delta' => 100,
+    ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
+    $pdo->prepare('INSERT INTO clinic_stock_ledger (branch_id, entry_kind, medicine_id, actor_id, idempotency_key, payload_hash, type, reason, created_at) VALUES (?, "operation", ?, ?, ?, ?, "receipt", "receipt", ?)')
+        ->execute([$tenantId, $medId, $clinicAdminId, $seedKey, $seedHash, $now]);
+    $opId = (int) $pdo->lastInsertId();
+    $pdo->prepare('INSERT INTO clinic_stock_ledger (branch_id, entry_kind, medicine_id, batch_id, operation_id, actor_id, type, reason, delta, created_at) VALUES (?, "movement", ?, ?, ?, ?, "receipt", "receipt", 100, ?)')
+        ->execute([$tenantId, $medId, $batchId, $opId, $clinicAdminId, $now]);
 } else {
     $medId = (int) $pdo->query('SELECT id FROM clinic_medicines WHERE is_active = 1 ORDER BY id ASC LIMIT 1')->fetchColumn();
 }

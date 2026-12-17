@@ -281,7 +281,7 @@ $refreshOwner = 'survey-responses.' . (int) $survey['id'];
                     <td class="gs-interview-cell" role="cell">
                       <span class="gs-cell-label" aria-hidden="true">Interview Status</span>
                       <?php if (!empty($response['interviewed_by_user_id'])): ?>
-                        <span class="gs-status is-completed">Interviewed by <?= esc((string) ($response['interviewer_name'] ?? 'Staff')) ?> · <?= esc(date('M j, Y', strtotime((string) $response['interviewed_at']))) ?></span>
+                        <span class="gs-status is-completed">Interviewed by <?= esc((string) ($response['interviewer_name'] ?? 'Staff')) ?> · <?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) ($response['interviewed_at'] ?? ''), 'M j, Y')) ?></span>
                       <?php else: ?>
                         <span class="gs-status is-pending">Pending Interview</span>
                       <?php endif; ?>

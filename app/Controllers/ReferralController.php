@@ -6,7 +6,9 @@ namespace App\Controllers;
 
 use App\Models\PersonModel;
 use App\Models\ReferralModel;
+use App\Services\Access\InternRecordGuard;
 use App\Services\AuthenticatedUser;
+use App\Services\Database\SchemaCapabilities;
 use App\Services\PortalContext;
 use App\Services\Referrals\ReferralService;
 use RuntimeException;
@@ -60,7 +62,22 @@ final class ReferralController extends BaseController
             $tab = $this->request->getGet('tab') ?? 'incoming';
             if (!is_string($tab)) { throw new RuntimeException('Invalid referral tab.', 422); }
             $data = $this->referralService->listing($unit, $tab, $this->request->getGet(), $actor);
+            $canProcessIntake = false;
+            $pendingIntakeCount = 0;
+            if ($unit === 'guidance') {
+                $canProcessIntake = ($actor['role'] ?? '') === 'superadmin' || in_array('guidance.intake.process', $actor['permissions'] ?? [], true);
+                if ($canProcessIntake && SchemaCapabilities::tableExists($this->referralModel->db, 'referrals')) {
+                    $intakeCountBuilder = $this->referralModel->db->table('referrals')
+                        ->where('branch_id', (int) $actor['branch_id'])
+                        ->where('referral_scope', 'guidance_intake')
+                        ->whereIn('status', ['submitted', 'received', 'triaged']);
+                    InternRecordGuard::excludeSelf($intakeCountBuilder, $actor, 'patient_person_id');
+                    $pendingIntakeCount = (int) $intakeCountBuilder->countAllResults();
+                }
+            }
             $data += ['unit' => $unit, 'tab' => $tab, 'actor' => $actor,
+                'canProcessIntake' => $canProcessIntake,
+                'pendingIntakeCount' => $pendingIntakeCount,
                 'baseUrl' => site_url('/' . $unit . '/referrals'),
                 'title' => ucfirst($unit) . ' Referrals', 'pageTitle' => ucfirst($unit) . ' Referrals',
                 'formModalPage' => false, 'breadcrumbs' => [

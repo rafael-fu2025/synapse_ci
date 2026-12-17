@@ -16,7 +16,7 @@ const {
 const evidenceDir = path.resolve(__dirname, '../../writable/guidance-practitioners-preview');
 const rootSelector = 'section.guidance-ui.guidance-practitioners-workspace.ce-workspace.gpr-workspace';
 const workspace = page => page.locator(rootSelector);
-const region = page => workspace(page).locator('[data-refresh-region="workspace"]');
+const region = page => workspace(page).locator('[data-refresh-region="ledgers"]');
 const profilesTable = page => workspace(page).locator('table.gpr-profiles-table');
 const supervisionsTable = page => workspace(page).locator('table.gpr-supervisions-table');
 const profileRows = page => profilesTable(page).locator('tbody > tr').filter({ has: page.locator('td[data-label="Practitioner"]') });
@@ -167,7 +167,7 @@ async function assertTables(page, state) {
 }
 async function captureIdentity(page) {
   return { shell: await Promise.all(['#main', '#header', '#sidebar', rootSelector].map(async selector => [selector, await page.locator(selector).elementHandle()])),
-    region: await region(page).elementHandle(), content: await region(page).locator('.gpr-grid').elementHandle() };
+    region: await region(page).elementHandle(), content: await region(page).locator('.gpr-ledger').first().elementHandle() };
 }
 async function refreshed(page, state, identity) {
   // Named-region refresh retains the region element and replaces its children.
@@ -189,7 +189,7 @@ async function refreshed(page, state, identity) {
   if (state.regionalEnabled) {
     for (const [selector, handle] of identity.shell) assert.equal(await handle.evaluate((node, selector) => node === document.querySelector(selector), selector), true, 'Named-region saves preserve ' + selector);
     const events = await page.evaluate(() => window.fixturePractitionerEvents.filter(event => event.name === 'refresh_committed'));
-    assert.ok(events.length && events.every(event => event.owner === owner && event.status === 'refreshed' && JSON.stringify(event.regions) === '["workspace"]'));
+    assert.ok(events.length && events.every(event => event.owner === owner && event.status === 'refreshed' && (JSON.stringify(event.regions) === '["ledgers","practitioner-form"]' || JSON.stringify(event.regions) === '["ledgers","supervision-form"]')));
   } else {
     assert.equal(await identity.shell.at(-1)[1].evaluate(node => node.isConnected), false, 'Rollout-off uses the actual shared navigation fallback');
   }
@@ -202,7 +202,7 @@ function assertPost(state, index, pathname, fields, status = 200) {
   assert.equal(post.headers['x-requested-with'], 'XMLHttpRequest');
   assert.equal(post.headers['x-synapse-feedback'], 'toast');
   assert.equal(post.payload.csrf.hash, `practitioners-token-${index + 1}`);
-  if (status === 200 && state.regionalEnabled) assert.deepEqual(post.payload.refresh, { mode: 'regions', owner, regions: ['workspace'], url: harness.origin + listPath });
+  if (status === 200 && state.regionalEnabled) assert.deepEqual(post.payload.refresh, { mode: 'regions', owner, regions: pathname === registerPath ? ['ledgers', 'practitioner-form'] : ['ledgers', 'supervision-form'], url: harness.origin + listPath });
   else assert.equal(Object.hasOwn(post.payload, 'refresh'), false);
 }
 async function confirmAssignment(page, accept, name) {
@@ -224,7 +224,7 @@ test('Contract: actual renderer retains owners, field IDs/actions, four tiers, s
     assert.match(html, /^<!doctype html>/);
     assert.match(html, /section class="guidance-ui guidance-practitioners-workspace ce-workspace gpr-workspace"/);
     assert.match(html, /data-refresh-owner="guidance\.governance\.practitioners"/);
-    assert.match(html, /data-refresh-region="workspace" data-refresh-heading tabindex="-1"/);
+    assert.match(html, /data-filter-region="ledgers" data-refresh-region="ledgers" data-refresh-heading tabindex="-1"/);
     assert.match(html, /SYNTHETIC TEST ONLY/);
     assert.match(html, /assets\/css\/pages\/guidance-practitioners\.css/);
     assert.match(html, /assets\/js\/form-modal\.js/);
@@ -261,7 +261,7 @@ test('Contract: allowlist, RAM replacement/closure semantics and rollout respons
   applyMutation(state, supervisionPath, [['associate_user_id', '93001'], ['supervisor_user_id', '93008'], ['co_sign_required', '0'], ['co_sign_required', '1']]);
   assert.equal(state.assignments.get(95001).status, 'completed'); assert.ok(state.assignments.get(95001).ends_at);
   assert.equal([...state.assignments.values()].filter(row => row.associate_user_id === 93001 && row.status === 'active').length, 1);
-  assert.deepEqual(responsePayload(state, 200, registerPath, origin).refresh, { mode: 'regions', owner, regions: ['workspace'], url: origin + listPath });
+  assert.deepEqual(responsePayload(state, 200, registerPath, origin).refresh, { mode: 'regions', owner, regions: ['ledgers', 'practitioner-form'], url: origin + listPath });
   assert.equal(Object.hasOwn(responsePayload({ ...state, regionalEnabled: false }, 200, registerPath, origin), 'refresh'), false);
   // A separate loopback server makes intentional rejected payloads observable,
   // without disguising unexpected requests in the GUI server's clean ledger.

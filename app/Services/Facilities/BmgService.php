@@ -9,6 +9,7 @@ use App\Models\AuditEventModel;
 use App\Services\Audit\AuditService;
 use App\Services\AuthenticatedUser;
 use App\Services\PortalContext;
+use App\Services\Scheduling\SchedulingClock;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
 use InvalidArgumentException;
@@ -57,7 +58,7 @@ final class BmgService
             $values = [
                 'branch_id' => (int) $actor['branch_id'],
                 'unit_id' => $unitId,
-                'batch_code' => 'BATCH-' . date('Y') . '-' . bin2hex(random_bytes(10)),
+                'batch_code' => 'BATCH-' . SchedulingClock::now()->format('Y') . '-' . bin2hex(random_bytes(10)),
                 'status' => 'processing',
                 'total_input_weight_kg' => $input,
                 'quality_grade' => 'unclassified',

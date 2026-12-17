@@ -99,7 +99,8 @@
     "app/Services/Guidance/GuidanceIntakeService.php": [
       "guidance.audit.intake",
       "guidance.intake.post_commit_email",
-      "guidance.intake.clinic_referral_sync"
+      "guidance.intake.clinic_referral_sync",
+      "guidance.intake.workflow_event"
     ],
     "app/Services/Guidance/GuidanceSafetyService.php": [
       "guidance.safety.decrypt_indicators",

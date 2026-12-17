@@ -80,8 +80,12 @@ foreach ($days as $dayKey => $dayData) {
                 <?php foreach ($members as $member): ?>
                   <li>
                     <span class="tws-avatar is-<?= esc($avatarTone($member['id'] ?? $member['name'])) ?>" aria-hidden="true"><?= $memberAvatarHtml(isset($member['id']) ? (int) $member['id'] : null, $initialsOf($member['name']), (string) $member['name']) ?></span>
-                    <span class="tws-member-name"><?= esc($member['name']) ?></span>
-                    <small><?= esc(ucwords(str_replace('_', ' ', $member['role']))) ?></small>
+                    <div class="tws-member-meta">
+                      <span class="tws-member-name">
+                        <span class="tws-member-label" title="<?= esc($member['name'], 'attr') ?>"><?= esc($member['name']) ?></span>
+                      </span>
+                      <small class="tws-member-role"><?= esc(ucwords(str_replace('_', ' ', $member['role']))) ?></small>
+                    </div>
                   </li>
                 <?php endforeach; ?>
               </ul>

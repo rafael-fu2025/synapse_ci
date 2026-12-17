@@ -80,7 +80,7 @@ $standingColor = static fn (string $standing): string => match ($standing) {
     </div>
     <button type="button" class="btn btn-outline-danger btn-sm flex-shrink-0" data-filter-retry>Retry</button>
   </div>
-  <div class="gpr-workspace-content" data-filter-region="workspace" data-refresh-region="workspace" data-refresh-heading tabindex="-1">
+  <div class="gpr-workspace-content">
 
     <?php if (!$hasManagement): ?>
       <div class="gpr-readonly-note">
@@ -90,7 +90,7 @@ $standingColor = static fn (string $standing): string => match ($standing) {
     <?php endif; ?>
 
     <div class="gpr-grid <?= $hasManagement ? 'gpr-grid-managed' : '' ?>">
-      <div class="gpr-ledgers">
+      <div class="gpr-ledgers" data-filter-region="ledgers" data-refresh-region="ledgers" data-refresh-heading tabindex="-1">
 
         <!-- Practitioner Credentials Ledger -->
         <div class="ce-card gpr-ledger" aria-labelledby="practitioner-ledger-heading">
@@ -287,7 +287,7 @@ $standingColor = static fn (string $standing): string => match ($standing) {
         <div class="gpr-management">
 
           <?php if ($canManagePractitioners): ?>
-            <div class="ce-card gpr-action-card" aria-labelledby="practitioner-form-heading">
+            <div class="ce-card gpr-action-card" aria-labelledby="practitioner-form-heading" data-refresh-region="practitioner-form">
               <div class="ce-card-header">
                 <h2 class="ce-card-title" id="practitioner-form-heading"><i class="bi bi-person-plus" aria-hidden="true"></i> Register / Update Practitioner</h2>
               </div>
@@ -356,7 +356,7 @@ $standingColor = static fn (string $standing): string => match ($standing) {
           <?php endif; ?>
 
           <?php if ($canReassign): ?>
-            <div class="ce-card gpr-action-card" aria-labelledby="supervision-form-heading">
+            <div class="ce-card gpr-action-card" aria-labelledby="supervision-form-heading" data-refresh-region="supervision-form">
               <div class="ce-card-header">
                 <h2 class="ce-card-title" id="supervision-form-heading"><i class="bi bi-diagram-3" aria-hidden="true"></i> Assign Supervision</h2>
               </div>

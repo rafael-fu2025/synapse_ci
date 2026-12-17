@@ -596,7 +596,7 @@ $shiftNow = method_exists(\App\Services\Scheduling\SchedulingClock::class, 'now'
         <?php else: ?>
           <?php foreach ($todaySchedule as $appt): ?>
             <?php
-              $apptTime = $formatManilaTime($appt['starts_at'] ?? null) ?: '—';
+              $apptTime = \App\Services\Scheduling\SchedulingClock::formatLocalWallClock($appt['starts_at'] ?? null, 'g:i A', '—');
               $apptStatus = (string) ($appt['status'] ?? 'confirmed');
               $apptDot = match ($apptStatus) {
                   'confirmed', 'completed' => 'cdc-dot--emerald',

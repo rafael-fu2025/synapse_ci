@@ -108,9 +108,10 @@ $statusDotClass = match ($caseStatus) {
          data-guidance-case="<?= (int) $case['id'] ?>"
          data-refresh-owner="guidance.case.<?= (int) $case['id'] ?>"
          data-refresh-url="<?= esc((string) current_url(true), 'attr') ?>">
-  <div class="d-flex flex-column gap-3" data-refresh-region="workspace" data-refresh-heading tabindex="-1">
+  <div class="d-flex flex-column gap-3">
 
-    <?php if ($isConsultationPartner): ?>
+    <div class="d-flex flex-column gap-3" data-refresh-region="case-header" data-refresh-heading tabindex="-1">
+      <?php if ($isConsultationPartner): ?>
       <div class="alert ce-notice ce-notice-sky">
         <div class="ce-notice-body">
           <i class="bi bi-eye ce-notice-icon" aria-hidden="true"></i>
@@ -163,7 +164,7 @@ $statusDotClass = match ($caseStatus) {
                 <span><?= esc($employee['department'] ?? 'FU') ?><?= !empty($employee['position']) ? ' (' . esc($employee['position']) . ')' : '' ?></span>
               <?php endif; ?>
               <span class="ce-meta-sep" aria-hidden="true">·</span>
-              <span>Opened <?= date('M j, Y', strtotime((string) $case['opened_at'])) ?></span>
+              <span>Opened <?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) ($case['opened_at'] ?? ''), 'M j, Y')) ?></span>
             </div>
             <div class="ce-patient-meta mt-1">
               <span>
@@ -212,9 +213,10 @@ $statusDotClass = match ($caseStatus) {
         </button>
       </div>
     <?php endif; ?>
+    </div>
 
     <!-- Case Lifecycle & Supervision Card -->
-    <section class="ce-card gc-action-card" aria-labelledby="case-actions-title">
+    <section class="ce-card gc-action-card" aria-labelledby="case-actions-title" data-refresh-region="case-actions">
       <div class="ce-card-header">
         <h2 id="case-actions-title" class="ce-card-title">
           <i class="bi bi-sliders" aria-hidden="true"></i> Case workspace
@@ -446,9 +448,9 @@ $statusDotClass = match ($caseStatus) {
                             <span class="ce-tag"><?= esc(ucwords(str_replace('_', ' ', (string) $a['assignment_type']))) ?></span>
                           </div>
                           <div class="ce-entry-notes mt-0">
-                            Assigned: <?= date('M j, Y g:i A', strtotime((string) $a['assigned_at'])) ?>
+                            Assigned: <?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) ($a['assigned_at'] ?? ''), 'M j, Y g:i A')) ?>
                             <?php if (!empty($a['relinquished_at'])): ?>
-                              · Ended: <?= date('M j, Y g:i A', strtotime((string) $a['relinquished_at'])) ?>
+                              · Ended: <?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) $a['relinquished_at'], 'M j, Y g:i A')) ?>
                             <?php endif; ?>
                           </div>
                           <?php if (!empty($a['reason'])): ?>
@@ -494,7 +496,7 @@ $statusDotClass = match ($caseStatus) {
 
     <!-- Case Workspace Tabs Card -->
     <div class="ce-card" x-data="{ currentTab: '<?= esc($caseTab, 'attr') ?>' }">
-      <div class="ce-stepper-track">
+      <div class="ce-stepper-track" data-refresh-region="case-tabs-nav">
         <ul class="nav nav-tabs gc-case-tabs" role="tablist">
           <?php if (!empty($activeSession)): ?>
             <li class="nav-item">
@@ -556,17 +558,17 @@ $statusDotClass = match ($caseStatus) {
       <div class="ce-stepper-body tab-content">
 
         <!-- TAB 1: ACTIVE SESSION EDITOR (if open) -->
-        <?php if (!empty($activeSession)): ?>
-          <?php
-            $actOwnerId = (int) ($activeSession['counsellor_user_id'] ?? $ownerId);
-            $actInfo = $practitionerDirectory[$actOwnerId] ?? $ownerInfo;
-            $actServiceLabel = $actInfo['service_label'] ?? 'Counseling';
-          ?>
-          <div class="tab-pane fade <?= $caseTab === 'session' ? 'show active' : '' ?>" id="tab-active-session" role="tabpanel" aria-labelledby="case-active-tab">
+        <div class="tab-pane fade <?= (!empty($activeSession) && $caseTab === 'session') ? 'show active' : '' ?>" id="tab-active-session" role="tabpanel" aria-labelledby="case-active-tab" data-refresh-region="session-pane">
+          <?php if (!empty($activeSession)): ?>
+            <?php
+              $actOwnerId = (int) ($activeSession['counsellor_user_id'] ?? $ownerId);
+              $actInfo = $practitionerDirectory[$actOwnerId] ?? $ownerInfo;
+              $actServiceLabel = $actInfo['service_label'] ?? 'Counseling';
+            ?>
             <div class="d-flex flex-wrap gap-3 justify-content-between align-items-start mb-3 pb-3 border-bottom gc-session-heading">
               <div>
                 <h6 class="fw-bold mb-1"><?= esc($actServiceLabel) ?> Session #<?= esc($activeSession['session_number']) ?> (<?= esc(ucwords(str_replace('_', ' ', (string) $activeSession['session_type']))) ?>)</h6>
-                <small class="text-muted">Started: <?= date('h:i A · M j, Y', strtotime((string) $activeSession['started_at'])) ?> · Handled by: <?= esc($actInfo['name'] ?? ($userDirectory[$actOwnerId] ?? 'Staff')) ?> (<?= esc($actInfo['tier_label'] ?? 'Guidance Staff') ?>)</small>
+                <small class="text-muted">Started: <?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) ($activeSession['started_at'] ?? ''), 'h:i A · M j, Y')) ?> · Handled by: <?= esc($actInfo['name'] ?? ($userDirectory[$actOwnerId] ?? 'Staff')) ?> (<?= esc($actInfo['tier_label'] ?? 'Guidance Staff') ?>)</small>
               </div>
               <?php if ($canWriteCase): ?>
                 <div class="d-flex flex-wrap gap-2 align-items-center">
@@ -610,12 +612,12 @@ $statusDotClass = match ($caseStatus) {
                       <div class="col-md-3">
                         <label class="form-label" for="ccf-time-start-display">Time Started</label>
                         <input id="ccf-time-start-display" type="text" class="form-control form-control-sm" data-timepicker data-target="#ccf-time-start" placeholder="hh:mm A" autocomplete="off">
-                        <input id="ccf-time-start" type="hidden" name="time_started" value="<?= esc(date('H:i', strtotime((string) $activeSession['started_at']))) ?>">
+                        <input id="ccf-time-start" type="hidden" name="time_started" value="<?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) ($activeSession['started_at'] ?? ''), 'H:i', '')) ?>">
                       </div>
                       <div class="col-md-3">
                         <label class="form-label" for="ccf-time-end-display">Time Ended</label>
                         <input id="ccf-time-end-display" type="text" class="form-control form-control-sm" data-timepicker data-target="#ccf-time-end" placeholder="hh:mm A" autocomplete="off">
-                        <input id="ccf-time-end" type="hidden" name="time_ended" value="<?= esc(date('H:i')) ?>">
+                        <input id="ccf-time-end" type="hidden" name="time_ended" value="<?= esc(\App\Services\Scheduling\SchedulingClock::now()->format('H:i')) ?>">
                       </div>
                       <div class="col-md-3">
                         <label class="form-label" for="ccf-referral-source">Contact Source</label>
@@ -705,7 +707,7 @@ $statusDotClass = match ($caseStatus) {
                 <div class="d-flex flex-wrap gap-3 justify-content-between align-items-center pt-3 border-top">
                   <div class="text-muted small">
                     <?php if (!empty($decryptedNote)): ?>
-                      Last saved version: <strong>v<?= esc($decryptedNote['version']) ?></strong> (<?= date('M j, h:i A', strtotime((string) $decryptedNote['created_at'])) ?>)
+                      Last saved version: <strong>v<?= esc($decryptedNote['version']) ?></strong> (<?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) ($decryptedNote['created_at'] ?? ''), 'M j, h:i A')) ?>)
                     <?php endif; ?>
                   </div>
                   <div class="d-flex flex-wrap gap-2 gc-editor-buttons">
@@ -727,11 +729,11 @@ $statusDotClass = match ($caseStatus) {
                 <?php endif; ?>
               </div>
             <?php endif; ?>
-          </div>
-        <?php endif; ?>
+          <?php endif; ?>
+        </div>
 
         <!-- TAB 2: SESSIONS & NOTES TIMELINE -->
-        <div class="tab-pane fade <?= $caseTab === 'timeline' ? 'show active' : '' ?>" id="tab-timeline" role="tabpanel" aria-labelledby="case-history-tab">
+        <div class="tab-pane fade <?= $caseTab === 'timeline' ? 'show active' : '' ?>" id="tab-timeline" role="tabpanel" aria-labelledby="case-history-tab" data-refresh-region="timeline-pane">
           <?php if (empty($sessions)): ?>
             <div class="ce-empty-row">
               <i class="bi bi-calendar-x" aria-hidden="true"></i>
@@ -754,7 +756,7 @@ $statusDotClass = match ($caseStatus) {
                         Session #<?= esc($s['session_number']) ?>: <?= esc($sServiceLabel) ?> · <?= esc(ucwords(str_replace('_', ' ', (string) $s['session_type']))) ?>
                       </h6>
                       <div class="ce-entry-notes mt-0">
-                        <?= date('F j, Y · h:i A', strtotime((string) $s['started_at'])) ?> · Handled by: <?= esc($sHandlerLabel) ?>
+                        <?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) ($s['started_at'] ?? ''), 'F j, Y · h:i A')) ?> · Handled by: <?= esc($sHandlerLabel) ?>
                       </div>
                     </div>
                     <div class="gc-history-actions">
@@ -786,7 +788,7 @@ $statusDotClass = match ($caseStatus) {
         </div>
 
         <!-- TAB 3: FOLLOW-UPS -->
-        <div class="tab-pane fade <?= $caseTab === 'followups' ? 'show active' : '' ?>" id="tab-followups" role="tabpanel" aria-labelledby="case-followups-tab">
+        <div class="tab-pane fade <?= $caseTab === 'followups' ? 'show active' : '' ?>" id="tab-followups" role="tabpanel" aria-labelledby="case-followups-tab" data-refresh-region="followups-pane">
           <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
             <h6 class="ce-section-heading mb-0">
               <i class="bi bi-check2-square" aria-hidden="true"></i> Commitments &amp; Action Items
@@ -900,7 +902,7 @@ $statusDotClass = match ($caseStatus) {
         </div>
 
         <!-- TAB 4: CLINICAL FORMS & ATTESTATIONS -->
-        <div class="tab-pane fade <?= $caseTab === 'clinical-forms' ? 'show active' : '' ?>" id="tab-clinical-forms" role="tabpanel" aria-labelledby="case-clinical-forms-tab">
+        <div class="tab-pane fade <?= $caseTab === 'clinical-forms' ? 'show active' : '' ?>" id="tab-clinical-forms" role="tabpanel" aria-labelledby="case-clinical-forms-tab" data-refresh-region="clinical-forms-pane">
           <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
             <div>
               <h6 class="ce-section-heading mb-1">
@@ -992,7 +994,7 @@ $statusDotClass = match ($caseStatus) {
                                   <?= esc(ucwords(str_replace('_', ' ', (string) ($att['signer_role'] ?? 'signer')))) ?>:
                                   <strong><?= esc($signerName) ?></strong>
                                   <?php if (!empty($att['attested_at'])): ?>
-                                    · <?= date('M j, Y g:i A', strtotime((string) $att['attested_at'])) ?>
+                                    · <?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) $att['attested_at'], 'M j, Y g:i A')) ?>
                                   <?php endif; ?>
                                 </div>
                               <?php endforeach; ?>
@@ -1003,7 +1005,7 @@ $statusDotClass = match ($caseStatus) {
                         </td>
                         <td data-label="Updated">
                           <span class="ce-mono small text-muted">
-                            <?= !empty($cf['updated_at']) ? date('M j, Y g:i A', strtotime((string) $cf['updated_at'])) : '—' ?>
+                            <?= !empty($cf['updated_at']) ? esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) $cf['updated_at'], 'M j, Y g:i A')) : '—' ?>
                           </span>
                         </td>
                         <td data-label="Actions" class="text-end">
@@ -1096,6 +1098,7 @@ $statusDotClass = match ($caseStatus) {
   };
   bindByteCounter();
   document.addEventListener('synapse:after-swap', bindByteCounter);
+  document.addEventListener('synapse:region-load', bindByteCounter);
 })();
 </script>
 <?= $this->endSection() ?>

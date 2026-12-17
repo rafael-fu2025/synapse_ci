@@ -42,7 +42,7 @@
       <div class="gs-results-head gs-interview-head">
         <h3 class="gs-results-title" id="surveyInterviewHeading">Staff-Only Interview Attribution &amp; Personnel Remarks</h3>
         <?php if (!empty($response['interviewed_by_user_id'])): ?>
-          <span class="gs-status is-completed">Interviewed by <?= esc((string) ($response['interviewer_name'] ?? 'Guidance Staff')) ?><?php if (!empty($response['interviewer_tier'])): ?> (<?= esc((string) $response['interviewer_tier']) ?>)<?php endif; ?> · <?= esc(date('M j, Y', strtotime((string) $response['interviewed_at']))) ?></span>
+          <span class="gs-status is-completed">Interviewed by <?= esc((string) ($response['interviewer_name'] ?? 'Guidance Staff')) ?><?php if (!empty($response['interviewer_tier'])): ?> (<?= esc((string) $response['interviewer_tier']) ?>)<?php endif; ?> · <?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) ($response['interviewed_at'] ?? ''), 'M j, Y')) ?></span>
         <?php else: ?>
           <span class="gs-status is-pending">Pending Staff Interview</span>
         <?php endif; ?>

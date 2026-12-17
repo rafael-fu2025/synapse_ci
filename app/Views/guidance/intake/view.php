@@ -26,9 +26,15 @@ $riskLevels         = $riskLevels ?? ['low', 'moderate', 'high', 'imminent_dange
 $escalationChannels = $escalationChannels ?? [];
 $safetyHistory      = $safetyHistory ?? null;
 $safetyDenied       = !empty($safetyDenied);
-$isQualifiedSafety  = !empty($isQualifiedSafety);
-$canLinkCase        = !empty($canLinkCase);
-$actor              = $actor ?? [];
+$isQualifiedSafety       = !empty($isQualifiedSafety);
+$canLinkCase             = !empty($canLinkCase);
+$canIssueCallSlip        = !empty($canIssueCallSlip);
+$issuedCallSlips         = $issuedCallSlips ?? [];
+$callSlipPurposeLabels   = $callSlipPurposeLabels ?? [];
+$defaultCallDate         = $defaultCallDate ?? date('Y-m-d');
+$defaultCallTime         = $defaultCallTime ?? '09:00';
+$defaultCallPurpose      = $defaultCallPurpose ?? 'personal_counseling';
+$actor                   = $actor ?? [];
 
 $refId  = (int) ($referral['id'] ?? 0);
 $status = (string) ($referral['status'] ?? 'submitted');
@@ -75,10 +81,11 @@ $initials = strtoupper(
 <section class="guidance-ui guidance-intake-workspace ce-encounter"
          data-refresh-owner="guidance.intake.<?= $refId ?>"
          data-refresh-url="<?= esc((string) current_url(true), 'attr') ?>">
-  <div class="d-flex flex-column gap-3" data-refresh-region="workspace" data-refresh-heading tabindex="-1">
+  <div class="d-flex flex-column gap-3">
 
     <!-- Identity & Status Header Card -->
-    <div class="ce-patient-card">
+    <div data-refresh-region="header" data-refresh-heading tabindex="-1">
+      <div class="ce-patient-card">
       <div class="ce-patient-top">
         <div class="ce-patient-identity">
           <?php
@@ -127,6 +134,7 @@ $initials = strtoupper(
           </span>
         </div>
       </div>
+      </div>
     </div>
 
     <div class="row g-3">
@@ -134,7 +142,8 @@ $initials = strtoupper(
       <div class="col-12 col-lg-7 d-flex flex-column gap-3">
 
         <!-- Decrypted Referral Payload -->
-        <div class="ce-card">
+        <div data-refresh-region="payload">
+          <div class="ce-card">
           <div class="ce-card-header">
             <h3 class="ce-card-title">
               <i class="bi bi-file-earmark-medical" aria-hidden="true"></i> Reason for Referral &amp; Incident Observed
@@ -205,6 +214,7 @@ $initials = strtoupper(
               </div>
             <?php endif; ?>
           </div>
+          </div>
         </div>
 
         <!-- Intake Lifecycle Actions -->
@@ -215,52 +225,62 @@ $initials = strtoupper(
             </h3>
           </div>
           <div class="ce-card-body">
-            <?php if ($status === 'submitted'): ?>
-              <div class="mb-3">
-                <form action="<?= esc(site_url('/guidance/intake/' . $refId . '/receive'), 'attr') ?>" method="POST" data-background-submit>
+            <div data-refresh-region="receive-action">
+              <?php if ($status === 'submitted'): ?>
+                <div class="mb-3">
+                  <form action="<?= esc(site_url('/guidance/intake/' . $refId . '/receive'), 'attr') ?>" method="POST" data-background-submit>
+                    <?= csrf_field() ?>
+                    <button type="submit" class="btn btn-primary btn-sm">
+                      <i class="bi bi-check2-circle" aria-hidden="true"></i> Mark Received
+                    </button>
+                  </form>
+                </div>
+              <?php endif; ?>
+            </div>
+
+            <div data-refresh-region="triage-form">
+              <?php if (!$isTerminal): ?>
+                <!-- Triage Attention Hint -->
+                <form action="<?= esc(site_url('/guidance/intake/' . $refId . '/triage'), 'attr') ?>" method="POST" data-background-submit class="ce-dispense-panel mb-3">
                   <?= csrf_field() ?>
-                  <button type="submit" class="btn btn-primary btn-sm">
-                    <i class="bi bi-check2-circle" aria-hidden="true"></i> Mark Received
-                  </button>
+                  <h4 class="h6 fw-semibold mb-2">Update Intake Attention Hint &amp; Triage Notes</h4>
+                  <div class="row g-2">
+                    <div class="col-md-4">
+                      <label for="triagePriorityHint" class="form-label">Priority Hint</label>
+                      <select id="triagePriorityHint" name="priority_hint" class="form-select form-select-sm" required>
+                        <?php foreach ($priorityHints as $hint): ?>
+                          <option value="<?= esc($hint, 'attr') ?>" <?= ($referral['priority_hint'] ?? '') === $hint ? 'selected' : '' ?>>
+                            <?= esc(ucfirst($hint)) ?>
+                          </option>
+                        <?php endforeach; ?>
+                      </select>
+                    </div>
+                    <div class="col-md-8">
+                      <label for="triageNotes" class="form-label">Triage Notes</label>
+                      <input type="text" id="triageNotes" name="triage_notes" class="form-control form-control-sm" value="<?= esc($referral['triage_notes'] ?? '', 'attr') ?>" placeholder="Intake coordination notes">
+                    </div>
+                  </div>
+                  <div class="mt-2 d-flex justify-content-end">
+                    <button type="submit" class="btn btn-outline-primary btn-sm">Save Triage</button>
+                  </div>
                 </form>
-              </div>
-            <?php endif; ?>
+              <?php endif; ?>
+            </div>
 
-            <?php if (!$isTerminal): ?>
-              <!-- Triage Attention Hint -->
-              <form action="<?= esc(site_url('/guidance/intake/' . $refId . '/triage'), 'attr') ?>" method="POST" data-background-submit class="ce-dispense-panel mb-3">
+            <div data-refresh-region="workflow-forms">
+              <?php if (!$isTerminal): ?>
+                <!-- Accept & Assign Counselor (with optional 1-click Case + Call Slip automation) -->
+              <form action="<?= esc(site_url('/guidance/intake/' . $refId . '/accept'), 'attr') ?>" method="POST" data-background-submit class="ce-dispense-panel mb-3" id="intakeAcceptForm">
                 <?= csrf_field() ?>
-                <h4 class="h6 fw-semibold mb-2">Update Intake Attention Hint &amp; Triage Notes</h4>
-                <div class="row g-2">
-                  <div class="col-md-4">
-                    <label for="triagePriorityHint" class="form-label">Priority Hint</label>
-                    <select id="triagePriorityHint" name="priority_hint" class="form-select form-select-sm" required>
-                      <?php foreach ($priorityHints as $hint): ?>
-                        <option value="<?= esc($hint, 'attr') ?>" <?= ($referral['priority_hint'] ?? '') === $hint ? 'selected' : '' ?>>
-                          <?= esc(ucfirst($hint)) ?>
-                        </option>
-                      <?php endforeach; ?>
-                    </select>
-                  </div>
-                  <div class="col-md-8">
-                    <label for="triageNotes" class="form-label">Triage Notes</label>
-                    <input type="text" id="triageNotes" name="triage_notes" class="form-control form-control-sm" value="<?= esc($referral['triage_notes'] ?? '', 'attr') ?>" placeholder="Intake coordination notes">
-                  </div>
-                </div>
-                <div class="mt-2 d-flex justify-content-end">
-                  <button type="submit" class="btn btn-outline-primary btn-sm">Save Triage</button>
-                </div>
-              </form>
-
-              <!-- Accept & Assign Counselor -->
-              <form action="<?= esc(site_url('/guidance/intake/' . $refId . '/accept'), 'attr') ?>" method="POST" data-background-submit class="ce-dispense-panel mb-3">
-                <?= csrf_field() ?>
-                <h4 class="h6 fw-semibold mb-2">Accept Referral</h4>
+                <h4 class="h6 fw-semibold mb-2">Accept Referral &amp; Automate Handoff</h4>
                 <div class="row g-2 align-items-end">
                   <div class="col-md-8">
-                    <label for="assignCounselorSelect" class="form-label">Assign Counselor (Optional)</label>
+                    <label for="assignCounselorSelect" class="form-label">Assign Counselor</label>
                     <select id="assignCounselorSelect" name="assigned_counsellor_user_id" class="form-select form-select-sm">
                       <option value="">Keep unassigned / decide later</option>
+                      <?php if ($counselors !== []): ?>
+                        <option value="auto" <?= empty($referral['assigned_counsellor_user_id']) ? 'selected' : '' ?>>Auto-assign (least-loaded counselor)</option>
+                      <?php endif; ?>
                       <?php foreach ($counselors as $c): ?>
                         <?php $cName = trim((string) ($c['first_name'] ?? '') . ' ' . (string) ($c['last_name'] ?? '')); ?>
                         <option value="<?= (int) $c['id'] ?>" <?= (int) ($referral['assigned_counsellor_user_id'] ?? 0) === (int) $c['id'] ? 'selected' : '' ?>>
@@ -270,9 +290,113 @@ $initials = strtoupper(
                     </select>
                   </div>
                   <div class="col-md-4 d-grid">
-                    <button type="submit" class="btn btn-success btn-sm">Accept Referral</button>
+                    <button type="submit" class="btn btn-success btn-sm">Accept &amp; Process</button>
                   </div>
                 </div>
+
+                <?php if (($canLinkCase && empty($referral['linked_case_id'])) || $canIssueCallSlip): ?>
+                  <div class="mt-3 pt-2 border-top d-flex flex-column gap-2">
+                    <?php if ($canLinkCase && empty($referral['linked_case_id'])): ?>
+                      <div>
+                        <div class="form-check">
+                          <input class="form-check-input"
+                                 type="checkbox"
+                                 id="acceptAutoOpenCase"
+                                 name="auto_open_case"
+                                 value="1"
+                                 <?= in_array($status, ['submitted', 'received', 'triaged'], true) ? 'checked' : '' ?>>
+                          <label class="form-check-label small fw-semibold" for="acceptAutoOpenCase">
+                            Automatically open or link a Counseling Case
+                          </label>
+                        </div>
+                        <?php if ($existingCases !== []): ?>
+                          <div id="acceptExistingCaseWrap" class="mt-2 ps-4">
+                            <label for="acceptExistingCaseSelect" class="form-label small text-muted mb-1">Link to existing case (optional)</label>
+                            <select id="acceptExistingCaseSelect" name="existing_case_id" class="form-select form-select-sm">
+                              <option value="">Open a brand-new counseling case automatically</option>
+                              <?php foreach ($existingCases as $ec): ?>
+                                <option value="<?= (int) $ec['id'] ?>">
+                                  <?= esc($ec['case_number'] . ' — ' . $ec['title'] . ' (' . $ec['status'] . ')') ?>
+                                </option>
+                              <?php endforeach; ?>
+                            </select>
+                          </div>
+                        <?php endif; ?>
+                      </div>
+                    <?php endif; ?>
+
+                    <?php if ($canIssueCallSlip): ?>
+                      <div>
+                        <div class="form-check">
+                          <input class="form-check-input"
+                                 type="checkbox"
+                                 id="acceptAutoIssueCallSlip"
+                                 name="auto_issue_call_slip"
+                                 value="1">
+                          <label class="form-check-label small fw-semibold" for="acceptAutoIssueCallSlip">
+                            Also issue a Guidance Call Slip &amp; notify the student immediately
+                          </label>
+                        </div>
+                        <div id="acceptCallSlipFields" class="mt-2 ps-4 d-none">
+                          <div class="row g-2">
+                            <div class="col-sm-4">
+                              <?php
+                                $defaultCallDateDisp = \App\Services\Scheduling\SchedulingClock::formatLocalWallClock((string) $defaultCallDate . ' 00:00:00', 'd/m/Y', date('d/m/Y'));
+                                $defaultCallTimeDisp = \App\Services\Scheduling\SchedulingClock::formatLocalWallClock((string) $defaultCallTime, 'h:i A', '09:00 AM');
+                              ?>
+                              <label for="acceptCallDateDisplay" class="form-label small mb-1">Call Date</label>
+                              <input type="text"
+                                     id="acceptCallDateDisplay"
+                                     class="form-control form-control-sm"
+                                     data-datepicker
+                                     data-target="#acceptCallDate"
+                                     value="<?= esc($defaultCallDateDisp, 'attr') ?>"
+                                     placeholder="DD/MM/YYYY"
+                                     autocomplete="off"
+                                     disabled
+                                     required>
+                              <input type="hidden" id="acceptCallDate" name="call_date" value="<?= esc($defaultCallDate, 'attr') ?>" disabled>
+                            </div>
+                            <div class="col-sm-3">
+                              <label for="acceptCallTimeDisplay" class="form-label small mb-1">Time</label>
+                              <input type="text"
+                                     id="acceptCallTimeDisplay"
+                                     class="form-control form-control-sm"
+                                     data-timepicker
+                                     data-target="#acceptCallTime"
+                                     data-default-hours="9"
+                                     data-default-minutes="0"
+                                     value="<?= esc($defaultCallTimeDisp, 'attr') ?>"
+                                     placeholder="hh:mm A"
+                                     autocomplete="off"
+                                     disabled
+                                     required>
+                              <input type="hidden" id="acceptCallTime" name="call_time" value="<?= esc($defaultCallTime, 'attr') ?>" disabled>
+                            </div>
+                            <div class="col-sm-5">
+                              <label for="acceptCallPurpose" class="form-label small mb-1">Purpose</label>
+                              <select id="acceptCallPurpose" name="call_purpose" class="form-select form-select-sm" disabled required>
+                                <?php foreach ($callSlipPurposeLabels as $pKey => $pLabel): ?>
+                                  <option value="<?= esc($pKey, 'attr') ?>" <?= $defaultCallPurpose === $pKey ? 'selected' : '' ?>>
+                                    <?= esc($pLabel) ?>
+                                  </option>
+                                <?php endforeach; ?>
+                              </select>
+                            </div>
+                            <div class="col-12 d-none" id="acceptCallPurposeOtherWrap">
+                              <label for="acceptCallPurposeOther" class="form-label small mb-1">Specify Purpose</label>
+                              <input type="text" id="acceptCallPurposeOther" name="call_purpose_other" class="form-control form-control-sm" maxlength="255" disabled>
+                            </div>
+                            <div class="col-12">
+                              <label for="acceptCallDeliveryNotes" class="form-label small mb-1">Room / Instructions (Optional)</label>
+                              <input type="text" id="acceptCallDeliveryNotes" name="call_delivery_notes" class="form-control form-control-sm" maxlength="500" placeholder="e.g., Guidance Counseling Room 2" disabled>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    <?php endif; ?>
+                  </div>
+                <?php endif; ?>
               </form>
 
               <!-- Link or Create Counseling Case -->
@@ -297,6 +421,25 @@ $initials = strtoupper(
                     </div>
                   </div>
                 </form>
+              <?php endif; ?>
+
+              <?php if (!empty($subjectPerson['id']) && $issuedCallSlips !== []): ?>
+                <div class="ce-notice ce-notice-emerald mb-3" role="status">
+                  <div class="ce-notice-body d-flex flex-wrap align-items-center justify-content-between gap-2">
+                    <div>
+                      <i class="bi bi-ticket-perforated-fill ce-notice-icon" aria-hidden="true"></i>
+                      <strong>Student Call Slip Issued:</strong>
+                      <?php $latestSlip = $issuedCallSlips[0]; ?>
+                      <span class="ce-mono fw-semibold"><?= esc($latestSlip['call_slip_number']) ?></span>
+                      (<?= esc(date('M j, Y', strtotime((string) $latestSlip['call_date']))) ?> at <?= esc(date('g:i A', strtotime((string) $latestSlip['call_time']))) ?> · Status: <span class="text-capitalize"><?= esc($latestSlip['attendance_status']) ?></span>)
+                    </div>
+                    <div class="d-flex flex-wrap gap-2">
+                      <a href="<?= esc(site_url('/guidance/call-slips')) ?>" class="btn btn-outline-success btn-sm text-nowrap">
+                        <i class="bi bi-ticket-perforated" aria-hidden="true"></i> Manage Call Slips
+                      </a>
+                    </div>
+                  </div>
+                </div>
               <?php elseif (!empty($subjectPerson['id']) && in_array($status, ['accepted', 'case_linked'], true)): ?>
                 <div class="ce-notice ce-notice-emerald mb-3" role="status">
                   <div class="ce-notice-body d-flex flex-wrap align-items-center justify-content-between gap-2">
@@ -379,11 +522,13 @@ $initials = strtoupper(
                 </div>
               <?php endif; ?>
             <?php endif; ?>
+            </div>
           </div>
         </div>
 
         <!-- Chronology -->
-        <div class="ce-card">
+        <div data-refresh-region="chronology">
+          <div class="ce-card">
           <div class="ce-card-header">
             <h3 class="ce-card-title">
               <i class="bi bi-clock-history" aria-hidden="true"></i> Referral Chronology
@@ -404,11 +549,12 @@ $initials = strtoupper(
                   if (!empty($referral[$col])): ?>
                     <li class="gi-chronology-item">
                       <span class="fw-semibold"><?= esc($label) ?></span>
-                      <span class="ce-mono text-muted"><?= esc(date('M j, Y g:i A', strtotime((string) $referral[$col]))) ?></span>
+                      <span class="ce-mono text-muted"><?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) $referral[$col], 'M j, Y g:i A')) ?></span>
                     </li>
                   <?php endif;
               endforeach; ?>
             </ul>
+          </div>
           </div>
         </div>
 
@@ -416,7 +562,8 @@ $initials = strtoupper(
 
       <!-- Right Column: Clinical Safety Triage & Escalation Panel -->
       <div class="col-12 col-lg-5 d-flex flex-column gap-3">
-        <div class="ce-card">
+        <div data-refresh-region="safety">
+          <div class="ce-card">
           <div class="ce-card-header">
             <div>
               <h3 class="ce-card-title">
@@ -508,7 +655,7 @@ $initials = strtoupper(
                     <select id="escAssessmentId" name="safety_assessment_id" class="form-select form-select-sm" required>
                       <?php foreach ($assessments as $a): ?>
                         <option value="<?= (int) $a['id'] ?>">
-                          #<?= (int) $a['id'] ?> — <?= esc(ucwords(str_replace('_', ' ', (string) $a['risk_level']))) ?> (<?= esc(date('M j, g:i A', strtotime((string) $a['assessed_at']))) ?>)
+                          #<?= (int) $a['id'] ?> — <?= esc(ucwords(str_replace('_', ' ', (string) $a['risk_level']))) ?> (<?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) $a['assessed_at'], 'M j, g:i A')) ?>)
                         </option>
                       <?php endforeach; ?>
                     </select>
@@ -565,7 +712,7 @@ $initials = strtoupper(
                         <span class="ce-status-dot <?= $riskDot($evRisk) ?> text-capitalize">
                           <?= esc(str_replace('_', ' ', $evRisk)) ?> Risk
                         </span>
-                        <span class="ce-mono small text-muted"><?= esc(date('M j, Y g:i A', strtotime((string) $ev['timestamp']))) ?></span>
+                        <span class="ce-mono small text-muted"><?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) $ev['timestamp'], 'M j, Y g:i A')) ?></span>
                       </div>
                       <?php if (!empty($ev['self_harm_risk']) || !empty($ev['harm_to_others_risk'])): ?>
                         <div class="d-flex flex-wrap gap-1 mb-1">
@@ -593,7 +740,7 @@ $initials = strtoupper(
                         <span class="ce-entry-title">
                           Escalation: <?= esc(ucwords(str_replace('_', ' ', (string) $ev['channel']))) ?>
                         </span>
-                        <span class="ce-mono small text-muted"><?= esc(date('M j, Y g:i A', strtotime((string) $ev['timestamp']))) ?></span>
+                        <span class="ce-mono small text-muted"><?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) $ev['timestamp'], 'M j, Y g:i A')) ?></span>
                       </div>
                       <div class="ce-entry-body"><strong>Recipient:</strong> <?= esc($ev['recipient']) ?></div>
                       <?php if (!empty($ev['decryption_failed'])): ?>
@@ -607,7 +754,7 @@ $initials = strtoupper(
                       <?php if (!empty($ev['acknowledged_at'])): ?>
                         <div class="ce-entry-foot">
                           <span class="ce-status-dot ce-status-emerald">
-                            Acknowledged by <?= esc($ev['acknowledged_by']) ?> on <?= esc(date('M j, Y g:i A', strtotime((string) $ev['acknowledged_at']))) ?>
+                            Acknowledged by <?= esc($ev['acknowledged_by']) ?> on <?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) $ev['acknowledged_at'], 'M j, Y g:i A')) ?>
                           </span>
                         </div>
                       <?php elseif ($isQualifiedSafety): ?>
@@ -624,10 +771,76 @@ $initials = strtoupper(
               </div>
             <?php endif; ?>
           </div>
+          </div>
         </div>
       </div>
     </div>
 
   </div>
 </section>
+<?= $this->endSection() ?>
+<?= $this->section('scripts') ?>
+<script>
+(function () {
+  'use strict';
+
+  const bound = window.__synapseIntakeAcceptBound || (window.__synapseIntakeAcceptBound = new WeakSet());
+
+  function bindAcceptAutomation() {
+    const form = document.getElementById('intakeAcceptForm');
+    if (!form || bound.has(form)) return;
+    bound.add(form);
+
+    const caseToggle = document.getElementById('acceptAutoOpenCase');
+    const existingCaseWrap = document.getElementById('acceptExistingCaseWrap');
+    const existingCaseSelect = document.getElementById('acceptExistingCaseSelect');
+    const slipToggle = document.getElementById('acceptAutoIssueCallSlip');
+    const slipFields = document.getElementById('acceptCallSlipFields');
+    const purposeSelect = document.getElementById('acceptCallPurpose');
+    const purposeOtherWrap = document.getElementById('acceptCallPurposeOtherWrap');
+    const purposeOtherInput = document.getElementById('acceptCallPurposeOther');
+
+    function syncCaseFields() {
+      if (!caseToggle || !existingCaseWrap || !existingCaseSelect) return;
+      const on = caseToggle.checked;
+      existingCaseWrap.classList.toggle('d-none', !on);
+      existingCaseSelect.disabled = !on;
+    }
+
+    function syncCallSlipFields() {
+      if (!slipToggle || !slipFields) return;
+      const on = slipToggle.checked;
+      slipFields.classList.toggle('d-none', !on);
+      slipFields.querySelectorAll('input, select').forEach(function (el) {
+        if (el === purposeOtherInput) return;
+        el.disabled = !on;
+      });
+      const showOther = on && purposeSelect && purposeSelect.value === 'others';
+      if (purposeOtherWrap && purposeOtherInput) {
+        purposeOtherWrap.classList.toggle('d-none', !showOther);
+        purposeOtherInput.disabled = !showOther;
+        purposeOtherInput.required = showOther;
+      }
+    }
+
+    if (caseToggle) {
+      caseToggle.addEventListener('change', syncCaseFields);
+      syncCaseFields();
+    }
+    if (slipToggle) {
+      slipToggle.addEventListener('change', syncCallSlipFields);
+      if (purposeSelect) {
+        purposeSelect.addEventListener('change', syncCallSlipFields);
+      }
+      syncCallSlipFields();
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', bindAcceptAutomation);
+  document.addEventListener('synapse:page-ready', bindAcceptAutomation);
+  document.addEventListener('synapse:page-load', bindAcceptAutomation);
+  document.addEventListener('synapse:region-load', bindAcceptAutomation);
+  bindAcceptAutomation();
+})();
+</script>
 <?= $this->endSection() ?>

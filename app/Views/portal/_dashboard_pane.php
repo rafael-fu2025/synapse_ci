@@ -157,7 +157,7 @@ $previewAnnouncements = array_slice($recentAnnouncements, 0, 3);
               'submitted' => 'is-requested',
               default => 'is-inactive',
           };
-          $refDate = !empty($ref['created_at']) ? date('M j, Y', strtotime((string) $ref['created_at'])) : '—';
+          $refDate = !empty($ref['created_at']) ? \App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) $ref['created_at'], 'M j, Y') : '—';
           ?>
           <div class="pd-list-row">
             <div class="pd-list-main">
@@ -211,7 +211,7 @@ $previewAnnouncements = array_slice($recentAnnouncements, 0, 3);
                 <span>Guidance &amp; Counseling</span>
                 <?php if (!empty($ev['issued_at'])): ?>
                   <span aria-hidden="true">·</span>
-                  <span>Completed <?= esc(date('M j, Y', strtotime((string) $ev['issued_at']))) ?></span>
+                  <span>Completed <?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) $ev['issued_at'], 'M j, Y')) ?></span>
                 <?php endif; ?>
                 <span aria-hidden="true">·</span>
                 <span>Anonymous (RA 10173)</span>
@@ -328,7 +328,7 @@ $previewAnnouncements = array_slice($recentAnnouncements, 0, 3);
           $annId = (int) ($ann['id'] ?? 0);
           $annUnit = (string) ($ann['unit'] ?? 'clinic');
           $isUnread = empty($ann['read_at']);
-          $pubDate = !empty($ann['published_at']) ? date('M j, Y', strtotime((string) $ann['published_at'])) : '';
+          $pubDate = !empty($ann['published_at']) ? \App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) $ann['published_at'], 'M j, Y', '') : '';
           ?>
           <a href="<?= esc(site_url('/portal/announcements/' . $annId)) ?>"
              class="pd-list-row pd-list-row-link"

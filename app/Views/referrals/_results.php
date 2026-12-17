@@ -53,8 +53,7 @@ $folderCountsAttr = isset($counts) && is_array($counts)
         };
         $statusTone = $statusTones[$ref['status'] ?? ''] ?? 'closed';
         $formattedDate = (string) ($ref['created_at'] ?? '');
-        $createdTime = strtotime($formattedDate);
-        $displayDate = $createdTime ? date('M j, Y · g:i A', $createdTime) : $formattedDate;
+        $displayDate = \App\Services\Scheduling\SchedulingClock::formatManilaSafe($formattedDate, 'M j, Y · g:i A', $formattedDate);
         ?>
         <tr class="rw-row" data-rw-priority="<?= esc($priorityTone, 'attr') ?>" data-rw-status="<?= esc($statusTone, 'attr') ?>">
           <td class="rw-cell-ref">

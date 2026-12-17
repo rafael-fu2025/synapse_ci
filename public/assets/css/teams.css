@@ -1229,11 +1229,13 @@ details[open] .team-chat-members-chevron {
 }
 
 .tws-workspace .tws-avatar-stack .tws-avatar {
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   font-size: .58rem;
+  line-height: 1;
   border: 2px solid var(--tws-surface);
-  margin-left: -7px;
+  margin-left: -6px;
+  overflow: hidden;
 }
 
 .tws-workspace .tws-avatar-stack .tws-avatar:first-child {
@@ -1255,14 +1257,76 @@ details[open] .team-chat-members-chevron {
   top: calc(100% + 8px);
   left: 0;
   z-index: 30;
-  width: min(320px, calc(100vw - 2rem));
+  width: min(360px, calc(100vw - 2rem));
   max-height: 400px;
   overflow-y: auto;
-  padding: .9rem 1rem;
+  padding: .9rem 1rem .65rem;
   border: 1px solid var(--tws-border);
   border-radius: 12px;
   background: var(--tws-surface);
   box-shadow: var(--tws-shadow-md);
+}
+
+.tws-workspace .tws-roster-panel .tws-field-note {
+  padding-bottom: .65rem;
+  margin-bottom: .35rem !important;
+  border-bottom: 1px solid var(--tws-hairline);
+}
+
+.tws-workspace .tws-roster-panel .teams-member-list li {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: .7rem;
+  padding: .58rem 0;
+}
+
+.tws-workspace .tws-roster-panel .teams-member-list li > .tws-avatar {
+  flex-shrink: 0;
+}
+
+.tws-workspace .tws-roster-panel .tws-member-meta {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: .08rem;
+}
+
+.tws-workspace .tws-roster-panel .tws-member-name {
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.tws-workspace .tws-roster-panel .tws-member-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.tws-workspace .tws-roster-panel .tws-you-chip {
+  margin-left: 0;
+  flex-shrink: 0;
+}
+
+.tws-workspace .tws-roster-panel .tws-member-role {
+  display: block;
+  margin-left: 0;
+  font-size: .72rem;
+  line-height: 1.3;
+  color: var(--tws-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tws-workspace .tws-roster-panel .tws-tier-badge {
+  flex-shrink: 0;
+  margin-left: auto;
 }
 
 .tws-workspace .tws-member-count-pill {
@@ -2179,6 +2243,7 @@ html body .tws-workspace .tws-table.table>tbody>tr>td {
 
 .tws-workspace .tws-task-table th:nth-child(6) {
   width: 10%;
+  text-align: right;
 }
 
 .tws-workspace .tws-table td {
@@ -2239,12 +2304,86 @@ html body .tws-workspace .tws-table.table>tbody>tr>td {
   display: none;
 }
 
+.tws-workspace .tws-action-cell {
+  text-align: right;
+  white-space: nowrap;
+}
+
 .tws-workspace .tws-action-cell .btn {
   min-height: 30px;
   padding: .28rem .65rem;
   font-size: .74rem;
   font-weight: 600;
   border-radius: 7px;
+}
+
+.tws-workspace .tws-action-menu {
+  display: inline-block;
+}
+
+html body .tws-workspace .tws-action-cell .btn.tws-action-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 !important;
+  border-radius: 8px;
+  background-color: var(--tws-surface) !important;
+  border: 1px solid var(--tws-border) !important;
+  color: var(--tws-muted) !important;
+  box-shadow: var(--tws-shadow-xs);
+}
+
+html body .tws-workspace .tws-action-cell .btn.tws-action-trigger:hover,
+html body .tws-workspace .tws-action-cell .btn.tws-action-trigger:focus-visible,
+html body .tws-workspace .tws-action-cell .btn.tws-action-trigger[aria-expanded="true"] {
+  background-color: var(--tws-brand-soft) !important;
+  border-color: var(--tws-brand-border) !important;
+  color: var(--tws-accent) !important;
+}
+
+.tws-workspace .tws-action-dropdown {
+  min-width: 10.5rem;
+  padding: .3rem;
+  border-radius: 10px;
+  border: 1px solid var(--tws-border);
+  background-color: var(--tws-surface);
+  box-shadow: var(--tws-shadow-md);
+  z-index: 1060;
+}
+
+.tws-workspace .tws-action-dropdown .dropdown-item {
+  display: flex;
+  align-items: center;
+  padding: .42rem .65rem;
+  border-radius: 7px;
+  font-size: .8rem;
+  font-weight: 500;
+  color: var(--tws-text);
+  white-space: nowrap;
+}
+
+.tws-workspace .tws-action-dropdown .dropdown-item:hover,
+.tws-workspace .tws-action-dropdown .dropdown-item:focus-visible {
+  background-color: var(--tws-well);
+  color: var(--tws-heading);
+}
+
+.tws-workspace .tws-action-dropdown .dropdown-divider {
+  margin: .25rem 0;
+  border-color: var(--tws-hairline);
+}
+
+.tws-workspace .tws-action-dropdown .dropdown-item.tws-action-archive {
+  color: var(--tws-warning);
+}
+
+.tws-workspace .tws-action-dropdown .dropdown-item.tws-action-archive:hover,
+.tws-workspace .tws-action-dropdown .dropdown-item.tws-action-archive:focus-visible {
+  background-color: var(--tws-warning-soft);
+  color: var(--tws-warning);
 }
 
 .tws-workspace .tws-empty-cell {
@@ -4087,6 +4226,10 @@ html body .tws-workspace .team-chat-task-chip.btn.btn-outline-secondary:hover {
 
   .tws-workspace :is(.tws-title-cell, .tws-action-cell, .tws-empty-cell) {
     grid-column: 1 / -1;
+  }
+
+  .tws-workspace .tws-action-cell {
+    text-align: left;
   }
 
   .tws-workspace .tws-cell-label {

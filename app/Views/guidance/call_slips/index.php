@@ -203,7 +203,7 @@ $matchingCount = (int) $pagination['filtered'];
                   <div class="gcs-attendance">
                     <span class="ce-status-dot <?= $statusDotClass ?>"><?= esc(ucfirst($csStatus)) ?></span>
                     <?php if (!empty($cs['acknowledged_at'])): ?>
-                      <div class="ce-date-sub ce-mono">Ack: <?= esc(date('M d, g:i A', strtotime((string) $cs['acknowledged_at']))) ?></div>
+                      <div class="ce-date-sub ce-mono">Ack: <?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) $cs['acknowledged_at'], 'M d, g:i A')) ?></div>
                     <?php endif; ?>
                     <form method="post" action="<?= site_url('guidance/call-slips/' . $csId . '/status') ?>" class="gcs-status-form" data-background-submit
                           <?php if ($regionalRefresh): ?>data-refresh-target-owner="<?= esc($refreshOwner, 'attr') ?>" data-refresh-regions="tabs list"<?php endif; ?>>
@@ -340,7 +340,7 @@ $matchingCount = (int) $pagination['filtered'];
               <div class="col-md-4">
                 <label for="callSlipDateDisplay" class="form-label">Call Date <span class="text-danger" aria-hidden="true">*</span></label>
                 <input type="text" id="callSlipDateDisplay" class="form-control" data-datepicker data-target="#callSlipDate" placeholder="DD/MM/YYYY" required autocomplete="off">
-                <input type="hidden" id="callSlipDate" name="call_date" value="<?= esc(date('Y-m-d'), 'attr') ?>">
+                <input type="hidden" id="callSlipDate" name="call_date" value="<?= esc(\App\Services\Scheduling\SchedulingClock::today(), 'attr') ?>">
               </div>
               <div class="col-md-4">
                 <label for="callSlipTimeDisplay" class="form-label">Call Time <span class="text-danger" aria-hidden="true">*</span></label>

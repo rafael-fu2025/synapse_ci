@@ -91,6 +91,68 @@ final class SchedulingClock
     }
 
     /**
+     * Null-safe Manila wall-clock formatter for stored UTC timestamps without throwing on malformed input.
+     */
+    public static function formatManilaSafe(?string $storedUtc, string $format, string $fallback = '—'): string
+    {
+        $trimmed = trim((string) $storedUtc);
+        if ($trimmed === '') {
+            return $fallback;
+        }
+
+        $utc = new DateTimeZone('UTC');
+        $instant = null;
+        if (preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?$/D', $trimmed) === 1) {
+            $instant = DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', substr($trimmed, 0, 19), $utc) ?: null;
+        } elseif (preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/D', $trimmed) === 1) {
+            $instant = DateTimeImmutable::createFromFormat('!Y-m-d H:i', $trimmed, $utc) ?: null;
+        }
+
+        if ($instant === null) {
+            $hasZone = preg_match('/(?:Z|[+-]\d{2}:?\d{2}|\bUTC\b)$/i', $trimmed) === 1;
+            $ts = strtotime($trimmed . ($hasZone ? '' : ' UTC'));
+            if ($ts === false) {
+                return $fallback;
+            }
+            $instant = new DateTimeImmutable('@' . $ts);
+        }
+
+        return $instant->setTimezone(self::timezone())->format($format);
+    }
+
+    /**
+     * Null-safe formatter for values already persisted in Manila wall-clock (e.g., appointments.starts_at, call_time).
+     */
+    public static function formatLocalWallClock(?string $storedManila, string $format, string $fallback = '—'): string
+    {
+        $trimmed = trim((string) $storedManila);
+        if ($trimmed === '') {
+            return $fallback;
+        }
+
+        $tz = self::timezone();
+        $instant = null;
+        if (preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?$/D', $trimmed) === 1) {
+            $instant = DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', substr($trimmed, 0, 19), $tz) ?: null;
+        } elseif (preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/D', $trimmed) === 1) {
+            $instant = DateTimeImmutable::createFromFormat('!Y-m-d H:i', $trimmed, $tz) ?: null;
+        } elseif (preg_match('/^\d{1,2}:\d{2}(?::\d{2})?$/D', $trimmed) === 1) {
+            $base = substr_count($trimmed, ':') === 1 ? $trimmed . ':00' : $trimmed;
+            $instant = DateTimeImmutable::createFromFormat('!H:i:s', $base, $tz) ?: null;
+        }
+
+        if ($instant === null) {
+            $ts = strtotime($trimmed);
+            if ($ts === false) {
+                return $fallback;
+            }
+            return (new DateTimeImmutable('@' . $ts))->setTimezone(new DateTimeZone(date_default_timezone_get() ?: 'UTC'))->format($format);
+        }
+
+        return $instant->format($format);
+    }
+
+    /**
      * The UTC instant bounds of the last $count Manila business days, oldest first.
      *
      * @return array<string, array{0: string, 1: string}> Manila date => [startUtc, endUtc]

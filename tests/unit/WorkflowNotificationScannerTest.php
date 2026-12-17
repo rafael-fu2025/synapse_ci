@@ -35,13 +35,14 @@ final class WorkflowNotificationScannerTest extends CIUnitTestCase
             'bmg_units' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, status TEXT DEFAULT "active", deleted_at TEXT',
             'bmg_devices' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, unit_id INTEGER, status TEXT DEFAULT "active", revoked_at TEXT, rotation_bound_at TEXT DEFAULT "2026-10-23 22:00:00", created_at TEXT DEFAULT "2026-10-23 22:00:00", last_seen_at TEXT, rtc_valid INTEGER, rtc_reported_at TEXT',
             'bmg_rotation_commands' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, status TEXT DEFAULT "pending", expires_at TEXT',
+            'referrals' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, referral_scope TEXT DEFAULT "cross_unit", patient_person_id INTEGER DEFAULT 1, target_module TEXT DEFAULT "guidance", priority TEXT DEFAULT "routine", status TEXT DEFAULT "submitted", submitted_at TEXT, created_at TEXT, deleted_at TEXT',
             'workflow_alert_states' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, event_kind TEXT, subject_id INTEGER, active INTEGER, episode_number INTEGER, started_at TEXT, resolved_at TEXT, UNIQUE(branch_id,event_kind,subject_id)',
             'workflow_events' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, event_kind TEXT, unit TEXT, subject_id INTEGER, occurrence_key TEXT, event_key TEXT UNIQUE',
         ];
         foreach ($definitions as $table => $columns) $this->db->query('CREATE TABLE ' . $table . ' (' . $columns . ')');
         $this->db->table('branches')->insertBatch([['id' => 1], ['id' => 2]]);
         CurrentBranch::set(1);
-        $this->put('people', 1);
+        $this->put('university_users', 1);
         $this->put('counselling_cases', 1);
         $this->alerts = new WorkflowAlerts();
         $this->alerts->batchLimit = 2;
@@ -333,5 +334,34 @@ final class WorkflowNotificationScannerTest extends CIUnitTestCase
         } finally {
             $this->db->transRollback();
         }
+    }
+
+    public function testGuidanceIntakeOverdueUsesConsolidatedReferralColumns(): void
+    {
+        $this->db->table('university_users')->insert(['id' => 10, 'branch_id' => 1, 'deleted_at' => null]);
+        $this->put('referrals', 5, [
+            'referral_scope'    => 'guidance_intake',
+            'patient_person_id' => 10,
+            'target_module'     => 'guidance',
+            'priority'          => 'crisis',
+            'status'            => 'submitted',
+            'submitted_at'      => '2026-10-23 21:00:00',
+            'created_at'        => '2026-10-23 21:00:00',
+        ]);
+        $this->put('referrals', 6, [
+            'referral_scope'    => 'guidance_intake',
+            'patient_person_id' => 10,
+            'target_module'     => 'guidance',
+            'priority'          => 'crisis',
+            'status'            => 'submitted',
+            'submitted_at'      => '2026-10-23 23:30:00', // inside 2h crisis SLA window at 2026-10-24 00:00:00
+            'created_at'        => '2026-10-23 23:30:00',
+        ]);
+
+        $this->scanner()->scan();
+        $overdue = $this->events('guidance_intake_overdue');
+        self::assertCount(1, $overdue);
+        self::assertSame(5, (int) $overdue[0]['subject_id']);
+        self::assertSame('sla_crisis_2026-10-23', $overdue[0]['occurrence_key']);
     }
 }

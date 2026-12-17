@@ -68,7 +68,7 @@ $evalIssueCanSelectProvider = !empty($evalIssueCanSelectProvider) && $evalIssueP
                     <?php
                       $sessId = (int) ($sess['id'] ?? 0);
                       $sessNum = (string) ($sess['session_number'] ?? $sessId);
-                      $sessStarted = !empty($sess['started_at']) ? date('M j, Y', strtotime((string) $sess['started_at'])) : '';
+                      $sessStarted = !empty($sess['started_at']) ? \App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) $sess['started_at'], 'M j, Y', '') : '';
                     ?>
                     <option value="<?= $sessId ?>">
                       Session #<?= esc($sessNum) ?><?= $sessStarted !== '' ? ' · ' . esc($sessStarted) : '' ?>

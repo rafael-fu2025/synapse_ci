@@ -356,7 +356,7 @@ if ($fieldsToRender === [] && $schemaFields !== []) {
       <div class="ce-notice-body">
         <i class="bi bi-hourglass-split ce-notice-icon" aria-hidden="true"></i>
         <div><strong>Awaiting Supervisor Co-Sign</strong>
-          <?php if (!empty($submittedAt)): ?><span class="ce-mono"> · <?= esc(date('M d, Y g:i A', strtotime((string) $submittedAt))) ?></span><?php endif; ?>
+          <?php if (!empty($submittedAt)): ?><span class="ce-mono"> · <?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) $submittedAt, 'M d, Y g:i A')) ?></span><?php endif; ?>
           <div class="<?= $wsPrefix ?>-notice-detail">The submitted documentation is locked during review.</div>
           <?php if (!empty($subNotes)): ?><div class="<?= $wsPrefix ?>-submission-notes"><strong>Associate Notes:</strong> <?= esc((string) $subNotes) ?></div><?php endif; ?>
         </div>
@@ -427,7 +427,7 @@ if ($fieldsToRender === [] && $schemaFields !== []) {
                 <?php $submittedAt = $instance['submitted_for_cosign_at'] ?? $draft['submitted_for_cosign_at'] ?? null; ?>
                 <?php $subNotes = $instance['submission_notes'] ?? $draft['submission_notes'] ?? null; ?>
                 <?php if (! empty($submittedAt)): ?>
-                    (submitted <?= esc(date('M d, Y g:i A', strtotime((string) $submittedAt))) ?>)
+                    (submitted <?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) $submittedAt, 'M d, Y g:i A')) ?>)
                 <?php endif; ?>
                 <?php if (! empty($subNotes)): ?>
                     <div class="mt-1">Associate Notes: <?= esc((string) $subNotes) ?></div>
@@ -762,7 +762,7 @@ $encounterSections = $isInterview ? $interviewSections : ($isContactWorkspace ? 
                                     <?= $stmtHash !== '' ? esc(substr($stmtHash, 0, 16)) . '…' : '—' ?>
                                 </td>
                                 <td data-label="Attested At" class="small text-muted text-md-nowrap">
-                                    <?= ! empty($att['attested_at']) ? esc(date('M d, Y g:i A', strtotime((string) $att['attested_at']))) : '—' ?>
+                                    <?= ! empty($att['attested_at']) ? esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) $att['attested_at'], 'M d, Y g:i A')) : '—' ?>
                                 </td>
                                 <td data-label="Snapshot Hash" class="small font-monospace text-muted">
                                     <?= $snapHash !== '' ? esc(substr($snapHash, 0, 16)) . '…' : '—' ?>
