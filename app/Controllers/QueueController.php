@@ -98,6 +98,13 @@ final class QueueController extends BaseController
     public function complete(string $unit, int $id)
     {
         $unit = ($unit === 'guidance') ? 'guidance' : 'clinic';
+        if ($unit === 'guidance' && (string) (session()->get('user.role') ?? '') === 'guidance_intern') {
+            $message = 'Guidance interns cannot mark a counseling session complete. Only a counselor may complete the session.';
+            if ($this->request->isAJAX() || $this->request->getHeaderLine('HX-Request') === 'true') {
+                return $this->response->setStatusCode(403)->setJSON(['message' => $message]);
+            }
+            return redirect()->to('/guidance/queue')->with('error', $message);
+        }
 
         return $this->mutate($unit, fn () => $this->queueService->completeConsultation($id, $unit));
     }

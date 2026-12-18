@@ -24,7 +24,7 @@
         </div>
         <div class="col-md-6">
           <label for="inventoryExpiry" class="form-label">Expiry date *</label>
-          <input type="text" id="inventoryExpiry" class="form-control" placeholder="DD/MM/YYYY" data-datepicker data-target="#inventoryExpiryIso" data-min="<?= esc(date('Y-m-d')) ?>" aria-describedby="inventoryExpiryHelp" required>
+          <input type="text" id="inventoryExpiry" class="form-control" placeholder="MM/DD/YYYY" data-datepicker data-target="#inventoryExpiryIso" data-min="<?= esc(date('Y-m-d')) ?>" aria-describedby="inventoryExpiryHelp" required>
           <input type="hidden" name="expiration_date" id="inventoryExpiryIso" value="<?= esc($value('expiration_date')) ?>">
           <div id="inventoryExpiryHelp" class="form-text">Enter the full expiry date, today or later.</div>
         </div>

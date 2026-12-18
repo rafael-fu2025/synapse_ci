@@ -24,8 +24,8 @@ final class ReportExportController extends BaseController
             $this->response->setHeader('Cache-Control', 'private, no-store');
             return view('reports/export', ['title' => 'Operational Report Exports', 'units' => ExportAccess::allowedUnits($actor),
                 'from' => $rangeStart, 'to' => $rangeEnd,
-                'fromDisplay' => \DateTimeImmutable::createFromFormat('!Y-m-d', $rangeStart, new \DateTimeZone('Asia/Manila'))->format('d/m/Y'),
-                'toDisplay' => \DateTimeImmutable::createFromFormat('!Y-m-d', $rangeEnd, new \DateTimeZone('Asia/Manila'))->format('d/m/Y')]);
+                'fromDisplay' => \DateTimeImmutable::createFromFormat('!Y-m-d', $rangeStart, new \DateTimeZone('Asia/Manila'))->format('m/d/Y'),
+                'toDisplay' => \DateTimeImmutable::createFromFormat('!Y-m-d', $rangeEnd, new \DateTimeZone('Asia/Manila'))->format('m/d/Y')]);
         } catch (Throwable $e) { return $this->failure($e); }
     }
 
@@ -49,6 +49,9 @@ final class ReportExportController extends BaseController
     {
         $status = $e instanceof RuntimeException && in_array($e->getCode(), [401, 403, 422], true) ? $e->getCode() : 503;
         // Do not log exception messages/traces: drivers may embed query data or credentials.
+        if ($status === 503) {
+            log_message('error', 'report.export.failed: ' . get_class($e) . ' code=' . (string) $e->getCode() . ' at ' . basename($e->getFile()) . ':' . (string) $e->getLine());
+        }
         $detail = $status === 503 ? 'Export unavailable. No download was produced.' : $e->getMessage();
 
         return \App\Services\Http\ProblemDetailsResponder::respond(

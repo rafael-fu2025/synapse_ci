@@ -24,7 +24,7 @@ $toDisplayLocal = static function (?string $dt): string {
     }
     $parsed = \DateTimeImmutable::createFromFormat('Y-m-d H:i:s', substr(trim($dt), 0, 19))
         ?: \DateTimeImmutable::createFromFormat('Y-m-d H:i', substr(trim($dt), 0, 16));
-    return $parsed instanceof \DateTimeImmutable ? $parsed->format('d/m/Y h:i A') : trim($dt);
+    return $parsed instanceof \DateTimeImmutable ? $parsed->format('m/d/Y h:i A') : trim($dt);
 };
 ?>
 <div class="adm-modal">
@@ -79,7 +79,7 @@ $toDisplayLocal = static function (?string $dt): string {
                      class="form-control"
                      data-datetimepicker
                      data-target="#intern-edit-starts"
-                     placeholder="DD/MM/YYYY hh:mm A"
+                     placeholder="MM/DD/YYYY hh:mm A"
                      autocomplete="off"
                      required>
             <?php endif; ?>
@@ -94,7 +94,7 @@ $toDisplayLocal = static function (?string $dt): string {
                    class="form-control"
                    data-datetimepicker
                    data-target="#intern-edit-ends"
-                   placeholder="DD/MM/YYYY hh:mm A"
+                   placeholder="MM/DD/YYYY hh:mm A"
                    autocomplete="off"
                    required>
             <input type="hidden" id="intern-edit-ends" name="ends_at" value="<?= esc($toInputLocal($placement['ends_at'] ?? null)) ?>">

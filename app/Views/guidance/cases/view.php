@@ -23,12 +23,33 @@
       </a>
     <?php endif; ?>
   <?php endif; ?>
-  <?php if (($referralActor['role'] ?? '') === 'superadmin' || in_array('referrals.create', $referralActor['permissions'] ?? [], true)): ?>
+  <?php if (empty($activeSession) && ($referralActor['role'] ?? '') !== 'superadmin' && in_array('referrals.create', $referralActor['permissions'] ?? [], true)): ?>
     <a href="<?= esc(site_url('/guidance/referrals/create?' . http_build_query(['person_id' => $case['person_id']]))) ?>"
        class="btn btn-outline-primary btn-sm"
        data-app-modal-open>
       <i class="bi bi-send" aria-hidden="true"></i> Refer to Clinic
     </a>
+  <?php endif; ?>
+  <button class="btn btn-outline-secondary btn-sm"
+          type="button"
+          data-bs-toggle="collapse"
+          data-bs-target="#case-transfers-panel"
+          aria-expanded="false"
+          aria-controls="case-transfers-panel">
+    <i class="bi bi-people" aria-hidden="true"></i> Transfers &amp; Supervision
+    <?php if (!empty($pendingIncomingTransfers)): ?>
+      <span class="badge text-bg-warning ms-1"><?= count($pendingIncomingTransfers) ?></span>
+    <?php endif; ?>
+  </button>
+  <?php if (($case['status'] ?? '') !== 'closed' && empty($activeSession)): ?>
+    <button class="btn btn-outline-secondary btn-sm"
+            type="button"
+            data-bs-toggle="collapse"
+            data-bs-target="#case-status-actions"
+            aria-expanded="false"
+            aria-controls="case-status-actions">
+      <i class="bi bi-sliders" aria-hidden="true"></i> Case Status
+    </button>
   <?php endif; ?>
   <a href="<?= site_url('/guidance/cases') ?>" class="btn btn-outline-secondary btn-sm">
     <i class="bi bi-arrow-left" aria-hidden="true"></i> Cases List
@@ -51,7 +72,7 @@ $controlledForms = $clinicalHistory['controlled_forms'] ?? [];
 $formsPagination = $clinicalHistory['formsPagination'] ?? null;
 $controlledFormsTotal = (int) ($formsPagination['total'] ?? count($controlledForms));
 $caseTab = $caseTab ?? (!empty($activeSession) ? 'session' : 'timeline');
-if (!in_array($caseTab, ['session', 'timeline', 'followups', 'clinical-forms'], true)
+if (!in_array($caseTab, ['session', 'timeline', 'clinical-forms'], true)
     || ($caseTab === 'session' && empty($activeSession))) {
     $caseTab = !empty($activeSession) ? 'session' : 'timeline';
 }
@@ -210,61 +231,12 @@ $statusDotClass = match ($caseStatus) {
     <?php endif; ?>
     </div>
 
-    <!-- Case Lifecycle & Supervision Card -->
-    <section class="ce-card gc-action-card" aria-labelledby="case-actions-title" data-refresh-region="case-actions">
-      <div class="ce-card-header">
-        <h2 id="case-actions-title" class="ce-card-title">
-          <i class="bi bi-sliders" aria-hidden="true"></i> Case workspace
-        </h2>
-        <button class="btn btn-outline-secondary btn-sm"
-                type="button"
-                data-bs-toggle="collapse"
-                data-bs-target="#case-transfers-panel"
-                aria-expanded="false"
-                aria-controls="case-transfers-panel">
-          <i class="bi bi-people" aria-hidden="true"></i> Transfers &amp; Supervision
-          <?php if (!empty($pendingIncomingTransfers)): ?>
-            <span class="ce-tag ce-mono"><?= count($pendingIncomingTransfers) ?></span>
-          <?php endif; ?>
-        </button>
-      </div>
-
-      <div class="ce-card-body">
-        <?php if ($caseStatus !== 'closed' && $canWriteCase): ?>
-          <div class="gc-primary-actions">
-            <form action="<?= site_url('/guidance/cases/' . (int) $case['id'] . '/session') ?>" method="POST" data-background-submit class="gc-session-form">
-              <?= csrf_field() ?>
-              <div class="gc-session-type">
-                <label for="case-session-type" class="form-label">Session type</label>
-                <select id="case-session-type" name="session_type" class="form-select" aria-label="Session type" required>
-                  <?php foreach (\App\Services\Guidance\GuidanceCaseService::SESSION_TYPES as $type): ?>
-                    <option value="<?= esc($type) ?>" <?= $type === 'regular' ? 'selected' : '' ?>><?= esc(ucwords(str_replace('_', ' ', $type))) ?></option>
-                  <?php endforeach; ?>
-                </select>
-              </div>
-              <button type="submit" class="btn btn-primary">
-                <i class="bi bi-play-circle" aria-hidden="true"></i> Start New Session
-              </button>
-            </form>
-
-            <?php if (empty($activeSession)): ?>
-              <button class="btn btn-outline-secondary gc-status-toggle"
-                      type="button"
-                      data-bs-toggle="collapse"
-                      data-bs-target="#case-status-actions"
-                      aria-expanded="false"
-                      aria-controls="case-status-actions">
-                <i class="bi bi-sliders" aria-hidden="true"></i> Manage case status
-              </button>
-            <?php else: ?>
-              <p class="gc-status-hint mb-0">
-                <i class="bi bi-info-circle me-1" aria-hidden="true"></i> Close all in-progress sessions before monitoring or closing the case.
-              </p>
-            <?php endif; ?>
-          </div>
-
-          <?php if (empty($activeSession)): ?>
-            <div class="collapse" id="case-status-actions">
+    <!-- Collapsible Case Status & Transfers Panels (triggered from header actions) -->
+    <div data-refresh-region="case-actions">
+      <?php if ($caseStatus !== 'closed' && $canWriteCase && empty($activeSession)): ?>
+        <div class="collapse mb-3" id="case-status-actions">
+          <div class="ce-card">
+            <div class="ce-card-body">
               <div class="gc-status-panel">
                 <p class="small text-muted mb-3">Status changes require your explicit confirmation. Closing a session does not close the case.</p>
                 <?php if (in_array($caseStatus, ['open', 'active'], true)): ?>
@@ -320,23 +292,30 @@ $statusDotClass = match ($caseStatus) {
                 </form>
               </div>
             </div>
-          <?php endif; ?>
-        <?php else: ?>
-          <p class="text-muted mb-0">
-            <i class="bi bi-lock me-2" aria-hidden="true"></i>
-            <?= $caseStatus === 'closed' ? 'This case is closed. Review its sessions, notes, and follow-up history below.' : 'Read-only case access. Review sessions, encrypted history, and commitments below.' ?>
-          </p>
-          <?php if (isset($outcomes['closure_disposition'])): ?>
-            <div class="gc-outcome-note">
-              <div class="ce-kv-label">Closure disposition</div>
-              <p class="small mb-0"><?= esc($outcomes['closure_disposition']) ?></p>
-            </div>
-          <?php endif; ?>
-        <?php endif; ?>
+          </div>
+        </div>
+      <?php elseif ($caseStatus === 'closed' || !$canWriteCase): ?>
+        <div class="ce-card mb-3">
+          <div class="ce-card-body">
+            <p class="text-muted mb-0">
+              <i class="bi bi-lock me-2" aria-hidden="true"></i>
+              <?= $caseStatus === 'closed' ? 'This case is closed. Review its sessions and notes history below.' : 'Read-only case access. Review sessions and encrypted history below.' ?>
+            </p>
+            <?php if (isset($outcomes['closure_disposition'])): ?>
+              <div class="gc-outcome-note">
+                <div class="ce-kv-label">Closure disposition</div>
+                <p class="small mb-0"><?= esc($outcomes['closure_disposition']) ?></p>
+              </div>
+            <?php endif; ?>
+          </div>
+        </div>
+      <?php endif; ?>
 
-        <!-- Transfers & Supervision Collapse Panel -->
-        <div class="collapse mt-3 pt-3 border-top" id="case-transfers-panel">
-          <div class="row g-3">
+      <!-- Transfers & Supervision Collapse Panel -->
+      <div class="collapse mb-3" id="case-transfers-panel">
+        <div class="ce-card">
+          <div class="ce-card-body">
+            <div class="row g-3">
             <div class="col-lg-6">
               <h3 class="ce-section-heading">Pending &amp; Actionable Transfers</h3>
               <?php if (!empty($pendingIncomingTransfers)): ?>
@@ -487,7 +466,8 @@ $statusDotClass = match ($caseStatus) {
           </div>
         </div>
       </div>
-    </section>
+    </div>
+    </div>
 
     <!-- Case Workspace Tabs Card -->
     <div class="ce-card" x-data="{ currentTab: '<?= esc($caseTab, 'attr') ?>' }">
@@ -508,6 +488,7 @@ $statusDotClass = match ($caseStatus) {
               </button>
             </li>
           <?php endif; ?>
+          <?php if (count($sessions) > 1 || empty($activeSession)): ?>
           <li class="nav-item">
             <button id="case-history-tab"
                     type="button"
@@ -518,22 +499,10 @@ $statusDotClass = match ($caseStatus) {
                     data-bs-toggle="tab"
                     data-bs-target="#tab-timeline">
               <i class="bi bi-clock-history" aria-hidden="true"></i>
-              <span>Sessions &amp; Notes History (<?= count($sessions) ?>)</span>
+              <span>Session History (<?= count($sessions) ?>)</span>
             </button>
           </li>
-          <li class="nav-item">
-            <button id="case-followups-tab"
-                    type="button"
-                    role="tab"
-                    aria-selected="<?= $caseTab === 'followups' ? 'true' : 'false' ?>"
-                    aria-controls="tab-followups"
-                    class="nav-link <?= $caseTab === 'followups' ? 'active' : '' ?>"
-                    data-bs-toggle="tab"
-                    data-bs-target="#tab-followups">
-              <i class="bi bi-check2-square" aria-hidden="true"></i>
-              <span>Follow-up Commitments (<?= count($followups) ?>)</span>
-            </button>
-          </li>
+          <?php endif; ?>
           <li class="nav-item">
             <button id="case-clinical-forms-tab"
                     type="button"
@@ -573,24 +542,115 @@ $statusDotClass = match ($caseStatus) {
                       <i class="bi bi-file-earmark-check" aria-hidden="true"></i> Close &amp; Attach CCF-009
                     </button>
                   <?php endif; ?>
-                  <form action="<?= site_url('/guidance/sessions/' . $activeSession['id'] . '/close') ?>"
-                        method="POST"
-                        data-background-submit
-                        class="d-inline"
-                        data-confirm="Complete and close this counseling session? Save any changes first. Closing the session does not automatically finalize notes."
-                        data-confirm-title="Close counseling session"
-                        data-confirm-label="Close session"
-                        data-confirm-tone="warning">
-                    <?= csrf_field() ?>
-                    <button type="submit" class="btn btn-success btn-sm">
-                      <i class="bi bi-check-circle" aria-hidden="true"></i> Close Session
-                    </button>
-                  </form>
+                  <button type="button" class="btn btn-success btn-sm" data-bs-toggle="modal" data-bs-target="#closeSessionModal">
+                    <i class="bi bi-check-circle" aria-hidden="true"></i> Close Session
+                  </button>
                 </div>
               <?php else: ?>
                 <span class="ce-status-dot ce-status-amber">Session In Progress (Read-Only Consultation View)</span>
               <?php endif; ?>
             </div>
+
+            <?php if ($canWriteCase): ?>
+              <?php
+                $canReferOnClose = ($actor['role'] ?? '') !== 'superadmin' && in_array('referrals.create', $actorPerms, true);
+                $clinicReasons = is_array($clinicReferralReasons ?? null) ? $clinicReferralReasons : [];
+                $todayManila = \App\Services\Scheduling\SchedulingClock::today();
+                $tomorrowManila = \App\Services\Scheduling\SchedulingClock::now()->modify('+1 day')->format('Y-m-d');
+                $tomorrowDisplay = \App\Services\Scheduling\SchedulingClock::formatLocalWallClock($tomorrowManila . ' 00:00:00', 'm/d/Y', date('m/d/Y'));
+              ?>
+              <div class="modal" id="closeSessionModal" tabindex="-1" aria-labelledby="closeSessionModalLabel" aria-hidden="true" x-data="{ referClinic: false, rescheduleNext: false }">
+                <div class="modal-dialog modal-dialog-centered modal-lg">
+                  <div class="modal-content">
+                    <form action="<?= site_url('/guidance/sessions/' . $activeSession['id'] . '/close') ?>"
+                          method="POST"
+                          data-background-submit
+                          @submit="bootstrap.Modal.getOrCreateInstance(document.getElementById('closeSessionModal')).hide()">
+                      <?= csrf_field() ?>
+                      <div class="modal-header">
+                        <h5 class="modal-title fw-bold" id="closeSessionModalLabel">
+                          <i class="bi bi-check2-circle me-1 text-success" aria-hidden="true"></i>
+                          Close Counseling Session #<?= esc($activeSession['session_number']) ?>
+                        </h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                      </div>
+                      <div class="modal-body">
+                        <p class="small text-muted mb-3">
+                          Would you like to refer this student to the University Clinic, reschedule a follow-up session, or neither? Leave both unchecked to simply close the session.
+                        </p>
+
+                        <?php if ($canReferOnClose && $clinicReasons !== []): ?>
+                          <div class="border rounded p-3 mb-3">
+                            <div class="form-check">
+                              <input class="form-check-input" type="checkbox" id="closeReferClinic" name="refer_to_clinic" value="1" x-model="referClinic">
+                              <label class="form-check-label fw-semibold" for="closeReferClinic">Refer student to University Clinic</label>
+                            </div>
+                            <div class="mt-3" x-show="referClinic" x-cloak>
+                              <div class="row g-2">
+                                <div class="col-md-7">
+                                  <label class="form-label small mb-1" for="closeRefReason">Reason for clinic referral</label>
+                                  <select id="closeRefReason" name="referral_reason_code" class="form-select form-select-sm" :required="referClinic" :disabled="!referClinic">
+                                    <option value="">Select reason</option>
+                                    <?php foreach ($clinicReasons as $rCode => $rLabel): ?>
+                                      <option value="<?= esc($rCode, 'attr') ?>"><?= esc($rLabel) ?></option>
+                                    <?php endforeach; ?>
+                                  </select>
+                                </div>
+                                <div class="col-md-5">
+                                  <label class="form-label small mb-1" for="closeRefPriority">Priority</label>
+                                  <select id="closeRefPriority" name="referral_priority" class="form-select form-select-sm" :disabled="!referClinic">
+                                    <option value="routine">Routine</option>
+                                    <option value="urgent">Urgent</option>
+                                    <option value="crisis">Crisis</option>
+                                  </select>
+                                </div>
+                                <div class="col-12">
+                                  <label class="form-label small mb-1" for="closeRefSummary">Brief handoff summary (non-confidential)</label>
+                                  <textarea id="closeRefSummary" name="referral_summary" rows="2" maxlength="2000" class="form-control form-control-sm" placeholder="State the medical concern for Clinic (do not paste raw counseling notes)..." :required="referClinic" :disabled="!referClinic"></textarea>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        <?php endif; ?>
+
+                        <div class="border rounded p-3">
+                          <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="closeRescheduleNext" name="reschedule_next" value="1" x-model="rescheduleNext">
+                            <label class="form-check-label fw-semibold" for="closeRescheduleNext">Reschedule another counseling session (follow-up)</label>
+                          </div>
+                          <div class="mt-3" x-show="rescheduleNext" x-cloak>
+                            <div class="row g-2">
+                              <div class="col-md-4">
+                                <label class="form-label small mb-1" for="closeNextDateDisplay">Next Session Date</label>
+                                <input id="closeNextDateDisplay" type="text" class="form-control form-control-sm" data-datepicker data-target="#closeNextDate" data-min="<?= esc($todayManila, 'attr') ?>" value="<?= esc($tomorrowDisplay, 'attr') ?>" placeholder="MM/DD/YYYY" autocomplete="off" :required="rescheduleNext" :disabled="!rescheduleNext">
+                                <input id="closeNextDate" type="hidden" name="next_date" value="<?= esc($tomorrowManila, 'attr') ?>" :disabled="!rescheduleNext">
+                              </div>
+                              <div class="col-md-3">
+                                <label class="form-label small mb-1" for="closeNextTimeDisplay">Time (Manila)</label>
+                                <input id="closeNextTimeDisplay" type="text" class="form-control form-control-sm" data-timepicker data-target="#closeNextTime" data-default-hours="10" data-default-minutes="0" value="10:00 AM" placeholder="hh:mm A" autocomplete="off" :required="rescheduleNext" :disabled="!rescheduleNext">
+                                <input id="closeNextTime" type="hidden" name="next_time" value="10:00" :disabled="!rescheduleNext">
+                              </div>
+                              <div class="col-md-5">
+                                <label class="form-label small mb-1" for="closeNextReason">Follow-up Note (shown to student)</label>
+                                <input id="closeNextReason" type="text" name="next_reason" maxlength="255" class="form-control form-control-sm" value="Follow-up counseling session" :disabled="!rescheduleNext">
+                              </div>
+                            </div>
+                            <div class="form-text">Must be a future date/time in Asia/Manila (past dates and past hours today are blocked). Appears immediately in the student's portal.</div>
+                          </div>
+                        </div>
+                      </div>
+                      <div class="modal-footer">
+                        <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" class="btn btn-success btn-sm">
+                          <i class="bi bi-check-circle me-1" aria-hidden="true"></i>
+                          <span x-text="(referClinic || rescheduleNext) ? 'Apply & Close Session' : 'Close Session Only'">Close Session Only</span>
+                        </button>
+                      </div>
+                    </form>
+                  </div>
+                </div>
+              </div>
+            <?php endif; ?>
 
             <?php if ($canAuthorClinical): ?>
               <div class="collapse mb-3" id="close-with-ccf-panel">
@@ -710,11 +770,67 @@ $statusDotClass = match ($caseStatus) {
                       <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Save Draft
                     </button>
                     <button type="submit" name="action" value="finalize" formaction="<?= site_url('/guidance/sessions/' . $activeSession['id'] . '/notes') ?>" class="btn btn-primary">
-                      <i class="bi bi-lock-fill" aria-hidden="true"></i> Finalize Notes (New Version)
+                      <i class="bi bi-plus-circle" aria-hidden="true"></i> Save Note to History
                     </button>
                   </div>
                 </div>
               </form>
+
+              <?php $sessionNotesHistory = is_array($activeSessionNotes ?? null) ? $activeSessionNotes : []; ?>
+              <div class="mt-4 pt-3 border-top">
+                <div class="d-flex align-items-center justify-content-between mb-2">
+                  <h6 class="ce-section-heading mb-0">
+                    <i class="bi bi-journal-text" aria-hidden="true"></i> Notes History (<?= count($sessionNotesHistory) ?>)
+                  </h6>
+                  <small class="text-muted">Edit or remove entries while this session is open.</small>
+                </div>
+                <?php if ($sessionNotesHistory === []): ?>
+                  <p class="small text-muted mb-0">No notes saved to this session yet. Type above and click <strong>Save Note to History</strong>.</p>
+                <?php else: ?>
+                  <div class="d-flex flex-column gap-2">
+                    <?php foreach (array_reverse($sessionNotesHistory) as $noteEntry): ?>
+                      <?php $noteId = (int) ($noteEntry['id'] ?? 0); ?>
+                      <div class="ce-entry-card">
+                        <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-1">
+                          <div class="small text-muted">
+                            <strong>Note #<?= esc((string) ($noteEntry['version'] ?? '')) ?></strong>
+                            · <?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) ($noteEntry['created_at'] ?? ''), 'M j, Y g:i A')) ?>
+                            <?php if (!empty($noteEntry['author_name'])): ?>
+                              · <?= esc((string) $noteEntry['author_name']) ?>
+                            <?php endif; ?>
+                          </div>
+                          <?php if ($noteId > 0): ?>
+                            <div class="d-flex gap-1">
+                              <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" data-bs-toggle="collapse" data-bs-target="#edit-note-<?= $noteId ?>">
+                                <i class="bi bi-pencil" aria-hidden="true"></i> Edit
+                              </button>
+                              <form action="<?= site_url('/guidance/sessions/' . $activeSession['id'] . '/notes/' . $noteId . '/delete') ?>" method="POST" data-background-submit class="d-inline" data-confirm="Delete this note entry from the session?" data-confirm-title="Delete session note" data-confirm-label="Delete note" data-confirm-tone="danger">
+                                <?= csrf_field() ?>
+                                <button type="submit" class="btn btn-outline-danger btn-sm py-0 px-2">
+                                  <i class="bi bi-trash" aria-hidden="true"></i> Delete
+                                </button>
+                              </form>
+                            </div>
+                          <?php endif; ?>
+                        </div>
+                        <div class="small" style="white-space: pre-wrap;"><?= esc((string) ($noteEntry['text'] ?? '')) ?></div>
+                        <?php if ($noteId > 0): ?>
+                          <div class="collapse mt-2 pt-2 border-top" id="edit-note-<?= $noteId ?>">
+                            <form action="<?= site_url('/guidance/sessions/' . $activeSession['id'] . '/notes/' . $noteId . '/update') ?>" method="POST" data-background-submit>
+                              <?= csrf_field() ?>
+                              <textarea name="notes" rows="3" class="form-control form-control-sm mb-2" required><?= esc((string) ($noteEntry['text'] ?? '')) ?></textarea>
+                              <div class="d-flex justify-content-end gap-2">
+                                <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-toggle="collapse" data-bs-target="#edit-note-<?= $noteId ?>">Cancel</button>
+                                <button type="submit" class="btn btn-primary btn-sm">Save Changes</button>
+                              </div>
+                            </form>
+                          </div>
+                        <?php endif; ?>
+                      </div>
+                    <?php endforeach; ?>
+                  </div>
+                <?php endif; ?>
+              </div>
             <?php else: ?>
               <div class="alert alert-light border small mb-0">
                 <i class="bi bi-lock me-1" aria-hidden="true"></i>
@@ -773,121 +889,7 @@ $statusDotClass = match ($caseStatus) {
           <?php endif; ?>
         </div>
 
-        <!-- TAB 3: FOLLOW-UPS -->
-        <div class="tab-pane fade <?= $caseTab === 'followups' ? 'show active' : '' ?>" id="tab-followups" role="tabpanel" aria-labelledby="case-followups-tab" data-refresh-region="followups-pane">
-          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-            <h6 class="ce-section-heading mb-0">
-              <i class="bi bi-check2-square" aria-hidden="true"></i> Commitments &amp; Action Items
-            </h6>
-            <?php if ($canWriteCase): ?>
-              <button type="button" class="btn btn-outline-primary btn-sm" data-bs-toggle="collapse" data-bs-target="#newFollowupForm">
-                <i class="bi bi-plus-circle" aria-hidden="true"></i> Add Commitment
-              </button>
-            <?php endif; ?>
-          </div>
-
-          <?php if ($canWriteCase): ?>
-          <div class="collapse mb-4" id="newFollowupForm">
-            <div class="ce-dispense-panel">
-              <form action="<?= site_url('/guidance/cases/' . $case['id'] . '/followups') ?>" method="POST" data-background-submit>
-                <?= csrf_field() ?>
-                <div class="row g-2 mb-3">
-                  <div class="col-md-4">
-                    <label class="form-label" for="dueDate">Target Due Date</label>
-                    <input type="text"
-                           class="form-control form-control-sm"
-                           id="dueDate"
-                           data-datepicker
-                           data-target="#dueDate_iso"
-                           data-min="today"
-                           value=""
-                           required>
-                    <input type="hidden" name="due_date" id="dueDate_iso" value="">
-                  </div>
-                  <div class="col-md-8">
-                    <label class="form-label" for="actionPlanInput">Action Plan / Commitment</label>
-                    <input type="text"
-                           id="actionPlanInput"
-                           name="action_plan"
-                           class="form-control form-control-sm"
-                           placeholder="e.g. Complete study timetable, practice breathing exercise"
-                           required>
-                  </div>
-                </div>
-                <button type="submit" class="btn btn-primary btn-sm">Save Action Item</button>
-              </form>
-            </div>
-          </div>
-          <?php endif; ?>
-
-          <?php if (empty($followups)): ?>
-            <div class="ce-empty-row">
-              <i class="bi bi-list-check" aria-hidden="true"></i>
-              No follow-up action items assigned yet.
-            </div>
-          <?php else: ?>
-            <div class="ce-entry-list">
-              <?php foreach ($followups as $f): ?>
-                <?php
-                  $fStatus = (string) ($f['status'] ?? 'pending');
-                  $fCardMod = $fStatus === 'completed' ? 'ce-entry-card--normal' : ($fStatus === 'missed' ? 'ce-entry-card--abnormal' : 'ce-entry-card--pending');
-                  $fDotMod = $fStatus === 'completed' ? 'ce-status-emerald' : ($fStatus === 'missed' ? 'ce-status-crimson' : 'ce-status-amber');
-                ?>
-                <div class="ce-entry-card <?= $fCardMod ?> gc-followup-row">
-                  <div>
-                    <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
-                      <span class="ce-status-dot <?= $fDotMod ?>"><?= esc(ucfirst($fStatus)) ?></span>
-                      <span class="<?= $fStatus === 'completed' ? 'text-decoration-line-through text-muted' : 'fw-semibold' ?>">
-                        <?= esc($f['action_plan']) ?>
-                      </span>
-                    </div>
-                    <div class="ce-entry-notes mt-0">Due: <span class="ce-mono"><?= date('M j, Y', strtotime((string) $f['due_date'])) ?></span></div>
-                    <?php if (isset($outcomes['completion_notes'][(int) $f['id']])): ?>
-                      <div class="gc-outcome-note">
-                        <div class="ce-kv-label">Completion notes</div>
-                        <p class="small mb-0"><?= esc($outcomes['completion_notes'][(int) $f['id']]) ?></p>
-                      </div>
-                    <?php endif; ?>
-                  </div>
-
-                  <?php if ($fStatus === 'pending' && $canWriteCase): ?>
-                    <div class="gc-followup-actions">
-                      <form action="<?= site_url('/guidance/followups/' . $f['id'] . '/missed') ?>"
-                            method="POST"
-                            data-background-submit
-                            data-confirm="Explicitly mark this follow-up missed? A due date alone does not determine this outcome."
-                            data-confirm-title="Missed follow-up"
-                            data-confirm-label="Mark missed"
-                            data-confirm-tone="warning">
-                        <?= csrf_field() ?>
-                        <label class="gc-confirm-label">
-                          <input type="checkbox" name="confirmed" value="1" required> Confirm missed
-                        </label>
-                        <button type="submit" class="btn btn-outline-danger btn-sm">Mark Missed</button>
-                      </form>
-                      <form action="<?= site_url('/guidance/followups/' . $f['id'] . '/complete') ?>" method="POST" data-background-submit class="gc-outcome-form">
-                        <?= csrf_field() ?>
-                        <label class="form-label" for="completion-notes-<?= (int) $f['id'] ?>">Completion notes</label>
-                        <textarea id="completion-notes-<?= (int) $f['id'] ?>"
-                                  name="completion_notes"
-                                  class="form-control form-control-sm mb-2"
-                                  rows="2"
-                                  maxlength="2000"
-                                  required
-                                  placeholder="Record what was completed"></textarea>
-                        <button type="submit" class="btn btn-success btn-sm">
-                          <i class="bi bi-check2" aria-hidden="true"></i> Mark Done
-                        </button>
-                      </form>
-                    </div>
-                  <?php endif; ?>
-                </div>
-              <?php endforeach; ?>
-            </div>
-          <?php endif; ?>
-        </div>
-
-        <!-- TAB 4: CLINICAL FORMS & ATTESTATIONS -->
+        <!-- TAB 3: CLINICAL FORMS & ATTESTATIONS -->
         <div class="tab-pane fade <?= $caseTab === 'clinical-forms' ? 'show active' : '' ?>" id="tab-clinical-forms" role="tabpanel" aria-labelledby="case-clinical-forms-tab" data-refresh-region="clinical-forms-pane">
           <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
             <div>

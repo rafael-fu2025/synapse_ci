@@ -34,7 +34,7 @@
              data-datetimepicker
              data-target="#announcement_starts_at"
              data-min="today"
-             placeholder="DD/MM/YYYY hh:mm A"
+             placeholder="MM/DD/YYYY hh:mm A"
              autocomplete="off">
       <input type="hidden"
              id="announcement_starts_at"
@@ -51,7 +51,7 @@
              data-min="today"
              data-default-hours="23"
              data-default-minutes="59"
-             placeholder="DD/MM/YYYY hh:mm A"
+             placeholder="MM/DD/YYYY hh:mm A"
              autocomplete="off">
       <input type="hidden"
              id="announcement_ends_at"

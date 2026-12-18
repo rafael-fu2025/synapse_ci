@@ -200,49 +200,56 @@ $initialVitalsJson = (string) json_encode([
             <button type="button" class="btn btn-outline-primary btn-sm" data-save-draft hidden>Retry saving draft</button>
             <a href="<?= site_url('/clinic/encounters/' . $enc['id']) ?>" target="_blank" rel="noopener" class="ce-review-link" data-review-completion hidden>Check saved encounter in a new tab</a>
           </div>
-          <p class="ce-save-hint">Clinical entries auto-save after inactivity and when switching steps. Medicine dispensing always requires confirmation.</p>
+          <p class="ce-save-hint">All consultation sections are on one page—skip any optional section that does not apply. Clinical entries auto-save; medicine dispensing always requires confirmation.</p>
         </div>
       </div>
 
-      <!-- Solid Maroon 4-Step Tab Navigation -->
-      <div class="ce-stepper-track">
-        <ul class="nav ce-stepper-tabs clinic-stepper-tabs" role="tablist">
-          <li class="nav-item" role="presentation">
-            <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#step-triage" type="button" role="tab" aria-selected="true">
+      <!-- Quick Section Navigation Bar -->
+      <nav class="ce-stepper-track ce-section-jumpbar" aria-label="Jump to consultation section">
+        <ul class="nav ce-stepper-tabs clinic-stepper-tabs">
+          <li class="nav-item">
+            <a class="nav-link" href="#step-triage">
               <span class="ce-step-num" aria-hidden="true">01</span>
               <i class="bi bi-heart-pulse" aria-hidden="true"></i>
               <span>Triage &amp; Vitals</span>
-            </button>
+            </a>
           </li>
-          <li class="nav-item" role="presentation">
-            <button class="nav-link" data-bs-toggle="tab" data-bs-target="#step-assessment" type="button" role="tab" aria-selected="false">
+          <li class="nav-item">
+            <a class="nav-link" href="#step-assessment">
               <span class="ce-step-num" aria-hidden="true">02</span>
               <i class="bi bi-clipboard2-pulse" aria-hidden="true"></i>
               <span>Assessment &amp; Plan</span>
-            </button>
+            </a>
           </li>
-          <li class="nav-item" role="presentation">
-            <button class="nav-link" data-bs-toggle="tab" data-bs-target="#step-dispense" type="button" role="tab" aria-selected="false">
+          <li class="nav-item">
+            <a class="nav-link" href="#step-dispense">
               <span class="ce-step-num" aria-hidden="true">03</span>
               <i class="bi bi-capsule" aria-hidden="true"></i>
               <span>Medicine &amp; Dispensing</span>
-            </button>
+            </a>
           </li>
-          <li class="nav-item" role="presentation">
-            <button class="nav-link" data-bs-toggle="tab" data-bs-target="#step-outcome" type="button" role="tab" aria-selected="false">
+          <li class="nav-item">
+            <a class="nav-link" href="#step-outcome">
               <span class="ce-step-num" aria-hidden="true">04</span>
               <i class="bi bi-check2-circle" aria-hidden="true"></i>
-              <span>Outcome &amp; Referral</span>
-            </button>
+              <span>Outcome &amp; Finish</span>
+            </a>
           </li>
         </ul>
-      </div>
+      </nav>
 
-      <div class="ce-stepper-body tab-content">
+      <div class="ce-stepper-body ce-single-page-body">
 
-        <!-- STEP 1: TRIAGE & VITALS -->
-        <div class="tab-pane fade show active" id="step-triage" role="tabpanel">
-          <form action="<?= site_url('/clinic/encounters/' . $enc['id'] . '/vitals') ?>" method="POST" data-clinical-form data-next-step="#step-assessment">
+        <!-- SECTION 01: TRIAGE & VITALS -->
+        <section class="ce-section-card" id="step-triage" aria-labelledby="heading-step-triage">
+          <header class="ce-section-card-head">
+            <span class="ce-section-badge" aria-hidden="true">01</span>
+            <div>
+              <h2 class="ce-section-card-title" id="heading-step-triage">Triage &amp; Vitals</h2>
+              <p class="ce-section-card-sub mb-0">Optional—skip if no vital signs were taken for this visit.</p>
+            </div>
+          </header>
+          <form action="<?= site_url('/clinic/encounters/' . $enc['id'] . '/vitals') ?>" method="POST" data-clinical-form>
             <?= csrf_field() ?>
 
             <div class="ce-visit-time-band">
@@ -253,7 +260,7 @@ $initialVitalsJson = (string) json_encode([
                        id="visitedAtDisplay"
                        data-datetimepicker
                        data-target="#visited_at_iso"
-                       placeholder="DD/MM/YYYY hh:mm AM/PM">
+                       placeholder="MM/DD/YYYY hh:mm AM/PM">
                 <input type="hidden" name="visited_at" id="visited_at_iso" value="<?= esc($visitedManilaIso) ?>">
               </div>
               <div class="form-text m-0">
@@ -350,18 +357,19 @@ $initialVitalsJson = (string) json_encode([
                 </div>
               </div>
             </div>
-
-            <div class="ce-step-footer">
-              <button type="submit" class="btn btn-primary">
-                <i class="bi bi-save" aria-hidden="true"></i> Save &amp; Continue
-              </button>
-            </div>
           </form>
-        </div>
+        </section>
 
-        <!-- STEP 2: ASSESSMENT & DIAGNOSIS -->
-        <div class="tab-pane fade" id="step-assessment" role="tabpanel">
-          <form action="<?= site_url('/clinic/encounters/' . $enc['id'] . '/assessment') ?>" method="POST" data-clinical-form data-next-step="#step-dispense">
+        <!-- SECTION 02: ASSESSMENT & PLAN -->
+        <section class="ce-section-card" id="step-assessment" aria-labelledby="heading-step-assessment">
+          <header class="ce-section-card-head">
+            <span class="ce-section-badge" aria-hidden="true">02</span>
+            <div>
+              <h2 class="ce-section-card-title" id="heading-step-assessment">Assessment &amp; Plan</h2>
+              <p class="ce-section-card-sub mb-0">Optional for vitals-only or medicine-only visits—fill in what applies.</p>
+            </div>
+          </header>
+          <form action="<?= site_url('/clinic/encounters/' . $enc['id'] . '/assessment') ?>" method="POST" data-clinical-form>
             <?= csrf_field() ?>
 
             <div class="row g-3 mb-3">
@@ -388,15 +396,14 @@ $initialVitalsJson = (string) json_encode([
                 </select>
               </div>
               <div class="col-md-4">
-                <label for="chief_complaint" class="form-label">Chief Complaint / Specifics</label>
+                <label for="chief_complaint" class="form-label">Chief Complaint / Specifics <span class="text-muted fw-normal">(Optional)</span></label>
                 <input type="text"
                        name="chief_complaint" maxlength="255"
                        id="chief_complaint"
                        class="form-control"
-                       placeholder="e.g. Fever, persistent headache, dizziness"
+                       placeholder="e.g. Fever, headache, vitals check, medicine request"
                        value="<?= esc($enc['chief_complaint'] ?? '') ?>"
-                       data-chief-complaint-input
-                       required>
+                       data-chief-complaint-input>
               </div>
             </div>
 
@@ -439,17 +446,18 @@ $initialVitalsJson = (string) json_encode([
                           placeholder="Bed rest, increase fluid intake, avoid heavy lifting..."><?= esc($treatment['treatment_plan'] ?? '') ?></textarea>
               </div>
             </div>
-
-            <div class="ce-step-footer">
-              <button type="submit" class="btn btn-primary">
-                <i class="bi bi-save" aria-hidden="true"></i> Save &amp; Continue
-              </button>
-            </div>
           </form>
-        </div>
+        </section>
 
-        <!-- STEP 3: MEDICINE & FEFO DISPENSING -->
-        <div class="tab-pane fade" id="step-dispense" role="tabpanel">
+        <!-- SECTION 03: MEDICINE & FEFO DISPENSING -->
+        <section class="ce-section-card" id="step-dispense" aria-labelledby="heading-step-dispense">
+          <header class="ce-section-card-head">
+            <span class="ce-section-badge" aria-hidden="true">03</span>
+            <div>
+              <h2 class="ce-section-card-title" id="heading-step-dispense">Medicine &amp; Dispensing</h2>
+              <p class="ce-section-card-sub mb-0">Optional—skip if no medicine is issued. Dispensing here automatically links the medicine to this patient for inventory audit.</p>
+            </div>
+          </header>
           <div class="row g-4">
             <!-- Dispensed items list -->
             <div class="col-lg-7">
@@ -596,13 +604,19 @@ $initialVitalsJson = (string) json_encode([
           </div>
 
           <div class="ce-step-footer">
-            <button type="button" class="btn btn-outline-secondary" data-discard-medicine>Discard unfinished medicine entry</button>
-            <button type="button" class="btn btn-primary" data-continue-outcome>Continue to Outcome</button>
+            <button type="button" class="btn btn-outline-secondary btn-sm" data-discard-medicine>Discard unfinished medicine entry</button>
           </div>
-        </div>
+        </section>
 
-        <!-- STEP 4: OUTCOME & DISPOSITION -->
-        <div class="tab-pane fade" id="step-outcome" role="tabpanel">
+        <!-- SECTION 04: OUTCOME, REFERRAL & FINISH -->
+        <section class="ce-section-card" id="step-outcome" aria-labelledby="heading-step-outcome">
+          <header class="ce-section-card-head">
+            <span class="ce-section-badge" aria-hidden="true">04</span>
+            <div>
+              <h2 class="ce-section-card-title" id="heading-step-outcome">Outcome, Referral &amp; Finish</h2>
+              <p class="ce-section-card-sub mb-0">Choose the visit disposition, attach an optional Guidance referral, and seal this visit.</p>
+            </div>
+          </header>
           <form action="<?= site_url('/clinic/encounters/' . $enc['id'] . '/complete') ?>" method="POST" data-clinical-form data-complete-encounter
                 data-confirm="Save your clinical entries and permanently seal this encounter? Once sealed, it becomes read-only and later updates must be appended as addenda."
                 data-confirm-title="Seal clinical encounter"
@@ -734,7 +748,7 @@ $initialVitalsJson = (string) json_encode([
               </div>
             <?php endif; ?>
           </form>
-        </div>
+        </section>
 
       </div>
     </div>

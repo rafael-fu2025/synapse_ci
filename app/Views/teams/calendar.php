@@ -130,7 +130,7 @@ foreach ($days as $dayKey => $dayData) {
             <input type="hidden" name="view" value="<?= esc($view) ?>">
             <div class="mb-3">
               <label class="form-label" for="calendarDateDisplay">Go to date</label>
-              <input class="form-control" type="text" id="calendarDateDisplay" data-datepicker data-target="#calendarDate" placeholder="DD/MM/YYYY" required>
+              <input class="form-control" type="text" id="calendarDateDisplay" data-datepicker data-target="#calendarDate" placeholder="MM/DD/YYYY" required>
               <input type="hidden" id="calendarDate" name="date" value="<?= esc($date) ?>">
             </div>
             <div class="mb-3">

@@ -88,6 +88,7 @@
       this.timeOnly = input.hasAttribute('data-timepicker');
       this.target = input.dataset.target ? document.querySelector(input.dataset.target) : null;
       this.locale = input.dataset.locale || document.documentElement.lang || navigator.language || 'en';
+      this.order = (input.dataset.order || 'mdy').toLowerCase() === 'dmy' ? 'dmy' : 'mdy';
       this.weekStart = input.dataset.weekStart === undefined ? 1 : Number(input.dataset.weekStart);
       this.yearSpan = Math.max(1, Math.min(500, Number(input.dataset.yearSpan) || 100));
       this.events = new AbortController();
@@ -572,11 +573,13 @@
         return;
       }
 
-      // Check DD/MM/YYYY hh:mm AM/PM
+      // Check MM/DD/YYYY (default) or DD/MM/YYYY hh:mm AM/PM
       let m = DISPLAY_DT_RE.exec(text);
       if (m) {
-        const day = Number(m[1]);
-        const month = Number(m[2]) - 1;
+        const first = Number(m[1]);
+        const second = Number(m[2]);
+        const month = (this.order === 'dmy' ? second : first) - 1;
+        const day = this.order === 'dmy' ? first : second;
         const year = Number(m[3]);
         let h = m[4] !== undefined ? Number(m[4]) : this.selectedH12;
         const min = m[5] !== undefined ? Number(m[5]) : this.selectedMin;
@@ -721,9 +724,10 @@
       const m = pad(this.selectedDate.getMonth() + 1);
       const y = String(this.selectedDate.getFullYear()).padStart(4, '0');
       const time = pad(this.selectedH12) + ':' + pad(this.selectedMin) + ' ' + this.selectedAmpm;
-      this.input.value = d + '/' + m + '/' + y + ' ' + time;
+      const dateStr = this.order === 'dmy' ? (d + '/' + m + '/' + y) : (m + '/' + d + '/' + y);
+      this.input.value = dateStr + ' ' + time;
       if (this.preview) {
-        this.preview.textContent = d + '/' + m + '/' + y + ' ' + time;
+        this.preview.textContent = dateStr + ' ' + time;
       }
     }
 

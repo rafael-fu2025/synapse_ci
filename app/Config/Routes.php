@@ -332,6 +332,7 @@ $routes->group('', ['filter' => ['auth', 'web_csrf', 'portal_host', 'web_access'
     $routes->get('admin/dashboard', 'DashboardController::admin', ['filter' => 'auth:audit.read']);
     $routes->get('admin/audit', 'AuditController::index', ['filter' => 'auth:audit.read']);
     $routes->post('admin/audit/verify', 'AuditController::verify', ['filter' => 'auth:audit.read']);
+    $routes->post('admin/audit/export-pdf', 'AuditController::exportPdf', ['filter' => ['auth:audit.read', 'heavy_throttle:pdf,12,60']]);
 
     // System-wide Archive Governance Center (RBAC + department-scoped inside WebAccessFilter & ArchiveAccessPolicy)
     $routes->group('admin/archive', static function (RouteCollection $routes): void {
@@ -400,6 +401,8 @@ $routes->group('', ['filter' => ['auth', 'web_csrf', 'portal_host', 'web_access'
         });
         $routes->get('guidance/sessions/(:num)/read', 'GuidanceController::readSessionNote/$1');
         $routes->post('guidance/sessions/(:num)/notes', 'GuidanceController::saveSessionNotes/$1');
+        $routes->post('guidance/sessions/(:num)/notes/(:num)/update', 'GuidanceController::updateSessionNote/$1/$2');
+        $routes->post('guidance/sessions/(:num)/notes/(:num)/delete', 'GuidanceController::deleteSessionNote/$1/$2');
         $routes->post('guidance/sessions/(:num)/close', 'GuidanceController::closeSession/$1');
         $routes->get('guidance/sessions/(:num)/history', 'GuidanceController::readSessionNoteHistory/$1');
         $routes->post('guidance/followups/(:num)/complete', 'GuidanceController::completeFollowup/$1');

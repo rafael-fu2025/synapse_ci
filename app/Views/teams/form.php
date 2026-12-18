@@ -113,7 +113,7 @@ $currentPriority = (string) $value('priority', 'normal');
         </div>
         <div>
           <label for="teamTaskDueDisplay" class="form-label">Due date (Asia/Manila)</label>
-          <input type="text" class="form-control" id="teamTaskDueDisplay" data-datepicker data-target="#teamTaskDue" autocomplete="off" placeholder="DD/MM/YYYY" <?= $canEditAuthority ? '' : 'disabled' ?>>
+          <input type="text" class="form-control" id="teamTaskDueDisplay" data-datepicker data-target="#teamTaskDue" autocomplete="off" placeholder="MM/DD/YYYY" <?= $canEditAuthority ? '' : 'disabled' ?>>
           <input type="hidden" id="teamTaskDue" name="due_date" value="<?= esc($value('due_date', $presetDueDate ?? '')) ?>">
           <div class="form-text">Optional. A due date does not reserve an appointment.</div>
         </div>

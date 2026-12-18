@@ -20,6 +20,7 @@ final class AuditExplorerQueryTest extends CIUnitTestCase
         $this->assertSame(['per_page' => '50'], $defaults->parameters());
 
         $filters = [
+            'module' => 'clinic',
             'event_type' => 'clinic.visit', 'action' => 'UPDATE',
             'entity_type' => 'patient', 'entity_id' => "O'Neil%_0",
             'actor_user_id' => '18446744073709551615',

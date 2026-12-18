@@ -284,7 +284,7 @@ if (!empty($canArchive) || ($filters['status'] ?? '') === 'archived') {
             <div class="col-12 col-sm-4">
               <label for="isoStartDateDisplay" class="form-label">Isolation Start Date</label>
               <input type="text" class="form-control form-control-sm" id="isoStartDateDisplay"
-                     data-datepicker data-target="#isoStartDateIso" placeholder="DD/MM/YYYY">
+                     data-datepicker data-target="#isoStartDateIso" placeholder="MM/DD/YYYY">
               <input type="hidden" name="isolation_start_date" id="isoStartDateIso" value="<?= esc($today, 'attr') ?>" x-model="startDate" @input="startDate = $el.value" @change="startDate = $el.value" required>
             </div>
             <div class="col-6 col-sm-4">

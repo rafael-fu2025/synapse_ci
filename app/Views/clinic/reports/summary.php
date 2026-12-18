@@ -64,12 +64,12 @@ $shortPresetLabels = [
       <input type="hidden" name="preset" value="custom">
       <div class="cr-date-field">
         <label for="reportFromDisplay" class="form-label">From Date (Max 366d)</label>
-        <input type="text" class="form-control form-control-sm" id="reportFromDisplay" data-datepicker data-target="#reportFromIso" placeholder="DD/MM/YYYY">
+        <input type="text" class="form-control form-control-sm" id="reportFromDisplay" data-datepicker data-target="#reportFromIso" placeholder="MM/DD/YYYY">
         <input type="hidden" name="from" id="reportFromIso" value="<?= esc($period['from'], 'attr') ?>">
       </div>
       <div class="cr-date-field">
         <label for="reportToDisplay" class="form-label">To Date</label>
-        <input type="text" class="form-control form-control-sm" id="reportToDisplay" data-datepicker data-target="#reportToIso" placeholder="DD/MM/YYYY">
+        <input type="text" class="form-control form-control-sm" id="reportToDisplay" data-datepicker data-target="#reportToIso" placeholder="MM/DD/YYYY">
         <input type="hidden" name="to" id="reportToIso" value="<?= esc($period['to'], 'attr') ?>">
       </div>
       <div class="cr-date-submit">

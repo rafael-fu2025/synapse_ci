@@ -102,8 +102,13 @@ final class ReferralService
             throw new RuntimeException('Active referral staff identity required.', 403);
         }
         $own = self::ownModule($fresh);
-        if ($fresh['role'] !== 'superadmin'
-            && (!in_array($permission, $fresh['permissions'], true) || ($module !== null && $own !== $module))) {
+        if ($fresh['role'] === 'superadmin') {
+            if ($permission !== 'referrals.read') {
+                throw new RuntimeException('Superadmin access to interdepartmental referrals is read-only.', 403);
+            }
+            return $fresh;
+        }
+        if (!in_array($permission, $fresh['permissions'], true) || ($module !== null && $own !== $module)) {
             throw new RuntimeException('Referral permission or department forbidden.', 403);
         }
         return $fresh;

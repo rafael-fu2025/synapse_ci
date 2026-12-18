@@ -7,6 +7,11 @@ namespace App\Controllers;
 use App\Services\Audit\AuditExplorer;
 use App\Services\Audit\AuditExplorerQuery;
 use App\Services\Audit\AuditService;
+use App\Services\Reporting\AuditLogReportLatex;
+use App\Services\Reporting\ExportPdf;
+use App\Services\Reporting\LatexReportCompiler;
+use App\Services\Scheduling\SchedulingClock;
+use Throwable;
 
 final class AuditController extends BaseController
 {
@@ -23,9 +28,10 @@ final class AuditController extends BaseController
     public function index()
     {
         $query = AuditExplorerQuery::fromQuery($this->request->getGet());
+        $explorer = new AuditExplorer();
         $page = ['events' => [], 'older_cursor' => null, 'newer_cursor' => null];
         if ($query->errors === []) {
-            $page = (new AuditExplorer())->page($query);
+            $page = $explorer->page($query);
         } else {
             $this->response->setStatusCode(400);
         }
@@ -33,11 +39,12 @@ final class AuditController extends BaseController
             site_url('/admin/audit') . '?' . http_build_query($query->parameters($cursor, $direction));
 
         return view('admin/audit', [
-            'title'       => 'Audit Trail',
-            'pageTitle'   => 'Cryptographic Audit Ledger',
-            'events'      => $page['events'],
-            'filters'     => $query->filters,
-            'filterErrors' => $query->errors,
+            'title'         => 'Audit Trail',
+            'pageTitle'     => 'Cryptographic Audit Ledger',
+            'events'        => $page['events'],
+            'filters'       => $query->filters,
+            'filterOptions' => $explorer->filterOptions(),
+            'filterErrors'  => $query->errors,
             'hasCursor'   => $query->cursor !== null,
             'pagination'  => [
                 'first_url' => $url(),
@@ -82,6 +89,39 @@ final class AuditController extends BaseController
         $redirect = redirect()->to('/admin/audit');
         return $this->request->getHeaderLine('X-Synapse-Feedback') === 'toast'
             ? $redirect : $redirect->with($result['valid'] ? 'success' : 'error', $msg);
+    }
+
+    /**
+     * Exports up to 500 filtered audit log entries as a tamper-evident hard-copy PDF.
+     */
+    public function exportPdf()
+    {
+        $post = $this->request->getPost();
+        unset($post[csrf_token()]);
+        $query = AuditExplorerQuery::fromQuery($post);
+        if ($query->errors !== []) {
+            return redirect()->to('/admin/audit')->with('error', implode(' ', $query->errors));
+        }
+
+        try {
+            $events = (new AuditExplorer())->exportRows($query, 500);
+            $chainStatus = $this->auditService->verifyChain();
+            $tex = AuditLogReportLatex::source($events, $query->filters, $chainStatus);
+            $pdf = LatexReportCompiler::compile($tex);
+            $filename = 'synapse_audit_ledger_' . SchedulingClock::today() . '.pdf';
+
+            $this->response->setHeader('X-Content-Type-Options', 'nosniff');
+            return ExportPdf::response($this->response, $pdf, $filename);
+        } catch (Throwable $e) {
+            log_message('error', 'Audit PDF export failed: {exception}', ['exception' => $e::class]);
+            return \App\Services\Http\ProblemDetailsResponder::respond(
+                $this->response,
+                503,
+                \App\Services\Http\ProblemDetailsResponder::codeFor(503),
+                \App\Services\Http\ProblemDetailsResponder::titleFor(503),
+                'Export unavailable. No download was produced.'
+            );
+        }
     }
 
     private function verificationRefresh(): ?array

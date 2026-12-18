@@ -40,13 +40,13 @@ $advisoryNote = $unit === 'clinic'
       <div class="ga-date-fields">
         <div>
           <label for="announcement_starts_at_display" class="form-label">Visible from</label>
-          <input type="text" id="announcement_starts_at_display" class="form-control" data-datetimepicker data-target="#announcement_starts_at" data-min="today" placeholder="DD/MM/YYYY hh:mm A" autocomplete="off" aria-describedby="announcementVisibilityHelp announcementStartHelp">
+          <input type="text" id="announcement_starts_at_display" class="form-control" data-datetimepicker data-target="#announcement_starts_at" data-min="today" placeholder="MM/DD/YYYY hh:mm A" autocomplete="off" aria-describedby="announcementVisibilityHelp announcementStartHelp">
           <input type="hidden" id="announcement_starts_at" name="starts_at" value="<?= esc($announcementDate($announcement['starts_at'] ?? null, 'Y-m-d\TH:i')) ?>">
           <div id="announcementStartHelp" class="form-text">Leave blank to show on publication.</div>
         </div>
         <div>
           <label for="announcement_ends_at_display" class="form-label">Expires at</label>
-          <input type="text" id="announcement_ends_at_display" class="form-control" data-datetimepicker data-target="#announcement_ends_at" data-min="today" data-default-hours="23" data-default-minutes="59" placeholder="DD/MM/YYYY hh:mm A" autocomplete="off" aria-describedby="announcementVisibilityHelp announcementEndHelp">
+          <input type="text" id="announcement_ends_at_display" class="form-control" data-datetimepicker data-target="#announcement_ends_at" data-min="today" data-default-hours="23" data-default-minutes="59" placeholder="MM/DD/YYYY hh:mm A" autocomplete="off" aria-describedby="announcementVisibilityHelp announcementEndHelp">
           <input type="hidden" id="announcement_ends_at" name="ends_at" value="<?= esc($announcementDate($announcement['ends_at'] ?? null, 'Y-m-d\TH:i')) ?>">
           <div id="announcementEndHelp" class="form-text">Leave blank for no expiry.</div>
         </div>

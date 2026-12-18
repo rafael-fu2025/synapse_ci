@@ -9,6 +9,17 @@ use DateTimeImmutable;
 /** Validated URL state for the reader; no cursor is ever converted to a PHP integer. */
 final class AuditExplorerQuery
 {
+    /** @var array<string, string> */
+    public const MODULES = [
+        'clinic'     => 'Clinic',
+        'guidance'   => 'Guidance & Counseling',
+        'referrals'  => 'Referrals',
+        'portal'     => 'Personal Portal',
+        'admin'      => 'Administration & Governance',
+        'auth'       => 'Authentication & Access',
+        'facilities' => 'Facilities (BMG)',
+    ];
+
     public array $filters = [];
     public array $errors = [];
     public ?string $cursor = null;
@@ -18,7 +29,7 @@ final class AuditExplorerQuery
     public static function fromQuery(array $query): self
     {
         $state = new self();
-        foreach (['event_type' => 64, 'action' => 32, 'entity_type' => 64, 'entity_id' => 64,
+        foreach (['module' => 32, 'event_type' => 64, 'action' => 32, 'entity_type' => 64, 'entity_id' => 64,
             'actor_user_id' => 20, 'from' => 10, 'to' => 10, 'per_page' => 3,
             'cursor' => 20, 'direction' => 5] as $key => $max) {
             $raw = $query[$key] ?? '';
@@ -48,6 +59,13 @@ final class AuditExplorerQuery
                     $state->errors[] = 'Page size must be 25, 50, or 100.';
                 } else {
                     $state->limit = $value === '' ? 50 : (int) $value;
+                }
+            } elseif ($key === 'module') {
+                $lower = strtolower($value);
+                if ($lower !== '' && !array_key_exists($lower, self::MODULES)) {
+                    $state->errors[] = 'Invalid module filter.';
+                } else {
+                    $state->filters['module'] = $lower;
                 }
             } else {
                 $state->filters[$key] = $value;

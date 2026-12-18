@@ -328,7 +328,7 @@ $standingColor = static fn (string $standing): string => match ($standing) {
                       </div>
                       <div>
                         <label for="prac-expiry-display" class="form-label">Credential Expiry</label>
-                        <input type="text" id="prac-expiry-display" class="form-control form-control-sm" data-datepicker data-target="#prac-expiry" placeholder="DD/MM/YYYY" autocomplete="off">
+                        <input type="text" id="prac-expiry-display" class="form-control form-control-sm" data-datepicker data-target="#prac-expiry" placeholder="MM/DD/YYYY" autocomplete="off">
                         <input type="hidden" id="prac-expiry" name="credential_expiry" value="">
                       </div>
                     </div>

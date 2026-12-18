@@ -543,18 +543,24 @@ final class QueueService
 
     private function assertNoShowAppointment(array $appt, int $version): void
     {
+        $isCheckedIn = ($appt['status'] ?? '') === 'checked_in';
         if ($version < 1 || (int) $appt['version'] !== $version
             || !in_array($appt['status'], ['scheduled', 'confirmed', 'checked_in'], true)
             || $appt['local_date'] > SchedulingClock::today()
-            || $appt['starts_at'] > SchedulingClock::timestamp()) {
+            || (!$isCheckedIn && $appt['starts_at'] > SchedulingClock::timestamp())) {
             throw new \RuntimeException('Only due scheduled, confirmed or checked-in appointments may be marked no-show. Reload before trying again.', 409);
         }
     }
 
     private function assertNoShowEntry(array $entry): void
     {
-        if (!in_array($entry['status'], ['waiting', 'called', 'skipped'], true)
-            || !empty($entry['started_at']) || !empty($entry['completed_at'])
+        // Note: On the 3-column queue, calling a ticket directly into In Consultation sets started_at
+        // before any clinical record is created; assertNoClinicalRecord() separately blocks no-show
+        // whenever an encounter or counseling session already exists for the ticket.
+        $status = (string) ($entry['status'] ?? '');
+        if (!in_array($status, ['waiting', 'called', 'skipped'], true)
+            || !empty($entry['completed_at'])
+            || ($status !== 'skipped' && !empty($entry['started_at']))
             || $entry['queue_date'] > SchedulingClock::today()) {
             throw new \RuntimeException('Only unstarted waiting, called or skipped tickets may be marked no-show.', 409);
         }

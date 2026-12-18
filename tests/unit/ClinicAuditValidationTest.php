@@ -136,11 +136,12 @@ final class ClinicAuditValidationTest extends TestCase
         $this->assertArrayNotHasKey('assessment_notes', $draft);
     }
 
-    public function testExplicitBlankChiefComplaintCannotCompleteAggregateVisit(): void
+    public function testBlankChiefComplaintPassesValidationForVitalsOrMedicineOnlyVisits(): void
     {
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionCode(422);
-        $this->service()->completeEncounter(42, 'discharged', pendingDraft: ['chief_complaint' => '  ']);
+        $method = new \ReflectionMethod(EncounterService::class, 'normalizeDraft');
+        $draft = $method->invoke(null, ['chief_complaint' => '  ', 'pulse_bpm' => '72']);
+        $this->assertNull($draft['chief_complaint']);
+        $this->assertSame(72, $draft['pulse_bpm']);
     }
 
     public function testAggregateVitalsRequireExplicitRecorder(): void

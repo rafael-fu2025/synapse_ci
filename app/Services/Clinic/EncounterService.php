@@ -217,7 +217,26 @@ final class EncounterService
             $open = $this->encounterModel->scoped()->where('person_id', $personId)->where('status', 'in_progress')->first();
             if ($open !== null) {
                 if ($queueEntryId !== null && (int) ($open['queue_entry_id'] ?? 0) !== $queueEntryId) {
-                    throw new \RuntimeException('This patient already has an open visit. Resume it before starting another ticket.', 409);
+                    $existingTicketId = (int) ($open['queue_entry_id'] ?? 0);
+                    $existingTicketActive = false;
+                    if ($existingTicketId > 0) {
+                        $existingTicket = $db->query(
+                            'SELECT status FROM ' . $queueTable . ' WHERE branch_id=? AND id=? AND unit=?',
+                            [$tenant, $existingTicketId, 'clinic']
+                        )->getRowArray();
+                        $existingTicketActive = $existingTicket !== null
+                            && in_array((string) ($existingTicket['status'] ?? ''), ['waiting', 'called', 'in_consultation'], true);
+                    }
+                    if ($existingTicketActive) {
+                        throw new \RuntimeException('This patient already has an open visit. Resume it before starting another ticket.', 409);
+                    }
+                    // Seamlessly link this queue ticket to the patient's existing unlinked/orphaned open visit.
+                    $linkUpdate = ['queue_entry_id' => $queueEntryId];
+                    if ($appointmentId !== null && empty($open['appointment_id'])) {
+                        $linkUpdate['appointment_id'] = $appointmentId;
+                    }
+                    $this->encounterModel->scoped()->update((int) $open['id'], $linkUpdate);
+                    $this->queueService->startConsultation($queueEntryId, 'clinic');
                 }
                 return (int) $open['id'];
             }
@@ -400,9 +419,6 @@ final class EncounterService
             $pendingDraft = self::normalizeDraft($pendingDraft);
             if (array_key_exists('disposition', $pendingDraft)) {
                 $disposition = $pendingDraft['disposition'] ?? '';
-            }
-            if (array_key_exists('chief_complaint', $pendingDraft) && $pendingDraft['chief_complaint'] === null) {
-                throw new \InvalidArgumentException('Chief complaint is required to complete this encounter.', 422);
             }
             self::assertDraftRecorder($pendingDraft, $recordedByUserId);
         }

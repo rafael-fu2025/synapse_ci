@@ -27,13 +27,13 @@ final class ClinicReportInsights
     public static function collect(BaseConnection $db, int $tenantId, ExportRange $range, string $storageTimezone): array
     {
         [$from, $until] = $range->bounds($storageTimezone);
-        // Deliberately no deleted_at predicate: this is also the daily metric's denominator.
-        $hasVisitedAt = \App\Services\Database\SchemaCapabilities::fieldExists($db, 'visited_at', 'patient_charts');
-        $timeExpr = $hasVisitedAt ? 'COALESCE(e.visited_at, e.started_at)' : 'e.started_at';
+        // Deliberately no deleted_at predicate: matches HybridOperationalAggregateReader::clinicCount() exactly.
         $cohort = static fn (): BaseBuilder => $db->table('patient_charts e')
-            ->where('e.branch_id', $tenantId)->where('e.status', 'completed')
-            ->where($timeExpr . ' >= ' . $db->escape($from), null, false)
-            ->where($timeExpr . ' < ' . $db->escape($until), null, false);
+            ->where('e.branch_id', $tenantId)
+            ->where('e.chart_type', 'clinic_encounter')
+            ->where('e.status', 'completed')
+            ->where('e.started_at >=', $from)
+            ->where('e.started_at <', $until);
         $complaints = self::complaintBuckets($cohort(), $db);
         $dispositions = self::buckets($cohort(), $db, 'disposition', self::DISPOSITIONS);
         $known = [];

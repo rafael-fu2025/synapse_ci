@@ -124,10 +124,13 @@ final class GuidanceCallSlipService
             throw new InvalidArgumentException("Student person #{$personId} not found in active tenant.", 404);
         }
 
-        // 3. Validate call_date
+        // 3. Validate call_date (must not be in the past in Asia/Manila)
         $callDate = trim((string) ($data['call_date'] ?? ''));
         if ($callDate === '' || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $callDate) || !strtotime($callDate)) {
             throw new InvalidArgumentException('Valid call_date (YYYY-MM-DD) is required.', 422);
+        }
+        if ($callDate < \App\Services\Scheduling\SchedulingClock::today()) {
+            throw new InvalidArgumentException('Call date cannot be in the past. Choose today or a future date.', 422);
         }
 
         // 4. Validate call_time

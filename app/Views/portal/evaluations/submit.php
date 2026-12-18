@@ -97,12 +97,12 @@ $pendingEvaluations = is_array($pendingEvaluations ?? null) ? $pendingEvaluation
             <?php else: ?>
               <span class="pe-eval-state-indicator is-ready">No Pending Evaluations</span>
               <h3 class="pe-eval-token-title">No Service Evaluations Pending</h3>
-              <p class="pe-eval-token-desc">Once your Guidance visit or session is marked completed, a direct <strong>Evaluate Service</strong> button will appear automatically under <strong>My Appointments → Completed Visits (incl. Walk-ins)</strong>.</p>
+              <p class="pe-eval-token-desc">Once your Guidance visit or session is marked completed, a direct <strong>Evaluate Service</strong> button will appear automatically under <strong>My Appointments → Completed Visits</strong>.</p>
             <?php endif; ?>
           <?php endif; ?>
 
           <div class="d-flex flex-wrap gap-2 mt-3">
-            <a href="<?= esc(site_url('/portal/visits'), 'attr') ?>" class="btn btn-primary btn-sm pe-eval-btn">Completed Visits (incl. Walk-ins)</a>
+            <a href="<?= esc(site_url('/portal/visits'), 'attr') ?>" class="btn btn-primary btn-sm pe-eval-btn">Completed Visits</a>
             <a href="<?= esc(site_url('/portal'), 'attr') ?>" class="btn btn-outline-secondary btn-sm pe-eval-btn">Return to Personal Portal</a>
           </div>
 

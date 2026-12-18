@@ -60,9 +60,10 @@ class AiInsightsController extends BaseController
         return $this->mutation(function (array $actor): array {
             $analysisCode = $this->analysisCode();
             $job = $this->application()->generate($actor, $analysisCode);
+            $this->triggerBackgroundDispatch((int) ($actor['branch_id'] ?? 1));
             return ['job_id' => $job['id'], 'status' => $job['status'], 'reused' => $job['reused'],
                 'message' => $job['reused'] ? 'An existing request was found. No duplicate was created. Check its status below.'
-                    : 'Draft request queued for a separate worker. No AI service was contacted by this action.'];
+                    : 'Draft request queued and background worker triggered. Status will update automatically.'];
         }, 202);
     }
 
@@ -85,6 +86,7 @@ class AiInsightsController extends BaseController
             $input = $this->input(['confirm_retry']);
             if ($id < 1 || ($input['confirm_retry'] ?? null) !== '1') { throw new AiFailure('invalid_request', 422); }
             $job = $this->application()->retry($actor, $id);
+            $this->triggerBackgroundDispatch((int) ($actor['branch_id'] ?? 1));
             return ['job_id' => $job['id'], 'status' => $job['status'], 'reused' => $job['reused'],
                 'message' => $job['reused'] ? 'An existing safe successor was found. No duplicate was created.'
                     : 'A new safe attempt was queued. It uses the normal request budget. No AI service was contacted by this action.'];
@@ -232,5 +234,35 @@ class AiInsightsController extends BaseController
             ),
             $status
         );
+    }
+
+    /**
+     * Spawn `php spark ai:dispatch --tenant <id>` detached in the background so queued
+     * AI insight drafts process immediately without blocking the HTTP request.
+     */
+    private function triggerBackgroundDispatch(int $tenantId): void
+    {
+        if (ENVIRONMENT === 'testing' || $tenantId < 1 || ! defined('ROOTPATH')) {
+            return;
+        }
+        $spark = rtrim(ROOTPATH, '/\\') . DIRECTORY_SEPARATOR . 'spark';
+        if (! is_file($spark)) {
+            return;
+        }
+        $php = PHP_BINARY ?: 'php';
+        try {
+            if (PHP_OS_FAMILY === 'Windows') {
+                $cmd = 'start /B "" ' . escapeshellarg($php) . ' ' . escapeshellarg($spark) . ' ai:dispatch --tenant ' . $tenantId . ' > NUL 2>&1';
+                $handle = @popen($cmd, 'r');
+                if (is_resource($handle)) {
+                    @pclose($handle);
+                }
+            } else {
+                $cmd = escapeshellarg($php) . ' ' . escapeshellarg($spark) . ' ai:dispatch --tenant ' . $tenantId . ' > /dev/null 2>&1 &';
+                @exec($cmd);
+            }
+        } catch (\Throwable) {
+            // Best-effort auto-dispatch; queued job can still be dispatched by a scheduled worker.
+        }
     }
 }

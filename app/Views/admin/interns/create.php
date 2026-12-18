@@ -73,7 +73,7 @@ $permissions = $permissions ?? [];
                  class="form-control"
                  data-datetimepicker
                  data-target="#intern-starts-at"
-                 placeholder="DD/MM/YYYY hh:mm A"
+                 placeholder="MM/DD/YYYY hh:mm A"
                  autocomplete="off"
                  required>
           <input type="hidden" id="intern-starts-at" name="starts_at" value="<?= esc($defaultStart ?? '') ?>">
@@ -87,7 +87,7 @@ $permissions = $permissions ?? [];
                  class="form-control"
                  data-datetimepicker
                  data-target="#intern-ends-at"
-                 placeholder="DD/MM/YYYY hh:mm A"
+                 placeholder="MM/DD/YYYY hh:mm A"
                  autocomplete="off"
                  required>
           <input type="hidden" id="intern-ends-at" name="ends_at" value="<?= esc($defaultEnd ?? '') ?>">

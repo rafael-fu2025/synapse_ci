@@ -68,12 +68,12 @@ $memberAvatarHtml = static function (?int $userId, string $initials, string $nam
       <div class="tws-date-fields mb-2">
         <div>
           <label class="form-label" for="teamEventStartDisplay">Starts at (Asia/Manila) *</label>
-          <input class="form-control" type="text" id="teamEventStartDisplay" data-datetimepicker data-target="#teamEventStart" placeholder="DD/MM/YYYY hh:mm A" autocomplete="off" required>
+          <input class="form-control" type="text" id="teamEventStartDisplay" data-datetimepicker data-target="#teamEventStart" placeholder="MM/DD/YYYY hh:mm A" autocomplete="off" required>
           <input type="hidden" name="starts_at" id="teamEventStart" value="<?= esc($startsValue) ?>">
         </div>
         <div>
           <label class="form-label" for="teamEventEndDisplay">Ends at (Asia/Manila) *</label>
-          <input class="form-control" type="text" id="teamEventEndDisplay" data-datetimepicker data-target="#teamEventEnd" placeholder="DD/MM/YYYY hh:mm A" autocomplete="off" required aria-describedby="teamEventDuration">
+          <input class="form-control" type="text" id="teamEventEndDisplay" data-datetimepicker data-target="#teamEventEnd" placeholder="MM/DD/YYYY hh:mm A" autocomplete="off" required aria-describedby="teamEventDuration">
           <input type="hidden" name="ends_at" id="teamEventEnd" value="<?= esc($endsValue) ?>">
         </div>
       </div>

@@ -68,7 +68,7 @@
       this.id = 'synapse-range-' + (++nextId);
       this.events = new AbortController();
       this.locale = input.dataset.locale || document.documentElement.lang || navigator.language || 'en';
-      this.order = input.dataset.order === 'mdy' ? 'mdy' : 'dmy';
+      this.order = input.dataset.order === 'dmy' ? 'dmy' : 'mdy';
       this.weekStart = input.dataset.weekStart === '0' ? 0 : 1;
       this.yearSpan = Math.max(1, Math.min(500, Number(input.dataset.yearSpan) || 100));
       this.dateFormat = new Intl.DateTimeFormat(this.locale, { dateStyle: 'full', timeZone: 'UTC' });

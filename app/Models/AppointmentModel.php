@@ -87,7 +87,14 @@ final class AppointmentModel extends BranchModel
             ->where('appointments.status !=', 'requested');
         $count = $query()->countAllResults();
         $pagination = $page->metadata($count, $count);
-        $appointments = $query()->orderBy('appointments.starts_at', 'ASC')
+        $statusRank = "CASE appointments.status "
+            . "WHEN 'confirmed' THEN 0 WHEN 'scheduled' THEN 0 "
+            . "WHEN 'checked_in' THEN 1 WHEN 'in_progress' THEN 1 "
+            . "WHEN 'completed' THEN 2 "
+            . "ELSE 3 END";
+        $appointments = $query()
+            ->orderBy($statusRank, 'ASC', false)
+            ->orderBy('appointments.starts_at', 'ASC')
             ->orderBy('appointments.id', 'ASC')
             ->findAll($page->perPage, ($pagination['page'] - 1) * $page->perPage);
         return compact('appointments', 'pagination');

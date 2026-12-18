@@ -165,6 +165,7 @@ $canOpenGuidanceSession = is_array($queueActor) && (($queueActor['role'] ?? '') 
                     <i class="bi bi-skip-forward" aria-hidden="true"></i> Skip
                   </button>
                 </form>
+                <?php if ($unit !== 'guidance' || $canOpenGuidanceSession): ?>
                 <button type="button"
                         class="btn btn-outline-success btn-sm"
                         title="Complete consultation"
@@ -174,6 +175,7 @@ $canOpenGuidanceSession = is_array($queueActor) && (($queueActor['role'] ?? '') 
                         hx-swap="innerHTML">
                   <i class="bi bi-check2" aria-hidden="true"></i>
                 </button>
+                <?php endif; ?>
               </div>
             </div>
           <?php endforeach; ?>

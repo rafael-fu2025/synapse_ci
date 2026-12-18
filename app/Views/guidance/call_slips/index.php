@@ -339,7 +339,7 @@ $matchingCount = (int) $pagination['filtered'];
             <div class="row g-3">
               <div class="col-md-4">
                 <label for="callSlipDateDisplay" class="form-label">Call Date <span class="text-danger" aria-hidden="true">*</span></label>
-                <input type="text" id="callSlipDateDisplay" class="form-control" data-datepicker data-target="#callSlipDate" placeholder="DD/MM/YYYY" required autocomplete="off">
+                <input type="text" id="callSlipDateDisplay" class="form-control" data-datepicker data-target="#callSlipDate" data-min="<?= esc(\App\Services\Scheduling\SchedulingClock::today(), 'attr') ?>" placeholder="MM/DD/YYYY" required autocomplete="off">
                 <input type="hidden" id="callSlipDate" name="call_date" value="<?= esc(\App\Services\Scheduling\SchedulingClock::today(), 'attr') ?>">
               </div>
               <div class="col-md-4">

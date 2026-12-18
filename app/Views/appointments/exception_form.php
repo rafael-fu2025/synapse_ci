@@ -27,7 +27,7 @@ $type = $editing && empty($row['is_unavailable']) ? 'custom_hours' : 'leave';
     </div>
     <div class="mb-3">
       <label for="<?= $prefix ?>DateDisplay" class="form-label">Date (Manila)</label>
-      <input id="<?= $prefix ?>DateDisplay" type="text" class="form-control" data-datepicker data-target="#<?= $prefix ?>Date" data-min="<?= \App\Services\Scheduling\SchedulingClock::today() ?>" autocomplete="off" placeholder="DD/MM/YYYY" required>
+      <input id="<?= $prefix ?>DateDisplay" type="text" class="form-control" data-datepicker data-target="#<?= $prefix ?>Date" data-min="<?= \App\Services\Scheduling\SchedulingClock::today() ?>" autocomplete="off" placeholder="MM/DD/YYYY" required>
       <input id="<?= $prefix ?>Date" name="exception_date" type="hidden" value="">
     </div>
   <?php endif; ?>

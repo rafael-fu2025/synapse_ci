@@ -153,7 +153,10 @@ $canMisNavigation = $canMain && in_array($role, ['superadmin', 'clinic_admin', '
         <?php endif; ?>
 
         <?php if (PortalContext::showsWorkstation('bmg', $role)): ?>
-          <li class="nav-heading mt-3 mb-1 px-3 text-uppercase small text-muted">Facilities (BMG)</li>
+          <li class="nav-heading mt-3 mb-1 px-3 text-uppercase small text-muted d-flex align-items-center justify-content-between gap-2">
+            <span>Facilities (BMG)</span>
+            <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle" style="font-size: 0.62rem; letter-spacing: 0.02em;">In Development</span>
+          </li>
           <?= $sidebarLink('bmg', 'facilities/dashboard', 'Facilities Dashboard', 'bi bi-grid-1x2', ['facilities.read']) ?>
           <?php if ($canContent('facilities.read')): ?>
           <li class="nav-item"><a class="nav-link <?= $isActive('facilities') && !$isActive('facilities/dashboard') && !$isActive('facilities/teams') && !$isActive('facilities/insights') ? 'active' : '' ?>" href="<?= esc(PortalContext::urlFor('bmg', 'facilities')) ?>"><span class="nav-icon"><i class="bi bi-recycle" aria-hidden="true"></i></span><span class="nav-text">Drum Rotation</span></a></li>
@@ -179,7 +182,7 @@ $canMisNavigation = $canMain && in_array($role, ['superadmin', 'clinic_admin', '
         <?php if (!empty($currentUser['person_id'])): ?>
           <li class="nav-item"><a class="nav-link <?= $isActive('portal/surveys') ? 'active' : '' ?>" href="<?= esc(PortalContext::urlFor('main', 'portal/surveys')) ?>"><span class="nav-icon"><i class="bi bi-clipboard-check" aria-hidden="true"></i></span><span class="nav-text">Surveys</span></a></li>
           <?php if ($role !== 'guest' && in_array(($currentUser['person_kind'] ?? ($role === 'employee' ? 'employee' : null)), ['employee'], true)): ?>
-            <li class="nav-item"><a class="nav-link <?= $isActive('portal/referrals') ? 'active' : '' ?>" href="<?= esc(PortalContext::urlFor('main', 'portal/referrals/create')) ?>"><span class="nav-icon"><i class="bi bi-envelope-paper" aria-hidden="true"></i></span><span class="nav-text">Guidance Referral</span></a></li>
+            <li class="nav-item"><a class="nav-link <?= $isActive('portal/referrals') ? 'active' : '' ?>" href="<?= esc(PortalContext::urlFor('main', 'portal/referrals/create')) ?>"><span class="nav-icon"><i class="bi bi-envelope-paper" aria-hidden="true"></i></span><span class="nav-text">Student Referral</span></a></li>
           <?php endif; ?>
         <?php endif; ?>
         <?php if (!empty($currentUser['person_id']) && $role !== 'guest'): ?>

@@ -33,7 +33,7 @@ $visitCount = max(0, (int) ($pagination['total'] ?? 0));
              aria-current="page"
              data-portal-pane-target="visits">
             <i class="bi bi-clock-history" aria-hidden="true"></i>
-            <span>Completed Visits (incl. Walk-ins)</span>
+            <span>Completed Visits</span>
           </a>
         </nav>
       </div>

@@ -1,6 +1,8 @@
 <?= $this->extend('layouts/app') ?>
 <?= $this->section('page_actions') ?>
-<?php if (($actor['role'] ?? '') === 'superadmin' || in_array('referrals.create', $actor['permissions'] ?? [], true)): ?>
+<?php if (($actor['role'] ?? '') === 'superadmin'): ?>
+  <span class="badge bg-secondary-subtle text-secondary-emphasis border border-secondary-subtle px-2 py-1">Read-Only View</span>
+<?php elseif (in_array('referrals.create', $actor['permissions'] ?? [], true)): ?>
 <a href="<?= esc(site_url('/' . $unit . '/referrals/create')) ?>" class="btn btn-primary btn-sm rw-send-cta" data-app-modal-open><i class="bi bi-send-plus" aria-hidden="true"></i> Send Referral</a>
 <?php endif; ?>
 <?= $this->endSection() ?>
@@ -27,7 +29,7 @@
         <?php endforeach; ?>
       </nav>
       <?php if ($unit === 'guidance' && !empty($canProcessIntake)): ?>
-        <a href="<?= esc(site_url('/guidance/intake')) ?>" class="btn btn-outline-primary btn-sm d-inline-flex align-items-center gap-2">
+        <a href="<?= esc(site_url('/guidance/intake')) ?>" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-2 text-body">
           <i class="bi bi-inbox-fill" aria-hidden="true"></i>
           <span>Employee &amp; Walk-In Intake</span>
           <span class="badge text-bg-<?= ((int) ($pendingIntakeCount ?? 0)) > 0 ? 'warning' : 'secondary' ?>"><?= (int) ($pendingIntakeCount ?? 0) ?></span>

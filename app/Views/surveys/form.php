@@ -40,7 +40,7 @@ $aiEndpoint = is_string($aiPrefillUrl ?? null) && $aiPrefillUrl !== '' ? $aiPref
                data-datetimepicker
                data-target="#surveyStart"
                data-min="today"
-               placeholder="DD/MM/YYYY hh:mm A"
+               placeholder="MM/DD/YYYY hh:mm A"
                autocomplete="off">
         <input type="hidden"
                id="surveyStart"
@@ -58,7 +58,7 @@ $aiEndpoint = is_string($aiPrefillUrl ?? null) && $aiPrefillUrl !== '' ? $aiPref
                data-min="today"
                data-default-hours="23"
                data-default-minutes="59"
-               placeholder="DD/MM/YYYY hh:mm A"
+               placeholder="MM/DD/YYYY hh:mm A"
                autocomplete="off">
         <input type="hidden"
                id="surveyEnd"

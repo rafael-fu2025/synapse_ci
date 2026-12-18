@@ -46,7 +46,7 @@
         </div>
         <div class="col-12 col-lg-8">
           <label class="form-label small fw-semibold adm-filter-label" for="export-date-range">Date range</label>
-          <input id="export-date-range" class="form-control form-control-sm adm-input" type="text" data-daterangepicker data-target="#export-from" data-range-end="#export-to" data-max-days="31" value="<?= esc($fromDisplay . ' – ' . $toDisplay) ?>" autocomplete="off" placeholder="DD/MM/YYYY – DD/MM/YYYY" aria-describedby="export-date-help" required>
+          <input id="export-date-range" class="form-control form-control-sm adm-input" type="text" data-daterangepicker data-target="#export-from" data-range-end="#export-to" data-max-days="31" value="<?= esc($fromDisplay . ' – ' . $toDisplay) ?>" autocomplete="off" placeholder="MM/DD/YYYY – MM/DD/YYYY" aria-describedby="export-date-help" required>
           <input id="export-from" type="hidden" name="from" value="<?= esc($from) ?>">
           <input id="export-to" type="hidden" name="to" value="<?= esc($to) ?>">
         </div>

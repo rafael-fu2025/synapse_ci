@@ -16,8 +16,8 @@ $perPage = (int) ($pagination['per_page'] ?? $filters['per_page'] ?? 20);
 $perPage = in_array($perPage, [20, 25, 50, 100], true) ? $perPage : 20;
 
 $statusMetaMap = [
-    'pending'      => ['tone' => 'is-requested', 'label' => 'Awaiting acknowledgment'],
-    'acknowledged' => ['tone' => 'is-queue',     'label' => 'Acknowledged'],
+    'pending'      => ['tone' => 'is-requested', 'label' => 'Scheduled notice'],
+    'acknowledged' => ['tone' => 'is-queue',     'label' => 'Notified'],
     'attended'     => ['tone' => 'is-completed', 'label' => 'Attended'],
     'missed'       => ['tone' => 'is-danger',    'label' => 'Missed'],
     'cancelled'    => ['tone' => 'is-inactive',  'label' => 'Cancelled'],
@@ -33,8 +33,8 @@ $purposeLabels = [
 
 $tabs = [
     'all'          => 'All',
-    'pending'      => 'Awaiting Action',
-    'acknowledged' => 'Acknowledged',
+    'pending'      => 'Active Notices',
+    'acknowledged' => 'Notified',
     'history'      => 'Past / Closed',
 ];
 ?>
@@ -52,7 +52,7 @@ $tabs = [
         </div>
         <div class="pa-cs-summary">
           <?php if ($counts['pending'] > 0): ?>
-            <span class="pa-status is-requested"><?= (int) $counts['pending'] ?> awaiting acknowledgment</span>
+            <span class="pa-status is-requested"><?= (int) $counts['pending'] ?> active <?= (int) $counts['pending'] === 1 ? 'notice' : 'notices' ?></span>
           <?php else: ?>
             <span class="pa-cs-total"><?= (int) $counts['all'] ?> total</span>
           <?php endif; ?>
@@ -162,17 +162,6 @@ $tabs = [
                   </div>
                 <?php endif; ?>
               </div>
-
-              <?php if ($csStatus === 'pending'): ?>
-                <div class="pa-cs-actions">
-                  <form method="post" action="<?= esc(site_url('/portal/guidance/call-slips/' . $csId . '/acknowledge'), 'attr') ?>" data-background-submit>
-                    <?= csrf_field() ?>
-                    <button type="submit" class="btn btn-primary btn-sm pa-btn">
-                      <span>Acknowledge receipt</span>
-                    </button>
-                  </form>
-                </div>
-              <?php endif; ?>
             </article>
           <?php endforeach; ?>
         </div>

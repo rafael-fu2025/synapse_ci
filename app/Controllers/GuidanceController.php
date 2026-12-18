@@ -632,9 +632,12 @@ final class GuidanceController extends BaseController
                 ->first();
 
             $decryptedNote = null;
+            $activeSessionNotes = [];
             if ($activeSession !== null) {
                 $decryptedNote = $this->caseService()->getDecryptedSessionNote((int) $activeSession['id']);
+                $activeSessionNotes = $this->caseService()->getDecryptedSessionNoteHistory((int) $activeSession['id']);
             }
+            $clinicReferralReasons = (new \App\Services\Referrals\ReferralService())->reasonOptions('clinic');
 
             // Outcome plaintext is fetched only through its fresh, audited read path.
             $outcomes = $this->caseService()->getDecryptedCaseOutcomes($id);
@@ -654,6 +657,8 @@ final class GuidanceController extends BaseController
                 'actor'                 => $actor,
                 'activeSession'         => $activeSession,
                 'decryptedNote'         => $decryptedNote,
+                'activeSessionNotes'    => $activeSessionNotes,
+                'clinicReferralReasons' => $clinicReferralReasons,
                 'noteReadAudited'       => $decryptedNote !== null,
                 'outcomes'              => $outcomes,
                 'caseTab'               => $caseTab,
@@ -869,13 +874,36 @@ final class GuidanceController extends BaseController
 
             if ($action === 'finalize') {
                 $this->caseService()->finalizeSessionNotes($sessionId, $notes, (int) $actor['id'], $actor);
-                $msg = 'Session notes finalized and encrypted into version history.';
+                $msg = 'Note saved to session notes history.';
             } else {
                 $this->caseService()->saveDraftNotes($sessionId, $notes, (int) $actor['id'], $actor);
                 $msg = 'Draft notes autosaved.';
             }
 
             return ['/guidance/cases/' . $session['case_id'], $msg, $this->caseRefresh((int) $session['case_id'], ['case-tabs-nav', 'session-pane', 'timeline-pane'])];
+        });
+    }
+
+    /** Edit an individual note entry inside an open counseling session. */
+    public function updateSessionNote(int $sessionId, int $noteId)
+    {
+        return $this->mutate(function (array $actor) use ($sessionId, $noteId): array {
+            $session = $this->caseService()->getSession($sessionId);
+            $notes = (string) $this->request->getPost('notes');
+            $this->caseService()->updateSessionNote($sessionId, $noteId, $notes, (int) $actor['id'], $actor);
+
+            return ['/guidance/cases/' . $session['case_id'], 'Session note updated.', $this->caseRefresh((int) $session['case_id'], ['session-pane', 'timeline-pane'])];
+        });
+    }
+
+    /** Delete an individual note entry inside an open counseling session. */
+    public function deleteSessionNote(int $sessionId, int $noteId)
+    {
+        return $this->mutate(function (array $actor) use ($sessionId, $noteId): array {
+            $session = $this->caseService()->getSession($sessionId);
+            $this->caseService()->deleteSessionNote($sessionId, $noteId, (int) $actor['id'], $actor);
+
+            return ['/guidance/cases/' . $session['case_id'], 'Session note removed.', $this->caseRefresh((int) $session['case_id'], ['session-pane', 'timeline-pane'])];
         });
     }
 
@@ -977,7 +1005,114 @@ final class GuidanceController extends BaseController
                     throw $e;
                 }
             } else {
+                $referToClinic = $this->request->getPost('refer_to_clinic') === '1';
+                $rescheduleNext = $this->request->getPost('reschedule_next') === '1';
+                $nextStartsAt = null;
+                $nextEndsAt = null;
+                $nextDate = '';
+                $nextReason = '';
+
+                if ($rescheduleNext) {
+                    $nextDate = trim((string) ($this->request->getPost('next_date') ?? ''));
+                    $nextTime = trim((string) ($this->request->getPost('next_time') ?? ''));
+                    $nextReason = trim((string) ($this->request->getPost('next_reason') ?? 'Follow-up counseling session'));
+                    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $nextDate) || !preg_match('/^\d{1,2}:\d{2}(?::\d{2})?$/', $nextTime)) {
+                        throw new \InvalidArgumentException('Choose a valid future date and time for the next session.', 422);
+                    }
+                    if (strlen($nextTime) <= 5) {
+                        $nextTime .= ':00';
+                    }
+                    $tz = \App\Services\Scheduling\SchedulingClock::timezone();
+                    $startDt = \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $nextDate . ' ' . $nextTime, $tz);
+                    if ($startDt === false || $startDt <= \App\Services\Scheduling\SchedulingClock::now()) {
+                        throw new \InvalidArgumentException('Next session must be scheduled in the future (cannot select a past date or past hour today).', 422);
+                    }
+                    $nextStartsAt = $startDt->format('Y-m-d H:i:s');
+                    $nextEndsAt = $startDt->modify('+30 minutes')->format('Y-m-d H:i:s');
+                }
+
+                $referralCode = null;
+                if ($referToClinic) {
+                    $refReason = trim((string) ($this->request->getPost('referral_reason_code') ?? ''));
+                    $refPriority = trim((string) ($this->request->getPost('referral_priority') ?? 'routine'));
+                    $refSummary = trim((string) ($this->request->getPost('referral_summary') ?? ''));
+                    if ($refReason === '' || $refSummary === '') {
+                        throw new \InvalidArgumentException('Provide a Clinic referral reason and brief summary when referring to Clinic.', 422);
+                    }
+                }
+
                 $this->caseService()->closeSession($sessionId, $actor);
+                $caseRow = $this->caseModel->scoped()->find((int) $session['case_id']);
+                $patientPersonId = (int) ($caseRow['person_id'] ?? $session['person_id'] ?? 0);
+
+                $extras = [];
+                if ($referToClinic && $patientPersonId > 0) {
+                    $refResult = (new \App\Services\Referrals\ReferralService())->createReferral([
+                        'workstation'        => 'guidance',
+                        'request_key'        => bin2hex(random_bytes(32)),
+                        'patient_person_id'  => $patientPersonId,
+                        'issuer_user_id'     => (int) $actor['id'],
+                        'priority'           => trim((string) ($this->request->getPost('referral_priority') ?? 'routine')),
+                        'reason_code'        => trim((string) ($this->request->getPost('referral_reason_code') ?? '')),
+                        'reason_description' => trim((string) ($this->request->getPost('referral_summary') ?? '')),
+                    ], $actor);
+                    $referralCode = (string) ($refResult['referral_code'] ?? '');
+                    if ($referralCode !== '') {
+                        $extras[] = 'referred to Clinic (' . $referralCode . ')';
+                    }
+                }
+
+                if ($rescheduleNext && $patientPersonId > 0 && $nextStartsAt !== null && $nextEndsAt !== null) {
+                    $db = \Config\Database::connect();
+                    $staffRow = $db->table('unit_staff')
+                        ->select('id')
+                        ->where('branch_id', $tenantId)
+                        ->where('unit', 'guidance')
+                        ->where('user_id', (int) $actor['id'])
+                        ->where('is_active', 1)
+                        ->get(1)
+                        ->getRowArray();
+                    $nowManila = \App\Services\Scheduling\SchedulingClock::timestamp();
+                    $db->transStart();
+                    $db->table('appointments')->insert([
+                        'branch_id'            => $tenantId,
+                        'unit'                 => 'guidance',
+                        'person_id'            => $patientPersonId,
+                        'provider_user_id'     => (int) $actor['id'],
+                        'staff_assignment_id'  => $staffRow !== null ? (int) $staffRow['id'] : null,
+                        'starts_at'            => $nextStartsAt,
+                        'ends_at'              => $nextEndsAt,
+                        'local_date'           => $nextDate,
+                        'status'               => 'confirmed',
+                        'type'                 => 'follow_up',
+                        'reason'               => mb_substr($nextReason !== '' ? $nextReason : 'Follow-up counseling session', 0, 255),
+                        'booked_by_user_id'    => (int) $actor['id'],
+                        'confirmed_by_user_id' => (int) $actor['id'],
+                        'confirmed_at'         => $nowManila,
+                        'assigned_by_user_id'  => (int) $actor['id'],
+                        'assigned_at'          => $nowManila,
+                        'version'              => 1,
+                        'created_at'           => gmdate('Y-m-d H:i:s'),
+                        'updated_at'           => gmdate('Y-m-d H:i:s'),
+                    ]);
+                    $apptId = (int) $db->insertID();
+                    if ($apptId > 0) {
+                        $confirmedAppt = $db->table('appointments')
+                            ->where('branch_id', \App\Services\CurrentBranch::id())
+                            ->where('id', $apptId)
+                            ->get()
+                            ->getRowArray();
+                        if ($confirmedAppt !== null) {
+                            (new \App\Services\NotificationService())->notifyConfirmation($confirmedAppt);
+                        }
+                    }
+                    $db->transComplete();
+                    $extras[] = 'next session scheduled for ' . \App\Services\Scheduling\SchedulingClock::formatLocalWallClock($nextStartsAt, 'M j, Y g:i A');
+                }
+
+                if ($extras !== []) {
+                    $message = 'Session closed; ' . implode(' and ', $extras) . '.';
+                }
             }
 
             return ['/guidance/cases/' . $session['case_id'], $message, $this->caseRefresh((int) $session['case_id'], ['case-header', 'case-actions', 'case-tabs-nav', 'session-pane', 'timeline-pane', 'clinical-forms-pane'])];

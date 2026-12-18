@@ -341,7 +341,7 @@ $initials = strtoupper(
                           <div class="row g-2">
                             <div class="col-sm-4">
                               <?php
-                                $defaultCallDateDisp = \App\Services\Scheduling\SchedulingClock::formatLocalWallClock((string) $defaultCallDate . ' 00:00:00', 'd/m/Y', date('d/m/Y'));
+                                $defaultCallDateDisp = \App\Services\Scheduling\SchedulingClock::formatLocalWallClock((string) $defaultCallDate . ' 00:00:00', 'm/d/Y', date('m/d/Y'));
                                 $defaultCallTimeDisp = \App\Services\Scheduling\SchedulingClock::formatLocalWallClock((string) $defaultCallTime, 'h:i A', '09:00 AM');
                               ?>
                               <label for="acceptCallDateDisplay" class="form-label small mb-1">Call Date</label>
@@ -350,8 +350,9 @@ $initials = strtoupper(
                                      class="form-control form-control-sm"
                                      data-datepicker
                                      data-target="#acceptCallDate"
+                                     data-min="<?= esc(\App\Services\Scheduling\SchedulingClock::today(), 'attr') ?>"
                                      value="<?= esc($defaultCallDateDisp, 'attr') ?>"
-                                     placeholder="DD/MM/YYYY"
+                                     placeholder="MM/DD/YYYY"
                                      autocomplete="off"
                                      disabled
                                      required>

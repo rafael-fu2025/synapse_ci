@@ -167,7 +167,10 @@
         allowedTab = tab;
         window.bootstrap.Tab.getOrCreateInstance(tab).show();
         allowedTab = null;
+        return;
       }
+      const section = selector ? root.querySelector(selector) : null;
+      section?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
     }
     function medicineReady() {
       if (!pendingMedicine()) return true;
@@ -176,16 +179,10 @@
       return false;
     }
     function validateAll() {
-      const complaint = fields.find(field => field.name === 'chief_complaint');
-      if (complaint && !complaint.value.trim()) {
-        showStep('#step-assessment');
-        complaint.focus();
-        announce('Chief complaint is required to complete this encounter.', true);
-        return false;
-      }
       for (const field of forms.flatMap(form => Array.from(form.elements))) {
         if (!field.checkValidity()) {
-          showStep('#' + field.closest('.tab-pane').id);
+          const container = field.closest('.tab-pane, .ce-section-card');
+          if (container?.id) showStep('#' + container.id);
           field.reportValidity();
           return false;
         }
@@ -230,7 +227,8 @@
         // Drafts may be incomplete, but invalid values must never turn into silent clears.
         for (const field of forms.flatMap(form => Array.from(form.elements))) {
           if (field.validity && !field.validity.valid && !field.validity.valueMissing) {
-            showStep('#' + field.closest('.tab-pane').id);
+            const container = field.closest('.tab-pane, .ce-section-card');
+            if (container?.id) showStep('#' + container.id);
             field.reportValidity();
             announce('Correct the highlighted field before saving or leaving this step.', true);
             return false;

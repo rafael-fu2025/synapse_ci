@@ -15,7 +15,7 @@ class LatexReportCompiler
     private const MAX_SOURCE = 262_144;
     private const MAX_LOG = 2_097_152;
     private const MAX_PDF = 2_097_152;
-    private const MAX_TOTAL = 20_971_520;
+    private const MAX_TOTAL = 67_108_864;
     private const FAILURE = 'PDF report compilation is unavailable.';
     private const BUSY = 'PDF report compilation is busy. Please retry shortly.';
 
@@ -46,6 +46,27 @@ class LatexReportCompiler
         ]);
     }
 
+    private static function resolvePdflatexBinary(string $configured): string
+    {
+        if (is_file($configured)) {
+            return $configured;
+        }
+        if (PHP_OS_FAMILY === 'Windows') {
+            $localAppData = getenv('LOCALAPPDATA') ?: '';
+            $candidates = array_filter([
+                $localAppData !== '' ? $localAppData . '\\Programs\\MiKTeX\\miktex\\bin\\x64\\pdflatex.exe' : '',
+                'C:\\Program Files\\MiKTeX\\miktex\\bin\\x64\\pdflatex.exe',
+            ]);
+            foreach ($candidates as $candidate) {
+                if (is_file($candidate)) {
+                    return $candidate;
+                }
+            }
+        }
+
+        return $configured;
+    }
+
     public static function compile(string $source): string
     {
         $directory = null;
@@ -67,6 +88,7 @@ class LatexReportCompiler
             if ($config->pdflatex === '' || str_contains($config->pdflatex, "\0")) {
                 throw new RuntimeException();
             }
+            $pdflatexBin = self::resolvePdflatexBinary($config->pdflatex);
 
             $maxConcurrent = max(1, min(32, (int) ($config->maxConcurrentCompiles ?? 3)));
             $slotLock = self::acquireCompileSlot($maxConcurrent);
@@ -93,7 +115,7 @@ class LatexReportCompiler
                 }
             }
 
-            $command = [$config->pdflatex, '-no-shell-escape', '-interaction=nonstopmode',
+            $command = [$pdflatexBin, '-no-shell-escape', '-interaction=nonstopmode',
                 '-halt-on-error', '-file-line-error'];
             if ($config->miktex) {
                 $command[] = '-disable-installer';
@@ -155,8 +177,9 @@ class LatexReportCompiler
             $exitCode = $status['exitcode'];
             $closedCode = proc_close($process);
             $process = null;
-            if (($exitCode === -1 ? $closedCode : $exitCode) !== 0) {
-                throw new RuntimeException();
+            $finalCode = $exitCode === -1 ? $closedCode : $exitCode;
+            if ($finalCode !== 0) {
+                throw new RuntimeException('pdflatex_exit_' . $finalCode);
             }
             $pdfPath = $directory . DIRECTORY_SEPARATOR . 'report.pdf';
             if (!is_file($pdfPath) || is_link($pdfPath)) {
@@ -166,8 +189,9 @@ class LatexReportCompiler
             if (!is_string($pdf) || strlen($pdf) > self::MAX_PDF || !str_starts_with($pdf, '%PDF-')) {
                 throw new RuntimeException();
             }
-        } catch (Throwable) {
+        } catch (Throwable $compileError) {
             $failed = true;
+            log_message('error', 'latex.compile.failed: ' . get_class($compileError) . ' msg=' . $compileError->getMessage() . ' line=' . (string) $compileError->getLine());
         } finally {
             if (is_resource($process)) {
                 @proc_terminate($process, 9);
@@ -278,20 +302,34 @@ class LatexReportCompiler
         return $directory;
     }
 
-    private static function checkWorkspace(string $directory): void
+    private static function checkWorkspace(string $directory, int $depth = 0, int &$total = 0): void
     {
-        clearstatcache();
-        $total = 0;
+        if ($depth === 0) {
+            clearstatcache();
+            $total = 0;
+        }
+        if ($depth > 4) {
+            throw new RuntimeException('workspace_depth_exceeded');
+        }
         foreach (new FilesystemIterator($directory, FilesystemIterator::SKIP_DOTS) as $file) {
-            // The fixed report needs no subdirectories or links.
-            if ($file->isLink() || !$file->isFile()) {
-                throw new RuntimeException();
+            if ($file->isLink()) {
+                throw new RuntimeException('workspace_symlink');
+            }
+            if ($file->isDir()) {
+                // MiKTeX on Windows may create temporary scratch subdirectories inside TMP/TEMP.
+                self::checkWorkspace($file->getPathname(), $depth + 1, $total);
+                continue;
+            }
+            if (!$file->isFile()) {
+                throw new RuntimeException('workspace_nonfile');
             }
             $size = $file->getSize();
-            $limit = $file->getFilename() === 'report.pdf' ? self::MAX_PDF : self::MAX_LOG;
+            $limit = $depth > 0
+                ? self::MAX_TOTAL
+                : ($file->getFilename() === 'report.pdf' ? self::MAX_PDF : self::MAX_LOG);
             $total += $size;
             if ($size > $limit || $total > self::MAX_TOTAL) {
-                throw new RuntimeException();
+                throw new RuntimeException('workspace_size_limit:' . $file->getFilename() . ':size=' . $size . ':total=' . $total . ':depth=' . $depth);
             }
         }
     }

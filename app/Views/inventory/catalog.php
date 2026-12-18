@@ -118,7 +118,7 @@ $fields = [
           </div>
           <div class="col-md-4">
             <label for="inventoryInitialExpiry" class="form-label">Initial expiry date</label>
-            <input type="text" id="inventoryInitialExpiry" class="form-control" placeholder="DD/MM/YYYY" data-datepicker data-min="<?= esc(date('Y-m-d')) ?>" data-target="#inventoryInitialExpiryIso" autocomplete="off">
+            <input type="text" id="inventoryInitialExpiry" class="form-control" placeholder="MM/DD/YYYY" data-datepicker data-min="<?= esc(date('Y-m-d')) ?>" data-target="#inventoryInitialExpiryIso" autocomplete="off">
             <input type="hidden" name="initial_expiration_date" id="inventoryInitialExpiryIso" value="<?= esc($value('initial_expiration_date')) ?>">
           </div>
           <div class="col-md-4">

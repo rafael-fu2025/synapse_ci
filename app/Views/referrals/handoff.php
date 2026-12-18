@@ -82,10 +82,10 @@ $handoffPhotoUrl = synapse_person_photo_url($handoffTenantId, (int) ($patient['i
         <label for="referralHandoffTarget" class="rw-section-title"><?= $clinic ? 'Select open clinic visit' : 'Select guidance case' ?></label>
       </div>
 
-      <select name="target_id" id="referralHandoffTarget" class="form-select" data-native-select :required="mode === 'link'" :disabled="mode !== 'link'">
+      <select name="target_id" id="referralHandoffTarget" class="form-select" :required="mode === 'link'" :disabled="mode !== 'link'">
         <option value="">Choose an existing record</option>
         <?php foreach ($options as $option): ?>
-          <option value="<?= (int) $option['id'] ?>"><?= $clinic ? esc('Visit #' . $option['id'] . ' · ' . ($option['started_at'] ?? '')) : esc(($option['case_number'] ?? ('Case #' . $option['id'])) . ' · ' . ($option['title'] ?? '')) ?></option>
+          <option value="<?= (int) $option['id'] ?>"><?= $clinic ? esc('Visit #' . $option['id'] . ' · ' . \App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) ($option['started_at'] ?? ''), 'M j, Y g:i A')) : esc(($option['case_number'] ?? ('Case #' . $option['id'])) . ' · ' . ($option['title'] ?? '')) ?></option>
         <?php endforeach; ?>
       </select>
     </div>
@@ -110,7 +110,7 @@ $handoffPhotoUrl = synapse_person_photo_url($handoffTenantId, (int) ($patient['i
           </div>
           <div class="col-12">
             <label for="referralCaseCategory" class="form-label">Category</label>
-            <select name="category" id="referralCaseCategory" class="form-select" data-native-select :required="mode === 'create'" :disabled="mode !== 'create'">
+            <select name="category" id="referralCaseCategory" class="form-select" :required="mode === 'create'" :disabled="mode !== 'create'">
               <option value="">Choose a category</option>
               <?php foreach (['personal', 'academic', 'career', 'family', 'behavioral', 'crisis'] as $category): ?><option value="<?= $category ?>"><?= ucfirst($category) ?></option><?php endforeach; ?>
             </select>

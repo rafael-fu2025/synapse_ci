@@ -63,28 +63,35 @@ final class GuidanceIntakeController extends BaseController
             $tenantId = (int) $user['branch_id'];
             $catalog  = $this->intakeService->getConcernCatalog();
 
-            // Referrer's own recent referrals (non-clinical metadata only)
+            // Referrer's own recent referrals across both Guidance and University Clinic
             $myReferrals = $this->db->table('referrals gir')
-                ->select('gir.id, gir.referral_code AS referral_number, gir.source_type, gir.priority AS priority_hint, gir.status, gir.submitted_at, gir.created_at, p.first_name, p.last_name, p.mis_id')
+                ->select("gir.id, gir.referral_code AS referral_number, gir.referral_scope, gir.target_module, gir.source_type, gir.priority AS priority_hint, gir.status, gir.submitted_at, gir.created_at, p.first_name, p.last_name, p.mis_id")
                 ->join('university_users p', 'p.id = gir.patient_person_id AND p.branch_id = gir.branch_id AND p.deleted_at IS NULL', 'left')
                 ->where('gir.branch_id', $tenantId)
-                ->where('gir.referral_scope', 'guidance_intake')
                 ->where('gir.issuer_user_id', (int) $user['id'])
+                ->groupStart()
+                    ->where('gir.referral_scope', 'guidance_intake')
+                    ->orGroupStart()
+                        ->where('gir.referral_scope', 'cross_unit')
+                        ->where('gir.source_module', 'employee')
+                    ->groupEnd()
+                ->groupEnd()
                 ->orderBy('gir.id', 'DESC')
                 ->limit(15)
                 ->get()
                 ->getResultArray();
 
             return view('portal/referrals/create', [
-                'title'               => 'Guidance General Referral',
-                'pageTitle'           => 'Submit Guidance Referral',
+                'title'               => 'Student Referral',
+                'pageTitle'           => 'Submit Student Referral',
                 'catalog'             => $catalog,
+                'clinicReasons'       => (new \App\Services\Referrals\ReferralService())->reasonOptions('clinic'),
                 'priorityHints'       => GuidanceIntakeService::PRIORITY_HINTS,
                 'myReferrals'         => $myReferrals,
                 'user'                => $user,
                 'breadcrumbs'         => [
                     ['label' => 'Campus Portal', 'url' => site_url('/portal')],
-                    ['label' => 'Guidance Referral', 'url' => ''],
+                    ['label' => 'Student Referral', 'url' => ''],
                 ],
             ]);
         } catch (Throwable $error) {
@@ -181,6 +188,86 @@ final class GuidanceIntakeController extends BaseController
                     ];
                 }
 
+                $targetDepartment = strtolower(trim((string) ($this->request->getPost('target_department') ?? 'guidance')));
+                if (! in_array($targetDepartment, ['guidance', 'clinic'], true)) {
+                    throw new DomainException('Select a valid target department (Guidance or University Clinic).', 422);
+                }
+
+                if ($targetDepartment === 'clinic') {
+                    $subjectPersonIds = $this->parseSubjectPersonIds();
+                    if ($subjectPersonIds === []) {
+                        throw new DomainException('Add at least one student by exact MIS ID before submitting.', 422);
+                    }
+                    $clinicReasonCode = trim((string) ($this->request->getPost('clinic_reason_code') ?? ''));
+                    $clinicReasons = (new \App\Services\Referrals\ReferralService())->reasonOptions('clinic');
+                    if (! array_key_exists($clinicReasonCode, $clinicReasons)) {
+                        throw new DomainException('Select a valid University Clinic referral reason.', 422);
+                    }
+                    $priorityHint = strtolower(trim((string) ($this->request->getPost('priority_hint') ?? 'routine')));
+                    if (! in_array($priorityHint, GuidanceIntakeService::PRIORITY_HINTS, true)) {
+                        $priorityHint = 'routine';
+                    }
+                    $narrative = trim((string) ($this->request->getPost('reasons_narrative') ?? ''));
+                    $priorActions = trim((string) ($this->request->getPost('prior_actions_taken') ?? ''));
+                    if ($narrative === '') {
+                        throw new DomainException('Please describe the observed concern or medical issue.', 422);
+                    }
+                    $description = $priorActions !== '' ? ($narrative . "\n\nRemarks: " . $priorActions) : $narrative;
+                    if (mb_strlen($description) > 2000) {
+                        $description = mb_substr($description, 0, 2000);
+                    }
+
+                    $refModel = new \App\Models\ReferralModel();
+                    $createdCodes = [];
+                    foreach ($subjectPersonIds as $personId) {
+                        $student = $this->db->table('university_users')
+                            ->where('branch_id', $tenantId)
+                            ->where('id', $personId)
+                            ->where('deleted_at', null)
+                            ->get()
+                            ->getRowArray();
+                        if (! is_array($student)) {
+                            throw new DomainException('One of the selected students could not be found.', 404);
+                        }
+                        $code = 'REF-' . date('Ymd') . '-' . strtoupper(bin2hex(random_bytes(3)));
+                        $refId = $refModel->insert([
+                            'branch_id'          => $tenantId,
+                            'referral_scope'     => 'cross_unit',
+                            'referral_code'      => $code,
+                            'patient_person_id'  => $personId,
+                            'source_module'      => 'employee',
+                            'target_module'      => 'clinic',
+                            'issuer_user_id'     => (int) $actor['id'],
+                            'priority'           => $priorityHint,
+                            'reason_code'        => $clinicReasonCode,
+                            'reason_description' => $description,
+                            'status'             => 'submitted',
+                        ], true);
+                        if (! $refId) {
+                            throw new DomainException('Unable to submit University Clinic referral.', 500);
+                        }
+                        $createdCodes[] = $code;
+                        (new \App\Services\Audit\AuditService())->log(
+                            'referral.created',
+                            'referrals',
+                            (string) $refId,
+                            'create',
+                            ['referral_code' => $code, 'source_module' => 'employee', 'target_module' => 'clinic', 'priority' => $priorityHint],
+                            (int) $actor['id'],
+                            (string) ($actor['role'] ?? 'employee')
+                        );
+                    }
+                    $count = count($createdCodes);
+
+                    return [
+                        '/portal/referrals/create',
+                        $count === 1
+                            ? "Referral {$createdCodes[0]} submitted to University Clinic."
+                            : "{$count} referrals submitted to University Clinic.",
+                        $this->portalReferralsRefresh(['referral-form', 'referral-list']),
+                    ];
+                }
+
                 [$sourceType, $subjectPersonIds, $selections, $narrative, $priorActions, $priorityHint] = $this->parseValidatedEmployeeIntakeInput();
 
                 $referrals = $this->intakeService->createEmployeeReferrals(
@@ -261,18 +348,9 @@ final class GuidanceIntakeController extends BaseController
         );
     }
 
-    /**
-     * Parses the employee portal form, including its bounded list of student subjects.
-     *
-     * @return array{0: string, 1: array<int, int>, 2: array<int|string, mixed>, 3: string, 4: ?string, 5: string}
-     */
-    private function parseValidatedEmployeeIntakeInput(): array
+    /** @return list<int> */
+    private function parseSubjectPersonIds(): array
     {
-        $sourceType = trim((string) ($this->request->getPost('source_type') ?? 'employee_teacher'));
-        if (!in_array($sourceType, ['employee_teacher', 'staff_on_behalf'], true)) {
-            throw new InvalidArgumentException('Select a valid employee referral type.', 422);
-        }
-
         $rawSubjectIds = $this->request->getPost('subject_person_ids') ?? [];
         if (!is_array($rawSubjectIds)) {
             throw new InvalidArgumentException('Select at least one student for this referral.', 422);
@@ -292,6 +370,22 @@ final class GuidanceIntakeController extends BaseController
             throw new InvalidArgumentException('Select no more than ' . GuidanceIntakeService::MAX_PORTAL_STUDENTS . ' students per referral form.', 422);
         }
 
+        return $subjectPersonIds;
+    }
+
+    /**
+     * Parses the employee portal form, including its bounded list of student subjects.
+     *
+     * @return array{0: string, 1: array<int, int>, 2: array<int|string, mixed>, 3: string, 4: ?string, 5: string}
+     */
+    private function parseValidatedEmployeeIntakeInput(): array
+    {
+        $sourceType = trim((string) ($this->request->getPost('source_type') ?? 'employee_teacher'));
+        if (!in_array($sourceType, ['employee_teacher', 'staff_on_behalf'], true)) {
+            throw new InvalidArgumentException('Select a valid employee referral type.', 422);
+        }
+
+        $subjectPersonIds = $this->parseSubjectPersonIds();
         [$selections, $narrative, $priorActions, $priorityHint] = $this->parseSharedIntakeFields();
 
         return [$sourceType, $subjectPersonIds, $selections, $narrative, $priorActions, $priorityHint];

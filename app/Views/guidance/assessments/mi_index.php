@@ -174,7 +174,7 @@ if ($unassignedRows !== []) {
                 </div>
                 <div>
                   <label for="mi-due-at-display" class="form-label">Target Due Date <span class="gmi-meta">(Optional)</span></label>
-                  <input id="mi-due-at-display" type="text" class="form-control form-control-sm" data-datepicker data-target="#mi-due-at" data-min="today" placeholder="DD/MM/YYYY" autocomplete="off">
+                  <input id="mi-due-at-display" type="text" class="form-control form-control-sm" data-datepicker data-target="#mi-due-at" data-min="today" placeholder="MM/DD/YYYY" autocomplete="off">
                   <input id="mi-due-at" type="hidden" name="due_at" value="">
                 </div>
               </fieldset>

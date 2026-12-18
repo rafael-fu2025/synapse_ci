@@ -111,7 +111,7 @@
           <div class="gs-interview-grid">
             <div class="gs-field">
               <label class="form-label" for="survey-interview-date-display">Interview Date (Asia/Manila)</label>
-              <input id="survey-interview-date-display" type="text" class="form-control" data-datepicker data-target="#survey-interview-date" value="<?= esc(date('d/m/Y', strtotime($interviewIso)), 'attr') ?>" autocomplete="off" required>
+              <input id="survey-interview-date-display" type="text" class="form-control" data-datepicker data-target="#survey-interview-date" value="<?= esc(date('m/d/Y', strtotime($interviewIso)), 'attr') ?>" autocomplete="off" required>
               <input id="survey-interview-date" type="hidden" name="interview_date" value="<?= esc($interviewIso, 'attr') ?>">
             </div>
             <div class="gs-field">

@@ -1,5 +1,5 @@
 <?php
-$can = static fn (string $permission): bool => ($actor['role'] ?? '') === 'superadmin' || in_array($permission, $actor['permissions'] ?? [], true);
+$can = static fn (string $permission): bool => ($actor['role'] ?? '') !== 'superadmin' && in_array($permission, $actor['permissions'] ?? [], true);
 $labels = \App\Services\Referrals\ReferralService::LIST_STATUS_LABELS;
 $statusTones = [
     'submitted' => 'submitted',

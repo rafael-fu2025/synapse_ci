@@ -125,6 +125,9 @@ final class GuidanceCaseService
             if ($case['status'] === 'closed') {
                 throw new RuntimeException('Closed cases cannot open new sessions.', 409);
             }
+            if ($ticket === null && $this->current('patient_charts', "case_id = ? AND status = 'in_progress' AND deleted_at IS NULL", [$caseId]) !== null) {
+                throw new RuntimeException('Close the active counseling session before starting a new one.', 409);
+            }
             $this->person((int) $case['person_id']);
             if ($ticket !== null) {
                 if ((int) $ticket['person_id'] !== (int) $case['person_id']
@@ -499,6 +502,7 @@ final class GuidanceCaseService
         $history = [];
         foreach ($this->noteModel->getVersionHistory($sessionId) as $note) {
             $history[] = [
+                'id' => (int) $note['id'],
                 'version' => (int) $note['version'], 'is_draft' => false,
                 'created_at' => $note['created_at'], 'author_name' => $note['author_name'],
                 'text' => $this->encryptionService->decrypt($note['notes_cipher'], $note['notes_nonce'], $note['notes_tag'], (int) $note['notes_key_version']),
@@ -507,6 +511,76 @@ final class GuidanceCaseService
         // Fail closed if the metadata-only audit append cannot be persisted.
         $this->audit('session', $sessionId, 'note_history_read', $actor);
         return $history;
+    }
+
+    /** Edit an individual encrypted note entry while the counseling session is still open. */
+    public function updateSessionNote(
+        int $sessionId,
+        int $noteId,
+        string $plaintext,
+        int $userId,
+        ?array $actor = null
+    ): array {
+        return $this->transaction(function () use ($sessionId, $noteId, $plaintext, $userId, $actor): array {
+            $authority = $this->mutationActor($actor, 'guidance.cases.write', $userId);
+            $candidate = $this->sessionRow($sessionId);
+            $case = $this->caseRow((int) $candidate['case_id'], true);
+            $this->accessPolicy->writeCase($authority, $case, 'guidance.cases.write', $userId, true);
+            $session = $this->lockedSession($sessionId, $candidate);
+            $this->assertSessionOpenForNotes($session);
+
+            $existing = $this->current('counselling_notes', 'id = ? AND session_id = ? AND is_draft = 0', [$noteId, $sessionId]);
+            if ($existing === null) {
+                throw new InvalidArgumentException('Session note not found.', 404);
+            }
+
+            $payload = $this->notePayload($sessionId, $plaintext, (int) $authority['id']);
+            unset($payload['branch_id'], $payload['session_id'], $payload['created_at']);
+            $this->must($this->db->table('counselling_notes')
+                ->where('branch_id', CurrentBranch::id())
+                ->where('session_id', $sessionId)
+                ->where('id', $noteId)
+                ->update($payload));
+            $this->audit('session', $sessionId, 'note_updated', $authority);
+
+            return $this->noteModel->scoped()->find($noteId) ?? [];
+        });
+    }
+
+    /** Remove an individual encrypted note entry while the counseling session is still open. */
+    public function deleteSessionNote(
+        int $sessionId,
+        int $noteId,
+        int $userId,
+        ?array $actor = null
+    ): void {
+        $this->transaction(function () use ($sessionId, $noteId, $userId, $actor): void {
+            $authority = $this->mutationActor($actor, 'guidance.cases.write', $userId);
+            $candidate = $this->sessionRow($sessionId);
+            $case = $this->caseRow((int) $candidate['case_id'], true);
+            $this->accessPolicy->writeCase($authority, $case, 'guidance.cases.write', $userId, true);
+            $session = $this->lockedSession($sessionId, $candidate);
+            $this->assertSessionOpenForNotes($session);
+
+            $existing = $this->current('counselling_notes', 'id = ? AND session_id = ? AND is_draft = 0', [$noteId, $sessionId]);
+            if ($existing === null) {
+                throw new InvalidArgumentException('Session note not found.', 404);
+            }
+
+            // Detach any supersedes_note_id FK reference before deleting the row.
+            $this->db->table('counselling_notes')
+                ->where('branch_id', CurrentBranch::id())
+                ->where('session_id', $sessionId)
+                ->where('supersedes_note_id', $noteId)
+                ->update(['supersedes_note_id' => $existing['supersedes_note_id'] ?? null]);
+
+            $this->must($this->db->table('counselling_notes')
+                ->where('branch_id', CurrentBranch::id())
+                ->where('session_id', $sessionId)
+                ->where('id', $noteId)
+                ->delete());
+            $this->audit('session', $sessionId, 'note_deleted', $authority);
+        });
     }
 
     /**

@@ -646,7 +646,7 @@ $shiftNow = method_exists(\App\Services\Scheduling\SchedulingClock::class, 'now'
         $manilaMonthStartIso = $shiftNow->format('Y-m-01');
         $manilaMonthStartDisp = $shiftNow->format('01/m/Y');
         $manilaTodayIso = $shiftNow->format('Y-m-d');
-        $manilaTodayDisp = $shiftNow->format('d/m/Y');
+        $manilaTodayDisp = $shiftNow->format('m/d/Y');
       ?>
       <a id="gd-summary-csv" href="<?= esc(site_url('/guidance/reports/summary?from=' . $manilaMonthStartIso . '&to=' . $manilaTodayIso . '&format=csv'), 'attr') ?>" class="btn btn-outline-secondary btn-sm">
         <i class="bi bi-download" aria-hidden="true"></i> Download CSV Summary

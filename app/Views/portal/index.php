@@ -457,10 +457,9 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
                       <span class="pa-callslip-state"><?= esc(ucfirst($csStatus)) ?></span>
                     </div>
                     <div class="pa-callslip-action">
-                      <form method="post" action="<?= esc(site_url('/portal/guidance/call-slips/' . (int) ($cs['id'] ?? 0) . '/acknowledge'), 'attr') ?>" class="d-inline">
-                        <?= csrf_field() ?>
-                        <button type="submit" class="btn btn-primary btn-sm pa-btn pa-btn-sm">Acknowledge receipt</button>
-                      </form>
+                      <a href="<?= esc(site_url('/portal/call-slips'), 'attr') ?>"
+                         class="btn btn-outline-primary btn-sm pa-btn pa-btn-sm"
+                         data-portal-pane-target="callslips">View notice</a>
                     </div>
                   </div>
                 <?php endforeach; ?>
@@ -497,7 +496,7 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
                      class="pa-subtab"
                      data-portal-pane-target="visits">
                     <i class="bi bi-clock-history" aria-hidden="true"></i>
-                    <span>Completed Visits (incl. Walk-ins)</span>
+                    <span>Completed Visits</span>
                   </a>
                 </nav>
               <?php endif; ?>

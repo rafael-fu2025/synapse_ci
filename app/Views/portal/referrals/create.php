@@ -35,8 +35,8 @@ $statusTone = static fn (string $status): string => match ($status) {
         <div class="rf-band">
           <div class="rf-header-row">
             <div>
-              <h2 class="rf-title" id="referralFormHeading">Guidance General Referral Form</h2>
-              <p class="rf-subtitle">Form Code: <?= esc($catalog['form_code'] ?? 'F-OGC-GRE-GGR-005-00') ?> · AES-256-GCM Encrypted</p>
+              <h2 class="rf-title" id="referralFormHeading">Student Referral Form</h2>
+              <p class="rf-subtitle">Guidance Center (<?= esc($catalog['form_code'] ?? 'F-OGC-GRE-GGR-005-00') ?>) &amp; University Clinic · Confidential</p>
             </div>
             <span class="rf-confidential">
               <i class="bi bi-lock-fill" aria-hidden="true"></i>Confidential
@@ -44,21 +44,35 @@ $statusTone = static fn (string $status): string => match ($status) {
           </div>
         </div>
 
+        <?php $clinicReasons = is_array($clinicReasons ?? null) ? $clinicReasons : (new \App\Services\Referrals\ReferralService())->reasonOptions('clinic'); ?>
         <form id="portalReferralForm"
               action="<?= esc(site_url('/portal/referrals/store'), 'attr') ?>"
               method="POST"
-              data-background-submit>
+              data-background-submit
+              x-data="{ targetDept: 'guidance' }">
           <?= csrf_field() ?>
 
-          <!-- Step 1: Referral Type & Exact Student MIS ID Lookup -->
+          <!-- Step 1: Target Department, Referral Type & Exact Student MIS ID Lookup -->
           <div class="rf-band">
-            <label class="rf-step-label" for="referralSourceType">
-              <span class="rf-step-num">1.</span>Referral Type &amp; Student Lookup
+            <label class="rf-step-label" for="referralTargetDepartment">
+              <span class="rf-step-num">1.</span>Target Department &amp; Student Lookup
             </label>
-            <select name="source_type" id="referralSourceType" class="form-select rf-select" required>
-              <option value="employee_teacher">Faculty / Teacher Referral</option>
-              <option value="staff_on_behalf">Staff Referral on Behalf of Students</option>
-            </select>
+            <div class="row g-2 mb-3">
+              <div class="col-md-6">
+                <label for="referralTargetDepartment" class="rf-sub-label">Send Referral To</label>
+                <select name="target_department" id="referralTargetDepartment" class="form-select rf-select" x-model="targetDept" required>
+                  <option value="guidance">Guidance &amp; Counseling Center</option>
+                  <option value="clinic">University Clinic (Medical / First Aid)</option>
+                </select>
+              </div>
+              <div class="col-md-6" x-show="targetDept === 'guidance'">
+                <label for="referralSourceType" class="rf-sub-label">Referral Type</label>
+                <select name="source_type" id="referralSourceType" class="form-select rf-select" :disabled="targetDept !== 'guidance'" required>
+                  <option value="employee_teacher">Faculty / Teacher Referral</option>
+                  <option value="staff_on_behalf">Staff Referral on Behalf of Students</option>
+                </select>
+              </div>
+            </div>
 
             <div id="misLookupPanel" class="rf-lookup-panel">
               <label for="exactMisIdInput" class="rf-sub-label">Exact Student MIS ID</label>
@@ -95,30 +109,47 @@ $statusTone = static fn (string $status): string => match ($status) {
           <!-- Step 2: Reason for Referral -->
           <div class="rf-band">
             <div class="rf-step-label">
-              <span class="rf-step-num">2.</span>Reason for Referral <span class="rf-step-opt">Select all that apply</span>
-            </div>
-            <p class="rf-step-help">
-              The selected reasons, incident description, priority, and remarks below will be copied into a separate confidential referral for every selected student.
-            </p>
-
-            <div class="rf-concern-grid">
-              <?php foreach ($catalogItems as $item): ?>
-                <?php $code = (string) ($item['code'] ?? ''); ?>
-                <label class="rf-concern-item">
-                  <input class="form-check-input" type="checkbox" name="reasons[]" value="<?= esc($code, 'attr') ?>">
-                  <span class="rf-concern-copy">
-                    <span class="rf-concern-label"><?= esc($item['label'] ?? $code) ?></span>
-                    <?php if (!empty($item['description'])): ?>
-                      <span class="rf-concern-desc"><?= esc($item['description']) ?></span>
-                    <?php endif; ?>
-                  </span>
-                </label>
-              <?php endforeach; ?>
+              <span class="rf-step-num">2.</span>Reason for Referral
+              <span class="rf-step-opt" x-show="targetDept === 'guidance'">Select all that apply</span>
+              <span class="rf-step-opt" x-show="targetDept === 'clinic'" x-cloak>University Clinic reason</span>
             </div>
 
-            <div id="reasonsOtherWrap" class="rf-other-wrap d-none">
-              <label for="reasonsOtherSpecify" class="rf-sub-label">Others (Please specify)</label>
-              <input type="text" id="reasonsOtherSpecify" name="reasons_other_specify" class="form-control rf-input" maxlength="500" placeholder="Please specify other reason for referral" disabled>
+            <div x-show="targetDept === 'guidance'">
+              <p class="rf-step-help">
+                The selected reasons, incident description, priority, and remarks below will be copied into a separate confidential referral for every selected student.
+              </p>
+
+              <div class="rf-concern-grid">
+                <?php foreach ($catalogItems as $item): ?>
+                  <?php $code = (string) ($item['code'] ?? ''); ?>
+                  <label class="rf-concern-item">
+                    <input class="form-check-input" type="checkbox" name="reasons[]" value="<?= esc($code, 'attr') ?>" :disabled="targetDept !== 'guidance'">
+                    <span class="rf-concern-copy">
+                      <span class="rf-concern-label"><?= esc($item['label'] ?? $code) ?></span>
+                      <?php if (!empty($item['description'])): ?>
+                        <span class="rf-concern-desc"><?= esc($item['description']) ?></span>
+                      <?php endif; ?>
+                    </span>
+                  </label>
+                <?php endforeach; ?>
+              </div>
+
+              <div id="reasonsOtherWrap" class="rf-other-wrap d-none">
+                <label for="reasonsOtherSpecify" class="rf-sub-label">Others (Please specify)</label>
+                <input type="text" id="reasonsOtherSpecify" name="reasons_other_specify" class="form-control rf-input" maxlength="500" placeholder="Please specify other reason for referral" disabled>
+              </div>
+            </div>
+
+            <div x-show="targetDept === 'clinic'" x-cloak>
+              <p class="rf-step-help">
+                Select the medical or health reason for referring the student(s) to the University Clinic. Clinic staff will receive this in their Incoming Referrals queue.
+              </p>
+              <select name="clinic_reason_code" id="clinicReasonCode" class="form-select rf-select" :required="targetDept === 'clinic'" :disabled="targetDept !== 'clinic'">
+                <option value="">Select University Clinic referral reason</option>
+                <?php foreach ($clinicReasons as $rCode => $rLabel): ?>
+                  <option value="<?= esc($rCode, 'attr') ?>"><?= esc($rLabel) ?></option>
+                <?php endforeach; ?>
+              </select>
             </div>
           </div>
 
@@ -171,14 +202,14 @@ $statusTone = static fn (string $status): string => match ($status) {
               <i class="bi bi-shield-lock" aria-hidden="true"></i>Encrypted prior to storage
             </span>
             <div class="rf-footer-actions">
-              <button type="submit" name="action" value="draft" class="btn btn-outline-secondary rf-btn">
+              <button type="submit" name="action" value="draft" class="btn btn-outline-secondary rf-btn" x-show="targetDept === 'guidance'">
                 <i class="bi bi-file-earmark-text" aria-hidden="true"></i>Save as Draft
               </button>
               <button type="submit"
                       name="action"
                       value="submit"
                       class="btn btn-primary rf-btn">
-                <i class="bi bi-send-check" aria-hidden="true"></i>Submit Live Referral
+                <i class="bi bi-send-check" aria-hidden="true"></i><span x-text="targetDept === 'clinic' ? 'Submit to University Clinic' : 'Submit Live Referral'">Submit Live Referral</span>
               </button>
             </div>
           </div>
@@ -201,9 +232,13 @@ $statusTone = static fn (string $status): string => match ($status) {
         <?php else: ?>
           <div class="rf-history-list">
             <?php foreach ($myReferrals as $ref): ?>
+              <?php $isClinicRef = (($ref['target_module'] ?? '') === 'clinic'); ?>
               <div class="rf-history-row">
                 <div class="rf-history-top">
-                  <span class="rf-history-num"><?= esc($ref['referral_number']) ?></span>
+                  <span class="rf-history-num">
+                    <?= esc($ref['referral_number']) ?>
+                    <span class="badge <?= $isClinicRef ? 'bg-info-subtle text-info-emphasis border border-info-subtle' : 'bg-secondary-subtle text-secondary-emphasis border border-secondary-subtle' ?> ms-1" style="font-size:0.65rem;"><?= $isClinicRef ? 'Clinic' : 'Guidance' ?></span>
+                  </span>
                   <span class="rf-history-status <?= $statusTone((string) $ref['status']) ?>">
                     <?= esc(str_replace('_', ' ', (string) $ref['status'])) ?>
                   </span>
@@ -213,9 +248,9 @@ $statusTone = static fn (string $status): string => match ($status) {
                   <span>(<?= esc($ref['mis_id'] ?? '—') ?>)</span>
                 </div>
                 <div class="rf-history-bottom">
-                  <span class="rf-history-hint">Hint: <?= esc($ref['priority_hint']) ?></span>
+                  <span class="rf-history-hint">Priority: <?= esc($ref['priority_hint']) ?></span>
                   <div class="rf-history-actions">
-                    <?php if ($ref['status'] === 'draft'): ?>
+                    <?php if (!$isClinicRef && $ref['status'] === 'draft'): ?>
                       <form action="<?= esc(site_url('/portal/referrals/store'), 'attr') ?>" method="POST" data-background-submit class="m-0">
                         <?= csrf_field() ?>
                         <input type="hidden" name="referral_id" value="<?= (int) $ref['id'] ?>">
@@ -223,7 +258,7 @@ $statusTone = static fn (string $status): string => match ($status) {
                         <button type="submit" class="btn btn-outline-primary rf-btn-xs">Submit</button>
                       </form>
                     <?php endif; ?>
-                    <?php if (in_array($ref['status'], ['draft', 'submitted', 'received'], true)): ?>
+                    <?php if (!$isClinicRef && in_array($ref['status'], ['draft', 'submitted', 'received'], true)): ?>
                       <form action="<?= esc(site_url('/portal/referrals/' . (int) $ref['id'] . '/withdraw'), 'attr') ?>"
                             method="POST"
                             data-background-submit

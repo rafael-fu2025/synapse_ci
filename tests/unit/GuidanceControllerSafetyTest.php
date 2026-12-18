@@ -209,8 +209,8 @@ final class GuidanceControllerSafetyTest extends CIUnitTestCase
     public function testFinalServiceIntegrationSourceContracts(): void
     {
         $source = file_get_contents(APPPATH . 'Controllers/GuidanceController.php');
-        // History now resolves scoped case metadata after the audited read for its oversight marker.
-        self::assertSame(4, substr_count($source, '$this->caseService()->getSession($sessionId)'));
+        // History, save/update/delete notes, draft, and close all resolve scoped session metadata via caseService().
+        self::assertSame(6, substr_count($source, '$this->caseService()->getSession($sessionId)'));
         self::assertStringNotContainsString("get('user.id')", $source);
         self::assertStringNotContainsString('$this->sessionModel->find(', $source);
         self::assertStringContainsString('(new UserModel())->scoped()->find(', $source);

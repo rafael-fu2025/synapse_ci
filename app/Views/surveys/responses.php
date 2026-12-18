@@ -48,7 +48,7 @@ $refreshOwner = 'survey-responses.' . (int) $survey['id'];
     <?= csrf_field() ?>
     <div class="gs-field gs-export-range">
       <label class="form-label" for="response-export-range">Date range</label>
-      <input id="response-export-range" class="form-control" type="text" data-daterangepicker data-target="#response-export-from" data-range-end="#response-export-to" data-max-days="31" autocomplete="off" placeholder="DD/MM/YYYY – DD/MM/YYYY" aria-describedby="response-export-date-help" required>
+      <input id="response-export-range" class="form-control" type="text" data-daterangepicker data-target="#response-export-from" data-range-end="#response-export-to" data-max-days="31" autocomplete="off" placeholder="MM/DD/YYYY – MM/DD/YYYY" aria-describedby="response-export-date-help" required>
       <input id="response-export-from" type="hidden" name="from" value="">
       <input id="response-export-to" type="hidden" name="to" value="">
       <p id="response-export-date-help" class="gs-field-note">Dates use Philippine time (Asia/Manila). Both selected dates are included.</p>

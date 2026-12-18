@@ -545,9 +545,10 @@ final class ClinicController extends BaseController
                 ->getRowArray() ?: null;
         }
 
+        $isOpenVisit = ($encounterPackage['encounter']['status'] ?? '') === 'in_progress';
         return view('clinic/encounters/stepper', [
             'title'              => 'Visit: ' . $encounterPackage['patient']['last_name'],
-            'pageTitle'          => 'Clinical Consultation Stepper',
+            'pageTitle'          => $isOpenVisit ? 'Clinical Consultation' : 'Visit Record',
             'encounter'          => $encounterPackage,
             'healthProfile'      => $healthProfile,
             'studentProfile'     => $studentProfile,
@@ -648,6 +649,10 @@ final class ClinicController extends BaseController
             }
             $result = $inventory->dispense($id, (int) $medicineId, $this->request->getPost('quantity'),
                 $this->inventoryPostString('instructions'), $actorId, $this->inventoryPostString('idempotency_key'));
+            $this->logClinicAudit('clinic.medicine.dispensed', 'clinic_encounters', $id, 'dispense', [
+                'medicine_id' => (int) $medicineId,
+                'quantity'    => (int) $this->request->getPost('quantity'),
+            ], $actorId);
             return $this->inventoryFormResponse(true, 'Medicine dispensed and inventory deducted via FEFO.', $redirect, 200, $result,
                 $this->encounterRefresh($id));
         } catch (\Throwable $e) {
@@ -773,6 +778,11 @@ final class ClinicController extends BaseController
                 $message = 'Visit completed and Guidance referral ' . $createdReferral['referral_code'] . ' submitted.';
             }
 
+            $this->logClinicAudit('clinic.encounter.completed', 'clinic_encounters', $id, 'complete', [
+                'disposition' => $disposition,
+                'referral_code' => $createdReferral['referral_code'] ?? null,
+            ], $actorId);
+
             return $this->inventoryFormResponse(true, $message, '/clinic/encounters', 200, [],
                 $this->navigationRefresh('/clinic/encounters', 'clinic.encounters'));
         } catch (\Throwable $e) {
@@ -821,6 +831,7 @@ final class ClinicController extends BaseController
             $actorId = $this->authorizeEncounter(write: true, seal: true);
             $reason = trim($this->inventoryPostString('cancellation_reason'));
             $this->encounterService->cancelEncounter($id, $reason, $actorId);
+            $this->logClinicAudit('clinic.encounter.cancelled', 'clinic_encounters', $id, 'cancel', [], $actorId);
 
             return $this->inventoryFormResponse(
                 true,
@@ -841,6 +852,9 @@ final class ClinicController extends BaseController
             $actorId = $this->authorizeEncounter(true);
             $requestReview = $this->request->getPost('request_review') === '1';
             $this->encounterService->saveDraft($id, $this->encounterDraftFields(), $actorId, $requestReview);
+            $this->logClinicAudit('clinic.encounter.draft_saved', 'clinic_encounters', $id, 'update', [
+                'request_review' => $requestReview,
+            ], $actorId);
             $message = $requestReview
                 ? 'Clinical draft saved and flagged for attending review.'
                 : 'Encounter draft saved.';
@@ -1358,6 +1372,32 @@ final class ClinicController extends BaseController
                 return \App\Services\ErrorPageRenderer::htmlResponse($this->response, $status, $e->getMessage(), $options);
             }
             return $this->response->setStatusCode($status)->setBody(esc($e->getMessage()));
+        }
+    }
+
+    /**
+     * Record a Clinic mutation into the tamper-evident SHA-256 audit ledger.
+     *
+     * @param array<string, mixed> $payload
+     */
+    private function logClinicAudit(string $eventType, string $entityType, int $entityId, string $action, array $payload, int $actorId): void
+    {
+        try {
+            $role = (string) ((session()->get('user')['role'] ?? null) ?? 'clinic_staff');
+            (new \App\Services\Audit\AuditService())->log(
+                $eventType,
+                $entityType,
+                (string) $entityId,
+                $action,
+                $payload,
+                $actorId,
+                $role
+            );
+        } catch (\Throwable $e) {
+            \App\Services\Logging\SafeExceptionLogger::log($e, 'clinic.audit.log', [
+                'event_type' => $eventType,
+                'entity_id'  => $entityId,
+            ], 'warning');
         }
     }
 }

@@ -99,7 +99,7 @@
       this.rangeEnd = parseISO(this.initialEndISO);
       this.locale = input.dataset.locale || document.documentElement.lang || navigator.language || 'en';
       this.weekStart = input.dataset.weekStart === undefined ? 1 : Number(input.dataset.weekStart);
-      this.order = (input.dataset.order || 'dmy').toLowerCase() === 'mdy' ? 'mdy' : 'dmy';
+      this.order = (input.dataset.order || 'mdy').toLowerCase() === 'dmy' ? 'dmy' : 'mdy';
       this.yearSpan = Math.max(1, Math.min(500, Number(input.dataset.yearSpan) || 100));
       this.events = new AbortController();
       this.countsUrl = input.dataset.datepickerCountsUrl || '';

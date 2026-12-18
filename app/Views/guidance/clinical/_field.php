@@ -106,7 +106,7 @@ $isStructured = $wsPrefix !== '';
 <?php elseif (in_array($type, ['date', 'time', 'datetime'], true)): ?>
   <?php
   $picker = match ($type) { 'date' => 'datepicker', 'time' => 'timepicker', default => 'datetimepicker' };
-  $placeholder = match ($type) { 'date' => 'DD/MM/YYYY', 'time' => 'hh:mm A', default => 'DD/MM/YYYY hh:mm A' };
+  $placeholder = match ($type) { 'date' => 'MM/DD/YYYY', 'time' => 'hh:mm A', default => 'MM/DD/YYYY hh:mm A' };
   $pickerVal = match ($type) { 'date' => substr((string) $val, 0, 10), 'time' => substr((string) $val, 0, 5), default => (string) $val };
   if ($type === 'datetime' && $pickerVal !== '' && strpos($pickerVal, ' ') !== false && strpos($pickerVal, 'T') === false) {
       $pickerVal = str_replace(' ', 'T', substr($pickerVal, 0, 16));
