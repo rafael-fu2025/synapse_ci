@@ -105,22 +105,12 @@ $permissions = $permissions ?? [];
       <textarea id="intern-reason" name="reason" class="form-control adm-textarea" maxlength="500" rows="3" required placeholder="Brief endorsement or practicum memo reference for the audit ledger"></textarea>
     </div>
 
-    <details class="adm-permissions">
-      <summary>Review scoped intern role permissions</summary>
-      <div class="adm-permissions-body">
-        <p class="adm-permissions-note">Permissions are enforced per request against the active placement window. Guidance interns always require supervisor co-sign to finalize clinical records; BMG interns cannot void batches or configure drums.</p>
-        <?php foreach ($permissions as $permRole => $grants): ?>
-          <section class="adm-perm-group">
-            <h3 class="h6"><?= esc(\App\Services\StudentInternService::ROLE_LABELS[$permRole] ?? $permRole) ?></h3>
-            <ul class="adm-perm-list">
-              <?php foreach ($grants as $grant): ?>
-                <li><?= esc($grant['name']) ?> <code><?= esc($grant['code']) ?></code></li>
-              <?php endforeach; ?>
-            </ul>
-          </section>
-        <?php endforeach; ?>
-      </div>
-    </details>
+    <?= view('admin/interns/_capabilities_picker', [
+      'catalogByUnit'       => $capabilityCatalogByUnit ?? \App\Services\Access\InternCapabilities::catalogByUnit(),
+      'activeUnit'          => $defaultUnit,
+      'grantedCapabilities' => [],
+      'singleUnit'          => count($allowedUnits) === 1,
+    ]) ?>
 
     <div class="form-actions adm-modal-actions">
       <a class="btn btn-outline-secondary adm-btn" href="<?= esc($baseUrl) ?>" data-app-modal-close>Cancel</a>

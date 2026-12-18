@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Clinic;
 
+use App\Services\Access\InternCapabilities;
 use App\Libraries\LikePattern;
 use App\Libraries\TablePage;
 use App\Services\CurrentBranch;
@@ -102,7 +103,7 @@ final class InventoryService
     }
 
     /** No session permission cache: role, account state and grants are read afresh. */
-    public function assertAccess(int $actorId, bool $write = false, bool $manager = false): void
+    public function assertAccess(int $actorId, bool $write = false, bool $manager = false, ?string $internAction = null): void
     {
         $actor = $this->db->table('user_accounts')->where('id', $actorId)->where('branch_id', CurrentBranch::id())->where('deleted_at', null)->get()->getRowArray();
         if (!$actor || $actor['status'] !== 'active') {
@@ -111,7 +112,30 @@ final class InventoryService
         if ($actor['role'] === 'superadmin') {
             return;
         }
-        if (!in_array($actor['role'], ['clinic_admin', 'clinic_physician', 'clinic_staff', 'clinic_intern'], true)
+        if ($actor['role'] === 'clinic_intern') {
+            if ($manager) {
+                throw new RuntimeException('Inventory manager actions are not permitted for student interns.', 403);
+            }
+            $granted = InternCapabilities::grantedForUser($this->db, $actorId, 'clinic_intern', CurrentBranch::id());
+            if (!$write) {
+                if (array_intersect($granted, [
+                    InternCapabilities::CLINIC_INVENTORY_READ,
+                    InternCapabilities::CLINIC_INVENTORY_DISPENSE,
+                    InternCapabilities::CLINIC_INVENTORY_RECEIVE,
+                ]) === []) {
+                    throw new RuntimeException('Inventory view access has not been granted for this intern placement.', 403);
+                }
+                return;
+            }
+            if ($internAction === 'dispense' && in_array(InternCapabilities::CLINIC_INVENTORY_DISPENSE, $granted, true)) {
+                return;
+            }
+            if ($internAction === 'receipt' && in_array(InternCapabilities::CLINIC_INVENTORY_RECEIVE, $granted, true)) {
+                return;
+            }
+            throw new RuntimeException('This inventory action has not been granted for this intern placement.', 403);
+        }
+        if (!in_array($actor['role'], ['clinic_admin', 'clinic_physician', 'clinic_staff'], true)
             || ($manager && $actor['role'] !== 'clinic_admin')) {
             throw new RuntimeException('Inventory role not permitted.', 403);
         }
@@ -807,7 +831,7 @@ final class InventoryService
         if ($this->db->transDepth !== 0) {
             throw new RuntimeException('Inventory operations cannot nest transactions.');
         }
-        $this->assertAccess($actorId, true, $manager);
+        $this->assertAccess($actorId, true, $manager, $type);
         $this->validateKey($key);
         $canonical = ['type'=>$type, 'medicine_id'=>$medicineId, 'encounter_id'=>$encounterId, 'actor_id'=>$actorId, 'data'=>$payload];
         $hash = hash('sha256', json_encode($canonical, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
@@ -818,7 +842,7 @@ final class InventoryService
                 throw new RuntimeException('Encounter not found.', 404);
             }
             $medicine = $this->medicine($medicineId, true);
-            $this->assertAccess($actorId, true, $manager);
+            $this->assertAccess($actorId, true, $manager, $type);
             // Replay precedes lifecycle checks: a retry after completion/archive remains a retry.
             $existing = $this->replay($key, $hash, $actorId);
             if ($existing !== null) {

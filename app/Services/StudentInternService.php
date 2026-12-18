@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Services\Access\InternCapabilities;
 use App\Libraries\LikePattern;
 use App\Libraries\TablePage;
 use App\Services\Api\TokenService;
@@ -65,6 +66,15 @@ final class StudentInternService
     public const MAX_PLACEMENT_DAYS = 366;
 
     private const PLACEMENT_COLUMNS = 'sip.id, sip.branch_id, sip.user_id, sip.person_id, sip.unit, sip.intern_role, sip.supervisor_user_id, sip.status, sip.starts_at, sip.ends_at, sip.academic_term, sip.assignment_reason, sip.activated_at, sip.ended_at, sip.revoked_by_user_id, sip.revoke_reason, sip.created_by_user_id, sip.updated_by_user_id, sip.version, sip.created_at, sip.updated_at';
+
+    private function placementSelectColumns(): string
+    {
+        $cols = self::PLACEMENT_COLUMNS;
+        if (SchemaCapabilities::fieldExists($this->db, 'granted_capabilities', 'unit_staff')) {
+            $cols .= ', sip.granted_capabilities';
+        }
+        return $cols;
+    }
 
     private BaseConnection $db;
 
@@ -200,7 +210,7 @@ final class StudentInternService
         $pagination = TablePage::forList(['page' => $page, 'per_page' => $perPage])->metadata($total, $filtered);
         $offset = ($pagination['page'] - 1) * $pagination['per_page'];
 
-        $select = self::PLACEMENT_COLUMNS . ', iu.username AS student_username, iu.role AS current_user_role, iu.status AS account_status, '
+        $select = $this->placementSelectColumns() . ', iu.username AS student_username, iu.role AS current_user_role, iu.status AS account_status, '
             . 'ip.first_name AS student_first_name, ip.last_name AS student_last_name, ip.mis_id AS student_mis_id, '
             . 'su.username AS supervisor_username, sp.first_name AS supervisor_first_name, sp.last_name AS supervisor_last_name';
         if (SchemaCapabilities::tableExists($this->db, 'university_users')) {
@@ -239,11 +249,14 @@ final class StudentInternService
         $placement = $this->findScopedPlacement($id, $tenantId, $allowedUnits);
         $supervisors = $this->eligibleSupervisorsByUnit($tenantId, [$placement['unit']]);
 
+        $unit = (string) $placement['unit'];
         return [
-            'actor'       => $actor,
-            'placement'   => $placement,
-            'supervisors' => $supervisors[$placement['unit']] ?? [],
-            'permissions' => $this->internRolePermissionsCatalogue(),
+            'actor'               => $actor,
+            'placement'           => $placement,
+            'supervisors'         => $supervisors[$unit] ?? [],
+            'permissions'         => $this->internRolePermissionsCatalogue(),
+            'capabilityCatalog'   => InternCapabilities::catalogForUnit($unit),
+            'grantedCapabilities' => InternCapabilities::decode($placement['granted_capabilities'] ?? null, $unit),
         ];
     }
 
@@ -261,7 +274,8 @@ final class StudentInternService
             'supervisors'  => $this->eligibleSupervisorsByUnit($tenantId, $allowedUnits),
             'defaultStart' => $now->format('Y-m-d\TH:i'),
             'defaultEnd'   => $now->modify('+30 days')->setTime(17, 0)->format('Y-m-d\TH:i'),
-            'permissions'  => $this->internRolePermissionsCatalogue(),
+            'permissions'           => $this->internRolePermissionsCatalogue(),
+            'capabilityCatalogByUnit' => InternCapabilities::catalogByUnit(),
         ];
     }
 
@@ -343,6 +357,7 @@ final class StudentInternService
         $academicTerm = $this->optionalText($input['academic_term'] ?? null, 64, 'Academic term');
         $reason = $this->requiredText($input['reason'] ?? null, 500, 'Assignment reason');
         $internRole = self::UNIT_ROLES[$unit];
+        $grantedCapabilities = InternCapabilities::normalize($unit, $input['capabilities'] ?? []);
 
         $placement = $this->inTenantTransaction($tenantId, function () use (
             $actor,
@@ -354,7 +369,8 @@ final class StudentInternService
             $startsAt,
             $endsAt,
             $academicTerm,
-            $reason
+            $reason,
+            $grantedCapabilities
         ): array {
             $nowDt = SchedulingClock::now();
             $nowStr = $nowDt->format('Y-m-d H:i:s');
@@ -417,9 +433,12 @@ final class StudentInternService
                 'updated_at'         => $nowStr,
             ];
 
+            if (SchemaCapabilities::fieldExists($this->db, 'granted_capabilities', 'unit_staff')) {
+                $insert['granted_capabilities'] = InternCapabilities::encode($unit, $grantedCapabilities);
+            }
             $insert['staff_kind'] = 'intern';
-        $insert['is_active'] = (($insert['status'] ?? '') === 'active') ? 1 : 0;
-        $this->db->table('unit_staff')->insert($insert);
+            $insert['is_active'] = (($insert['status'] ?? '') === 'active') ? 1 : 0;
+            $this->db->table('unit_staff')->insert($insert);
             $placementId = (int) $this->db->insertID();
 
             if ($activateNow) {
@@ -444,8 +463,9 @@ final class StudentInternService
                     'status'             => $status,
                     'starts_at'          => $insert['starts_at'],
                     'ends_at'            => $insert['ends_at'],
-                    'academic_term'      => $academicTerm,
-                    'reason'             => $reason,
+                    'academic_term'        => $academicTerm,
+                    'granted_capabilities' => $grantedCapabilities,
+                    'reason'               => $reason,
                 ],
                 (int) $actor['id'],
                 (string) $actor['role']
@@ -511,22 +531,27 @@ final class StudentInternService
                 $wasActivated = true;
             }
 
+            $grantedCapabilities = InternCapabilities::normalize($unit, $input['capabilities'] ?? []);
+            $updateData = [
+                'supervisor_user_id' => $supervisorUserId,
+                'starts_at'          => $startsAt->format('Y-m-d H:i:s'),
+                'ends_at'            => $endsAt->format('Y-m-d H:i:s'),
+                'academic_term'      => $academicTerm,
+                'assignment_reason'  => $reason,
+                'status'             => $nextStatus,
+                'activated_at'       => $activatedAt,
+                'updated_by_user_id' => (int) $actor['id'],
+                'version'            => $version + 1,
+                'updated_at'         => $nowStr,
+            ];
+            if (SchemaCapabilities::fieldExists($this->db, 'granted_capabilities', 'unit_staff')) {
+                $updateData['granted_capabilities'] = InternCapabilities::encode($unit, $grantedCapabilities);
+            }
             $this->db->table('unit_staff')->where('staff_kind', 'intern')
                 ->where('id', $id)
                 ->where('branch_id', $tenantId)
                 ->where('version', $version)
-                ->update([
-                    'supervisor_user_id' => $supervisorUserId,
-                    'starts_at'          => $startsAt->format('Y-m-d H:i:s'),
-                    'ends_at'            => $endsAt->format('Y-m-d H:i:s'),
-                    'academic_term'      => $academicTerm,
-                    'assignment_reason'  => $reason,
-                    'status'             => $nextStatus,
-                    'activated_at'       => $activatedAt,
-                    'updated_by_user_id' => (int) $actor['id'],
-                    'version'            => $version + 1,
-                    'updated_at'         => $nowStr,
-                ]);
+                ->update($updateData);
             if ($this->db->affectedRows() !== 1) {
                 throw new RuntimeException('Placement record changed concurrently.', 409);
             }
@@ -558,6 +583,7 @@ final class StudentInternService
                     'new_ends_at'             => $endsAt->format('Y-m-d H:i:s'),
                     'previous_status'         => $existing['status'],
                     'new_status'              => $nextStatus,
+                    'granted_capabilities'    => $grantedCapabilities,
                     'academic_term'           => $academicTerm,
                     'reason'                  => $reason,
                 ],
@@ -878,7 +904,7 @@ final class StudentInternService
     private function activeInWindowRow(int $userId, int $tenantId, string $nowStr): ?array
     {
         $row = $this->db->table('unit_staff sip')->where('sip.staff_kind', 'intern')
-            ->select(self::PLACEMENT_COLUMNS . ', su.username AS supervisor_username, sp.first_name AS supervisor_first_name, sp.last_name AS supervisor_last_name')
+            ->select($this->placementSelectColumns() . ', su.username AS supervisor_username, sp.first_name AS supervisor_first_name, sp.last_name AS supervisor_last_name')
             ->join('user_accounts su', 'su.id = sip.supervisor_user_id AND su.branch_id = sip.branch_id', 'left')
             ->join('university_users sp', 'sp.id = su.person_id AND sp.branch_id = su.branch_id', 'left')
             ->where('sip.branch_id', $tenantId)
@@ -909,7 +935,8 @@ final class StudentInternService
             'supervisor_name'    => $supervisorName,
             'starts_at'          => (string) $row['starts_at'],
             'ends_at'            => (string) $row['ends_at'],
-            'academic_term'      => $row['academic_term'] ?? null,
+            'academic_term'        => $row['academic_term'] ?? null,
+            'granted_capabilities' => InternCapabilities::decode($row['granted_capabilities'] ?? null, (string) $row['unit']),
         ];
     }
 
@@ -1314,7 +1341,7 @@ final class StudentInternService
     /** @param list<string> $allowedUnits */
     private function findScopedPlacement(int $id, int $tenantId, array $allowedUnits): array
     {
-        $select = self::PLACEMENT_COLUMNS . ', iu.username AS student_username, iu.role AS current_user_role, iu.status AS account_status, '
+        $select = $this->placementSelectColumns() . ', iu.username AS student_username, iu.role AS current_user_role, iu.status AS account_status, '
             . 'ip.first_name AS student_first_name, ip.last_name AS student_last_name, ip.mis_id AS student_mis_id, '
             . 'su.username AS supervisor_username, sp.first_name AS supervisor_first_name, sp.last_name AS supervisor_last_name';
 

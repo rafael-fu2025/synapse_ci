@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filters;
 
+use App\Services\Access\InternCapabilities;
 use App\Services\Access\InternRecordGuard;
 use App\Services\AuthenticatedUser;
 use App\Services\DashboardAccess;
@@ -142,7 +143,9 @@ final class WebAccessFilter implements FilterInterface
                                 : 'clinic.encounters.' . (str_contains($path, '/start-') ? 'create' : (preg_match('~/(?:complete|cancel)$~', $path) ? 'seal' : ($write ? 'write' : 'read')))),
                         'inventory' => preg_match('~/(?:archive|restore)$~', $path)
                             ? 'archive.manage'
-                            : 'clinic.inventory.' . ($write ? 'write' : 'read'),
+                            : ($actor['role'] === 'clinic_intern' && preg_match('~^clinic/inventory/\d+/receive$~', $path)
+                                ? 'clinic.inventory.receive'
+                                : 'clinic.inventory.' . ($write ? 'write' : 'read')),
                         'appointments' => $unit === 'clinic' ? 'clinic.appointments.' . ($write || str_ends_with($path, '/create') ? 'write' : 'read') : 'guidance.schedule.' . ($write || str_ends_with($path, '/create') ? 'manage' : 'read'),
                         default => preg_match('~^guidance/cases/\d+/(?:archive|restore)$~', $path)
                             ? 'archive.manage'
@@ -156,6 +159,17 @@ final class WebAccessFilter implements FilterInterface
             if (!$write && preg_match('~^guidance/(?:clients(?:/\d+)?|students/\d+/cumulative)$~D', $path)) {
                 $this->actor = (new GuidanceAccessPolicy(db: Database::connect()))
                     ->authorize($this->actor, 'guidance.cases.read');
+            }
+            if (preg_match('~^(clinic|guidance)/teams(?:/|$)~', $path, $teamMatch)) {
+                $teamUnit = $teamMatch[1];
+                if ($teamUnit === 'clinic' && $actor['role'] === 'clinic_intern'
+                    && !InternCapabilities::has($actor, InternCapabilities::CLINIC_TEAMS)) {
+                    throw new RuntimeException('Clinic Team Board access has not been granted for this intern placement.', 403);
+                }
+                if ($teamUnit === 'guidance' && $actor['role'] === 'guidance_intern'
+                    && !InternCapabilities::has($actor, InternCapabilities::GUIDANCE_TEAMS)) {
+                    throw new RuntimeException('Guidance Team Board access has not been granted for this intern placement.', 403);
+                }
             }
             if (str_starts_with($path, 'facilities')) {
                 if (!PortalContext::isRolePermitted($actor['role'], 'bmg')) throw new RuntimeException('Facilities access forbidden.', 403);

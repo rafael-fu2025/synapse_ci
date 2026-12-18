@@ -261,8 +261,9 @@ class AiInsightsController extends BaseController
                 $cmd = escapeshellarg($php) . ' ' . escapeshellarg($spark) . ' ai:dispatch --tenant ' . $tenantId . ' > /dev/null 2>&1 &';
                 @exec($cmd);
             }
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
             // Best-effort auto-dispatch; queued job can still be dispatched by a scheduled worker.
+            \App\Services\Logging\SafeExceptionLogger::log($e, 'ai.insights.background_dispatch', ['branch_id' => $tenantId], 'warning');
         }
     }
 }

@@ -22,10 +22,12 @@ $metrics = [
 $queueActor = session()->get('user');
 $queueRole = is_array($queueActor) ? (string) ($queueActor['role'] ?? '') : '';
 $isQueueIntern = in_array($queueRole, ['clinic_intern', 'guidance_intern'], true);
-$canOpenClinicChart = !$isQueueIntern;
+$canOpenClinicChart = $queueRole !== 'clinic_intern'
+    || \App\Services\Access\InternCapabilities::has($queueActor, \App\Services\Access\InternCapabilities::CLINIC_ENCOUNTERS_DRAFT);
 $canOpenGuidanceSession = is_array($queueActor) && !$isQueueIntern && ($queueRole === 'superadmin'
     || in_array('guidance.cases.create', $queueActor['permissions'] ?? [], true));
 $canCompleteQueueTicket = !$isQueueIntern && ($unit !== 'guidance' || $canOpenGuidanceSession);
+$skipOnlyCard = ($unit === 'clinic' ? !$canOpenClinicChart : !$canOpenGuidanceSession) && !$canCompleteQueueTicket;
 ?>
 
 <!-- Live KPI Counters -->
@@ -155,7 +157,7 @@ $canCompleteQueueTicket = !$isQueueIntern && ($unit !== 'guidance' || $canOpenGu
                     <i class="bi bi-clipboard2-pulse" aria-hidden="true"></i> Open Chart
                   </a>
                 <?php endif; ?>
-                <form action="<?= site_url($unit . '/queue/skip/' . $item['id']) ?>" method="POST"<?= $isQueueIntern ? ' class="flex-grow-1"' : '' ?>
+                <form action="<?= site_url($unit . '/queue/skip/' . $item['id']) ?>" method="POST"<?= $skipOnlyCard ? ' class="flex-grow-1"' : '' ?>
                       hx-post="<?= site_url($unit . '/queue/skip/' . $item['id']) ?>"
                       hx-target="#queue-board-container"
                       hx-swap="innerHTML"
@@ -165,7 +167,7 @@ $canCompleteQueueTicket = !$isQueueIntern && ($unit !== 'guidance' || $canOpenGu
                       data-confirm-label="Skip ticket"
                       data-confirm-tone="warning">
                   <?= csrf_field() ?>
-                  <button type="submit" class="btn btn-outline-secondary btn-sm<?= $isQueueIntern ? ' w-100' : '' ?>" title="Patient not answering - Recall allowed within 60 mins">
+                  <button type="submit" class="btn btn-outline-secondary btn-sm<?= $skipOnlyCard ? ' w-100' : '' ?>" title="Patient not answering - Recall allowed within 60 mins">
                     <i class="bi bi-skip-forward" aria-hidden="true"></i> Skip
                   </button>
                 </form>
