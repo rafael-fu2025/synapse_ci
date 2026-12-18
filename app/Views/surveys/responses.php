@@ -276,7 +276,15 @@ $refreshOwner = 'survey-responses.' . (int) $survey['id'];
               <?php else: ?>
                 <?php foreach ($items as $response): ?>
                   <tr role="row" data-submission-row>
-                    <td class="gs-respondent-cell" role="cell"><span class="gs-cell-label" aria-hidden="true">Respondent</span><strong><?= esc(trim($response['first_name'] . ' ' . $response['last_name'])) ?></strong></td>
+                    <td class="gs-respondent-cell" role="cell">
+                      <span class="gs-cell-label" aria-hidden="true">Respondent</span>
+                      <strong><?= esc(trim($response['first_name'] . ' ' . $response['last_name'])) ?></strong>
+                      <?php if (!empty($response['attachment'])): ?>
+                        <span class="badge bg-primary-subtle text-primary border border-primary-subtle ms-1" title="<?= esc((string) $response['attachment']['name'], 'attr') ?>">
+                          <i class="bi bi-paperclip me-1" aria-hidden="true"></i>Evidence attached
+                        </span>
+                      <?php endif; ?>
+                    </td>
                     <td class="gs-submitted-cell" role="cell"><span class="gs-cell-label" aria-hidden="true">Submitted (UTC)</span><span class="gs-timestamp"><?= esc($response['submitted_at']) ?></span></td>
                     <td class="gs-interview-cell" role="cell">
                       <span class="gs-cell-label" aria-hidden="true">Interview Status</span>

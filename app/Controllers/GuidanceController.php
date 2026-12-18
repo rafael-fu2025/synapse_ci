@@ -1062,25 +1062,57 @@ final class GuidanceController extends BaseController
                     ->get()
                     ->getRowArray()
                 : null;
-            $existingSession = $db->table('patient_charts')
+            $existingSessionBuilder = $db->table('patient_charts')
                 ->select('id, session_number, session_type, status')
                 ->where('branch_id', $tenantId)
                 ->where('queue_entry_id', $queueEntryId)
+                ->where('deleted_at', null);
+            if (\App\Services\Database\SchemaCapabilities::fieldExists($db, 'chart_type', 'patient_charts')) {
+                $existingSessionBuilder->where('chart_type', 'counselling_session');
+            }
+            $existingSession = $existingSessionBuilder
                 ->orderBy('id', 'DESC')
                 ->limit(1)
                 ->get()
                 ->getRowArray();
 
+            $coveringFromName = null;
+            if (!is_array($existingSession) && !empty($ticket['appointment_id'])) {
+                $appt = $db->table('appointments a')
+                    ->select('a.provider_user_id, a.staff_assignment_id, staff.person_id AS staff_person_id, staff.user_id AS staff_user_id, provider.first_name AS provider_first_name, provider.last_name AS provider_last_name, u.username AS provider_username')
+                    ->join('unit_staff staff', 'staff.id = a.staff_assignment_id AND staff.branch_id = a.branch_id AND staff.unit = a.unit', 'left')
+                    ->join('university_users provider', 'provider.id = staff.person_id AND provider.branch_id = staff.branch_id', 'left')
+                    ->join('user_accounts u', 'u.id = COALESCE(staff.user_id, a.provider_user_id) AND u.branch_id = a.branch_id', 'left')
+                    ->where('a.branch_id', $tenantId)
+                    ->where('a.id', (int) $ticket['appointment_id'])
+                    ->where('a.deleted_at', null)
+                    ->get()
+                    ->getRowArray();
+                if (is_array($appt)) {
+                    $scheduledUserId = (int) ($appt['staff_user_id'] ?? $appt['provider_user_id'] ?? 0);
+                    $scheduledPersonId = (int) ($appt['staff_person_id'] ?? 0);
+                    $actorUserId = (int) ($actor['id'] ?? 0);
+                    $actorPersonId = (int) ($actor['person_id'] ?? 0);
+                    $isDifferent = ($scheduledUserId > 0 && $scheduledUserId !== $actorUserId)
+                        || ($scheduledUserId === 0 && $scheduledPersonId > 0 && $actorPersonId > 0 && $scheduledPersonId !== $actorPersonId);
+                    if ($isDifferent) {
+                        $fullName = trim((string) ($appt['provider_first_name'] ?? '') . ' ' . (string) ($appt['provider_last_name'] ?? ''));
+                        $coveringFromName = $fullName !== '' ? $fullName : (trim((string) ($appt['provider_username'] ?? '')) ?: 'another counselor');
+                    }
+                }
+            }
+
             return view('guidance/sessions/start', [
-                'title'           => 'Choose Counseling Session Type',
-                'modalSize'       => '',
-                'queueEntryId'    => $queueEntryId,
-                'ticket'          => $ticket,
-                'person'          => is_array($person) ? $person : null,
-                'existingSession' => is_array($existingSession) ? $existingSession : null,
-                'formAction'      => site_url('/guidance/cases/start-for-ticket/' . $queueEntryId),
-                'cancelUrl'       => site_url('/guidance/queue'),
-                'formModalPage'   => true,
+                'title'            => 'Choose Counseling Session Type',
+                'modalSize'        => '',
+                'queueEntryId'     => $queueEntryId,
+                'ticket'           => $ticket,
+                'person'           => is_array($person) ? $person : null,
+                'existingSession'  => is_array($existingSession) ? $existingSession : null,
+                'coveringFromName' => $coveringFromName,
+                'formAction'       => site_url('/guidance/cases/start-for-ticket/' . $queueEntryId),
+                'cancelUrl'        => site_url('/guidance/queue'),
+                'formModalPage'    => true,
             ]);
         } catch (\Throwable $error) {
             [$status, $message] = $this->safeFailure($error, 'chooseSessionForTicket', $queueEntryId);

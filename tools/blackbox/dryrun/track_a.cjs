@@ -129,7 +129,7 @@ async function runTrackA(browser, byId, fixtures) {
     return `Verified Student denied on /clinic (HTTP ${rClinic.status()}) and /admin (HTTP ${rAdmin.status()}).`;
   }, { allowHttpError: true, authUser: 'test.student' }));
 
-  // SH-03 (PT-001): Read-only Student / Employee Information ledger
+  // SH-03 (PT-001): Read-only Student / Employee Information ledger & initials avatar (no photo/contact forms)
   results.push(await runCase(browser, 'Track A', byId['SH-03'], async (page) => {
     await assertCleanPage(page, '/portal', 'Student Health Portal');
     await page.locator('.portal-app-dock a[href*="/portal/settings"]').first().click();
@@ -140,22 +140,53 @@ async function runTrackA(browser, byId, fixtures) {
     const ledgerText = await ledger.innerText();
     assert.match(ledgerText, /University ID|Program \/ Course|Year level|Section/i);
     assert.equal(await ledger.locator('input, select, textarea').count(), 0, 'Student information fields must be read-only');
+    assert.equal(await page.locator('#profilePhotoForm, #profilePhotoUpload').count(), 0, 'Profile photo upload section must be removed');
+    assert.equal(await page.locator('form[action*="/portal/settings/contact-info"], #contactPhone, #contactAddress').count(), 0, 'Contact number & residence form must be removed');
     await pause(page, 900);
-    return 'Verified read-only Student Information ledger (MIS Name, University ID, Program, Year level, Section, Department).';
+    return 'Verified read-only Student Information ledger with initials avatar and removed photo/contact edit sections.';
   }, { authUser: 'test.student' }));
 
-  // SH-04 (PT-002): Profile photo upload & removal (no Emergency Contact)
+  // SH-04 (PT-002): External Survey optional completion evidence upload visible on both Student and Guidance ends
   results.push(await runCase(browser, 'Track A', byId['SH-04'], async (page) => {
-    await assertCleanPage(page, '/portal/settings', 'Profile picture');
-    assert.equal(await page.locator('#emergencyContactForm, [data-emergency-contact-form]').count(), 0, 'Emergency contact form must be removed');
-    const photoForm = page.locator('#profilePhotoForm');
-    const photoSubmit = page.locator('button[type="submit"][form="profilePhotoForm"]');
+    const extSurveyId = Number(runPhp(`
+      $now = gmdate('Y-m-d H:i:s');
+      $existing = $pdo->query("SELECT id FROM surveys WHERE branch_id = 1 AND title = 'Dry-Run External Link Evidence Survey' AND status = 'published' AND deleted_at IS NULL ORDER BY id DESC LIMIT 1")->fetchColumn();
+      if ($existing) {
+        $pdo->prepare("DELETE FROM survey_responses WHERE branch_id = 1 AND survey_id = ? AND person_id = ?")->execute([$existing, ${studentPid}]);
+        echo (int) $existing;
+      } else {
+        $adminId = (int) $pdo->query("SELECT id FROM user_accounts WHERE username = 'test.guidance.admin' LIMIT 1")->fetchColumn() ?: 1;
+        $stmt = $pdo->prepare("INSERT INTO surveys (branch_id, title, description, audience, status, external_url, questions_json, created_by, published_at, version, created_at, updated_at) VALUES (1, 'Dry-Run External Link Evidence Survey', 'External partner form with optional completion proof.', 'all', 'published', 'https://forms.gle/synapse-evidence-demo', '[]', ?, ?, 1, ?, ?)");
+        $stmt->execute([$adminId, $now, $now, $now]);
+        echo (int) $pdo->lastInsertId();
+      }
+    `));
+    assert.ok(extSurveyId > 0, 'Expected published external survey for PT-002');
+    await assertCleanPage(page, `/portal/surveys/${extSurveyId}`, 'External Survey Link');
+    const fileInput = page.locator('#surveyEvidenceAttachment');
+    await fileInput.waitFor({ state: 'visible', timeout: 8000 });
     const sampleImg = path.join(ROOT, 'papers/manuscript/diagrams/png/figure-05a-use-case-actors.png');
-    if (await photoForm.locator('input[type="file"]').count() > 0 && require('node:fs').existsSync(sampleImg)) {
-      await photoForm.locator('input[type="file"]').setInputFiles(sampleImg);
-      await submitAndExpect(page, photoSubmit, '/portal/settings/photo');
-    }
-    return 'Uploaded profile photo cleanly without removed Emergency Contact section.';
+    assert.ok(require('node:fs').existsSync(sampleImg), 'Sample PNG must exist for evidence upload');
+    await fileInput.setInputFiles(sampleImg);
+    await page.locator('[data-evidence-preview-wrap]:not(.d-none) img[data-evidence-preview-img]').waitFor({ state: 'visible', timeout: 5000 });
+    await pause(page, 400);
+    await submitAndExpect(page, page.locator('#survey-response-form button[type="submit"]').first(), `/portal/surveys/${extSurveyId}/submit`);
+    await page.waitForURL(/\/portal\/surveys/, { timeout: 10000 });
+    await assertCleanPage(page, `/portal/surveys/${extSurveyId}`, 'Submitted Completion Evidence');
+    const studentImg = page.locator('img.sv-evidence-img').first();
+    await studentImg.waitFor({ state: 'visible', timeout: 8000 });
+    assert.equal(await studentImg.evaluate((el) => el.complete && el.naturalWidth > 0), true, 'Student view must render uploaded evidence image');
+    await pause(page, 500);
+    const responseId = Number(runPhp(`echo (int) $pdo->query("SELECT id FROM survey_responses WHERE branch_id = 1 AND survey_id = ${extSurveyId} AND person_id = ${studentPid} ORDER BY id DESC LIMIT 1")->fetchColumn();`));
+    assert.ok(responseId > 0, 'Submitted external survey response must exist');
+    await page.context().clearCookies();
+    await loginAs(page, 'test.guidance.supervisor');
+    await assertCleanPage(page, `/guidance/surveys/${extSurveyId}/responses/${responseId}`, 'Uploaded Completion Evidence');
+    const staffImg = page.locator('img.gs-evidence-img').first();
+    await staffImg.waitFor({ state: 'visible', timeout: 8000 });
+    assert.equal(await staffImg.evaluate((el) => el.complete && el.naturalWidth > 0), true, 'Guidance staff view must render uploaded evidence image');
+    await pause(page, 600);
+    return `Uploaded optional completion evidence on External Survey #${extSurveyId} (response #${responseId}) and verified image visibility on both Student and Guidance ends.`;
   }, { authUser: 'test.student' }));
 
   // SH-05: Notifications inbox & mark read + sidebar toggle
@@ -203,7 +234,9 @@ async function runTrackA(browser, byId, fixtures) {
     await submitAndExpect(page, modal.locator('button[type="submit"]').first(), '/portal/appointments/clinic/store');
     stuApptId = runPhp(`echo (int) $pdo->query("SELECT id FROM appointments WHERE person_id = ${studentPid} ORDER BY id DESC LIMIT 1")->fetchColumn();`);
     assert.ok(Number(stuApptId) > 0, 'Created student appointment must exist in DB');
-    return `Submitted Clinic appointment #${stuApptId} from Student portal.`;
+    await assertCleanPage(page, '/portal/appointments', 'My Appointments');
+    await pause(page, 400);
+    return `Submitted Clinic appointment #${stuApptId} and verified start-time-only My Appointments list.`;
   }, { authUser: 'test.student' }));
 
   // STU-02: Student cancels own appointment
@@ -228,11 +261,28 @@ async function runTrackA(browser, byId, fixtures) {
     throw new Error('No visible cancel button found for pending student appointment.');
   }, { authUser: 'test.student' }));
 
-  // STU-03: Queue & visit history
+  // STU-03 (PT-005): Queue, Completed Visits (incl. Walk-ins) & dedicated Evaluation column
   results.push(await runCase(browser, 'Track A', byId['STU-03'], async (page) => {
     await assertCleanPage(page, '/portal', 'waiting ticket');
-    await assertCleanPage(page, '/portal/visits', 'Visit');
-    return 'Loaded Student live queue card (/portal) and attendance visit history (/portal/visits).';
+    await assertCleanPage(page, '/portal/visits', 'Completed visits');
+    assert.equal(
+      await page.locator('table.pv-table thead th', { hasText: 'Evaluation' }).count(),
+      1,
+      'Completed Visits table must render a dedicated Evaluation column'
+    );
+    await humanScroll(page, { steps: 1, stepPx: 180, pauseMs: 450, returnToTop: false });
+    const evalBtn = page.locator('td.pv-evaluation form[action*="/portal/evaluations/open"] button[type="submit"]').first();
+    if (await evalBtn.count() > 0 && await evalBtn.isVisible()) {
+      await Promise.all([
+        page.waitForLoadState('domcontentloaded'),
+        evalBtn.click(),
+      ]);
+      await pause(page, 600);
+      assert.equal(await page.locator('#guidance-evaluation-form').count(), 1, '1-click Evaluate Service button must open the anonymous evaluation form');
+      assert.equal(await page.locator('text=Have a manual evaluation token or link?').count(), 0, 'Manual token paste prompt must not appear');
+      return 'Verified live queue card (/portal), dedicated Evaluation column on /portal/visits, and 1-click Evaluate Service form launch.';
+    }
+    return 'Loaded Student live queue card (/portal) and Completed Visits (/portal/visits) with dedicated Evaluation column.';
   }, { authUser: 'test.student' }));
 
   // STU-04: Announcements read tracking

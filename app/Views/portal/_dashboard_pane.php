@@ -266,11 +266,16 @@ $previewAnnouncements = array_slice($recentAnnouncements, 0, 3);
           <?php
           $unit = (string) ($appt['unit'] ?? 'clinic');
           $status = (string) ($appt['status'] ?? 'scheduled');
-          $dateStr = !empty($appt['appointment_date']) ? date('M j, Y', strtotime((string) $appt['appointment_date'])) : '—';
-          $timeStr = !empty($appt['start_time']) ? date('g:i A', strtotime((string) $appt['start_time'])) : '';
-          if (!empty($appt['end_time'])) {
-              $timeStr .= ' – ' . date('g:i A', strtotime((string) $appt['end_time']));
-          }
+          $dateSource = !empty($appt['starts_at'])
+              ? (string) $appt['starts_at']
+              : (!empty($appt['local_date']) ? (string) $appt['local_date'] : (string) ($appt['appointment_date'] ?? ''));
+          $dateTs = $dateSource !== '' ? strtotime($dateSource) : false;
+          $dateStr = $dateTs !== false ? date('M j, Y', $dateTs) : '—';
+          $timeSource = !empty($appt['starts_at'])
+              ? (string) $appt['starts_at']
+              : (string) ($appt['start_time'] ?? '');
+          $timeTs = $timeSource !== '' ? strtotime($timeSource) : false;
+          $timeStr = $timeTs !== false ? date('g:i A', $timeTs) : '';
           ?>
           <div class="pd-list-row">
             <div class="pd-list-main">
@@ -285,7 +290,7 @@ $previewAnnouncements = array_slice($recentAnnouncements, 0, 3);
                   <span><?= esc($timeStr) ?></span>
                 <?php endif; ?>
                 <span aria-hidden="true">·</span>
-                <span><?= esc($typeLabel((string) ($appt['appointment_type'] ?? 'routine'))) ?></span>
+                <span><?= esc($typeLabel((string) ($appt['type'] ?? $appt['appointment_type'] ?? 'routine'))) ?></span>
                 <span aria-hidden="true">·</span>
                 <span class="pa-status <?= esc($statusTone($status)) ?>"><?= esc($statusLabel($status)) ?></span>
               </div>

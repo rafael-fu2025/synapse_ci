@@ -24,8 +24,53 @@
     <section class="gs-answer-section" aria-labelledby="surveyResponseAnswers">
       <div class="gs-results-head"><h3 class="gs-results-title" id="surveyResponseAnswers">Submitted answers</h3></div>
       <?php if (!empty($answers['_external_link_completed']) || (!empty($survey['external_url']) && !array_is_list($answers))): ?>
+        <?php
+          $attachment = is_array($response['attachment'] ?? null) ? $response['attachment'] : null;
+          $attachmentUrl = site_url('guidance/surveys/' . (int) $survey['id'] . '/responses/' . (int) $response['id'] . '/attachment');
+          $formatBytes = static function (int $bytes): string {
+              if ($bytes >= 1048576) {
+                  return number_format($bytes / 1048576, 1) . ' MB';
+              }
+              if ($bytes >= 1024) {
+                  return number_format($bytes / 1024, 1) . ' KB';
+              }
+              return $bytes . ' B';
+          };
+        ?>
         <div class="gs-band gs-external-notice" role="note">
           <p><strong>External Survey Link Completion:</strong> This respondent confirmed completion on the external survey URL<?php if (!empty($survey['external_url'])): ?> (<a href="<?= esc((string) $survey['external_url'], 'attr') ?>" target="_blank" rel="noopener noreferrer"><?= esc((string) $survey['external_url']) ?></a>)<?php endif; ?>. Individual item answers are stored on the external form provider.</p>
+          <?php if ($attachment !== null): ?>
+            <div class="gs-evidence-card">
+              <div class="gs-evidence-head">
+                <div>
+                  <span class="gs-evidence-title"><i class="bi bi-paperclip me-1" aria-hidden="true"></i>Uploaded Completion Evidence</span>
+                  <span class="gs-evidence-meta">
+                    <?= esc((string) $attachment['name']) ?>
+                    <?php if ((int) ($attachment['size_bytes'] ?? 0) > 0): ?>
+                      · <?= esc($formatBytes((int) $attachment['size_bytes'])) ?>
+                    <?php endif; ?>
+                  </span>
+                </div>
+                <div class="gs-evidence-actions">
+                  <a href="<?= esc($attachmentUrl, 'attr') ?>" target="_blank" rel="noopener" class="btn btn-outline-primary btn-sm">
+                    <i class="bi bi-box-arrow-up-right me-1" aria-hidden="true"></i>Open
+                  </a>
+                  <a href="<?= esc($attachmentUrl . '?download=1', 'attr') ?>" class="btn btn-outline-secondary btn-sm">
+                    <i class="bi bi-download me-1" aria-hidden="true"></i>Download
+                  </a>
+                </div>
+              </div>
+              <?php if (!empty($attachment['is_image'])): ?>
+                <div class="gs-evidence-preview">
+                  <a href="<?= esc($attachmentUrl, 'attr') ?>" target="_blank" rel="noopener">
+                    <img src="<?= esc($attachmentUrl, 'attr') ?>" alt="Respondent completion evidence: <?= esc((string) $attachment['name'], 'attr') ?>" class="gs-evidence-img">
+                  </a>
+                </div>
+              <?php endif; ?>
+            </div>
+          <?php else: ?>
+            <p class="gs-muted mt-2 mb-0">No optional evidence attachment was uploaded with this completion confirmation.</p>
+          <?php endif; ?>
         </div>
       <?php else: ?>
         <dl class="gs-answer-ledger">

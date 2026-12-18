@@ -1021,7 +1021,95 @@
   color: var(--sv-muted);
 }
 
-/* External survey actions */
+/* External survey actions & optional completion evidence */
+.sv-external-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  margin: 0;
+}
+
+.sv-evidence-upload,
+.sv-evidence-card {
+  padding: 0.95rem 1.05rem;
+  border: 1px solid var(--sv-border-subtle);
+  border-radius: 10px;
+  background: var(--sv-surface-subtle, rgba(15, 23, 42, 0.02));
+}
+
+.sv-evidence-label,
+.sv-evidence-title {
+  display: block;
+  font-family: var(--heading-font, "Poppins", sans-serif);
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--sv-heading);
+}
+
+.sv-optional-tag {
+  font-weight: 500;
+  color: var(--sv-muted);
+}
+
+.sv-evidence-help,
+.sv-evidence-meta {
+  display: block;
+  margin: 0.25rem 0 0.65rem;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: var(--sv-muted);
+  overflow-wrap: anywhere;
+}
+
+.sv-evidence-card .sv-evidence-meta {
+  margin-bottom: 0;
+}
+
+.sv-evidence-input-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.sv-evidence-input-row input[type="file"] {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.sv-evidence-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.sv-evidence-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.sv-evidence-preview,
+.sv-evidence-live-preview {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--sv-border-subtle);
+}
+
+.sv-evidence-img {
+  display: block;
+  max-width: 100%;
+  max-height: 22rem;
+  width: auto;
+  height: auto;
+  border-radius: 8px;
+  border: 1px solid var(--sv-border-subtle);
+  background: var(--sv-surface, #fff);
+  object-fit: contain;
+}
+
 .sv-external-actions {
   display: flex;
   flex-wrap: wrap;

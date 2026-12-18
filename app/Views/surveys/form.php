@@ -107,7 +107,7 @@ $aiEndpoint = is_string($aiPrefillUrl ?? null) && $aiPrefillUrl !== '' ? $aiPref
              placeholder="https://docs.google.com/forms/d/e/.../viewform or https://forms.gle/..."
              autocomplete="off">
       <div class="form-text">
-        Paste a full <code>https://</code> Google Form link (or other institutional form URL). Targeted respondents will be able to launch it in a new tab.
+        Paste a full <code>https://</code> Google Form link (or other institutional form URL). Targeted respondents will be able to launch it in a new tab and optionally upload a screenshot or PDF as proof of completion.
       </div>
     </div>
 

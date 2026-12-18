@@ -93,6 +93,7 @@ $routes->group('api/v1', static function (RouteCollection $routes): void {
         $routes->post('announcements/(:num)/read', 'Api\V1\AnnouncementsApiController::markRead/$1');
         $routes->get('surveys', 'Api\V1\SurveysApiController::index');
         $routes->get('surveys/(:num)', 'Api\V1\SurveysApiController::show/$1');
+        $routes->get('surveys/(:num)/attachment', 'Api\V1\SurveysApiController::attachment/$1');
         $routes->post('surveys/(:num)/submit', 'Api\V1\SurveysApiController::submit/$1');
         $routes->get('notifications', 'Api\V1\NotificationsApiController::index');
         $routes->get('notifications/history', 'Api\V1\NotificationsApiController::history');
@@ -240,6 +241,7 @@ $routes->group('', ['filter' => ['auth', 'web_csrf', 'portal_host', 'web_access'
     $routes->post('portal/announcements/(:num)/read', 'AnnouncementController::read/$1');
     $routes->get('portal/surveys', 'PortalSurveyController::index');
     $routes->get('portal/surveys/(:num)', 'PortalSurveyController::show/$1');
+    $routes->get('portal/surveys/(:num)/attachment', 'PortalSurveyController::attachment/$1');
     $routes->post('portal/surveys/(:num)/submit', 'PortalSurveyController::submit/$1');
     foreach (['clinic', 'guidance'] as $unit) {
         $routes->group($unit . '/announcements', ['filter' => 'portal_access:' . $unit], static function (RouteCollection $routes) use ($unit): void {
@@ -277,6 +279,7 @@ $routes->group('', ['filter' => ['auth', 'web_csrf', 'portal_host', 'web_access'
         $routes->post('(:num)/restore', 'SurveyController::restore/$1');
         $routes->get('(:num)/responses', 'SurveyController::responses/$1');
         $routes->get('(:num)/responses/(:num)', 'SurveyController::responseDetail/$1/$2');
+        $routes->get('(:num)/responses/(:num)/attachment', 'SurveyController::responseAttachment/$1/$2');
         $routes->post('(:num)/responses/(:num)/interview', 'SurveyController::recordInterview/$1/$2');
         $routes->post('(:num)/responses/export', 'SurveyController::exportResponses/$1', ['filter' => 'heavy_throttle:export,10,60']);
     });

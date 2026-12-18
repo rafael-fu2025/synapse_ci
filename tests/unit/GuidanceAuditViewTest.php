@@ -141,5 +141,17 @@ final class GuidanceAuditViewTest extends CIUnitTestCase
         self::assertStringContainsString(csrf_field(), $html);
         self::assertStringNotContainsString('name="appointment_id"', $html);
         self::assertStringNotContainsString('name="person_id"', $html);
+        self::assertStringNotContainsString('Covering appointment originally scheduled with', $html);
+
+        $coveredHtml = $this->renderTemplate('sessions/start.php', [
+            'queueEntryId'     => 37,
+            'ticket'           => ['id' => 37, 'ticket_code' => 'G-001', 'status' => 'in_consultation', 'appointment_id' => 9],
+            'person'           => ['first_name' => 'Test', 'last_name' => 'Student', 'mis_id' => 'HUMUS-TEST-STUDENT', 'kind' => 'student'],
+            'coveringFromName' => 'Maria Santos',
+            'formAction'       => '/guidance/cases/start-for-ticket/37',
+            'cancelUrl'        => '/guidance/queue',
+        ]);
+        self::assertStringContainsString('Covering appointment originally scheduled with', $coveredHtml);
+        self::assertStringContainsString('Maria Santos', $coveredHtml);
     }
 }

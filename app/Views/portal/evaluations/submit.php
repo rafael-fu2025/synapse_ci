@@ -97,30 +97,20 @@ $pendingEvaluations = is_array($pendingEvaluations ?? null) ? $pendingEvaluation
             <?php else: ?>
               <span class="pe-eval-state-indicator is-ready">No Pending Evaluations</span>
               <h3 class="pe-eval-token-title">No Service Evaluations Pending</h3>
-              <p class="pe-eval-token-desc">Once your Guidance session is marked completed, a direct <strong>Evaluate Service</strong> button will appear on your appointment and be sent to your university email.</p>
+              <p class="pe-eval-token-desc">Once your Guidance visit or session is marked completed, a direct <strong>Evaluate Service</strong> button will appear automatically under <strong>My Appointments → Completed Visits (incl. Walk-ins)</strong>.</p>
             <?php endif; ?>
           <?php endif; ?>
 
-          <details class="mt-3"<?= $tokenState !== 'empty' ? ' open' : '' ?>>
-            <summary class="small text-muted" style="cursor:pointer;">Have a manual evaluation token or link?</summary>
-            <form method="POST" action="<?= esc(site_url('/portal/evaluations/open'), 'attr') ?>" class="pe-eval-redeem-form mt-2" id="eval-redeem-form" data-navigation-dirty="false">
-              <?= csrf_field() ?>
-              <label for="eval-redeem-token-input" class="pe-eval-label">One-Time Evaluation Token</label>
-              <div class="pe-eval-redeem-row">
-                <input id="eval-redeem-token-input"
-                       type="text"
-                       name="raw_token"
-                       class="form-control pe-eval-input"
-                       maxlength="512"
-                       value="<?= esc($submittedToken, 'attr') ?>"
-                       placeholder="Paste your one-time evaluation token or link…"
-                       autocomplete="off">
-                <button type="submit" class="btn btn-primary pe-eval-btn">Redeem Token</button>
-                <a href="<?= esc(site_url('/portal'), 'attr') ?>" class="btn btn-outline-secondary pe-eval-btn">Return to Personal Portal</a>
-              </div>
-              <div id="eval-redeem-error" class="alert alert-danger py-2 px-3 small mt-2 d-none" role="alert"></div>
-            </form>
-          </details>
+          <div class="d-flex flex-wrap gap-2 mt-3">
+            <a href="<?= esc(site_url('/portal/visits'), 'attr') ?>" class="btn btn-primary btn-sm pe-eval-btn">Completed Visits (incl. Walk-ins)</a>
+            <a href="<?= esc(site_url('/portal'), 'attr') ?>" class="btn btn-outline-secondary btn-sm pe-eval-btn">Return to Personal Portal</a>
+          </div>
+
+          <!-- Hidden bridge form used only to auto-POST email fragment links (#token=...) without manual token entry. -->
+          <form method="POST" action="<?= esc(site_url('/portal/evaluations/open'), 'attr') ?>" id="eval-redeem-form" data-navigation-dirty="false" hidden>
+            <?= csrf_field() ?>
+            <input id="eval-redeem-token-input" type="hidden" name="raw_token" value="<?= esc($submittedToken, 'attr') ?>">
+          </form>
         </div>
       </section>
     <?php else: ?>

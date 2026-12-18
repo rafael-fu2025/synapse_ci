@@ -199,6 +199,8 @@ final class PortalVisitHistoryRoutesTest extends CIUnitTestCase
         foreach ([1 => 'student', 2 => 'employee'] as $id => $role) {
             $html = $this->html($this->requestAs($id));
             $this->assertRows($html, 2);
+            self::assertSame(1, $this->xpath($html)->query('//table[contains(@class,"pv-table")]//thead//th[normalize-space(.)="Evaluation"]')->length);
+            self::assertSame(2, $this->xpath($html)->query('//tr[@data-visit-row]/td[contains(@class,"pv-evaluation")]')->length);
             self::assertStringContainsString('Completed clinic visit', $this->visitText($html));
             self::assertStringContainsString('Completed guidance session', $this->visitText($html));
             self::assertStringContainsString('By appointment', $html);

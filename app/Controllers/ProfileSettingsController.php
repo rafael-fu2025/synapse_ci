@@ -39,20 +39,19 @@ final class ProfileSettingsController extends BaseController
     {
         try {
             [$actor, $person] = $this->owner();
-            $photos = $this->photos;
-            $hasPhoto = $photos->exists($actor['branch_id'], $actor['person_id']);
             $health = (new \App\Models\HealthProfileModel())->findByPersonId($actor['person_id']) ?? [];
             $kind = (string) ($person['kind'] ?? 'student');
             $student = $kind === 'student' ? ((new \App\Models\StudentProfileModel())->findByPersonId((int) $actor['person_id']) ?? []) : [];
             $employee = $kind === 'employee' ? ((new \App\Models\EmployeeProfileModel())->findByPersonId((int) $actor['person_id']) ?? []) : [];
+            $defaultAvatar = ProfileAvatar::dataUri($person);
             return view('portal/settings', [
                 'title' => 'Profile & Settings', 'person' => $person, 'actor' => $actor,
-                'hasPhoto' => $hasPhoto,
+                'hasPhoto' => false,
                 'health' => $health,
                 'student' => $student,
                 'employee' => $employee,
-                'defaultAvatar' => ProfileAvatar::dataUri($person),
-                'photoUrl' => $hasPhoto ? site_url('portal/settings/photo') : ProfileAvatar::dataUri($person),
+                'defaultAvatar' => $defaultAvatar,
+                'photoUrl' => $defaultAvatar,
                 'breadcrumbs' => [['label' => 'Dashboard', 'url' => site_url('portal')], ['label' => 'Profile & Settings', 'url' => '']],
             ]);
         } catch (RuntimeException $error) {

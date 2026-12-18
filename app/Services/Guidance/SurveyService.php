@@ -16,6 +16,7 @@ use App\Services\Reporting\ExportAccess;
 use App\Services\Reporting\ExportCsv;
 use App\Services\Reporting\ExportRange;
 use CodeIgniter\Database\BaseBuilder;
+use CodeIgniter\HTTP\Files\UploadedFile;
 use Config\Database;
 use DateTimeImmutable;
 use DateTimeZone;
@@ -215,13 +216,18 @@ final class SurveyService
         $row = $this->record($id, $actor);
         $this->eligible($row, $actor);
         $row = $this->hydrate($row);
-        $responseRow = Database::connect()->table('survey_responses')->where([
+        $db = Database::connect();
+        $hasAttachmentCols = self::hasAttachmentColumns($db);
+        $select = 'id, branch_id, survey_id, person_id, submitted_at, payload_cipher, payload_nonce, payload_tag, payload_key_version'
+            . ($hasAttachmentCols ? ', attachment_disk_path, attachment_original_name, attachment_mime, attachment_size_bytes' : '');
+        $responseRow = $db->table('survey_responses')->where([
             'branch_id' => $actor['branch_id'], 'survey_id' => $id, 'person_id' => $actor['person_id'],
-        ])->select('id, branch_id, survey_id, person_id, submitted_at, payload_cipher, payload_nonce, payload_tag, payload_key_version')
+        ])->select($select)
           ->get()->getRowArray();
         $row['submitted'] = $responseRow !== null;
         $row['submitted_at'] = $responseRow['submitted_at'] ?? null;
         $row['submitted_answers'] = null;
+        $row['submitted_attachment'] = $responseRow !== null ? $this->attachmentMeta($responseRow) : null;
         if ($responseRow !== null) {
             try {
                 $decoded = $this->decryptResponse($responseRow);
@@ -243,41 +249,74 @@ final class SurveyService
     }
 
     /** The survey row serializes publish/close/submit and duplicate requests. */
-    public function submit(int $id, mixed $answers, mixed $otherAnswers = []): int
-    {
+    public function submit(
+        int $id,
+        mixed $answers,
+        mixed $otherAnswers = [],
+        ?UploadedFile $evidenceFile = null,
+        ?SurveyEvidenceAttachmentService $attachmentService = null
+    ): int {
         $actor = EngagementAccess::actor();
         $this->person($actor);
-        return $this->transaction(function () use ($id, $answers, $otherAnswers, $actor): int {
-            $row = $this->record($id, $actor, true);
-            $this->eligible($row, $actor);
-            $db = Database::connect();
-            $scope = ['branch_id' => $actor['branch_id'], 'survey_id' => $id, 'person_id' => $actor['person_id']];
-            if ($db->table('survey_responses')->where($scope)->countAllResults() > 0) {
-                throw new RuntimeException('You have already submitted this survey.', 409);
-            }
-            if (!empty($row['external_url'])) {
-                if (!is_array($answers) || $answers !== [] || !is_array($otherAnswers) || $otherAnswers !== []) {
-                    throw new RuntimeException('External link surveys do not accept in-app question answers.', 422);
+        $attachmentStorage = $attachmentService ?? new SurveyEvidenceAttachmentService();
+        $storedAttachment = null;
+        try {
+            return $this->transaction(function () use ($id, $answers, $otherAnswers, $evidenceFile, $attachmentStorage, &$storedAttachment, $actor): int {
+                $row = $this->record($id, $actor, true);
+                $this->eligible($row, $actor);
+                $db = Database::connect();
+                $scope = ['branch_id' => $actor['branch_id'], 'survey_id' => $id, 'person_id' => $actor['person_id']];
+                if ($db->table('survey_responses')->where($scope)->countAllResults() > 0) {
+                    throw new RuntimeException('You have already submitted this survey.', 409);
                 }
-                $normalized = ['_external_link_completed' => true, 'external_url' => (string) $row['external_url']];
-            } else {
-                $questions = json_decode($row['questions_json'], true, 512, JSON_THROW_ON_ERROR);
-                $normalized = $this->answers($questions, $answers, $otherAnswers);
+                $hasUpload = $evidenceFile !== null && $evidenceFile->getError() !== UPLOAD_ERR_NO_FILE;
+                if (!empty($row['external_url'])) {
+                    if (!is_array($answers) || $answers !== [] || !is_array($otherAnswers) || $otherAnswers !== []) {
+                        throw new RuntimeException('External link surveys do not accept in-app question answers.', 422);
+                    }
+                    $normalized = ['_external_link_completed' => true, 'external_url' => (string) $row['external_url']];
+                    if ($hasUpload) {
+                        if (!self::hasAttachmentColumns($db)) {
+                            throw new RuntimeException('Evidence attachment storage is not installed yet. Run migrations first.', 503);
+                        }
+                        $storedAttachment = $attachmentStorage->storeUploadedFile(
+                            $evidenceFile,
+                            (int) $actor['branch_id'],
+                            $id,
+                            (int) $actor['person_id']
+                        );
+                    }
+                } else {
+                    if ($hasUpload) {
+                        throw new RuntimeException('Evidence file attachments are only supported for external-link surveys.', 422);
+                    }
+                    $questions = json_decode($row['questions_json'], true, 512, JSON_THROW_ON_ERROR);
+                    $normalized = $this->answers($questions, $answers, $otherAnswers);
+                }
+                [$version, $key] = $this->activeKey();
+                $nonce = random_bytes(12);
+                $tag = '';
+                $cipher = openssl_encrypt(json_encode($normalized, JSON_THROW_ON_ERROR), 'aes-256-gcm', $key,
+                    OPENSSL_RAW_DATA, $nonce, $tag, $this->aad($scope), 16);
+                if ($cipher === false) { throw new RuntimeException('Survey encryption unavailable.', 503); }
+                $insertRow = $scope + [
+                    'submitted_by' => $actor['id'], 'payload_cipher' => $cipher, 'payload_nonce' => $nonce,
+                    'payload_tag' => $tag, 'payload_key_version' => $version, 'submitted_at' => $this->now(),
+                ];
+                if ($storedAttachment !== null) {
+                    $insertRow += $storedAttachment;
+                }
+                $this->must($db->table('survey_responses')->insert($insertRow));
+                $responseId = (int) $db->insertID();
+                $this->audit('submitted', $id, $actor, $responseId);
+                return $responseId;
+            });
+        } catch (Throwable $e) {
+            if ($storedAttachment !== null) {
+                $attachmentStorage->deleteRelativePath($storedAttachment['attachment_disk_path'] ?? null);
             }
-            [$version, $key] = $this->activeKey();
-            $nonce = random_bytes(12);
-            $tag = '';
-            $cipher = openssl_encrypt(json_encode($normalized, JSON_THROW_ON_ERROR), 'aes-256-gcm', $key,
-                OPENSSL_RAW_DATA, $nonce, $tag, $this->aad($scope), 16);
-            if ($cipher === false) { throw new RuntimeException('Survey encryption unavailable.', 503); }
-            $this->must($db->table('survey_responses')->insert($scope + [
-                'submitted_by' => $actor['id'], 'payload_cipher' => $cipher, 'payload_nonce' => $nonce,
-                'payload_tag' => $tag, 'payload_key_version' => $version, 'submitted_at' => $this->now(),
-            ]));
-            $responseId = (int) $db->insertID();
-            $this->audit('submitted', $id, $actor, $responseId);
-            return $responseId;
-        });
+            throw $e;
+        }
     }
 
     public function responses(int $id, array $query = []): array
@@ -286,20 +325,28 @@ final class SurveyService
         $survey = $this->hydrate($this->record($id, $actor));
         $db = Database::connect();
         $hasInterviewCols = self::hasInterviewColumns($db);
+        $hasAttachmentCols = self::hasAttachmentColumns($db);
         $select = 'r.id,r.submitted_at,p.first_name,p.last_name'
-            . ($hasInterviewCols ? ',r.interviewed_by_user_id,r.interviewed_at' : '');
+            . ($hasInterviewCols ? ',r.interviewed_by_user_id,r.interviewed_at' : '')
+            . ($hasAttachmentCols ? ',r.attachment_disk_path,r.attachment_original_name,r.attachment_mime,r.attachment_size_bytes' : '');
         $builder = $db->table('survey_responses r')
             ->join('university_users p', 'p.branch_id=r.branch_id AND p.id=r.person_id')
             ->where('r.branch_id', $actor['branch_id'])->where('r.survey_id', $id)
             ->select($select);
         $result = $this->page($builder, $query, 'r.id');
-        if ($hasInterviewCols && !empty($result['items'])) {
-            $directory = (new GuidancePractitionerService(db: $db))->getPractitionerDirectory((int) $actor['branch_id']);
+        if (!empty($result['items'])) {
+            $directory = $hasInterviewCols
+                ? (new GuidancePractitionerService(db: $db))->getPractitionerDirectory((int) $actor['branch_id'])
+                : [];
             foreach ($result['items'] as &$item) {
-                $iid = (int) ($item['interviewed_by_user_id'] ?? 0);
-                $info = $iid > 0 ? ($directory[$iid] ?? null) : null;
-                $item['interviewer_name'] = $info['name'] ?? ($iid > 0 ? 'Staff #' . $iid : null);
-                $item['interviewer_tier'] = $info['tier_label'] ?? null;
+                if ($hasInterviewCols) {
+                    $iid = (int) ($item['interviewed_by_user_id'] ?? 0);
+                    $info = $iid > 0 ? ($directory[$iid] ?? null) : null;
+                    $item['interviewer_name'] = $info['name'] ?? ($iid > 0 ? 'Staff #' . $iid : null);
+                    $item['interviewer_tier'] = $info['tier_label'] ?? null;
+                }
+                $item['attachment'] = $this->attachmentMeta($item);
+                unset($item['attachment_disk_path']);
             }
             unset($item);
         }
@@ -492,9 +539,134 @@ final class SurveyService
                 'interviewer_name' => $interviewerName,
                 'interviewer_tier' => $interviewerTier,
                 'staff_remarks'    => $staffRemarks,
+                'attachment'       => $this->attachmentMeta($row),
             ],
             'answers' => $answers,
         ];
+    }
+
+    /**
+     * Resolve the signed-in respondent's own uploaded evidence attachment for a survey.
+     *
+     * @return array{full_path: string, mime: string, name: string, size_bytes: int}
+     */
+    public function portalAttachment(int $surveyId, ?SurveyEvidenceAttachmentService $attachmentService = null): array
+    {
+        $actor = EngagementAccess::actor();
+        $this->person($actor);
+        $survey = $this->record($surveyId, $actor);
+        $this->eligible($survey, $actor);
+        $db = Database::connect();
+        if (!self::hasAttachmentColumns($db)) {
+            throw new RuntimeException('Evidence attachment not found.', 404);
+        }
+        $row = $db->table('survey_responses')
+            ->select('id, attachment_disk_path, attachment_original_name, attachment_mime, attachment_size_bytes')
+            ->where([
+                'branch_id' => $actor['branch_id'],
+                'survey_id' => $surveyId,
+                'person_id' => $actor['person_id'],
+            ])
+            ->get()
+            ->getRowArray();
+        if ($row === null || empty($row['attachment_disk_path'])) {
+            throw new RuntimeException('Evidence attachment not found.', 404);
+        }
+
+        return $this->resolveAttachmentPayload($row, $attachmentService ?? new SurveyEvidenceAttachmentService());
+    }
+
+    /**
+     * Resolve a respondent's evidence attachment for authorized Guidance staff and audit the read.
+     *
+     * @return array{full_path: string, mime: string, name: string, size_bytes: int}
+     */
+    public function staffAttachment(
+        int $surveyId,
+        int $responseId,
+        ?SurveyEvidenceAttachmentService $attachmentService = null
+    ): array {
+        $actor = $this->staff('guidance.responses.read');
+        $this->record($surveyId, $actor);
+        $db = Database::connect();
+        if (!self::hasAttachmentColumns($db)) {
+            throw new RuntimeException('Evidence attachment not found.', 404);
+        }
+        $row = $db->table('survey_responses')
+            ->select('id, attachment_disk_path, attachment_original_name, attachment_mime, attachment_size_bytes')
+            ->where('branch_id', $actor['branch_id'])
+            ->where('survey_id', $surveyId)
+            ->where('id', $responseId)
+            ->get()
+            ->getRowArray();
+        if ($row === null || empty($row['attachment_disk_path'])) {
+            throw new RuntimeException('Evidence attachment not found.', 404);
+        }
+        $payload = $this->resolveAttachmentPayload($row, $attachmentService ?? new SurveyEvidenceAttachmentService());
+        $this->audit('response_attachment_read', $surveyId, $actor, $responseId);
+
+        return $payload;
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     * @return array{name: string, mime: string, size_bytes: int, is_image: bool}|null
+     */
+    private function attachmentMeta(array $row): ?array
+    {
+        $diskPath = trim((string) ($row['attachment_disk_path'] ?? ''));
+        if ($diskPath === '') {
+            return null;
+        }
+        $mime = strtolower(trim((string) ($row['attachment_mime'] ?? 'application/octet-stream')));
+        $name = trim((string) ($row['attachment_original_name'] ?? 'survey_evidence'));
+
+        return [
+            'name'       => $name !== '' ? $name : 'survey_evidence',
+            'mime'       => $mime !== '' ? $mime : 'application/octet-stream',
+            'size_bytes' => max(0, (int) ($row['attachment_size_bytes'] ?? 0)),
+            'is_image'   => SurveyEvidenceAttachmentService::isImageMime($mime),
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     * @return array{full_path: string, mime: string, name: string, size_bytes: int}
+     */
+    private function resolveAttachmentPayload(array $row, SurveyEvidenceAttachmentService $attachmentService): array
+    {
+        $fullPath = $attachmentService->resolvePath((string) ($row['attachment_disk_path'] ?? ''));
+        if ($fullPath === null) {
+            throw new RuntimeException('Evidence attachment file is unavailable.', 404);
+        }
+        $mime = strtolower(trim((string) ($row['attachment_mime'] ?? 'application/octet-stream')));
+        if (!isset(SurveyEvidenceAttachmentService::ALLOWED_MIMES[$mime])) {
+            $mime = 'application/octet-stream';
+        }
+        $name = str_replace(['"', "\r", "\n"], ['', '', ''], trim((string) ($row['attachment_original_name'] ?? 'survey_evidence')));
+        if ($name === '') {
+            $name = 'survey_evidence';
+        }
+
+        return [
+            'full_path'  => $fullPath,
+            'mime'       => $mime,
+            'name'       => $name,
+            'size_bytes' => max(0, (int) ($row['attachment_size_bytes'] ?? 0)),
+        ];
+    }
+
+    public static function hasAttachmentColumns(?\CodeIgniter\Database\BaseConnection $db = null): bool
+    {
+        $db ??= Database::connect();
+        if ($db->DBDriver === 'MySQLi') {
+            return $db->query(
+                'SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ? LIMIT 1',
+                [$db->prefixTable('survey_responses'), 'attachment_disk_path']
+            )->getRowArray() !== null;
+        }
+
+        return \App\Services\Database\SchemaCapabilities::fieldExists($db, 'attachment_disk_path', 'survey_responses');
     }
 
     public static function hasInterviewColumns(\CodeIgniter\Database\BaseConnection $db): bool

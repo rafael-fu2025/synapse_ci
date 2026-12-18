@@ -332,13 +332,73 @@ final class GuidanceCaseServiceTest extends FreshDatabaseTestCase
     }
 
     /**
-     * The ticket picker must apply the case-read policy to the subject's open case.
-     *
-     * WebAccessFilter already does this for `guidance/cases/choose-for-ticket/{id}`; repeating it in
-     * getTicketForSessionSelection() keeps the rule in the domain layer. These assertions fail if the
-     * service guard is reverted.
+     * A covering counselor may take a fresh queue ticket (even if the student already has an
+     * open case assigned to another counselor) without gaining access to the other counselor's
+     * private case. The session opens under the covering counselor's own isolated case and
+     * records the covering counselor as attending staff.
      */
-    public function testTicketSelectionDeniesAnOpenCaseOwnedByAnotherCounsellor(): void
+    public function testTicketSelectionAndIntakeAllowCoveringCounselorWhenAnotherCounselorOwnsOpenCase(): void
+    {
+        $this->signInCounsellor();
+
+        $otherPersonId = (int) $this->personModel->insert([
+            'branch_id'  => 1,
+            'kind'       => 'employee',
+            'mis_id'     => 'GC_OTHER_' . uniqid(),
+            'first_name' => 'Other',
+            'last_name'  => 'Counsellor',
+        ]);
+        $otherUserId = (int) (new UserModel())->insert([
+            'branch_id' => 1,
+            'person_id' => $otherPersonId,
+            'username'  => 'other_counsellor_' . uniqid(),
+            'role'      => 'counsellor',
+            'status'    => 'active',
+        ]);
+        self::assertGreaterThan(0, $otherUserId, 'Fixture counsellor must insert.');
+
+        $otherCaseId = (int) $this->caseModel->insert([
+            'branch_id'          => 1,
+            'person_id'          => $this->studentPersonId,
+            'counsellor_user_id' => $otherUserId,
+            'case_number'        => 'GC-OTHER-' . uniqid(),
+            'title'              => 'Owned by another counsellor',
+            'category'           => 'personal',
+            'status'             => 'open',
+            'opened_at'          => date('Y-m-d H:i:s'),
+        ]);
+        self::assertGreaterThan(0, $otherCaseId, 'Fixture case must insert.');
+
+        $ticketId = $this->guidanceTicket(\App\Services\Scheduling\SchedulingClock::today(), 'in_consultation');
+
+        // Picker succeeds for a fresh ticket without exposing the other counselor's case.
+        $ticket = $this->caseService->getTicketForSessionSelection($ticketId);
+        self::assertSame($ticketId, (int) $ticket['id']);
+
+        // Covering counselor opens the session under their own case and is recorded as attending.
+        $session = $this->caseService->openSessionForTicket($ticketId, $this->counsellorUserId, 'intake');
+        self::assertSame($this->counsellorUserId, (int) $session['counsellor_user_id']);
+        self::assertSame($ticketId, (int) $session['queue_entry_id']);
+        self::assertNotSame($otherCaseId, (int) $session['case_id']);
+
+        $coveringCase = $this->caseModel->scoped()->find((int) $session['case_id']);
+        self::assertNotNull($coveringCase);
+        self::assertSame($this->counsellorUserId, (int) $coveringCase['counsellor_user_id']);
+
+        // Confidentiality boundary (GD-012) remains intact for the other counselor's case.
+        try {
+            $this->caseService->getCaseDetails($otherCaseId);
+            $this->fail('Covering a fresh ticket must never grant access to another counsellor\'s case.');
+        } catch (\DomainException $error) {
+            self::assertSame(403, $error->getCode());
+        }
+    }
+
+    /**
+     * Once a ticket already has a started session owned by another counselor, another counselor
+     * must not inspect or resume that ticket's active session.
+     */
+    public function testTicketSelectionAndIntakeDenyResumingTicketOwnedByAnotherCounsellor(): void
     {
         $this->signInCounsellor();
 
@@ -365,16 +425,35 @@ final class GuidanceCaseServiceTest extends FreshDatabaseTestCase
             'case_number'        => 'GC-OTHER-' . uniqid(),
             'title'              => 'Owned by another counsellor',
             'category'           => 'personal',
-            'status'             => 'open',
+            'status'             => 'active',
             'opened_at'          => date('Y-m-d H:i:s'),
         ]);
         self::assertGreaterThan(0, $caseId, 'Fixture case must insert.');
 
-        $ticketId = $this->guidanceTicket(\App\Services\Scheduling\SchedulingClock::today(), 'called');
+        $ticketId = $this->guidanceTicket(\App\Services\Scheduling\SchedulingClock::today(), 'in_consultation');
+        $sessionId = (int) $this->sessionModel->insert([
+            'branch_id'          => 1,
+            'case_id'            => $caseId,
+            'person_id'          => $this->studentPersonId,
+            'queue_entry_id'     => $ticketId,
+            'session_number'     => 1,
+            'session_type'       => 'intake',
+            'counsellor_user_id' => $otherUserId,
+            'status'             => 'in_progress',
+            'started_at'         => date('Y-m-d H:i:s'),
+        ]);
+        self::assertGreaterThan(0, $sessionId, 'Fixture session must insert.');
 
         try {
             $this->caseService->getTicketForSessionSelection($ticketId);
-            $this->fail('A counsellor must not inspect an open case assigned to another counsellor.');
+            $this->fail('A counsellor must not inspect a ticket whose active session belongs to another counsellor.');
+        } catch (\DomainException $error) {
+            self::assertSame(403, $error->getCode(), 'Unexpected rejection: ' . $error::class . ': ' . $error->getMessage());
+        }
+
+        try {
+            $this->caseService->openSessionForTicket($ticketId, $this->counsellorUserId, 'intake');
+            $this->fail('A counsellor must not hijack an already-started ticket session owned by another counsellor.');
         } catch (\DomainException $error) {
             self::assertSame(403, $error->getCode(), 'Unexpected rejection: ' . $error::class . ': ' . $error->getMessage());
         }

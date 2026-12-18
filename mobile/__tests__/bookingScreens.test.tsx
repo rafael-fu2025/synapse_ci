@@ -622,6 +622,19 @@ describe('AppointmentDetailScreen layout', () => {
     act(() => changeMotion(true));
     expect(timing).not.toHaveBeenCalled();
   });
+
+  it('shows only the appointment start time without the estimated end time', async () => {
+    jest.mocked(useAppointment).mockReturnValue({
+      data: { data: { ...appointment, status: 'confirmed' } },
+      isLoading: false,
+      isError: false,
+    } as unknown as ReturnType<typeof useAppointment>);
+    await render(<AppointmentDetailScreen />);
+    const content = textContent(renderer!.root);
+    expect(content).toContain('1:30 PM');
+    expect(content).not.toContain('2:00 PM');
+    expect(content).not.toContain('1:30 PM –');
+  });
 });
 
 describe('Cancellation and appointment loading', () => {

@@ -100,7 +100,8 @@ it.each([ProfileHomeScreen, AppearanceScreen, PrivacySecurityScreen, SettingsScr
   expect(viewport.findAllByType(PageHeader)).toHaveLength(0);
   expect(viewport.findAllByType(Text).length).toBeGreaterThan(0);
   if (Component === ProfileHomeScreen) {
-    expect(viewport.findByProps({ accessibilityLabel: 'Change profile photo' })).toBeTruthy();
+    expect(viewport.findAllByProps({ accessibilityLabel: 'Change profile photo' })).toHaveLength(0);
+    expect(viewport.findAllByType(Text).some(node => node.props.children === 'AL')).toBe(true);
   }
 });
 

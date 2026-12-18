@@ -432,11 +432,11 @@ final class GuidanceMiAndEvalWebWorkflowTest extends FreshDatabaseTestCase
         ], true);
         $this->assertSame(403, $forbidden->response()->getStatusCode());
 
-        // 4. Episode page renders the staff "Issue Evaluation Token" button
+        // 4. Episode page no longer renders the retired manual "Issue Evaluation Token" button
         $epPage = $this->withSession($this->sessionFor($this->counselorUser))
             ->get('guidance/episodes/' . (int) $episode['id']);
         $epPage->assertStatus(200);
-        $epPage->assertSee('Issue Evaluation Token');
+        $epPage->assertDontSee('Issue Evaluation Token');
 
         // 5. Counselor issues an invitation for the student + episode (201) — raw_token & redeem_url MUST NOT be leaked to staff
         $issued = $this->postAs($this->counselorUser, 'guidance/evaluations/issue', [

@@ -1,23 +1,28 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { Alert, BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, BackHandler, Image, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { launchImageLibrary } from 'react-native-image-picker';
 import { Skeleton } from '../../../components/Skeleton';
 import { loadingState } from '../../../lib/loadingState';
 import { useFocusEffect, useNavigation, usePreventRemove, useRoute } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { CircleCheckBig, ClipboardList, Clock3, ListOrdered, ShieldCheck } from 'lucide-react-native';
+import { CircleCheckBig, ClipboardList, Clock3, ExternalLink, ImagePlus, ListOrdered, ShieldCheck, Trash2 } from 'lucide-react-native';
 import { Action } from '../../../components/Action';
 import { Screen } from '../../../components/Screen';
 import { PageHeader } from '../../../components/PageHeader';
 import { TextField } from '../../../components/TextField';
 import { ApiError } from '../../../api/client';
+import type { SurveyEvidenceUpload } from '../../../api/endpoints/surveys';
 import { Theme, font, palette, type, memoizeStyles } from '../../../theme/tokens';
 import { useTheme } from '../../../theme/ThemeProvider';
 import { formatDate } from '../../../lib/format';
-import { useSubmitSurvey, useSurveyForm } from '../hooks';
+import { useSubmitSurvey, useSurveyAttachment, useSurveyForm } from '../hooks';
 import { hasSurveyAnswer, orderedSurveyAnswers } from '../answers';
 import { RootStackParamList } from '../../../navigation/types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'SurveyForm'>;
+
+const MAX_EVIDENCE_BYTES = 5 * 1024 * 1024;
+const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
 export function SurveyFormScreen() {
   const { theme } = useTheme();
@@ -35,12 +40,19 @@ export function SurveyFormScreen() {
   const [hasDraft, setHasDraft] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [successTitle, setSuccessTitle] = useState<string | null>(null);
+  const [evidence, setEvidence] = useState<SurveyEvidenceUpload | null>(null);
   const submissionInFlight = useRef(false);
   const submitted = useRef(false);
 
   const state = loadingState(query);
   const authorityRemoved = query.isError && query.error instanceof ApiError && [401, 403, 404].includes(query.error.status);
   const survey = authorityRemoved ? undefined : query.data?.data;
+  const externalUrl = survey?.external_url?.trim() || null;
+  const isExternal = Boolean(externalUrl);
+  const attachmentQuery = useSurveyAttachment(
+    route.params.id,
+    Boolean(survey?.submitted && survey?.submitted_attachment?.is_image),
+  );
   const questions = useMemo(() => survey?.questions ?? [], [survey]);
   const question = questions[index];
   const isLast = index === questions.length - 1;
@@ -108,6 +120,62 @@ export function SurveyFormScreen() {
     if (!submissionInFlight.current && !busy && !submitted.current && !complete) {
       setAnswers(current => ({ ...current, [index]: value }));
       setError(null);
+    }
+  }
+
+  async function pickEvidence() {
+    if (submissionInFlight.current || busy || submitted.current || complete) {
+      return;
+    }
+    setError(null);
+    const result = await launchImageLibrary({ mediaType: 'photo', selectionLimit: 1 });
+    if (result.didCancel) {
+      return;
+    }
+    if (result.errorCode) {
+      setError(result.errorMessage || 'Could not pick an evidence image.');
+      return;
+    }
+    const asset = result.assets?.[0];
+    if (!asset?.uri) {
+      return;
+    }
+    const mime = (asset.type || '').toLowerCase();
+    if (!ALLOWED_IMAGE_TYPES.has(mime)) {
+      setError('Upload a JPG, PNG, or WebP screenshot as evidence.');
+      return;
+    }
+    if (asset.fileSize && asset.fileSize > MAX_EVIDENCE_BYTES) {
+      setError('Evidence attachment exceeds the 5 MB file size limit.');
+      return;
+    }
+    const ext = mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'jpg';
+    setEvidence({
+      uri: asset.uri,
+      name: asset.fileName || `survey_evidence.${ext}`,
+      type: mime as SurveyEvidenceUpload['type'],
+    });
+    setHasDraft(true);
+  }
+
+  async function onSubmitExternal() {
+    if (!survey || !isExternal || submissionInFlight.current || busy || submitted.current || complete) {
+      return;
+    }
+    submissionInFlight.current = true;
+    setIsSubmitting(true);
+    setError(null);
+    try {
+      await submit.mutateAsync({ id: survey.id, answers: [], evidence });
+      submitted.current = true;
+      setSuccessTitle(survey.title);
+      setHasDraft(false);
+      setEvidence(null);
+    } catch (mutationError) {
+      setError(mutationError instanceof ApiError ? mutationError.message : 'The survey could not be submitted. Try again.');
+    } finally {
+      submissionInFlight.current = false;
+      setIsSubmitting(false);
     }
   }
 
@@ -187,17 +255,116 @@ export function SurveyFormScreen() {
     );
   }
   if (survey.submitted) {
+    const submittedAttachment = survey.submitted_attachment ?? null;
+    const evidenceUri = attachmentQuery.data ?? null;
     return (
-      <Screen scroll={false}>
+      <Screen>
         <PageHeader title={survey.title} onBack={navigation.goBack} />
         <View style={styles.centered}>
           <View style={styles.successRing}>
             <CircleCheckBig size={32} color="#ffffff" />
           </View>
           <Text style={styles.successTitle}>Already submitted</Text>
-          <Text style={styles.successBody}>Thank you — your identified response has been recorded.</Text>
+          <Text style={styles.successBody}>
+            {isExternal
+              ? 'You marked this external survey as completed.'
+              : 'Thank you — your identified response has been recorded.'}
+          </Text>
+          {submittedAttachment ? (
+            <View style={styles.evidenceCard}>
+              <Text style={styles.evidenceTitle}>Submitted completion evidence</Text>
+              <Text style={styles.evidenceMeta}>{submittedAttachment.name}</Text>
+              {submittedAttachment.is_image && evidenceUri ? (
+                <Image
+                  source={{ uri: evidenceUri }}
+                  style={styles.evidencePreview}
+                  resizeMode="contain"
+                  accessibilityLabel={`Uploaded completion evidence: ${submittedAttachment.name}`}
+                />
+              ) : null}
+            </View>
+          ) : null}
           <Action full variant="secondary" onPress={navigation.goBack}>
             Back to surveys
+          </Action>
+        </View>
+      </Screen>
+    );
+  }
+
+  if (isExternal && externalUrl) {
+    return (
+      <Screen>
+        <PageHeader title="External survey" onBack={onBack} />
+        <View style={styles.introIcon}>
+          <ExternalLink size={30} color={palette.violet600} />
+        </View>
+        <Text style={styles.surveyTitle}>{survey.title}</Text>
+        {survey.description ? <Text style={styles.surveyDescription}>{survey.description}</Text> : null}
+        <View style={styles.facts}>
+          <FactRow icon={<ExternalLink size={15} color={palette.violet600} />} label="EXTERNAL LINK" value={externalUrl} />
+          <FactRow
+            icon={<Clock3 size={15} color={palette.violet600} />}
+            label="DEADLINE"
+            value={survey.ends_at ? formatDate(survey.ends_at) : 'No deadline published'}
+          />
+          <FactRow
+            icon={<ShieldCheck size={15} color={palette.violet600} />}
+            label="EVIDENCE (OPTIONAL)"
+            value="You may attach a screenshot (JPG/PNG/WebP, max 5 MB) as proof of completion"
+          />
+        </View>
+
+        <View style={styles.evidenceCard}>
+          <Text style={styles.evidenceTitle}>Completion evidence (optional)</Text>
+          <Text style={styles.evidenceMeta}>
+            {evidence ? evidence.name : 'No file selected. Optional if the external link is not a tracked form.'}
+          </Text>
+          {evidence ? (
+            <Image
+              source={{ uri: evidence.uri }}
+              style={styles.evidencePreview}
+              resizeMode="contain"
+              accessibilityLabel="Selected completion evidence preview"
+            />
+          ) : null}
+          <View style={styles.evidenceActions}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={evidence ? 'Change evidence image' : 'Attach evidence image'}
+              disabled={busy}
+              onPress={() => { pickEvidence().catch(() => undefined); }}
+              style={styles.evidenceButton}>
+              <ImagePlus size={15} color={palette.violet600} />
+              <Text style={styles.evidenceButtonText}>{evidence ? 'Change image' : 'Attach screenshot'}</Text>
+            </Pressable>
+            {evidence ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Remove evidence image"
+                disabled={busy}
+                onPress={() => { setEvidence(null); }}
+                style={styles.evidenceClear}>
+                <Trash2 size={14} color="#a33b3b" />
+                <Text style={styles.evidenceClearText}>Remove</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        </View>
+
+        {error ? <Text style={styles.error}>{error}</Text> : null}
+
+        <View style={styles.actions}>
+          <Action
+            full
+            variant="secondary"
+            disabled={busy}
+            onPress={() => { Linking.openURL(externalUrl).catch(() => setError('Could not open the external link.')); }}>
+            Open external survey
+          </Action>
+          <View style={styles.actionGap} />
+          <Action full loading={busy} onPress={onSubmitExternal}>
+            Mark as completed
           </Action>
         </View>
       </Screen>
@@ -446,6 +613,47 @@ function createStyles(theme: Theme) {
     navActions: { flexShrink: 0, flexDirection: 'row', gap: 8, paddingTop: 24, paddingBottom: 4 },
     grow: { flexGrow: 1 },
     actions: { marginTop: 'auto', paddingTop: 24 },
+    actionGap: { height: 10 },
+    evidenceCard: {
+      width: '100%',
+      marginTop: 16,
+      marginBottom: 16,
+      padding: 13,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: theme.line,
+      backgroundColor: theme.surface,
+    },
+    evidenceTitle: { fontSize: 11.5, fontWeight: '700', color: theme.ink900, fontFamily: font.body },
+    evidenceMeta: { marginTop: 3, fontSize: 10, color: theme.ink500, fontFamily: font.body },
+    evidencePreview: {
+      width: '100%',
+      height: 180,
+      marginTop: 10,
+      borderRadius: 8,
+      backgroundColor: theme.surfaceWarm,
+    },
+    evidenceActions: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12 },
+    evidenceButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: theme.line,
+      backgroundColor: theme.surfaceWarm,
+    },
+    evidenceButtonText: { fontSize: 10.5, fontWeight: '700', color: palette.violet600, fontFamily: font.body },
+    evidenceClear: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+    },
+    evidenceClearText: { fontSize: 10.5, fontWeight: '600', color: '#a33b3b', fontFamily: font.body },
   });
 }
 

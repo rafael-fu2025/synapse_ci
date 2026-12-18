@@ -33,11 +33,7 @@ $formatDateTime = static function (?string $value, \DateTimeZone $storedTimezone
     return $dateTime->setTimezone(\App\Services\Scheduling\SchedulingClock::timezone())->format('M j, Y · g:i A');
 };
 $startsAt = strtotime((string) $appointment['starts_at']);
-$endsAt = empty($appointment['ends_at']) ? false : strtotime((string) $appointment['ends_at']);
 $timeLabel = $startsAt === false ? 'Time unavailable' : date('g:i A', $startsAt);
-if ($status !== 'requested' && $endsAt !== false) {
-    $timeLabel .= ' – ' . date('g:i A', $endsAt);
-}
 $createdAt = $formatDateTime($appointment['created_at'] ?? null, new \DateTimeZone('UTC'));
 $confirmedAt = $formatDateTime($appointment['confirmed_at'] ?? null, \App\Services\Scheduling\SchedulingClock::timezone());
 $unitName = $unit === 'clinic' ? 'University Clinic' : 'Guidance & Counseling';

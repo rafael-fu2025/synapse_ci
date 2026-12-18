@@ -253,6 +253,22 @@ final class SurveyController extends BaseController
         } catch (Throwable $e) { return $this->failure($e); }
     }
 
+    public function responseAttachment(int $id, int $responseId)
+    {
+        try {
+            $file = (new SurveyService())->staffAttachment($id, $responseId);
+            $disposition = $this->request->getGet('download') === '1' ? 'attachment' : 'inline';
+
+            return $this->response
+                ->setHeader('Content-Type', $file['mime'])
+                ->setHeader('Content-Disposition', $disposition . '; filename="' . $file['name'] . '"')
+                ->setHeader('X-Content-Type-Options', 'nosniff')
+                ->setHeader('Cache-Control', 'private, no-store')
+                ->setHeader('Content-Security-Policy', "default-src 'none'")
+                ->setBody((string) file_get_contents($file['full_path']));
+        } catch (Throwable $e) { return $this->failure($e); }
+    }
+
     /**
      * Records staff-only interview attribution and encrypted personnel remarks on a student's survey response.
      */

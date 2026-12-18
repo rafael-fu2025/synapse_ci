@@ -5,6 +5,7 @@
 $ticket = is_array($ticket ?? null) ? $ticket : null;
 $person = is_array($person ?? null) ? $person : null;
 $existingSession = is_array($existingSession ?? null) ? $existingSession : null;
+$coveringFromName = is_string($coveringFromName ?? null) ? trim($coveringFromName) : '';
 $hasContext = $ticket !== null || $person !== null;
 $defaultSessionType = is_string($existingSession['session_type'] ?? null) && in_array($existingSession['session_type'], \App\Services\Guidance\GuidanceCaseService::SESSION_TYPES, true)
     ? (string) $existingSession['session_type']
@@ -90,6 +91,12 @@ $alpineState = json_encode(['selectedType' => $defaultSessionType], JSON_HEX_TAG
             </div>
           </div>
         </div>
+        <?php if (!$isResuming && $coveringFromName !== ''): ?>
+          <div class="gc-case-callout mt-2" role="note">
+            <i class="bi bi-person-check" aria-hidden="true"></i>
+            <span>Covering appointment originally scheduled with <strong><?= esc($coveringFromName) ?></strong>. Starting this session opens it under your own case and records you as the attending counselor.</span>
+          </div>
+        <?php endif; ?>
       </div>
     <?php endif; ?>
 

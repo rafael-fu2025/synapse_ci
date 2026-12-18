@@ -160,6 +160,13 @@
 .gs-workspace .gs-answer-row dd { margin: 0.45rem 0 0; font-size: 0.84rem; line-height: 1.7; overflow-wrap: anywhere; }
 .gs-workspace .gs-answer-row ul { margin: 0; padding-left: 1.15rem; }
 .gs-workspace .gs-external-notice p { margin: 0; font-size: 0.82rem; line-height: 1.7; overflow-wrap: anywhere; }
+.gs-workspace .gs-evidence-card { margin-top: 0.9rem; padding: 0.95rem 1.05rem; border: 1px solid var(--gs-border); border-radius: 8px; background: var(--gs-surface); }
+.gs-workspace .gs-evidence-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 0.75rem; }
+.gs-workspace .gs-evidence-title { display: block; font-family: var(--heading-font, sans-serif); font-size: 0.84rem; font-weight: 600; color: var(--gs-heading); }
+.gs-workspace .gs-evidence-meta { display: block; margin-top: 0.2rem; font-size: 0.76rem; color: var(--gs-muted); overflow-wrap: anywhere; }
+.gs-workspace .gs-evidence-actions { display: flex; flex-wrap: wrap; gap: 0.45rem; }
+.gs-workspace .gs-evidence-preview { margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px solid var(--gs-hairline); }
+.gs-workspace .gs-evidence-img { display: block; max-width: 100%; max-height: 26rem; width: auto; height: auto; border-radius: 8px; border: 1px solid var(--gs-border); background: var(--gs-subtle); object-fit: contain; }
 .gs-workspace .gs-interview-head { align-items: flex-start; }
 .gs-workspace .gs-interview-form { margin-top: 1rem; }
 .gs-workspace .gs-interview-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 0.85rem; margin-bottom: 1rem; }

@@ -75,8 +75,8 @@ $visitCount = max(0, (int) ($pagination['total'] ?? 0));
         <div class="pv-table-wrap">
           <table class="pv-table" role="table">
             <caption class="visually-hidden">Your completed visits, newest first. Times shown in Asia/Manila.</caption>
-            <colgroup><col class="pv-col-date"><col class="pv-col-service"><col class="pv-col-staff"><col class="pv-col-attendance"><col class="pv-col-summary"></colgroup>
-            <thead role="rowgroup"><tr role="row"><th scope="col">Visit date</th><th scope="col">Service</th><th scope="col">Attending staff</th><th scope="col">Attendance</th><th scope="col">Summary</th></tr></thead>
+            <colgroup><col class="pv-col-date"><col class="pv-col-service"><col class="pv-col-staff"><col class="pv-col-attendance"><col class="pv-col-summary"><col class="pv-col-evaluation"></colgroup>
+            <thead role="rowgroup"><tr role="row"><th scope="col">Visit date</th><th scope="col">Service</th><th scope="col">Attending staff</th><th scope="col">Attendance</th><th scope="col">Summary</th><th scope="col">Evaluation</th></tr></thead>
             <tbody role="rowgroup">
               <?php foreach ($visits as $visitIdx => $visit): ?>
                 <?php
@@ -108,22 +108,27 @@ $visitCount = max(0, (int) ($pagination['total'] ?? 0));
                     <span class="pv-cell-label" aria-hidden="true">Summary</span>
                     <span class="pv-status">Completed</span>
                     <span class="pv-summary-text"><?= esc($visit['summary']) ?></span>
+                  </td>
+                  <td class="pv-evaluation" data-label="Evaluation" role="cell">
+                    <span class="pv-cell-label" aria-hidden="true">Evaluation</span>
                     <?php if (($visit['unit'] ?? '') === 'guidance'): ?>
                       <?php if ($visitEvalTokenId > 0): ?>
-                        <form method="POST" action="<?= esc(site_url('/portal/evaluations/open'), 'attr') ?>" class="mt-2" data-navigation-dirty="false">
+                        <form method="POST" action="<?= esc(site_url('/portal/evaluations/open'), 'attr') ?>" class="d-inline" data-navigation-dirty="false">
                           <?= csrf_field() ?>
                           <input type="hidden" name="token_id" value="<?= $visitEvalTokenId ?>">
-                          <button type="submit" class="btn btn-primary btn-sm">
+                          <button type="submit" class="btn btn-primary btn-sm pv-eval-btn">
                             <i class="bi bi-chat-square-heart me-1" aria-hidden="true"></i>Evaluate Service
                           </button>
                         </form>
                       <?php elseif (!empty($visitEval['evaluated'])): ?>
-                        <div class="mt-1">
-                          <span class="badge text-bg-success-subtle text-success border border-success-subtle">
-                            <i class="bi bi-check-circle me-1" aria-hidden="true"></i>Service Evaluated
-                          </span>
-                        </div>
+                        <span class="badge text-bg-success-subtle text-success border border-success-subtle pv-eval-done">
+                          <i class="bi bi-check-circle me-1" aria-hidden="true"></i>Evaluated
+                        </span>
+                      <?php else: ?>
+                        <span class="pv-eval-na">—</span>
                       <?php endif; ?>
+                    <?php else: ?>
+                      <span class="pv-eval-na">—</span>
                     <?php endif; ?>
                   </td>
                 </tr>

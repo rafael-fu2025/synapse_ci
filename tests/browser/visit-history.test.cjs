@@ -17,7 +17,7 @@ const requests = [], serverErrors = [];
 const scope = '[data-filter-key="personal-visit-history"]';
 const rows = `${scope} [data-visit-row]`;
 const history = `${scope} [data-filter-region="history"]`;
-const columns = ['Visit date', 'Service', 'Attending staff', 'Attendance', 'Summary'];
+const columns = ['Visit date', 'Service', 'Attending staff', 'Attendance', 'Summary', 'Evaluation'];
 const workspacePermissions = ['portal.records.read', 'portal.appointments.read'];
 const diagnostics = new WeakMap();
 let browser, server, origin, contextSequence = 0;
@@ -262,12 +262,12 @@ async function ledger(page) {
   for (const header of await table.locator('thead th').all()) assert.equal(await header.getAttribute('scope'), 'col');
   assert.match(await table.locator('caption').textContent(), /completed visits, newest first/i);
   const first = page.locator(rows).first();
-  assert.equal(await first.locator(':scope > td').count(), 5, 'Keep the original five-column semantic table order');
+  assert.equal(await first.locator(':scope > td').count(), 6, 'Keep the six-column semantic table order including Evaluation');
   assert.deepEqual(await first.locator(':scope > td').evaluateAll(cells => cells.map(cell => cell.dataset.label)), columns);
   assert.deepEqual((await first.locator('.pv-cell-label').allTextContents()).map(text => text.trim()), columns);
   assert.equal(await page.locator(`${rows} .pv-cell-label:not([aria-hidden="true"])`).count(), 0,
     'Narrow-container repeated labels do not duplicate accessible column names');
-  for (const selector of ['td.pv-visit-date', 'td.pv-service', 'td .pv-staff-name', 'td.pv-attendance', 'td.pv-summary']) {
+  for (const selector of ['td.pv-visit-date', 'td.pv-service', 'td .pv-staff-name', 'td.pv-attendance', 'td.pv-summary', 'td.pv-evaluation']) {
     assert.equal(await first.locator(selector).count(), 1);
   }
   assert.equal(await first.locator('.pv-service svg[aria-hidden="true"]').count(), 1, 'The service icon is decorative SVG');

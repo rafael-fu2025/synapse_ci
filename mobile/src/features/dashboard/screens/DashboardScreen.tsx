@@ -50,7 +50,6 @@ import {
   manilaHour,
 } from '../../../lib/format';
 import { useAuth } from '../../../store/auth';
-import { useProfilePhoto } from '../../profile/useProfilePhoto';
 
 import type { HomeNavigation } from '../../../navigation/types';
 
@@ -64,7 +63,6 @@ export function DashboardScreen() {
   const styles = makeStyles(theme);
   const navigation = useNavigation<HomeNavigation>();
   const { user } = useAuth();
-  const photoUri = useProfilePhoto();
   // Maroon gradient in light mode; a black branded card in dark mode. Content is
   // white on both, so only the surface changes with the theme.
   const cardColors = theme.mode === 'dark' ? ['#1c1c1c', '#0f0f0f'] : [palette.brand900, palette.brand700];
@@ -119,7 +117,7 @@ export function DashboardScreen() {
             accessibilityRole="button"
             accessibilityLabel="Open profile"
             hitSlop={6}>
-            <Avatar initials={user?.avatar_initials ?? '··'} photoUri={photoUri} />
+            <Avatar initials={user?.avatar_initials ?? '··'} />
           </Pressable>
         </View>
       </View>

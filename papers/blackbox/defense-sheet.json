@@ -177,7 +177,7 @@
       "id": "SH-03",
       "role": "all_authenticated",
       "module": "Personal Portal & Self-Service",
-      "function": "Profile / Student & Employee Information",
+      "function": "Profile / Read-Only MIS Information & Initials Avatar",
       "use_cases": [
         "UC-SH-05"
       ],
@@ -186,19 +186,20 @@
         "PT-PRF-003",
         "PT-PRF-004"
       ],
-      "scenario": "Verify user can view official Student Information (program, year level, section, department) as strictly read-only",
+      "scenario": "Verify user can view official Student/Employee Information (program, year level, section, department) with initials avatar and no photo upload or contact/residence edit forms",
       "steps": [
         "Open Profile & Settings in the portal.",
-        "Inspect the Student / Employee Information ledger."
+        "Inspect the Student / Employee Information ledger and initials avatar.",
+        "Confirm Profile Picture upload and Contact number & current residence edit sections are absent (MIS-managed)."
       ],
-      "expected": "Official MIS identity, email, program, year level, section, and department fields render cleanly and remain read-only.",
+      "expected": "Official MIS identity, email, program, year level, section, and department render read-only with the initials avatar and no self-service photo/contact edit forms.",
       "remarks": ""
     },
     {
       "id": "SH-04",
       "role": "all_authenticated",
       "module": "Personal Portal & Self-Service",
-      "function": "Profile / Photo Upload & Removal",
+      "function": "External Survey / Optional Completion Evidence Upload",
       "use_cases": [
         "UC-SH-05"
       ],
@@ -207,13 +208,13 @@
         "PT-008",
         "PT-PRF-002"
       ],
-      "scenario": "Verify user can upload and remove a profile photo cleanly",
+      "scenario": "Verify a respondent can mark an external-link survey completed with an optional image/PDF evidence attachment visible to both respondent and Guidance staff",
       "steps": [
-        "Open Profile & Settings and go to Profile Picture.",
-        "Upload a valid JPEG/PNG/WebP image file and save.",
-        "Verify the new photo renders in the avatar and optionally remove it cleanly."
+        "Open an active External Link Guidance survey in the portal.",
+        "Attach an optional PNG/JPG/WebP screenshot (or PDF) under Completion Evidence Attachment and click Mark as completed.",
+        "Reopen the submitted survey as the respondent and open the response detail as Guidance staff to verify the evidence preview/download displays on both ends."
       ],
-      "expected": "The uploaded profile photo updates across the portal without emergency contact fields.",
+      "expected": "The completion confirmation and uploaded evidence image/file store securely and display cleanly on both the Student/Employee portal and Guidance Survey Responses views.",
       "remarks": ""
     },
     {
@@ -291,13 +292,13 @@
         "PT-005",
         "PT-006"
       ],
-      "scenario": "Verify a student can view live queue position, Completed Visits history, and direct Service Evaluation action for completed Guidance visits",
+      "scenario": "Verify a student can view live queue position, Completed Visits history, and the dedicated Evaluation column with automatic Evaluate Service action for completed Guidance visits",
       "steps": [
         "Open the Portal Dashboard to inspect live queue status.",
         "Open Completed Visits (/portal/visits) and review completed Clinic and Guidance attendances.",
-        "Verify pending Guidance service evaluations show a direct 1-click Evaluate Service button."
+        "Inspect the dedicated Evaluation column and verify completed Guidance visits automatically show a direct 1-click Evaluate Service button (or Evaluated badge once submitted)."
       ],
-      "expected": "Queue progress, Completed Visits history, and direct 1-click Service Evaluation actions render accurately.",
+      "expected": "Queue progress, Completed Visits history, and the automatic 1-click Evaluate Service button in the Evaluation column render accurately.",
       "remarks": ""
     },
     {
@@ -1079,13 +1080,13 @@
         "GD-003",
         "GD-006"
       ],
-      "scenario": "Verify a Counsellor can manage cases, sessions (including post-session Service Evaluation button), and follow-up commitments",
+      "scenario": "Verify a Counsellor can manage cases, encrypted sessions (which automatically make Service Evaluation available in the student portal on completion), and follow-up commitments",
       "steps": [
         "Open a Guidance Case and review active/completed sessions.",
-        "Inspect the Issue Service Evaluation action on the case header and completed session cards.",
+        "Start/close a counseling session and verify encrypted session actions work cleanly without manual evaluation token issuance.",
         "Review Commitments & Follow-Up actions."
       ],
-      "expected": "Cases, encrypted session actions, follow-ups, and direct Service Evaluation triggers display cleanly.",
+      "expected": "Cases, encrypted session actions, and follow-up commitments display cleanly, and completing a session automatically makes Evaluate Service available in the student's Completed Visits.",
       "remarks": ""
     },
     {

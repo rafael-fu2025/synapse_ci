@@ -235,6 +235,28 @@ final class WebAccessFilter implements FilterInterface
         return $case;
     }
 
+    /**
+     * Resolve the owning case ID only when this specific queue ticket already has a started
+     * counseling session. Fresh tickets may be covered by any authorized counselor under their
+     * own case without exposing another counselor's open case for the same student.
+     */
+    private function guidanceTicketSessionCaseId(int $queueEntryId): ?int
+    {
+        $db = Database::connect();
+        $builder = $db->table('patient_charts')
+            ->select('case_id')
+            ->where('branch_id', $this->actor['branch_id'])
+            ->where('queue_entry_id', $queueEntryId)
+            ->where('deleted_at', null);
+        if (\App\Services\Database\SchemaCapabilities::fieldExists($db, 'chart_type', 'patient_charts')) {
+            $builder->where('chart_type', 'counselling_session');
+        }
+        $session = $builder->orderBy('id', 'DESC')->get(1)->getRowArray();
+        $caseId = (int) ($session['case_id'] ?? 0);
+
+        return $caseId > 0 ? $caseId : null;
+    }
+
     private function ticket(int $id, string $unit): array
     {
         $row = $this->record('queue_entries', $id);
@@ -258,9 +280,8 @@ final class WebAccessFilter implements FilterInterface
             if ($ticket['queue_date'] !== SchedulingClock::today() || !in_array($ticket['status'], ['called', 'in_consultation'], true)) {
                 throw new RuntimeException('The queue ticket is not ready for a counseling session.', 409);
             }
-            $case = Database::connect()->table('counselling_cases')->where('branch_id', $this->actor['branch_id'])
-                ->where('person_id', $ticket['person_id'])->where('deleted_at', null)->whereIn('status', ['open','active','monitoring'])->get()->getRowArray();
-            if ($case !== null) $this->caseAccess((int) $case['id'], $write);
+            $sessionCaseId = $this->guidanceTicketSessionCaseId((int) $ticket['id']);
+            if ($sessionCaseId !== null) $this->caseAccess($sessionCaseId, $write);
         }
         if (preg_match('~^(clinic|guidance)/(?:encounters|cases)/start-for-ticket/(\d+)$~', $path, $m)) {
             $ticket = $this->ticket((int) $m[2], $m[1]);
@@ -268,9 +289,8 @@ final class WebAccessFilter implements FilterInterface
                 throw new RuntimeException('The queue ticket is not active today.', 409);
             }
             if ($m[1] === 'guidance') {
-                $case = Database::connect()->table('counselling_cases')->where('branch_id', $this->actor['branch_id'])
-                    ->where('person_id', $ticket['person_id'])->where('deleted_at', null)->whereIn('status', ['open','active','monitoring'])->get()->getRowArray();
-                if ($case !== null) $this->caseAccess((int) $case['id'], $write);
+                $sessionCaseId = $this->guidanceTicketSessionCaseId((int) $ticket['id']);
+                if ($sessionCaseId !== null) $this->caseAccess($sessionCaseId, $write);
             }
         }
         if (preg_match('~^clinic/(?:patients|encounters/start-direct)/(\d+)(?:/(?:health|labs|clearances))?$~', $path, $m)) {

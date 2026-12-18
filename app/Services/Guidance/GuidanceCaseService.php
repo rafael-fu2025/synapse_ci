@@ -11,8 +11,10 @@ use App\Models\EmployeeProfileModel;
 use App\Models\GuidanceFollowupModel;
 use App\Models\PersonModel;
 use App\Models\StudentProfileModel;
+use App\Services\Access\InternRecordGuard;
 use App\Services\Crypto\EncryptionService;
 use App\Services\CurrentBranch;
+use App\Services\Database\SchemaCapabilities;
 use App\Services\Scheduling\QueueService;
 use CodeIgniter\Database\BaseConnection;
 use InvalidArgumentException;
@@ -141,8 +143,9 @@ final class GuidanceCaseService
                 }
                 $this->queueService->startConsultation($queueEntryId, 'guidance');
             }
+            $appointmentRow = null;
             if ($appointmentId !== null) {
-                $this->appointment($appointmentId, (int) $case['person_id']);
+                $appointmentRow = $this->appointment($appointmentId, (int) $case['person_id']);
             }
             // Include deleted history and use a current read, not COUNT or a stale snapshot.
             $table = $this->table('patient_charts');
@@ -162,6 +165,11 @@ final class GuidanceCaseService
             ]);
             $this->must($id !== false);
             $this->must($this->caseModel->scoped()->update($caseId, ['status' => 'active']));
+            if ($appointmentRow !== null
+                && $this->isCoveringOtherScheduledStaff($appointmentRow, $authority)
+                && SchemaCapabilities::tableExists($this->db, 'audit_logs')) {
+                $this->audit('session', (int) $id, 'covered_appointment', $authority);
+            }
             return $this->getSession((int) $id);
         });
     }
@@ -176,25 +184,38 @@ final class GuidanceCaseService
             throw new InvalidArgumentException('Guidance queue ticket not found.', 404);
         }
         $this->person((int) $ticket['person_id']);
+        InternRecordGuard::assertNotSelf(
+            $authority,
+            (int) $ticket['person_id'],
+            'Student interns cannot access their own guidance records on staff workstations.'
+        );
         if ($ticket['queue_date'] !== \App\Services\Scheduling\SchedulingClock::today()
             || !in_array($ticket['status'], ['called', 'in_consultation'], true)) {
             throw new RuntimeException('Only called or active tickets today may open a session.', 409);
         }
-        // WebAccessFilter additionally applies the case-read policy to the subject's open case before
-        // this picker is shown. Repeating it here keeps the rule in the domain layer so it does not
-        // depend on a path regex: without it, dropping the route would let a counsellor inspect the
-        // open case of a person whose ticket they can see but whose case they may not read.
-        // readCase() re-resolves with 'guidance.cases.read', which is what the filter already requires
-        // on this route, so no client-visible behaviour changes.
-        $openCase = $this->db->table('counselling_cases')
+        // Only gate on case-read policy when this specific ticket already has an active session,
+        // so another counselor cannot inspect or resume an already-started session owned by
+        // someone else. Fresh tickets may be covered by any authorized counselor under their own
+        // isolated case without exposing another counselor's open case for the same student.
+        $existingSessionBuilder = $this->db->table('patient_charts')
+            ->select('case_id')
             ->where('branch_id', $authority['branch_id'])
-            ->where('person_id', $ticket['person_id'])
-            ->where('deleted_at', null)
-            ->whereIn('status', ['open', 'active', 'monitoring'])
-            ->get()
-            ->getRowArray();
-        if ($openCase !== null) {
-            $this->accessPolicy->readCase($openCase, $authority);
+            ->where('queue_entry_id', $queueEntryId)
+            ->where('deleted_at', null);
+        if (SchemaCapabilities::fieldExists($this->db, 'chart_type', 'patient_charts')) {
+            $existingSessionBuilder->where('chart_type', 'counselling_session');
+        }
+        $existingSession = $existingSessionBuilder->orderBy('id', 'DESC')->get(1)->getRowArray();
+        if ($existingSession !== null && !empty($existingSession['case_id'])) {
+            $sessionCase = $this->db->table('counselling_cases')
+                ->where('branch_id', $authority['branch_id'])
+                ->where('id', (int) $existingSession['case_id'])
+                ->where('deleted_at', null)
+                ->get()
+                ->getRowArray();
+            if ($sessionCase !== null) {
+                $this->accessPolicy->readCase($sessionCase, $authority);
+            }
         }
         return $ticket;
     }
@@ -213,6 +234,11 @@ final class GuidanceCaseService
             $authority = $this->mutationActor($actor, 'guidance.cases.create', $counsellorUserId);
             $counsellorUserId = (int) $authority['id'];
             $ticket = $this->lockTicket($queueEntryId);
+            InternRecordGuard::assertNotSelf(
+                $authority,
+                (int) $ticket['person_id'],
+                'Student interns cannot access their own guidance records on staff workstations.'
+            );
             // WebAccessFilter already rejects a stale ticket for `guidance/cases/start-for-ticket/{id}`;
             // repeating it here keeps the rule in the domain layer so it does not depend on a path
             // regex. lockTicket() itself must stay date-agnostic because closeSession() legitimately
@@ -822,13 +848,44 @@ final class GuidanceCaseService
         return $ticket;
     }
 
-    private function appointment(int $id, int $personId): void
+    private function appointment(int $id, int $personId): array
     {
         $row = $this->db->table('appointments')->where('branch_id', CurrentBranch::id())->where('unit', 'guidance')
             ->where('id', $id)->where('person_id', $personId)->where('deleted_at', null)->get()->getRowArray();
         if ($row === null) {
             throw new InvalidArgumentException('Guidance appointment does not match this patient.', 422);
         }
+
+        return $row;
+    }
+
+    private function isCoveringOtherScheduledStaff(array $appointment, array $authority): bool
+    {
+        $actorUserId = (int) ($authority['id'] ?? 0);
+        $actorPersonId = (int) ($authority['person_id'] ?? 0);
+        $staffAssignmentId = (int) ($appointment['staff_assignment_id'] ?? 0);
+
+        if ($staffAssignmentId > 0 && SchemaCapabilities::tableExists($this->db, 'unit_staff')) {
+            $staff = $this->db->table('unit_staff')
+                ->where('branch_id', CurrentBranch::id())
+                ->where('id', $staffAssignmentId)
+                ->get()
+                ->getRowArray();
+            if ($staff !== null) {
+                $scheduledUserId = (int) ($staff['user_id'] ?? 0);
+                if ($scheduledUserId > 0) {
+                    return $scheduledUserId !== $actorUserId;
+                }
+                $scheduledPersonId = (int) ($staff['person_id'] ?? 0);
+                if ($scheduledPersonId > 0 && $actorPersonId > 0) {
+                    return $scheduledPersonId !== $actorPersonId;
+                }
+            }
+        }
+
+        $providerUserId = (int) ($appointment['provider_user_id'] ?? 0);
+
+        return $providerUserId > 0 && $providerUserId !== $actorUserId;
     }
 
     private function notePayload(int $sessionId, string $plaintext, int $userId): array

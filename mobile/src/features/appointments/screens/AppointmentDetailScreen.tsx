@@ -194,7 +194,7 @@ export function AppointmentDetailScreen() {
         <DetailRow
           icon={<Clock3 size={16} color={theme.brandIcon} />}
           label={appointment.status === 'requested' ? 'PREFERRED TIME' : 'TIME'}
-          value={`${formatTime(appointment.starts_at)} – ${formatTime(appointment.ends_at)}`}
+          value={formatTime(appointment.starts_at)}
         />
         {appointment.provider_name ? (
           <DetailRow

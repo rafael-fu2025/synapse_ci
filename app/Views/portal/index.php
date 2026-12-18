@@ -600,7 +600,7 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
                           <div class="pa-datetime-cell">
                             <span class="pa-date"><?= esc(date('M j, Y', strtotime($a['starts_at']))) ?></span>
                             <span class="pa-time">
-                              <?= esc(date('h:i A', strtotime($a['starts_at']))) ?><?php if (in_array($a['status'], ['confirmed', 'scheduled', 'checked_in', 'completed'], true) && !empty($a['ends_at'])): ?> – <?= esc(date('h:i A', strtotime($a['ends_at']))) ?><?php endif; ?>
+                              <?= esc(date('h:i A', strtotime($a['starts_at']))) ?>
                             </span>
                             <?php if ($a['status'] === 'requested'): ?>
                               <span class="pa-schedule-note">Preferred time—not yet confirmed</span>

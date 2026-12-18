@@ -12,7 +12,6 @@ import { useAnnouncements } from '../src/features/announcements/hooks';
 import { useNotificationInbox } from '../src/features/notifications/hooks';
 import { useQueueSnapshot } from '../src/features/queue/hooks';
 import { useSurveys } from '../src/features/surveys/hooks';
-import { useProfilePhoto } from '../src/features/profile/useProfilePhoto';
 import { QueueTicketCard, QueueTicketPlaceholder } from '../src/features/queue/components/QueueTicketCard';
 import { Skeleton } from '../src/components/Skeleton';
 
@@ -31,7 +30,6 @@ jest.mock('../src/features/notifications/hooks', () => ({ useNotificationInbox: 
 jest.mock('../src/features/queue/hooks', () => ({ useQueueSnapshot: jest.fn() }));
 jest.mock('../src/features/surveys/hooks', () => ({ useSurveys: jest.fn() }));
 jest.mock('../src/features/guidance/hooks', () => ({ useGuidanceDashboard: () => ({ data: undefined }) }));
-jest.mock('../src/features/profile/useProfilePhoto', () => ({ useProfilePhoto: jest.fn() }));
 jest.mock('../src/lib/useFocusPoll', () => ({ useFocusPoll: () => false }));
 jest.mock('../src/store/auth', () => ({
   useAuth: () => ({ user: { name: 'Alex Rivera', avatar_initials: 'AR' } }),
@@ -127,7 +125,6 @@ beforeEach(() => {
   jest.resetAllMocks();
   jest.spyOn(AppState, 'addEventListener').mockReturnValue({ remove: jest.fn() });
   mockThemeMode = 'light';
-  jest.mocked(useProfilePhoto).mockReturnValue(null);
   (useQuery as jest.Mock).mockReturnValue(result({ entitlements: { staff_queue_units: [] } }));
   (useNotificationInbox as jest.Mock).mockReturnValue(result({ data: { unread_count: 2 } }));
   mockAppointments.mockReturnValue(result({ data: [] }));
@@ -143,13 +140,8 @@ afterEach(() => {
 });
 
 describe('Home dashboard', () => {
-  it('shows the saved photo in the Home avatar and drops it when removed', () => {
-    const uri = 'data:image/webp;base64,AQID';
-    jest.mocked(useProfilePhoto).mockReturnValue(uri);
+  it('shows the initials avatar in the Home header without uploaded profile photos', () => {
     render();
-    expect(renderer!.root.findByType(Image).props.source).toEqual({ uri });
-    jest.mocked(useProfilePhoto).mockReturnValue(null);
-    act(() => { renderer!.update(<DashboardScreen />); });
     expect(renderer!.root.findAllByType(Image)).toHaveLength(0);
     expect(texts()).toContain('AR');
   });

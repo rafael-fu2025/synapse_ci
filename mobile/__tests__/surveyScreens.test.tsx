@@ -1,27 +1,35 @@
 import React from 'react';
-import { AccessibilityInfo, Alert, BackHandler, FlatList, ScrollView, StyleSheet, Text, TextInput } from 'react-native';
+import { AccessibilityInfo, Alert, BackHandler, FlatList, Image, ScrollView, StyleSheet, Text, TextInput } from 'react-native';
 import { act, create, ReactTestRenderer } from 'react-test-renderer';
+import { launchImageLibrary } from 'react-native-image-picker';
 import { usePreventRemove } from '@react-navigation/native';
 import type { SurveyForm, SurveyListItem, SurveyQuestion } from '../src/api/endpoints/surveys';
 import { ApiError, NetworkError } from '../src/api/client';
 import { Action } from '../src/components/Action';
 import { PageHeader } from '../src/components/PageHeader';
 import { Skeleton } from '../src/components/Skeleton';
-import { useSubmitSurvey, useSurveyForm, useSurveys } from '../src/features/surveys/hooks';
+import { useSubmitSurvey, useSurveyAttachment, useSurveyForm, useSurveys } from '../src/features/surveys/hooks';
 import { SurveyFormScreen } from '../src/features/surveys/screens/SurveyFormScreen';
 import { SurveysScreen } from '../src/features/surveys/screens/SurveysScreen';
 
 jest.mock('../src/lib/config', () => ({ config: { apiBaseUrl: 'http://api.test' } }));
 jest.mock('../src/lib/keychain', () => ({ getRefreshToken: jest.fn(), setRefreshToken: jest.fn() }));
-jest.mock('../src/features/surveys/hooks', () => ({ useSubmitSurvey: jest.fn(), useSurveyForm: jest.fn(), useSurveys: jest.fn() }));
+jest.mock('react-native-image-picker', () => ({ launchImageLibrary: jest.fn() }));
+jest.mock('../src/features/surveys/hooks', () => ({
+  useSubmitSurvey: jest.fn(),
+  useSurveyAttachment: jest.fn(),
+  useSurveyForm: jest.fn(),
+  useSurveys: jest.fn(),
+}));
 jest.mock('../src/theme/ThemeProvider', () => ({
   useTheme: () => ({ theme: jest.requireActual('../src/theme/tokens').lightTheme }),
 }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: jest.requireActual('react-native').View }));
 jest.mock('lucide-react-native', () => ({
   ArrowLeft: () => null, ChevronRight: () => null, CircleCheckBig: () => null,
-  ClipboardList: () => null, Clock3: () => null, ListOrdered: () => null,
-  MessageSquareText: () => null, ShieldCheck: () => null, TriangleAlert: () => null,
+  ClipboardList: () => null, Clock3: () => null, ExternalLink: () => null, ImagePlus: () => null,
+  ListOrdered: () => null, MessageSquareText: () => null, ShieldCheck: () => null,
+  Trash2: () => null, TriangleAlert: () => null,
 }));
 jest.mock('@react-navigation/native', () => ({
   useNavigation: () => mockNavigation,
@@ -110,6 +118,7 @@ beforeEach(() => {
   mutation = { mutateAsync, isPending: false, isSuccess: false };
   listQuery = { isLoading: false, isError: false, isFetching: false, isRefetching: false, refetch };
   jest.mocked(useSurveyForm).mockImplementation(() => formQuery as unknown as ReturnType<typeof useSurveyForm>);
+  jest.mocked(useSurveyAttachment).mockReturnValue({ data: null, isLoading: false, isError: false } as unknown as ReturnType<typeof useSurveyAttachment>);
   jest.mocked(useSubmitSurvey).mockImplementation(() => mutation as unknown as ReturnType<typeof useSubmitSurvey>);
   jest.mocked(useSurveys).mockImplementation(() => listQuery as unknown as ReturnType<typeof useSurveys>);
   jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
@@ -420,6 +429,59 @@ describe('SurveyFormScreen', () => {
     expect(mutateAsync).toHaveBeenCalledTimes(2);
     expect(mutateAsync).toHaveBeenLastCalledWith({ id: 7, answers: ['Updated answer'] });
     expect(guard()[0]).toBe(false);
+  });
+
+  it('allows attaching an optional evidence screenshot on an external survey and renders it after submission', async () => {
+    formQuery.data = {
+      data: {
+        id: 7,
+        title: 'External Wellbeing Link',
+        description: 'Complete on partner site.',
+        ends_at: null,
+        external_url: 'https://partner.example.edu/form',
+        questions: [],
+        submitted: false,
+      },
+    };
+    jest.mocked(launchImageLibrary).mockResolvedValue({
+      assets: [{ uri: 'file:///tmp/proof.png', fileName: 'proof.png', type: 'image/png', fileSize: 1024 }],
+    });
+    await act(async () => { renderer = create(<SurveyFormScreen />); });
+    expect(hasText('Completion evidence (optional)')).toBe(true);
+
+    const attachBtn = renderer!.root.findByProps({ accessibilityLabel: 'Attach evidence image' });
+    await act(async () => { attachBtn.props.onPress(); });
+    expect(renderer!.root.findAllByType(Image)).toHaveLength(1);
+
+    await act(async () => { action('Mark as completed').props.onPress(); });
+    expect(mutateAsync).toHaveBeenCalledWith({
+      id: 7,
+      answers: [],
+      evidence: { uri: 'file:///tmp/proof.png', name: 'proof.png', type: 'image/png' },
+    });
+
+    // Submitted external survey renders the uploaded evidence image from the server.
+    jest.mocked(useSurveyAttachment).mockReturnValue({
+      data: 'data:image/png;base64,iVBORw0KGgo=',
+      isLoading: false,
+      isError: false,
+    } as unknown as ReturnType<typeof useSurveyAttachment>);
+    formQuery.data = {
+      data: {
+        id: 7,
+        title: 'External Wellbeing Link',
+        description: 'Complete on partner site.',
+        ends_at: null,
+        external_url: 'https://partner.example.edu/form',
+        questions: [],
+        submitted: true,
+        submitted_attachment: { name: 'proof.png', mime: 'image/png', size_bytes: 1024, is_image: true },
+      },
+    };
+    mutation.isSuccess = false;
+    await act(async () => { renderer = create(<SurveyFormScreen />); });
+    expect(hasText('Submitted completion evidence')).toBe(true);
+    expect(renderer!.root.findByType(Image).props.source).toEqual({ uri: 'data:image/png;base64,iVBORw0KGgo=' });
   });
 });
 

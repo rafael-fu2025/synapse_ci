@@ -9,7 +9,9 @@ use App\Models\UserModel;
 use App\Services\Api\ApiContext;
 use App\Services\AuthenticatedUser;
 use App\Services\CurrentBranch;
+use App\Services\Guidance\SurveyEvidenceAttachmentService;
 use App\Services\Guidance\SurveyService;
+use CodeIgniter\HTTP\Files\UploadedFile;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -55,20 +57,13 @@ final class SurveyExternalUrlTest extends CIUnitTestCase
         ]);
 
         $studentPersonId = (int) $persons->insert([
-            'branch_id' => 1,
-            'kind' => 'student',
-            'mis_id' => 'SURV_STU_' . $unique,
+            'branch_id'  => 1,
+            'kind'       => 'student',
+            'mis_id'     => 'SURV_STU_' . $unique,
             'first_name' => 'Student',
-            'last_name' => 'Responder',
-        ]);
-        $now = gmdate('Y-m-d H:i:s');
-        $this->db->table('student_profiles')->insert([
-            'branch_id' => 1,
-            'person_id' => $studentPersonId,
-            'program' => 'BSIT',
+            'last_name'  => 'Responder',
+            'program'    => 'BSIT',
             'year_level' => 1,
-            'created_at' => $now,
-            'updated_at' => $now,
         ]);
         $this->studentUserId = (int) $users->insert([
             'branch_id' => 1,
@@ -229,6 +224,89 @@ final class SurveyExternalUrlTest extends CIUnitTestCase
         self::assertStringContainsString('"External Link"', $export['csv']);
         self::assertStringContainsString('"Completed via external form"', $export['csv']);
         self::assertStringContainsString('https://forms.gle/abc123XYZ', $export['csv']);
+    }
+
+    public function testExternalSurveyStoresOptionalEvidenceImageVisibleToStudentAndGuidanceStaff(): void
+    {
+        $service = new SurveyService();
+        $tempRoot = WRITEPATH . 'uploads/test_ext_survey_e2e_' . uniqid('', true);
+        $attachmentStorage = new SurveyEvidenceAttachmentService($tempRoot);
+
+        $img = imagecreatetruecolor(16, 16);
+        $maroon = imagecolorallocate($img, 128, 0, 0);
+        imagefill($img, 0, 0, $maroon);
+        ob_start();
+        imagepng($img);
+        $pngBytes = (string) ob_get_clean();
+        imagedestroy($img);
+
+        $tmpFile = tempnam(sys_get_temp_dir(), 'ext_proof_');
+        self::assertIsString($tmpFile);
+        file_put_contents($tmpFile, $pngBytes);
+
+        try {
+            $this->actingAs($this->adminUserId);
+            $created = $service->create([
+                'title'        => 'Partner Institution Assessment',
+                'description'  => 'Complete on partner site and upload a screenshot if available.',
+                'audience'     => 'students',
+                'survey_mode'  => 'external',
+                'external_url' => 'https://partner.example.edu/assessment',
+                'questions'    => [],
+            ]);
+            $service->publish((int) $created['id'], $created['version']);
+
+            // Student submits external survey WITH an optional PNG evidence screenshot.
+            $this->actingAs($this->studentUserId);
+            $uploaded = new class ($tmpFile, 'completion_screenshot.png', 'image/png', filesize($tmpFile) ?: 0, UPLOAD_ERR_OK) extends UploadedFile {
+                public function isValid(): bool
+                {
+                    return $this->getError() === UPLOAD_ERR_OK;
+                }
+            };
+            $responseId = $service->submit((int) $created['id'], [], [], $uploaded, $attachmentStorage);
+            self::assertGreaterThan(0, $responseId);
+
+            // Student end: form() exposes submitted_attachment metadata and portalAttachment() serves the stored PNG.
+            $studentForm = $service->form((int) $created['id']);
+            self::assertTrue($studentForm['submitted']);
+            self::assertIsArray($studentForm['submitted_attachment']);
+            self::assertSame('completion_screenshot.png', $studentForm['submitted_attachment']['name']);
+            self::assertSame('image/png', $studentForm['submitted_attachment']['mime']);
+            self::assertTrue($studentForm['submitted_attachment']['is_image']);
+
+            $studentFile = $service->portalAttachment((int) $created['id'], $attachmentStorage);
+            self::assertSame('image/png', $studentFile['mime']);
+            self::assertFileExists($studentFile['full_path']);
+
+            // Guidance staff end: responses() & responseDetail() expose attachment metadata and staffAttachment() serves the stored PNG.
+            $this->actingAs($this->adminUserId);
+            $listed = $service->responses((int) $created['id']);
+            self::assertCount(1, $listed['items']);
+            self::assertIsArray($listed['items'][0]['attachment']);
+            self::assertSame('completion_screenshot.png', $listed['items'][0]['attachment']['name']);
+
+            $detail = $service->responseDetail((int) $created['id'], $responseId);
+            self::assertIsArray($detail['response']['attachment']);
+            self::assertTrue($detail['response']['attachment']['is_image']);
+
+            $staffFile = $service->staffAttachment((int) $created['id'], $responseId, $attachmentStorage);
+            self::assertSame($studentFile['full_path'], $staffFile['full_path']);
+            self::assertSame('image/png', $staffFile['mime']);
+            self::assertFileExists($staffFile['full_path']);
+        } finally {
+            @unlink($tmpFile);
+            if (is_dir($tempRoot)) {
+                $it = new \RecursiveIteratorIterator(
+                    new \RecursiveDirectoryIterator($tempRoot, \FilesystemIterator::SKIP_DOTS),
+                    \RecursiveIteratorIterator::CHILD_FIRST
+                );
+                foreach ($it as $entry) {
+                    $entry->isDir() ? @rmdir($entry->getPathname()) : @unlink($entry->getPathname());
+                }
+                @rmdir($tempRoot);
+            }
+        }
     }
 }
 

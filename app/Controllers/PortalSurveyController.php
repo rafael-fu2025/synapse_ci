@@ -75,13 +75,32 @@ final class PortalSurveyController extends BaseController
         } catch (Throwable $e) { return $this->failure($e); }
     }
 
+    public function attachment(int $id)
+    {
+        try {
+            $file = (new SurveyService())->portalAttachment($id);
+            $disposition = $this->request->getGet('download') === '1' ? 'attachment' : 'inline';
+
+            return $this->response
+                ->setHeader('Content-Type', $file['mime'])
+                ->setHeader('Content-Disposition', $disposition . '; filename="' . $file['name'] . '"')
+                ->setHeader('X-Content-Type-Options', 'nosniff')
+                ->setHeader('Cache-Control', 'private, no-store')
+                ->setHeader('Content-Security-Policy', "default-src 'none'")
+                ->setBody((string) file_get_contents($file['full_path']));
+        } catch (Throwable $e) {
+            return $this->failure($e);
+        }
+    }
+
     public function submit(int $id)
     {
         try {
             $post = $this->request->getPost();
             unset($post[csrf_token()]);
             if (array_diff(array_keys($post), ['answers', 'answers_other']) !== []) { throw new RuntimeException('Unexpected submission fields.', 422); }
-            (new SurveyService())->submit($id, $post['answers'] ?? [], $post['answers_other'] ?? []);
+            $evidenceFile = $this->request->getFile('evidence_attachment');
+            (new SurveyService())->submit($id, $post['answers'] ?? [], $post['answers_other'] ?? [], $evidenceFile);
             // No withInput(): answers must never enter session old-input or flash storage.
             $message = 'Your identified survey response has been submitted.';
             session()->setFlashdata('success', $message);

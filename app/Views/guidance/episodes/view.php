@@ -170,11 +170,6 @@ $kindMeta = [
             <i class="bi bi-folder2-open" aria-hidden="true"></i> Open Case Workspace (#<?= $caseId ?>)
           </a>
         <?php endif; ?>
-        <?php if ($personId > 0): ?>
-          <button type="button" class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#issueEvalTokenModal">
-            <i class="bi bi-ticket-perforated" aria-hidden="true"></i> Issue Evaluation Token
-          </button>
-        <?php endif; ?>
       </div>
     </div>
   </div>
@@ -363,12 +358,4 @@ $kindMeta = [
     </div>
   <?php endif; ?>
 </section>
-<?php if ($personId > 0): ?>
-  <?= view('guidance/evaluations/_issue_modal', [
-      'evalIssuePersonId'    => $personId,
-      'evalIssuePersonLabel' => $clientName . (!empty($person['mis_id']) ? ' (' . (string) $person['mis_id'] . ')' : ''),
-      'evalIssueEpisodeId'   => $epId,
-      'evalIssueDefaultType' => \App\Services\Guidance\GuidanceServiceEvaluationService::TYPE_PSYCHOSOCIAL,
-  ]) ?>
-<?php endif; ?>
 <?= $this->endSection() ?>

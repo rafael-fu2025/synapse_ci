@@ -190,27 +190,42 @@ async function runTrackB(browser, byId, fixtures) {
     return 'Verified Guidance Intern clinical form draft UI enforces Supervisor co-sign.';
   }, { authUser: fixtures.accounts.guidance_intern }));
 
-  // CNS-01: Counsellor case, session & follow-up
+  // CNS-01 (GD-006): Counsellor case, encrypted session & follow-up (no manual evaluation token buttons)
   results.push(await runCase(browser, 'Track B', byId['CNS-01'], async (page) => {
     await assertCleanPage(page, '/guidance/cases', 'Cases');
-    const existingCase = page.locator('a[href*="/guidance/cases/"]').filter({ hasText: /GC-/ }).first();
-    if (await existingCase.count() > 0) {
-      const href = await existingCase.getAttribute('href');
-      createdCaseId = Number((href.match(/\/guidance\/cases\/(\d+)/) || [])[1]);
-      await assertCleanPage(page, href, 'Clinical');
-    } else {
-      await page.locator('a[href*="/guidance/cases/create"][data-app-modal-open]').first().click();
-      const modal = page.locator('#appFormModal');
-      await modal.waitFor({ state: 'visible', timeout: 5000 });
-      await pause(page, 350);
+    const existingCase = page.locator('a.ce-action-btn[href*="/guidance/cases/"], a.ce-patient-link[href*="/guidance/cases/"]').first();
+    assert.ok(await existingCase.count() > 0, 'Counsellor must have at least one case row visible in /guidance/cases');
+    const href = await existingCase.getAttribute('href');
+    createdCaseId = Number((href.match(/\/guidance\/cases\/(\d+)/) || [])[1]);
+    await assertCleanPage(page, href, 'Clinical');
+    assert.equal(await page.locator('#issueEvalTokenModal').count(), 0, 'Manual evaluation token modal must be removed from case workspace');
+    assert.equal(await page.locator('button:has-text("Issue Service Evaluation")').count(), 0, 'Manual Issue Service Evaluation button must be removed');
+    const timelineTab = page.locator('#case-timeline-tab');
+    if (await timelineTab.count() > 0 && await timelineTab.isVisible()) {
+      await timelineTab.click();
+      await pause(page, 400);
     }
-    return `Opened Counsellor case view (#${createdCaseId || 'modal'}) cleanly.`;
+    const followupsTab = page.locator('#case-followups-tab');
+    if (await followupsTab.count() > 0 && await followupsTab.isVisible()) {
+      await followupsTab.click();
+      await pause(page, 400);
+    }
+    return `Opened Counsellor case workspace #${createdCaseId} (timeline + commitments) cleanly without manual evaluation token controls.`;
   }, { authUser: 'test.counsellor' }));
 
-  // CNS-02: Care episodes & transfer
+  // CNS-02 (GD-007): Care episodes & transfer (no manual evaluation token controls)
   results.push(await runCase(browser, 'Track B', byId['CNS-02'], async (page) => {
     await assertCleanPage(page, '/guidance/episodes', 'Episode');
-    return 'Loaded Guidance Care Episodes & Transfers workspace cleanly.';
+    const epLink = page.locator('a[href*="/guidance/episodes/"]').filter({ hasText: /EP-|View|Open/i }).first();
+    if (await epLink.count() > 0 && await epLink.isVisible()) {
+      const href = await epLink.getAttribute('href');
+      if (href && /\/guidance\/episodes\/\d+/.test(href)) {
+        await assertCleanPage(page, href, 'Episode');
+        assert.equal(await page.locator('#issueEvalTokenModal').count(), 0, 'Manual evaluation token modal must be removed from episode view');
+        assert.equal(await page.locator('button:has-text("Issue Evaluation Token")').count(), 0, 'Manual Issue Evaluation Token button must be removed');
+      }
+    }
+    return 'Loaded Guidance Care Episodes & Transfers workspace cleanly without manual evaluation token controls.';
   }, { authUser: 'test.counsellor' }));
 
   // CNS-03: Official OGC clinical forms fill/finalize

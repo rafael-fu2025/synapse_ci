@@ -48,7 +48,7 @@ if (!empty($survey['ends_at'])) {
           <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i>
           <div>
             <span class="sv-take-notice-title">External Survey Link<?= $externalHost !== '' ? ' (' . esc($externalHost) . ')' : '' ?></span>
-            This Guidance survey is hosted on an external form (such as Google Forms). Open the link below to submit your responses there, then optionally mark completion here to track your participation.
+            This Guidance survey is hosted on an external link or form. Open the link below to complete it, then mark completion here (you may also attach a screenshot or PDF as optional proof of completion).
           </div>
         </div>
       <?php elseif ($survey['submitted']): ?>
@@ -83,28 +83,98 @@ if (!empty($survey['ends_at'])) {
     <!-- Band 2: External Actions, Submitted Receipt, or Active Response Form -->
     <div class="sv-take-band">
       <?php if ($externalUrl !== ''): ?>
+        <?php
+          $submittedAttachment = is_array($survey['submitted_attachment'] ?? null) ? $survey['submitted_attachment'] : null;
+          $portalAttachmentUrl = site_url('portal/surveys/' . (int) $survey['id'] . '/attachment');
+          $formatBytes = static function (int $bytes): string {
+              if ($bytes >= 1048576) {
+                  return number_format($bytes / 1048576, 1) . ' MB';
+              }
+              if ($bytes >= 1024) {
+                  return number_format($bytes / 1024, 1) . ' KB';
+              }
+              return $bytes . ' B';
+          };
+        ?>
         <?php if ($survey['submitted']): ?>
           <div class="sv-take-notice is-success mt-0 pt-0 border-0 mb-3">
             <i class="bi bi-check-circle-fill" aria-hidden="true"></i>
             <div><span class="sv-take-notice-title mb-0">You marked this external survey as completed.</span></div>
           </div>
+
+          <?php if ($submittedAttachment !== null): ?>
+            <div class="sv-evidence-card mb-3">
+              <div class="sv-evidence-head">
+                <div>
+                  <span class="sv-evidence-title"><i class="bi bi-paperclip me-1" aria-hidden="true"></i>Submitted Completion Evidence</span>
+                  <span class="sv-evidence-meta">
+                    <?= esc((string) $submittedAttachment['name']) ?>
+                    <?php if ((int) ($submittedAttachment['size_bytes'] ?? 0) > 0): ?>
+                      · <?= esc($formatBytes((int) $submittedAttachment['size_bytes'])) ?>
+                    <?php endif; ?>
+                  </span>
+                </div>
+                <div class="sv-evidence-links">
+                  <a href="<?= esc($portalAttachmentUrl, 'attr') ?>" target="_blank" rel="noopener" class="btn btn-outline-primary btn-sm">
+                    <i class="bi bi-box-arrow-up-right me-1" aria-hidden="true"></i>Open
+                  </a>
+                  <a href="<?= esc($portalAttachmentUrl . '?download=1', 'attr') ?>" class="btn btn-outline-secondary btn-sm">
+                    <i class="bi bi-download me-1" aria-hidden="true"></i>Download
+                  </a>
+                </div>
+              </div>
+              <?php if (!empty($submittedAttachment['is_image'])): ?>
+                <div class="sv-evidence-preview">
+                  <a href="<?= esc($portalAttachmentUrl, 'attr') ?>" target="_blank" rel="noopener">
+                    <img src="<?= esc($portalAttachmentUrl, 'attr') ?>" alt="Uploaded completion evidence: <?= esc((string) $submittedAttachment['name'], 'attr') ?>" class="sv-evidence-img">
+                  </a>
+                </div>
+              <?php endif; ?>
+            </div>
+          <?php endif; ?>
         <?php endif; ?>
 
-        <div class="sv-external-actions">
-          <a href="<?= esc($externalUrl, 'attr') ?>" target="_blank" rel="noopener noreferrer" class="btn btn-primary sv-take-btn">
-            <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i>Open External Survey
-          </a>
+        <?php if (!$survey['submitted']): ?>
+          <form id="survey-response-form" class="sv-external-form" autocomplete="off" method="post" enctype="multipart/form-data" action="<?= esc(site_url('portal/surveys/' . $survey['id'] . '/submit')) ?>" data-success-url="<?= esc(site_url('portal/surveys')) ?>" data-survey-submit data-confirm="Mark this external survey as completed? You should have already submitted the external form before confirming." data-confirm-title="Mark external survey completed" data-confirm-label="Mark completed">
+            <?= csrf_field() ?>
+            <div class="alert alert-danger d-none sv-take-error" role="alert" data-survey-error></div>
 
-          <?php if (!$survey['submitted']): ?>
-            <form id="survey-response-form" autocomplete="off" method="post" action="<?= esc(site_url('portal/surveys/' . $survey['id'] . '/submit')) ?>" data-success-url="<?= esc(site_url('portal/surveys')) ?>" data-survey-submit data-confirm="Mark this external survey as completed? You should have already submitted the external form before confirming." data-confirm-title="Mark external survey completed" data-confirm-label="Mark completed">
-              <?= csrf_field() ?>
-              <div class="alert alert-danger d-none sv-take-error" role="alert" data-survey-error></div>
+            <div class="sv-evidence-upload">
+              <label for="surveyEvidenceAttachment" class="sv-evidence-label">
+                Completion Evidence Attachment <span class="sv-optional-tag">(Optional)</span>
+              </label>
+              <p class="sv-evidence-help">If the external link is not a tracked form, you can upload a screenshot or PDF proof of completion (JPG, PNG, WebP, or PDF, max 5 MB).</p>
+              <div class="sv-evidence-input-row">
+                <input id="surveyEvidenceAttachment"
+                       name="evidence_attachment"
+                       type="file"
+                       class="form-control form-control-sm"
+                       accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf"
+                       data-evidence-input>
+                <button type="button" class="btn btn-outline-secondary btn-sm d-none" data-evidence-clear>Clear</button>
+              </div>
+              <div class="sv-evidence-live-preview d-none" data-evidence-preview-wrap>
+                <img src="" alt="Selected completion evidence preview" class="sv-evidence-img" data-evidence-preview-img>
+                <div class="sv-evidence-meta mt-2" data-evidence-preview-name></div>
+              </div>
+            </div>
+
+            <div class="sv-external-actions">
+              <a href="<?= esc($externalUrl, 'attr') ?>" target="_blank" rel="noopener noreferrer" class="btn btn-primary sv-take-btn">
+                <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i>Open External Survey
+              </a>
               <button type="submit" class="btn btn-outline-secondary sv-take-btn">Mark as completed</button>
-            </form>
-          <?php endif; ?>
-
-          <a href="<?= esc(site_url('portal/surveys')) ?>" class="btn btn-outline-secondary sv-take-btn">Back to surveys</a>
-        </div>
+              <a href="<?= esc(site_url('portal/surveys')) ?>" class="btn btn-outline-secondary sv-take-btn">Back to surveys</a>
+            </div>
+          </form>
+        <?php else: ?>
+          <div class="sv-external-actions">
+            <a href="<?= esc($externalUrl, 'attr') ?>" target="_blank" rel="noopener noreferrer" class="btn btn-primary sv-take-btn">
+              <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i>Open External Survey
+            </a>
+            <a href="<?= esc(site_url('portal/surveys')) ?>" class="btn btn-outline-secondary sv-take-btn">Back to surveys</a>
+          </div>
+        <?php endif; ?>
 
       <?php elseif ($survey['submitted']): ?>
         <?php if ($submittedAnswers !== null && $submittedAnswers !== []): ?>
@@ -335,16 +405,61 @@ if (!empty($survey['ends_at'])) {
       syncChoiceGroup(group, Boolean(event.target.matches('[data-other-option]') && event.target.checked));
     }
   }, {signal: events.signal});
+  const evidenceInput = form.querySelector('[data-evidence-input]');
+  const evidenceClear = form.querySelector('[data-evidence-clear]');
+  const evidenceWrap = form.querySelector('[data-evidence-preview-wrap]');
+  const evidenceImg = form.querySelector('[data-evidence-preview-img]');
+  const evidenceName = form.querySelector('[data-evidence-preview-name]');
+  let previewObjectUrl = null;
+  const clearEvidencePreview = (resetInput = false) => {
+    if (previewObjectUrl) {
+      URL.revokeObjectURL(previewObjectUrl);
+      previewObjectUrl = null;
+    }
+    if (resetInput && evidenceInput) evidenceInput.value = '';
+    if (evidenceImg) {
+      evidenceImg.src = '';
+      evidenceImg.classList.add('d-none');
+    }
+    if (evidenceName) evidenceName.textContent = '';
+    evidenceWrap?.classList.add('d-none');
+    evidenceClear?.classList.add('d-none');
+  };
+  const syncEvidencePreview = () => {
+    const file = evidenceInput?.files?.[0];
+    clearEvidencePreview(false);
+    if (!file) return;
+    if (file.size > 5242880) {
+      clearEvidencePreview(true);
+      fail('Evidence attachment exceeds the 5 MB file size limit.');
+      return;
+    }
+    error.classList.add('d-none');
+    evidenceClear?.classList.remove('d-none');
+    evidenceWrap?.classList.remove('d-none');
+    if (evidenceName) {
+      const kb = file.size >= 1048576 ? (file.size / 1048576).toFixed(1) + ' MB' : (file.size / 1024).toFixed(1) + ' KB';
+      evidenceName.textContent = `${file.name} · ${kb}`;
+    }
+    if (evidenceImg && /^image\/(jpeg|png|webp)$/i.test(file.type)) {
+      previewObjectUrl = URL.createObjectURL(file);
+      evidenceImg.src = previewObjectUrl;
+      evidenceImg.classList.remove('d-none');
+    }
+  };
+  evidenceInput?.addEventListener('change', syncEvidencePreview, {signal: events.signal});
+  evidenceClear?.addEventListener('click', () => clearEvidencePreview(true), {signal: events.signal});
   disposeForm = () => {
     disposed = true;
     request?.abort();
     events.abort();
+    clearEvidencePreview(false);
     form.reset();
     syncAllOtherInputs();
     boundForms.delete(form);
     delete form.dataset.bound;
   };
-  window.addEventListener('pagehide', () => { request?.abort(); form.reset(); syncAllOtherInputs(); }, {signal: events.signal});
+  window.addEventListener('pagehide', () => { request?.abort(); clearEvidencePreview(false); form.reset(); syncAllOtherInputs(); }, {signal: events.signal});
   window.addEventListener('pageshow', event => {
     if (event.persisted) window.location.reload();
   }, {signal: events.signal});

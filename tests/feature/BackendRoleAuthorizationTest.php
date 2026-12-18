@@ -336,6 +336,55 @@ final class BackendRoleAuthorizationTest extends CIUnitTestCase
         $this->assertSame(403, $this->boundary('counsellor', 'GET', 'guidance/cases/choose-for-ticket/31')->getStatusCode());
     }
 
+    public function testGuidanceTicketAllowsCoveringFreshTicketButBlocksResumingOtherCounselorSession(): void
+    {
+        $counsellorRow = $this->db->table('user_accounts')->where('username', 'counsellor')->get()->getRowArray();
+        $otherRow = $this->db->table('user_accounts')->where('username', 'guidance_supervisor')->get()->getRowArray();
+        $studentRow = $this->db->table('university_users')->where('last_name', 'student')->get()->getRowArray();
+        $this->assertNotNull($counsellorRow);
+        $this->assertNotNull($otherRow);
+        $this->assertNotNull($studentRow);
+        $this->assertNotSame((int) $counsellorRow['id'], (int) $otherRow['id']);
+
+        // Student already has an open case owned by another counselor.
+        $this->db->table('counselling_cases')->insert([
+            'id'                 => 701,
+            'branch_id'          => 1,
+            'person_id'          => (int) $studentRow['id'],
+            'counsellor_user_id' => (int) $otherRow['id'],
+            'status'             => 'open',
+        ]);
+        $this->db->table('queue_entries')->insert([
+            'id'         => 702,
+            'branch_id'  => 1,
+            'unit'       => 'guidance',
+            'person_id'  => (int) $studentRow['id'],
+            'queue_date' => \App\Services\Scheduling\SchedulingClock::today(),
+            'status'     => 'in_consultation',
+        ]);
+
+        // Fresh ticket with no started session: another counselor may open the picker and start coverage.
+        $this->assertNull($this->boundary('counsellor', 'GET', 'guidance/cases/choose-for-ticket/702'));
+        $this->assertNull($this->boundary('counsellor', 'POST', 'guidance/cases/start-for-ticket/702'));
+
+        // Once the other counselor has already started a session on this specific ticket, resume stays blocked.
+        $this->db->table('patient_charts')->insert([
+            'branch_id'          => 1,
+            'chart_type'         => 'counselling_session',
+            'entry_type'         => 'session',
+            'person_id'          => (int) $studentRow['id'],
+            'case_id'            => 701,
+            'queue_entry_id'     => 702,
+            'counsellor_user_id' => (int) $otherRow['id'],
+            'session_number'     => 1,
+            'session_type'       => 'intake',
+            'status'             => 'in_progress',
+        ]);
+
+        $this->assertSame(403, $this->boundary('counsellor', 'GET', 'guidance/cases/choose-for-ticket/702')->getStatusCode());
+        $this->assertSame(403, $this->boundary('counsellor', 'POST', 'guidance/cases/start-for-ticket/702')->getStatusCode());
+    }
+
     public function testRevokedDashboardDatasetPermissionsCannotBeBypassedViaHomeAliases(): void
     {
         // Clinic dashboard degrades per widget: holding 3 of 4 clinic read grants is permitted at

@@ -5,7 +5,6 @@ import { useNavigation } from '@react-navigation/native';
 import {
   Building2,
   CalendarDays,
-  Camera,
   ChevronRight,
   CircleCheck,
   FileHeart,
@@ -30,7 +29,6 @@ import { useAuth } from '../../../store/auth';
 import { unitLabel } from '../../appointments/status';
 import { useHealthSummary } from '../hooks';
 import { useProfileCardLogo } from '../useProfileCardLogo';
-import { useProfilePhoto } from '../useProfilePhoto';
 import { profileCardFromSummary } from '../profileCardModel';
 import type { ProfileNavigation } from '../../../navigation/types';
 
@@ -39,7 +37,6 @@ export function ProfileHomeScreen() {
   const styles = makeStyles(theme);
   const navigation = useNavigation<ProfileNavigation>();
   const { user } = useAuth();
-  const photoUri = useProfilePhoto();
   const api = useApiClient();
   const profileQuery = useQuery({ queryKey: queryKeys.me, queryFn: () => me(api) });
   const summaryQuery = useHealthSummary();
@@ -74,15 +71,7 @@ export function ProfileHomeScreen() {
       }>
 
       <View style={styles.hero}>
-        <Pressable
-          onPress={() => navigation.navigate('ProfilePhoto')}
-          accessibilityRole="button"
-          accessibilityLabel="Change profile photo">
-          <Avatar initials={user?.avatar_initials ?? '··'} size="large" photoUri={photoUri} />
-          <View style={styles.cameraBadge}>
-            <Camera size={13} color="#ffffff" />
-          </View>
-        </Pressable>
+        <Avatar initials={user?.avatar_initials ?? '··'} size="large" />
         <Text style={styles.heroName}>{user?.name ?? '—'}</Text>
         <Text style={styles.heroMeta}>
           {user?.identifier ?? ''} · {isEmployee ? 'Employee' : 'Student'}
@@ -109,7 +98,7 @@ export function ProfileHomeScreen() {
       <MenuRow
         icon={<HeartPulse size={19} color={theme.brandIcon} />}
         title="Health profile & medical flags"
-        caption="Blood type, allergies, and emergency details"
+        caption="Blood type, allergies, and medical conditions"
         onPress={() => navigation.navigate('HealthProfile')}
       />
       <MenuRow
