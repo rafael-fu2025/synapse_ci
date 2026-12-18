@@ -20,8 +20,14 @@ $metrics = [
     ['total', 'Total Patients', 'bi-people'],
 ];
 $queueActor = session()->get('user');
-$canOpenGuidanceSession = is_array($queueActor) && (($queueActor['role'] ?? '') === 'superadmin'
+$queueRole = is_array($queueActor) ? (string) ($queueActor['role'] ?? '') : '';
+$isQueueIntern = in_array($queueRole, ['clinic_intern', 'guidance_intern'], true);
+$canOpenClinicChart = $queueRole !== 'clinic_intern'
+    || \App\Services\Access\InternCapabilities::has($queueActor, \App\Services\Access\InternCapabilities::CLINIC_ENCOUNTERS_DRAFT);
+$canOpenGuidanceSession = is_array($queueActor) && !$isQueueIntern && ($queueRole === 'superadmin'
     || in_array('guidance.cases.create', $queueActor['permissions'] ?? [], true));
+$canCompleteQueueTicket = !$isQueueIntern && ($unit !== 'guidance' || $canOpenGuidanceSession);
+$skipOnlyCard = ($unit === 'clinic' ? !$canOpenClinicChart : !$canOpenGuidanceSession) && !$canCompleteQueueTicket;
 ?>
 
 <!-- Live KPI Counters -->
@@ -139,19 +145,19 @@ $canOpenGuidanceSession = is_array($queueActor) && (($queueActor['role'] ?? '') 
               </div>
 
               <div class="queue-card-actions">
-                <?php if ($unit === 'clinic'): ?>
+                <?php if ($unit === 'clinic' && $canOpenClinicChart): ?>
                   <form action="<?= site_url('/clinic/encounters/start-for-ticket/' . $item['id']) ?>" method="POST" class="flex-grow-1">
                     <?= csrf_field() ?>
                     <button type="submit" class="btn btn-primary btn-sm w-100">
                       <i class="bi bi-clipboard2-pulse" aria-hidden="true"></i> Open Chart
                     </button>
                   </form>
-                <?php elseif ($canOpenGuidanceSession): ?>
+                <?php elseif ($unit !== 'clinic' && $canOpenGuidanceSession): ?>
                   <a href="<?= site_url('/guidance/cases/choose-for-ticket/' . $item['id']) ?>" class="btn btn-primary btn-sm flex-grow-1" data-app-modal-open>
                     <i class="bi bi-clipboard2-pulse" aria-hidden="true"></i> Open Chart
                   </a>
                 <?php endif; ?>
-                <form action="<?= site_url($unit . '/queue/skip/' . $item['id']) ?>" method="POST"
+                <form action="<?= site_url($unit . '/queue/skip/' . $item['id']) ?>" method="POST"<?= $skipOnlyCard ? ' class="flex-grow-1"' : '' ?>
                       hx-post="<?= site_url($unit . '/queue/skip/' . $item['id']) ?>"
                       hx-target="#queue-board-container"
                       hx-swap="innerHTML"
@@ -161,11 +167,11 @@ $canOpenGuidanceSession = is_array($queueActor) && (($queueActor['role'] ?? '') 
                       data-confirm-label="Skip ticket"
                       data-confirm-tone="warning">
                   <?= csrf_field() ?>
-                  <button type="submit" class="btn btn-outline-secondary btn-sm" title="Patient not answering - Recall allowed within 60 mins">
+                  <button type="submit" class="btn btn-outline-secondary btn-sm<?= $skipOnlyCard ? ' w-100' : '' ?>" title="Patient not answering - Recall allowed within 60 mins">
                     <i class="bi bi-skip-forward" aria-hidden="true"></i> Skip
                   </button>
                 </form>
-                <?php if ($unit !== 'guidance' || $canOpenGuidanceSession): ?>
+                <?php if ($canCompleteQueueTicket): ?>
                 <button type="button"
                         class="btn btn-outline-success btn-sm"
                         title="Complete consultation"

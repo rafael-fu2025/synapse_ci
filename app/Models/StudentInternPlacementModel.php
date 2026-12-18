@@ -28,6 +28,7 @@ final class StudentInternPlacementModel extends BranchModel
         'ends_at',
         'academic_term',
         'assignment_reason',
+        'granted_capabilities',
         'activated_at',
         'ended_at',
         'revoked_by_user_id',

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Services\Access\InternCapabilities;
 use App\Models\ClinicEncounterModel;
 use App\Models\ClinicMedicineModel;
 use App\Models\HealthProfileModel;
@@ -498,7 +499,7 @@ final class ClinicController extends BaseController
         $canDispense = false;
         if ($encounterPackage['encounter']['status'] === 'in_progress') {
             try {
-                $inventory->assertAccess($actorId, true);
+                $inventory->assertAccess($actorId, true, false, 'dispense');
                 $canDispense = $inventory->isInstalled();
             } catch (\RuntimeException $e) {
                 if ($e->getCode() !== 403) {
@@ -639,7 +640,7 @@ final class ClinicController extends BaseController
         try {
             $actorId = $this->inventoryActorId();
             $inventory = new InventoryService();
-            $inventory->assertAccess($actorId, true);
+            $inventory->assertAccess($actorId, true, false, 'dispense');
             $inventory->assertInstalled();
             $medicineId = $this->request->getPost('medicine_id');
             if ((!is_int($medicineId) && !is_string($medicineId))
@@ -1058,6 +1059,15 @@ final class ClinicController extends BaseController
             }
             return $this->response->setStatusCode(405)->setHeader('Allow', 'POST')->setBody('Method not allowed.');
         }
+        $sessionUser = session()->get('user');
+        if (is_array($sessionUser) && ($sessionUser['role'] ?? '') === 'clinic_intern'
+            && !InternCapabilities::has($sessionUser, InternCapabilities::CLINIC_ENCOUNTERS_DRAFT)) {
+            $message = 'Opening patient charts has not been granted for this intern placement. Ask a Clinic Admin to enable "Open Chart & Record Vitals / Draft Notes" if needed.';
+            if ($this->request->isAJAX() || $this->request->getHeaderLine('HX-Request') === 'true') {
+                return $this->response->setStatusCode(403)->setJSON(['message' => $message]);
+            }
+            return redirect()->to('/clinic/queue')->with('error', $message);
+        }
         try {
             $userId = $this->authorizeEncounter(create: true);
             $queueModel = new QueueEntryModel();
@@ -1102,7 +1112,14 @@ final class ClinicController extends BaseController
         if ($actor['role'] === 'superadmin') {
             return $actorId;
         }
-        if (!in_array($actor['role'], ['clinic_admin', 'clinic_physician', 'clinic_staff', 'clinic_intern'], true)) {
+        if ($actor['role'] === 'clinic_intern') {
+            $effective = InternCapabilities::effectivePermissionsForUser($db, $actorId, 'clinic_intern', CurrentBranch::id());
+            if (!in_array($permission, $effective, true)) {
+                throw new \RuntimeException('This clinic capability has not been granted for this intern placement.', 403);
+            }
+            return $actorId;
+        }
+        if (!in_array($actor['role'], ['clinic_admin', 'clinic_physician', 'clinic_staff'], true)) {
             throw new \RuntimeException('Clinic workstation role not permitted.', 403);
         }
         $grant = $db->table('role_permissions rp')->join('permissions p', 'p.id=rp.permission_id')

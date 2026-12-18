@@ -107,6 +107,13 @@ $toDisplayLocal = static function (?string $dt): string {
         <input id="intern-edit-term" name="academic_term" type="text" class="form-control" maxlength="64" value="<?= esc($placement['academic_term'] ?? '') ?>">
       </div>
 
+      <?= view('admin/interns/_capabilities_picker', [
+        'catalogByUnit'       => [(string) $placement['unit'] => ($capabilityCatalog ?? \App\Services\Access\InternCapabilities::catalogForUnit((string) $placement['unit']))],
+        'activeUnit'          => (string) $placement['unit'],
+        'grantedCapabilities' => $grantedCapabilities ?? [],
+        'singleUnit'          => true,
+      ]) ?>
+
       <div class="adm-field">
         <label class="adm-label" for="intern-edit-reason">Reason for update</label>
         <textarea id="intern-edit-reason" name="reason" class="form-control adm-textarea" maxlength="500" rows="2" required placeholder="Explain extension, supervisor handoff, or schedule adjustment"></textarea>

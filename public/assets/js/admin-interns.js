@@ -32,6 +32,21 @@
     if (!currentValid) {
       supervisorSelect.value = '';
     }
+
+    syncCapabilityGroups(modal, selectedUnit);
+  }
+
+  function syncCapabilityGroups(modal, selectedUnit) {
+    const groups = modal.querySelectorAll('[data-intern-capabilities-group]');
+    if (!groups.length) return;
+    for (const group of groups) {
+      const matches = selectedUnit !== '' && (group.dataset.unit || '') === selectedUnit;
+      group.hidden = !matches;
+      for (const cb of group.querySelectorAll('input[type="checkbox"]')) {
+        cb.disabled = !matches;
+        if (!matches) cb.checked = false;
+      }
+    }
   }
 
   function clearSelectedStudent(picker) {

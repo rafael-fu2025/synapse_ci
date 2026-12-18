@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Services\Access\InternCapabilities;
 use App\Models\UserModel;
 use App\Services\Database\SchemaCapabilities;
 use CodeIgniter\HTTP\RequestInterface;
@@ -147,7 +148,15 @@ final class AuthenticatedUser
             'role' => $user['role'],
             'is_teaching' => $isTeaching,
             'intern_placement' => $internPlacement,
-            'permissions' => (new UserModel())->getPermissionsForRole($user['role']),
+            'intern_capabilities' => InternCapabilities::isInternRole($user['role'])
+                ? InternCapabilities::decode(
+                    is_array($internPlacement) ? ($internPlacement['granted_capabilities'] ?? null) : null,
+                    (string) InternCapabilities::unitForRole($user['role'])
+                )
+                : [],
+            'permissions' => InternCapabilities::isInternRole($user['role'])
+                ? InternCapabilities::effectivePermissions($user['role'], $internPlacement)
+                : (new UserModel())->getPermissionsForRole($user['role']),
             'logged_in' => true,
         ];
     }
