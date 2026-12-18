@@ -357,6 +357,7 @@ final class StudentInternService
         $academicTerm = $this->optionalText($input['academic_term'] ?? null, 64, 'Academic term');
         $reason = $this->requiredText($input['reason'] ?? null, 500, 'Assignment reason');
         $internRole = self::UNIT_ROLES[$unit];
+        $grantedCapabilities = InternCapabilities::normalize($unit, $input['capabilities'] ?? []);
 
         $placement = $this->inTenantTransaction($tenantId, function () use (
             $actor,
@@ -368,7 +369,8 @@ final class StudentInternService
             $startsAt,
             $endsAt,
             $academicTerm,
-            $reason
+            $reason,
+            $grantedCapabilities
         ): array {
             $nowDt = SchedulingClock::now();
             $nowStr = $nowDt->format('Y-m-d H:i:s');
@@ -431,7 +433,6 @@ final class StudentInternService
                 'updated_at'         => $nowStr,
             ];
 
-            $grantedCapabilities = InternCapabilities::normalize($unit, $input['capabilities'] ?? []);
             if (SchemaCapabilities::fieldExists($this->db, 'granted_capabilities', 'unit_staff')) {
                 $insert['granted_capabilities'] = InternCapabilities::encode($unit, $grantedCapabilities);
             }
