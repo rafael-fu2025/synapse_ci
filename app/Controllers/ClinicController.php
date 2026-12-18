@@ -1058,6 +1058,13 @@ final class ClinicController extends BaseController
             }
             return $this->response->setStatusCode(405)->setHeader('Allow', 'POST')->setBody('Method not allowed.');
         }
+        if ((string) (session()->get('user.role') ?? '') === 'clinic_intern') {
+            $message = 'Clinic interns are front-desk only on the queue and cannot open patient charts from queue tickets.';
+            if ($this->request->isAJAX() || $this->request->getHeaderLine('HX-Request') === 'true') {
+                return $this->response->setStatusCode(403)->setJSON(['message' => $message]);
+            }
+            return redirect()->to('/clinic/queue')->with('error', $message);
+        }
         try {
             $userId = $this->authorizeEncounter(create: true);
             $queueModel = new QueueEntryModel();
