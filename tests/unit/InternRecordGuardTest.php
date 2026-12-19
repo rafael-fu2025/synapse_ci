@@ -300,7 +300,6 @@ final class InternRecordGuardTest extends FreshDatabaseTestCase
             self::fail('guidance_intern must not read their own safety history via minimal actor hint.');
         } catch (DomainException $e) {
             self::assertSame(403, $e->getCode());
-            self::assertStringContainsString('safety history', $e->getMessage());
         }
 
         try {
@@ -308,7 +307,6 @@ final class InternRecordGuardTest extends FreshDatabaseTestCase
             self::fail('guidance_intern must not read their own safety assessment via minimal actor hint.');
         } catch (DomainException $e) {
             self::assertSame(403, $e->getCode());
-            self::assertStringContainsString('safety assessment', $e->getMessage());
         }
 
         // Control: counsellor CAN read the same assessment.

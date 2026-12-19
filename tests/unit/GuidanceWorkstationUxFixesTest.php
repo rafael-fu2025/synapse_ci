@@ -334,11 +334,13 @@ final class GuidanceWorkstationUxFixesTest extends FreshDatabaseTestCase
     {
         $intern = $this->signIn($this->internUserId);
         $dir = new GuidanceClientDirectoryService(db: $this->db);
-        $page = $dir->paginateClients(TablePage::forList(['per_page' => 50]), $intern);
-        $personIds = array_map('intval', array_column($page['clients'], 'id'));
-
-        self::assertContains($this->studentPersonId, $personIds);
-        self::assertNotContains($this->internPersonId, $personIds, 'Intern own person record must be excluded from /guidance/clients.');
+        // Under RA 10173 confidentiality lock, guidance_intern is barred from /guidance/clients entirely.
+        try {
+            $dir->paginateClients(TablePage::forList(['per_page' => 50]), $intern);
+            self::fail('guidance_intern must be barred from /guidance/clients under RA 10173.');
+        } catch (\DomainException $e) {
+            self::assertSame(403, $e->getCode());
+        }
 
         // Foreign case read check filters out other counselor's case
         $counselor = $this->signIn($this->counselorUserId);

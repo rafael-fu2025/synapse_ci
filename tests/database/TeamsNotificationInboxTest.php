@@ -516,12 +516,13 @@ final class TeamsNotificationInboxTest extends FreshDatabaseTestCase
     public function testExactDestinationKeysAndPortalAwareRoutes(): void
     {
         $destinations = NotificationService::destinationUrls();
-        $this->assertSame(['portal', 'portalQueue', 'callSlips', 'clinicReferrals', 'guidanceReferrals', 'guidanceIntake', 'clinicReferralHistory', 'guidanceReferralHistory', 'announcements', 'surveys',
+        $this->assertSame(['portal', 'portalQueue', 'portalReferrals', 'callSlips', 'clinicReferrals', 'guidanceReferrals', 'guidanceIntake', 'clinicReferralHistory', 'guidanceReferralHistory', 'announcements', 'surveys',
             'clinicTeams', 'clinicTeamCalendar', 'clinicTeamChat', 'guidanceTeams', 'guidanceTeamCalendar', 'guidanceTeamChat',
             'facilitiesTeams', 'facilitiesTeamCalendar', 'facilitiesTeamChat',
             'clinicAppointments', 'guidanceAppointments', 'clinicReferralSent', 'guidanceReferralSent', 'guidanceCases', 'clinicAwaitingSeal', 'clinicInventory', 'facilitiesOperations'], array_keys($destinations));
         $this->assertSame(PortalContext::urlFor(PortalContext::PORTAL_CLINIC, 'clinic/encounters?status=awaiting_seal'), $destinations['clinicAwaitingSeal']);
         $this->assertSame(PortalContext::urlFor(PortalContext::PORTAL_MAIN, 'portal'), $destinations['portalQueue']);
+        $this->assertSame(PortalContext::urlFor(PortalContext::PORTAL_MAIN, 'portal/referrals/create'), $destinations['portalReferrals']);
         $this->assertSame(PortalContext::urlFor(PortalContext::PORTAL_MAIN, 'portal/call-slips'), $destinations['callSlips']);
         $this->assertSame(PortalContext::urlFor(PortalContext::PORTAL_GUIDANCE, 'guidance/intake'), $destinations['guidanceIntake']);
         foreach (['clinic', 'guidance'] as $unit) {
