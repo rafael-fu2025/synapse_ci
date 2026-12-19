@@ -244,17 +244,32 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
 <?php endif; ?>
 
 <?php if (!empty($pinnedAdvisories)): ?>
-  <div class="mb-4" data-pinned-advisories>
+  <div class="portal-advisory-stack mb-3" data-pinned-advisories>
     <?php foreach ($pinnedAdvisories as $adv): ?>
-      <div class="alert <?= $adv['unit'] === 'clinic' ? 'alert-warning border-warning' : 'alert-info border-info' ?> border-start border-4 shadow-sm mb-2">
-        <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
-          <div>
-            <span class="badge <?= $adv['unit'] === 'clinic' ? 'bg-danger' : 'bg-primary' ?> text-uppercase me-2"><?= esc(ucfirst($adv['unit'])) ?> Advisory</span>
-            <strong><?= esc($adv['title']) ?></strong>
-          </div>
-          <a href="<?= esc(site_url('/portal/announcements')) ?>" class="btn btn-outline-dark btn-sm py-0" data-portal-pane-target="announcements">Read Full Notice</a>
-        </div>
-        <p class="small mb-0 mt-2 text-break" style="white-space: pre-line;"><?= esc(mb_strimwidth((string) $adv['body'], 0, 280, '…')) ?></p>
+      <?php
+        $advId = (int) ($adv['id'] ?? 0);
+        $advUnit = (string) ($adv['unit'] ?? 'clinic');
+        $isClinicAdv = $advUnit === 'clinic';
+        $advUrl = $advId > 0 ? site_url('/portal/announcements/' . $advId) : site_url('/portal/announcements');
+      ?>
+      <div class="alert portal-advisory-banner <?= $isClinicAdv ? 'portal-advisory-banner--clinic' : 'portal-advisory-banner--guidance' ?> mb-2"
+           role="region"
+           aria-label="<?= esc(ucfirst($advUnit)) ?> advisory"
+           data-banner-id="pinned-advisory-<?= $advId ?>">
+        <a href="<?= esc($advUrl) ?>"
+           class="portal-advisory-link"
+           data-portal-pane-target="announcements"
+           data-banner-dismiss-on-click>
+          <span class="portal-advisory-icon" aria-hidden="true">
+            <i class="bi <?= $isClinicAdv ? 'bi-megaphone-fill' : 'bi-info-circle-fill' ?>"></i>
+          </span>
+          <span class="portal-advisory-pill"><?= esc(ucfirst($advUnit)) ?> Advisory</span>
+          <span class="portal-advisory-title"><?= esc((string) ($adv['title'] ?? 'Campus Notice')) ?></span>
+          <span class="portal-advisory-cta" aria-hidden="true">
+            <span>Read</span>
+            <i class="bi bi-arrow-right-short"></i>
+          </span>
+        </a>
       </div>
     <?php endforeach; ?>
   </div>
@@ -976,6 +991,159 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
     .portal-app-tile:first-child[data-app-tooltip]:hover::after,
     .portal-app-tile:first-child[data-app-tooltip]:focus-visible::after {
       transform: translateX(0) translateY(0);
+    }
+  }
+
+  /* Compact Pinned Advisory Banner (title-only, click opens notice & dismisses) */
+  .portal-advisory-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+  .portal-advisory-banner {
+    position: relative;
+    display: flex;
+    align-items: center;
+    padding: 0 !important;
+    margin-bottom: 0 !important;
+    border-radius: 12px;
+    border: 1px solid rgba(122, 18, 32, 0.16);
+    border-left: 3.5px solid #7a1220;
+    background: linear-gradient(90deg, #fff7f8 0%, #ffffff 55%);
+    color: #1f2430;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+    overflow: hidden;
+  }
+  .portal-advisory-banner--guidance {
+    border-color: rgba(30, 64, 175, 0.18);
+    border-left-color: #1e40af;
+    background: linear-gradient(90deg, #f4f7ff 0%, #ffffff 55%);
+  }
+  .portal-advisory-banner:hover {
+    border-color: rgba(122, 18, 32, 0.34);
+    box-shadow: 0 4px 12px rgba(122, 18, 32, 0.08);
+  }
+  .portal-advisory-banner--guidance:hover {
+    border-color: rgba(30, 64, 175, 0.34);
+    box-shadow: 0 4px 12px rgba(30, 64, 175, 0.08);
+  }
+  .portal-advisory-link {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 0.65rem 2.75rem 0.65rem 0.9rem;
+    color: inherit;
+    text-decoration: none;
+  }
+  .portal-advisory-link:hover,
+  .portal-advisory-link:focus-visible {
+    color: inherit;
+    outline: none;
+  }
+  .portal-advisory-banner:has(.portal-advisory-link:focus-visible) {
+    box-shadow: 0 0 0 3px rgba(122, 18, 32, 0.18);
+  }
+  .portal-advisory-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    flex-shrink: 0;
+    font-size: 0.85rem;
+    background: rgba(122, 18, 32, 0.1);
+    color: #7a1220;
+  }
+  .portal-advisory-banner--guidance .portal-advisory-icon {
+    background: rgba(30, 64, 175, 0.1);
+    color: #1e40af;
+  }
+  .portal-advisory-pill {
+    flex-shrink: 0;
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    padding: 0.2rem 0.5rem;
+    border-radius: 999px;
+    background: rgba(122, 18, 32, 0.09);
+    color: #7a1220;
+  }
+  .portal-advisory-banner--guidance .portal-advisory-pill {
+    background: rgba(30, 64, 175, 0.09);
+    color: #1e40af;
+  }
+  .portal-advisory-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 0.9rem;
+    font-weight: 600;
+    line-height: 1.35;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .portal-advisory-cta {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.1rem;
+    flex-shrink: 0;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: #7a1220;
+    transition: transform 0.15s ease;
+  }
+  .portal-advisory-banner--guidance .portal-advisory-cta {
+    color: #1e40af;
+  }
+  .portal-advisory-link:hover .portal-advisory-cta {
+    transform: translateX(2px);
+  }
+  .portal-advisory-banner .btn-close {
+    position: absolute;
+    top: 50%;
+    right: 0.65rem;
+    transform: translateY(-50%);
+    padding: 0.45rem;
+    font-size: 0.7rem;
+    opacity: 0.55;
+    z-index: 2;
+  }
+  .portal-advisory-banner .btn-close:hover {
+    opacity: 0.95;
+  }
+  [data-theme="dark"] .portal-advisory-banner {
+    background: linear-gradient(90deg, rgba(122, 18, 32, 0.22) 0%, rgba(30, 35, 48, 0.95) 60%);
+    border-color: rgba(244, 114, 130, 0.25);
+    border-left-color: #d9485b;
+    color: #f1f5f9;
+  }
+  [data-theme="dark"] .portal-advisory-banner--guidance {
+    background: linear-gradient(90deg, rgba(59, 130, 246, 0.18) 0%, rgba(30, 35, 48, 0.95) 60%);
+    border-color: rgba(147, 197, 253, 0.25);
+    border-left-color: #60a5fa;
+  }
+  [data-theme="dark"] .portal-advisory-icon,
+  [data-theme="dark"] .portal-advisory-pill,
+  [data-theme="dark"] .portal-advisory-cta {
+    color: #fda4af;
+  }
+  [data-theme="dark"] .portal-advisory-banner--guidance .portal-advisory-icon,
+  [data-theme="dark"] .portal-advisory-banner--guidance .portal-advisory-pill,
+  [data-theme="dark"] .portal-advisory-banner--guidance .portal-advisory-cta {
+    color: #93c5fd;
+  }
+  @media (max-width: 575.98px) {
+    .portal-advisory-pill,
+    .portal-advisory-cta {
+      display: none;
+    }
+    .portal-advisory-link {
+      padding: 0.6rem 2.5rem 0.6rem 0.75rem;
     }
   }
 
