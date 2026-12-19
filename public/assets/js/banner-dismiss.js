@@ -76,10 +76,18 @@
     saveStore();
   }
 
+  function removeAlertAndCleanWrapper(alert) {
+    const wrapper = alert.closest('[data-pinned-advisories]');
+    alert.remove();
+    if (wrapper && wrapper.querySelectorAll('.alert').length === 0) {
+      wrapper.remove();
+    }
+  }
+
   function arm(alert) {
     const key = bannerKey(alert);
     if (loadStore()[key]) {
-      alert.remove();
+      removeAlertAndCleanWrapper(alert);
       return;
     }
     alert.classList.add('alert-dismissible', 'fade', 'show');
@@ -87,9 +95,27 @@
     close.type = 'button';
     close.className = 'btn-close';
     close.setAttribute('data-bs-dismiss', 'alert');
-    close.setAttribute('aria-label', 'Close');
-    close.addEventListener('click', () => remember(key));
+    close.setAttribute('aria-label', 'Dismiss advisory');
+    close.addEventListener('click', () => {
+      remember(key);
+      const wrapper = alert.closest('[data-pinned-advisories]');
+      if (wrapper) {
+        alert.addEventListener('closed.bs.alert', () => {
+          if (wrapper.querySelectorAll('.alert').length === 0) wrapper.remove();
+        }, { once: true });
+      }
+    });
     alert.append(close);
+
+  }
+
+  function dismissForElement(el) {
+    const trigger = el?.closest?.('[data-banner-dismiss-on-click]');
+    if (!trigger) return;
+    const alert = trigger.closest('.alert');
+    if (!alert) return;
+    remember(bannerKey(alert));
+    removeAlertAndCleanWrapper(alert);
   }
 
   function init(root) {
@@ -100,7 +126,12 @@
     });
   }
 
+  document.addEventListener('click', event => {
+    const target = event.target instanceof Element ? event.target : event.target?.parentElement;
+    if (target) dismissForElement(target);
+  }, true);
+
   document.addEventListener('synapse:page-load', event => init(event.detail?.root || document));
 
-  window.SynapseBannerDismiss = { init };
+  window.SynapseBannerDismiss = { init, dismissForElement };
 })();

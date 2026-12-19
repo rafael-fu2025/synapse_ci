@@ -914,6 +914,7 @@
     const targetPaneKey = classifyPortalPane(url, pane);
     if (!targetPaneKey) return;
 
+    window.SynapseBannerDismiss?.dismissForElement?.(link);
     event.preventDefault();
     event.stopPropagation();
     void mountAndOpenWorkspace(url.href, targetPaneKey);
