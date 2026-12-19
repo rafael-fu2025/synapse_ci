@@ -5,6 +5,55 @@
 
   const instances = new WeakMap();
   const MAX_LEN = 10000;
+  let quillAssetsPromise = null;
+
+  function resolveVendorBase() {
+    const script = document.querySelector('script[src*="announcement-editor.js"]');
+    if (script && script.src) {
+      const idx = script.src.indexOf('/assets/js/');
+      if (idx !== -1) {
+        return script.src.slice(0, idx) + '/assets/vendor/quill/';
+      }
+    }
+    return '/assets/vendor/quill/';
+  }
+
+  function ensureQuillAssets() {
+    if (typeof window.Quill === 'function') {
+      return Promise.resolve();
+    }
+    if (quillAssetsPromise) {
+      return quillAssetsPromise;
+    }
+    const base = resolveVendorBase();
+    if (!document.querySelector('link[data-synapse-quill-css]')) {
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = base + 'quill.snow.css';
+      link.setAttribute('data-synapse-quill-css', '1');
+      document.head.appendChild(link);
+    }
+    quillAssetsPromise = new Promise((resolve) => {
+      const existing = document.querySelector('script[data-synapse-quill-js]');
+      if (existing) {
+        if (typeof window.Quill === 'function') {
+          resolve();
+        } else {
+          existing.addEventListener('load', () => resolve(), { once: true });
+          existing.addEventListener('error', () => resolve(), { once: true });
+        }
+        return;
+      }
+      const script = document.createElement('script');
+      script.src = base + 'quill.js';
+      script.async = false;
+      script.setAttribute('data-synapse-quill-js', '1');
+      script.addEventListener('load', () => resolve(), { once: true });
+      script.addEventListener('error', () => resolve(), { once: true });
+      document.head.appendChild(script);
+    });
+    return quillAssetsPromise;
+  }
 
   function hasHtmlTags(value) {
     return /<\s*\/?\s*(?:p|br|strong|b|em|i|u|s|ul|ol|li|h[1-6]|blockquote|a)\b/i.test(value || '');
@@ -131,7 +180,16 @@
     const targets = scope.matches?.('textarea[data-announcement-editor]')
       ? [scope]
       : Array.from(scope.querySelectorAll('textarea[data-announcement-editor]'));
-    targets.forEach(mountEditor);
+    if (targets.length === 0) return;
+    if (typeof window.Quill === 'function') {
+      targets.forEach(mountEditor);
+      return;
+    }
+    ensureQuillAssets().then(() => {
+      targets.forEach((ta) => {
+        if (ta.isConnected) mountEditor(ta);
+      });
+    });
   }
 
   function destroy(root) {

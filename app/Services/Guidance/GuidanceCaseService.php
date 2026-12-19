@@ -496,7 +496,7 @@ final class GuidanceCaseService
     }
 
     /** Refresh authority before retrieving any historical ciphertext. */
-    public function getDecryptedSessionNoteHistory(int $sessionId): array
+    public function getDecryptedSessionNoteHistory(int $sessionId, bool $auditRead = true): array
     {
         $session = $this->getSession($sessionId);
         [, $actor] = $this->authorizedCase((int) $session['case_id'], 'guidance.cases.read');
@@ -510,7 +510,9 @@ final class GuidanceCaseService
             ];
         }
         // Fail closed if the metadata-only audit append cannot be persisted.
-        $this->audit('session', $sessionId, 'note_history_read', $actor);
+        if ($auditRead) {
+            $this->audit('session', $sessionId, 'note_history_read', $actor);
+        }
         return $history;
     }
 

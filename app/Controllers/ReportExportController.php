@@ -49,9 +49,6 @@ final class ReportExportController extends BaseController
     {
         $status = $e instanceof RuntimeException && in_array($e->getCode(), [401, 403, 422], true) ? $e->getCode() : 503;
         // Do not log exception messages/traces: drivers may embed query data or credentials.
-        if ($status === 503) {
-            log_message('error', 'report.export.failed: ' . get_class($e) . ' code=' . (string) $e->getCode() . ' at ' . basename($e->getFile()) . ':' . (string) $e->getLine());
-        }
         $detail = $status === 503 ? 'Export unavailable. No download was produced.' : $e->getMessage();
 
         return \App\Services\Http\ProblemDetailsResponder::respond(

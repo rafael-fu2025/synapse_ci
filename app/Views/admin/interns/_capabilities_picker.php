@@ -34,7 +34,7 @@ $unitsToRender = $singleUnit
                 $inputId = 'intern-cap-' . $unitKey . '-' . $capKey;
                 $checked = $isCurrent && in_array($capKey, $grantedCapabilities, true);
               ?>
-              <label class="d-flex align-items-start gap-2 p-2 rounded-2 border bg-white mb-0" for="<?= esc($inputId, 'attr') ?>" style="cursor: pointer;">
+              <label class="d-flex align-items-start gap-2 p-2 rounded-2 border bg-white mb-0" for="<?= esc($inputId, 'attr') ?>">
                 <input class="form-check-input mt-1 flex-shrink-0"
                        type="checkbox"
                        id="<?= esc($inputId, 'attr') ?>"
@@ -45,7 +45,7 @@ $unitsToRender = $singleUnit
                 <span class="d-block">
                   <span class="d-flex align-items-center gap-2 flex-wrap">
                     <strong class="small text-body"><?= esc($meta['label']) ?></strong>
-                    <span class="badge bg-secondary-subtle text-secondary-emphasis border border-secondary-subtle" style="font-size: 0.65rem;"><?= esc($meta['category']) ?></span>
+                    <span class="badge bg-secondary-subtle text-secondary-emphasis border border-secondary-subtle"><?= esc($meta['category']) ?></span>
                   </span>
                   <span class="d-block small text-muted mt-1"><?= esc($meta['description']) ?></span>
                 </span>

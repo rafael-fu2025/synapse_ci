@@ -155,7 +155,7 @@ $canMisNavigation = $canMain && in_array($role, ['superadmin', 'clinic_admin', '
         <?php if (PortalContext::showsWorkstation('bmg', $role)): ?>
           <li class="nav-heading mt-3 mb-1 px-3 text-uppercase small text-muted d-flex align-items-center justify-content-between gap-2">
             <span>Facilities (BMG)</span>
-            <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle" style="font-size: 0.62rem; letter-spacing: 0.02em;">In Development</span>
+            <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">In Development</span>
           </li>
           <?= $sidebarLink('bmg', 'facilities/dashboard', 'Facilities Dashboard', 'bi bi-grid-1x2', ['facilities.read']) ?>
           <?php if ($canContent('facilities.read')): ?>

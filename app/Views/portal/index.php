@@ -112,7 +112,7 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
            class="portal-advisory-link"
            data-portal-pane-target="announcements">
           <span class="portal-advisory-icon" aria-hidden="true">
-            <i class="bi <?= $isClinicAdv ? 'bi-megaphone-fill' : 'bi-info-circle-fill' ?>"></i>
+            <i class="bi <?= $isClinicAdv ? 'bi-megaphone-fill' : 'bi-info-circle-fill' ?>" aria-hidden="true"></i>
           </span>
           <span class="portal-advisory-pill">
             <?= view('partials/unit_vector_icon', ['unit' => $isClinicAdv ? 'clinic' : 'guidance', 'class' => 'portal-advisory-pill-icon']) ?>
@@ -121,7 +121,7 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
           <span class="portal-advisory-title"><?= esc((string) ($adv['title'] ?? 'Campus Notice')) ?></span>
           <span class="portal-advisory-cta" aria-hidden="true">
             <span>Read</span>
-            <i class="bi bi-arrow-right-short"></i>
+            <i class="bi bi-arrow-right-short" aria-hidden="true"></i>
           </span>
         </a>
         <button type="button"

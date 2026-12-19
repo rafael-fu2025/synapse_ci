@@ -44,7 +44,7 @@ $statusTone = static fn (string $status): string => match ($status) {
           </div>
         </div>
 
-        <?php $clinicReasons = is_array($clinicReasons ?? null) ? $clinicReasons : (new \App\Services\Referrals\ReferralService())->reasonOptions('clinic'); ?>
+        <?php $clinicReasons = is_array($clinicReasons ?? null) ? $clinicReasons : []; ?>
         <form id="portalReferralForm"
               action="<?= esc(site_url('/portal/referrals/store'), 'attr') ?>"
               method="POST"

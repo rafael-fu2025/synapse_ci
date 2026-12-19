@@ -188,8 +188,9 @@ final class ReferralEncounterAuthorizationTest extends CIUnitTestCase
     {
         $this->fixture->table('user_accounts')->where('id', 1)->update(['role' => 'superadmin']);
         $this->fixture->table('role_permissions')->where('role', 'superadmin')->delete();
-        $this->assertReachesTransaction($this->data() + ['workstation' => 'clinic']);
-        $this->assertRejected(422, $this->data());
+        // Superadmin access to interdepartmental referrals is read-only (403 on mutations).
+        $this->assertRejected(403, $this->data() + ['workstation' => 'clinic'], null, 'Superadmin access to interdepartmental referrals is read-only.');
+        $this->assertRejected(403, $this->data(), null, 'Superadmin access to interdepartmental referrals is read-only.');
     }
 
     public function testWrongSourceStillFailsValidationEvenWithAnExplicitReadGrant(): void

@@ -51,7 +51,8 @@ class LatexReportCompiler
         if (is_file($configured)) {
             return $configured;
         }
-        if (PHP_OS_FAMILY === 'Windows') {
+        // Only auto-discover Windows MiKTeX when a bare command name (not an explicit path) is configured.
+        if (PHP_OS_FAMILY === 'Windows' && !str_contains($configured, '\\') && !str_contains($configured, '/')) {
             $localAppData = getenv('LOCALAPPDATA') ?: '';
             $candidates = array_filter([
                 $localAppData !== '' ? $localAppData . '\\Programs\\MiKTeX\\miktex\\bin\\x64\\pdflatex.exe' : '',

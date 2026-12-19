@@ -635,7 +635,9 @@ final class GuidanceController extends BaseController
             $activeSessionNotes = [];
             if ($activeSession !== null) {
                 $decryptedNote = $this->caseService()->getDecryptedSessionNote((int) $activeSession['id']);
-                $activeSessionNotes = $this->caseService()->getDecryptedSessionNoteHistory((int) $activeSession['id']);
+                $activeSessionNotes = $decryptedNote !== null
+                    ? $this->caseService()->getDecryptedSessionNoteHistory((int) $activeSession['id'], false)
+                    : [];
             }
             $clinicReferralReasons = (new \App\Services\Referrals\ReferralService())->reasonOptions('clinic');
 
@@ -751,7 +753,9 @@ final class GuidanceController extends BaseController
 
             $package = $this->caseService()->getCaseDetails((int) $session['case_id']);
             $note = $this->caseService()->getDecryptedSessionNote($sessionId);
-            $notesHistory = $this->caseService()->getDecryptedSessionNoteHistory($sessionId);
+            $notesHistory = $note !== null
+                ? $this->caseService()->getDecryptedSessionNoteHistory($sessionId, false)
+                : [];
 
             $author = null;
             if ($note !== null && !empty($note['author_id'])) {

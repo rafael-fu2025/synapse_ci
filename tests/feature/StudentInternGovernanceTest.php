@@ -68,7 +68,7 @@ final class StudentInternGovernanceTest extends CIUnitTestCase
             'role_permissions' => 'role TEXT, permission_id INTEGER',
             'audit_logs' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, event_type TEXT, entity_type TEXT, entity_id TEXT, actor_user_id INTEGER, actor_role TEXT, actor_ip TEXT, action TEXT, payload_json TEXT, prev_hash TEXT, curr_hash TEXT, hash_version INTEGER, occurred_at TEXT',
             'api_tokens' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, user_id INTEGER, auth_version INTEGER, token_hash TEXT, refresh_hash TEXT, family_id TEXT, device_label TEXT, created_ip TEXT, access_expires_at TEXT, refresh_expires_at TEXT, last_used_at TEXT, rotated_at TEXT, revoked_at TEXT',
-            'unit_staff' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, staff_kind TEXT DEFAULT "intern", unit_id INTEGER, user_id INTEGER, person_id INTEGER, unit TEXT, intern_role TEXT, supervisor_user_id INTEGER, status TEXT, credential_tier TEXT, license_number TEXT, credential_expiry TEXT, professional_standing TEXT, service_scope_json TEXT, is_active INTEGER DEFAULT 1, starts_at TEXT, ends_at TEXT, academic_term TEXT, assignment_reason TEXT, activated_at TEXT, ended_at TEXT, revoked_by_user_id INTEGER, revoke_reason TEXT, created_by_user_id INTEGER, updated_by_user_id INTEGER, version INTEGER DEFAULT 1, created_at TEXT, updated_at TEXT',
+            'unit_staff' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, staff_kind TEXT DEFAULT "intern", unit_id INTEGER, user_id INTEGER, person_id INTEGER, unit TEXT, intern_role TEXT, supervisor_user_id INTEGER, status TEXT, granted_capabilities TEXT, credential_tier TEXT, license_number TEXT, credential_expiry TEXT, professional_standing TEXT, service_scope_json TEXT, is_active INTEGER DEFAULT 1, starts_at TEXT, ends_at TEXT, academic_term TEXT, assignment_reason TEXT, activated_at TEXT, ended_at TEXT, revoked_by_user_id INTEGER, revoke_reason TEXT, created_by_user_id INTEGER, updated_by_user_id INTEGER, version INTEGER DEFAULT 1, created_at TEXT, updated_at TEXT',
             'guidance_case_assignments' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, assignment_scope TEXT DEFAULT "supervision", case_id INTEGER, counsellor_user_id INTEGER, supervisor_user_id INTEGER, status TEXT, co_sign_required INTEGER, starts_at TEXT, ends_at TEXT, created_at TEXT',
             'guidance_case_transfers' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER, case_id INTEGER, to_counsellor_user_id INTEGER, transfer_type TEXT, status TEXT',
             'counselling_cases' => 'id INTEGER PRIMARY KEY, branch_id INTEGER, person_id INTEGER, counsellor_user_id INTEGER, case_number TEXT, category TEXT, status TEXT, opened_at TEXT, deleted_at TEXT',
@@ -229,6 +229,7 @@ final class StudentInternGovernanceTest extends CIUnitTestCase
         ]);
 
         // clinic_admin assigns Alice (user 8) as clinic_intern under Nurse Nina (user 5)
+        // with explicit clinical read + encounter draft capabilities granted.
         $res = $this->requestAs(2, 'POST', 'admin/interns/store', [
             'user_id'            => 8,
             'unit'               => 'clinic',
@@ -237,6 +238,7 @@ final class StudentInternGovernanceTest extends CIUnitTestCase
             'ends_at'            => $now->modify('+30 days')->format('Y-m-d H:i'),
             'academic_term'      => 'AY 2026-2027 1st Sem',
             'reason'             => 'BSN 4th-year clinic duty placement',
+            'capabilities'       => ['clinic_patients_read', 'clinic_encounters_draft'],
         ]);
         $res->assertStatus(200);
         $alice = $this->db->table('user_accounts')->where('id', 8)->get()->getRowArray();
@@ -335,10 +337,16 @@ final class StudentInternGovernanceTest extends CIUnitTestCase
         $this->requestAs(9, 'GET', 'guidance/intake/501')->assertStatus(403);
         $this->requestAs(9, 'POST', 'guidance/intake/501/decline')->assertStatus(403);
 
+        // RA 10173 confidentiality lock: guidance_intern cannot read ANY counseling case (even supervisor's case 202).
         session()->set($this->identity(9));
         $policyActor = (new GuidanceAccessPolicy(db: $this->db))->authorize(['id' => 9, 'branch_id' => 1]);
         $case202 = $this->db->table('counselling_cases')->where('id', 202)->get()->getRowArray();
-        $this->assertSame('guidance_intern', (new GuidanceAccessPolicy(db: $this->db))->readCase($case202, $policyActor)['role']);
+        try {
+            (new GuidanceAccessPolicy(db: $this->db))->readCase($case202, $policyActor);
+            $this->fail('Guidance intern must be barred from confidential counseling cases under RA 10173.');
+        } catch (\DomainException $e) {
+            $this->assertSame(403, $e->getCode());
+        }
 
         // Simulate placement expiration (ends_at moves into the past):
         // Next AuthenticatedUser::forIdentity() auto-expires placement, reverts role to student,

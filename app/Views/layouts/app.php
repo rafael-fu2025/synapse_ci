@@ -32,7 +32,6 @@
   <!-- Vendor CSS Files -->
   <link href="<?= vite_asset('assets/vendor/bootstrap/css/bootstrap.min.css') ?>" rel="stylesheet">
   <link href="<?= vite_asset('assets/vendor/bootstrap-icons/bootstrap-icons.css') ?>" rel="stylesheet">
-  <link href="<?= vite_asset('assets/vendor/quill/quill.snow.css') ?>" rel="stylesheet">
 
   <!-- Template Main CSS File -->
   <link href="<?= vite_asset('assets/css/style.css') ?>" rel="stylesheet">
@@ -173,7 +172,6 @@
   <script src="<?= vite_asset('assets/js/toast.js') ?>"></script>
   <script src="<?= vite_asset('assets/js/banner-dismiss.js') ?>"></script>
   <script src="<?= vite_asset('assets/js/evidence-modal-zoom.js') ?>"></script>
-  <script src="<?= vite_asset('assets/vendor/quill/quill.js') ?>"></script>
   <script src="<?= vite_asset('assets/js/announcement-editor.js') ?>"></script>
   <script src="<?= vite_asset('assets/js/realtime.js') ?>"></script>
   <script src="<?= vite_asset('assets/js/mis-sync.js') ?>"></script>

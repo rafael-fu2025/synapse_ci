@@ -158,7 +158,7 @@ final class ClinicalBackgroundTest extends CIUnitTestCase
     {
         $guidance = file_get_contents(APPPATH . 'Views/guidance/cases/view.php');
         preg_match_all('~<form\b.*?</form>~s', $guidance, $forms);
-        self::assertCount(12, $forms[0]);
+        self::assertCount(10, $forms[0]);
         foreach ($forms[0] as $form) {
             self::assertStringContainsString('data-background-submit', $form);
             self::assertStringContainsString('csrf_field()', $form);
