@@ -160,6 +160,10 @@ final class WebAccessFilter implements FilterInterface
                 $this->actor = (new GuidanceAccessPolicy(db: Database::connect()))
                     ->authorize($this->actor, 'guidance.cases.read');
             }
+            if ($actor['role'] === 'guidance_intern'
+                && preg_match('~^guidance/(?:cases|sessions|followups|intake|call-slips|referrals|clients|students|episodes|clinical)(?:/|$)~', $path)) {
+                throw new RuntimeException('Confidential Guidance records are restricted under RA 10173 for student interns.', 403);
+            }
             if (preg_match('~^(clinic|guidance)/teams(?:/|$)~', $path, $teamMatch)) {
                 $teamUnit = $teamMatch[1];
                 if ($teamUnit === 'clinic' && $actor['role'] === 'clinic_intern'

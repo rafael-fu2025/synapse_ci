@@ -108,6 +108,7 @@ final class GuidanceAccessPolicy
             throw new DomainException('An active same-tenant guidance account is required.', 403);
         }
 
+        $placement = null;
         if (($user['role'] ?? '') === 'guidance_intern' && \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'unit_staff')) {
             if (!$lock) {
                 (new \App\Services\StudentInternService($this->db))->reconcileForUser((int) $user['id'], $tenantId);
@@ -134,11 +135,16 @@ final class GuidanceAccessPolicy
             throw new DomainException('A linked active guidance account is required.', 403);
         }
 
-        $lockSql = $lock && $this->db->DBDriver === 'MySQLi' ? ' FOR UPDATE' : '';
-        $permissionRows = $this->db->query("SELECT p.code FROM {$rolePermissions} rp
-            INNER JOIN {$permissionsTable} p ON p.id = rp.permission_id
-            WHERE rp.role = ? ORDER BY p.code{$lockSql}", [$user['role']])->getResultArray();
-        $permissions = array_column($permissionRows, 'code');
+        if (\App\Services\Access\InternCapabilities::isInternRole((string) $user['role'])) {
+            // Dynamic intern capabilities + RA 10173 lock supersede static role_permissions rows.
+            $permissions = \App\Services\Access\InternCapabilities::effectivePermissions((string) $user['role'], $placement);
+        } else {
+            $lockSql = $lock && $this->db->DBDriver === 'MySQLi' ? ' FOR UPDATE' : '';
+            $permissionRows = $this->db->query("SELECT p.code FROM {$rolePermissions} rp
+                INNER JOIN {$permissionsTable} p ON p.id = rp.permission_id
+                WHERE rp.role = ? ORDER BY p.code{$lockSql}", [$user['role']])->getResultArray();
+            $permissions = array_column($permissionRows, 'code');
+        }
         if ($permission !== null && !in_array($permission, $permissions, true)) {
             throw new DomainException('Guidance permission forbidden.', 403);
         }
@@ -187,11 +193,7 @@ final class GuidanceAccessPolicy
             'Student interns cannot access their own guidance records on staff workstations.'
         );
         if (($actor['role'] ?? '') === 'guidance_intern') {
-            $placement = (new \App\Services\StudentInternService($this->db))->activePlacementForUser((int) ($actor['id'] ?? 0), (int) ($actor['branch_id'] ?? 0));
-            $supervisorId = (int) ($placement['supervisor_user_id'] ?? 0);
-            if ($supervisorId > 0 && (int) ($case['counsellor_user_id'] ?? 0) === $supervisorId) {
-                return;
-            }
+            throw new DomainException('Guidance interns are barred from accessing confidential counseling cases (RA 10173).', 403);
         }
         $perms = $actor['permissions'] ?? [];
         if ((int) ($case['counsellor_user_id'] ?? 0) !== (int) ($actor['id'] ?? 0)

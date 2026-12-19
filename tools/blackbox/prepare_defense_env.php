@@ -143,8 +143,19 @@ function upsertInternUser(
     $pdo->prepare('DELETE FROM unit_staff WHERE staff_kind = "intern" AND user_id = ?')->execute([$userId]);
     $starts = gmdate('Y-m-d H:i:s', time() - 86400);
     $ends   = gmdate('Y-m-d H:i:s', time() + 30 * 86400);
-    $pdo->prepare('INSERT INTO unit_staff (branch_id, staff_kind, unit_id, user_id, person_id, unit, intern_role, supervisor_user_id, status, is_active, starts_at, ends_at, academic_term, assignment_reason, activated_at, created_by_user_id, updated_by_user_id, version, created_at, updated_at) VALUES (?, "intern", ?, ?, ?, ?, ?, ?, "active", 1, ?, ?, "2026-2027 1st Sem", "Pre-defense evaluation placement", ?, 1, 1, 1, ?, ?)')
-        ->execute([$tenantId, $unitId, $userId, $personId, $unit, $internRole, $supervisorUserId, $starts, $ends, $starts, $now, $now]);
+    $defaultCaps = match ($unit) {
+        'clinic'   => json_encode(['clinic_patients_read', 'clinic_encounters_draft', 'clinic_inventory_read', 'clinic_isolation_read', 'clinic_teams'], JSON_UNESCAPED_SLASHES),
+        'guidance' => json_encode(['guidance_teams'], JSON_UNESCAPED_SLASHES),
+        default    => '[]',
+    };
+    $hasCapsCol = (bool) $pdo->query("SHOW COLUMNS FROM unit_staff LIKE 'granted_capabilities'")->fetch();
+    if ($hasCapsCol) {
+        $pdo->prepare('INSERT INTO unit_staff (branch_id, staff_kind, unit_id, user_id, person_id, unit, intern_role, supervisor_user_id, status, is_active, starts_at, ends_at, academic_term, assignment_reason, granted_capabilities, activated_at, created_by_user_id, updated_by_user_id, version, created_at, updated_at) VALUES (?, "intern", ?, ?, ?, ?, ?, ?, "active", 1, ?, ?, "2026-2027 1st Sem", "Pre-defense evaluation placement", ?, ?, 1, 1, 1, ?, ?)')
+            ->execute([$tenantId, $unitId, $userId, $personId, $unit, $internRole, $supervisorUserId, $starts, $ends, $defaultCaps, $starts, $now, $now]);
+    } else {
+        $pdo->prepare('INSERT INTO unit_staff (branch_id, staff_kind, unit_id, user_id, person_id, unit, intern_role, supervisor_user_id, status, is_active, starts_at, ends_at, academic_term, assignment_reason, activated_at, created_by_user_id, updated_by_user_id, version, created_at, updated_at) VALUES (?, "intern", ?, ?, ?, ?, ?, ?, "active", 1, ?, ?, "2026-2027 1st Sem", "Pre-defense evaluation placement", ?, 1, 1, 1, ?, ?)')
+            ->execute([$tenantId, $unitId, $userId, $personId, $unit, $internRole, $supervisorUserId, $starts, $ends, $starts, $now, $now]);
+    }
 
     return $userId;
 }
