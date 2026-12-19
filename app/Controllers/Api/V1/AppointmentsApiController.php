@@ -28,8 +28,9 @@ final class AppointmentsApiController extends ApiV1Controller
                 'sort' => $this->filter($this->request->getGet('sort'), ['upcoming', 'date_asc', 'date_desc'], 'upcoming'),
             ];
             $appointments = (new PatientHistoryService())->getPortalAppointments((int) $identity['person_id'], $filters);
+            $actorId = (int) $identity['id'];
             return $this->ok([
-                'data' => array_map($this->present(...), $appointments),
+                'data' => array_map(fn (array $row): array => $this->present($row, $actorId), $appointments),
                 'meta' => ['count' => count($appointments), 'filters' => $filters],
             ]);
         });
@@ -43,7 +44,7 @@ final class AppointmentsApiController extends ApiV1Controller
             if ($appointment === null) {
                 return $this->fail(404, 'not_found', 'Appointment not found.');
             }
-            return $this->ok(['data' => $this->present($appointment)]);
+            return $this->ok(['data' => $this->present($appointment, (int) $identity['id'])]);
         });
     }
 
@@ -85,7 +86,7 @@ final class AppointmentsApiController extends ApiV1Controller
             $appointment = (new AppointmentService())->requestAppointment($unit, [
                 'date' => $date, 'preferred_time' => $time, 'type' => $type, 'reason' => $reason,
             ], $identity, true);
-            return $this->ok(['data' => $this->present($appointment)], 201);
+            return $this->ok(['data' => $this->present($appointment, (int) $identity['id'])], 201);
         });
     }
 
@@ -120,12 +121,16 @@ final class AppointmentsApiController extends ApiV1Controller
             ? strtolower(trim($value)) : $default;
     }
 
-    private function present(array $appointment): array
+    private function present(array $appointment, int $actingUserId): array
     {
         return [
             'id' => (int) $appointment['id'],
             'unit' => (string) $appointment['unit'],
             'status' => (string) $appointment['status'],
+            'queue_status' => isset($appointment['queue_status']) && is_string($appointment['queue_status']) && $appointment['queue_status'] !== ''
+                ? $appointment['queue_status']
+                : null,
+            'is_office_scheduled' => AppointmentService::isOfficeScheduled($appointment, $actingUserId),
             'type' => (string) $appointment['type'],
             'date' => (string) $appointment['local_date'],
             'starts_at' => $this->presentTime((string) $appointment['starts_at']),

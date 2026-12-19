@@ -238,7 +238,7 @@ export function DashboardScreen() {
           <View style={styles.newsCopy}>
             <StatusPill tone={pendingCallSlips.length > 0 ? 'warning' : 'info'}>
               {pendingCallSlips.length > 0
-                ? `${pendingCallSlips.length} Call Slip${pendingCallSlips.length === 1 ? '' : 's'} awaiting reply`
+                ? `${pendingCallSlips.length} Scheduled Call Slip${pendingCallSlips.length === 1 ? '' : 's'}`
                 : 'Care coordination active'}
             </StatusPill>
             <Text style={styles.newsTitle} numberOfLines={2}>
@@ -248,7 +248,7 @@ export function DashboardScreen() {
             </Text>
             <Text style={styles.newsBody} numberOfLines={2}>
               {pendingCallSlips.length > 0
-                ? 'Tap to view schedule details and acknowledge receipt right in the app.'
+                ? 'Tap to view your scheduled Guidance Call Slip details.'
                 : 'The receiving office will contact you via Call Slip or Appointment.'}
             </Text>
             <Text style={styles.newsAction}>Open Call Slips</Text>

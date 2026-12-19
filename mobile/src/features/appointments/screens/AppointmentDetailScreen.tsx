@@ -148,9 +148,11 @@ export function AppointmentDetailScreen() {
     );
   }
 
-  const status = statusPresentation(appointment.status);
+  const status = statusPresentation(appointment.status, appointment.queue_status);
   const step = progressStep(appointment.status);
-  const cancellable = ['requested', 'scheduled', 'confirmed'].includes(appointment.status);
+  const officeScheduled = Boolean(appointment.is_office_scheduled);
+  const isActiveSchedule = ['requested', 'scheduled', 'confirmed'].includes(appointment.status);
+  const cancellable = !officeScheduled && isActiveSchedule;
   const showAction = !appointment.cancellation_reason && cancellable;
 
   return (
@@ -216,6 +218,13 @@ export function AppointmentDetailScreen() {
           last
         />
       </View>
+
+      {officeScheduled && isActiveSchedule ? (
+        <View style={styles.cancelNote}>
+          <Text style={styles.cancelNoteLabel}>{`Scheduled by ${unitLabel(appointment.unit)}`}</Text>
+          <Text style={styles.cancelNoteText}>{`This appointment was scheduled by the ${unitLabel(appointment.unit)} office and cannot be cancelled from the app. Please contact the office if you need to reschedule.`}</Text>
+        </View>
+      ) : null}
 
       {appointment.cancellation_reason ? (
         <View style={styles.cancelNote}>

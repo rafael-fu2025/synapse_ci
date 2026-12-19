@@ -4,6 +4,8 @@ export interface Appointment {
   id: number;
   unit: 'clinic' | 'guidance';
   status: 'requested' | 'scheduled' | 'confirmed' | 'checked_in' | 'completed' | 'cancelled' | 'no_show';
+  queue_status?: 'waiting' | 'called' | 'in_consultation' | 'skipped' | 'completed' | 'no_show' | null;
+  is_office_scheduled?: boolean;
   type: string;
   date: string;
   starts_at: string;

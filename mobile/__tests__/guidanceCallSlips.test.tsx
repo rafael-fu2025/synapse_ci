@@ -134,7 +134,7 @@ describe('Guidance Call Slips & Journey Mobile Parity (P4 + P6)', () => {
     expect(withoutDeadline.wait).toBe('Ask reception');
   });
 
-  it('renders pending call slips and neutral referral status and triggers acknowledgment', () => {
+  it('renders scheduled call slips as read-only notices alongside neutral referral status', () => {
     act(() => { renderer = create(<CallSlipsScreen />); });
     const allText = renderer!.root
       .findAllByType(Text)
@@ -142,16 +142,17 @@ describe('Guidance Call Slips & Journey Mobile Parity (P4 + P6)', () => {
 
     expect(allText).toContain('CS-20261207-0001');
     expect(allText).toContain('Personal Counseling');
+    expect(allText).toContain('Scheduled');
     expect(allText).toContain('REF-2026-0099');
     expect(allText).toContain('Acknowledged — preparing next step');
+    expect(allText.some(t => t.includes('Official schedule notice'))).toBe(true);
 
     const ackButton = renderer!.root.findAll(
       node => typeof node.props.onPress === 'function' && node.props.accessibilityRole === 'button',
     ).find(node =>
       node.findAllByType(Text).some(child => React.Children.toArray(child.props.children).join('') === 'Acknowledge receipt'),
     );
-    expect(ackButton).toBeDefined();
-    act(() => { ackButton!.props.onPress(); });
-    expect(mockMutate).toHaveBeenCalledWith(7, expect.any(Object));
+    expect(ackButton).toBeUndefined();
+    expect(mockMutate).not.toHaveBeenCalled();
   });
 });

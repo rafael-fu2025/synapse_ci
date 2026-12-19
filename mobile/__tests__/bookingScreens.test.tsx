@@ -566,7 +566,7 @@ describe('AppointmentDetailScreen layout', () => {
     ['requested', 1, 'Awaiting confirmation, step 1 of 4'],
     ['scheduled', 2, 'Confirmed, step 2 of 4'],
     ['confirmed', 2, 'Confirmed, step 2 of 4'],
-    ['checked_in', 3, 'Checked in, step 3 of 4'],
+    ['checked_in', 3, 'In Queue, step 3 of 4'],
     ['completed', 4, 'Completed, step 4 of 4'],
     ['cancelled', 0, 'Cancelled'],
     ['no_show', 0, 'Missed'],
@@ -592,7 +592,7 @@ describe('AppointmentDetailScreen layout', () => {
     });
     expect(hasText('Requested')).toBe(false);
     expect(hasText('Done')).toBe(false);
-    expect(hasText('Checked in')).toBe(status === 'checked_in');
+    expect(hasText('In Queue')).toBe(status === 'checked_in');
     expect(renderer!.root.findAllByType(Text).filter(node => node.props.children === 'Confirmed')).toHaveLength(status === 'scheduled' || status === 'confirmed' ? 1 : 0);
     if (['requested', 'scheduled', 'confirmed'].includes(status)) {
       expectPinnedAction('Cancel this appointment');
@@ -603,6 +603,25 @@ describe('AppointmentDetailScreen layout', () => {
     }
     act(() => renderer!.root.findByType(PageHeader).props.onBack());
     expect(navigation.goBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides Cancel for office-scheduled appointments and shows live queue status when checked in', async () => {
+    jest.mocked(useAppointment).mockReturnValue({
+      data: { data: { ...appointment, status: 'confirmed', is_office_scheduled: true } },
+      isLoading: false,
+      isError: false,
+    } as unknown as ReturnType<typeof useAppointment>);
+    await act(async () => { renderer = create(<AppointmentDetailScreen />); });
+    expect(action('Cancel this appointment')).toBeUndefined();
+    expect(hasText('Scheduled by Clinic')).toBe(true);
+
+    jest.mocked(useAppointment).mockReturnValue({
+      data: { data: { ...appointment, status: 'checked_in', queue_status: 'in_consultation' } },
+      isLoading: false,
+      isError: false,
+    } as unknown as ReturnType<typeof useAppointment>);
+    await act(async () => { renderer = create(<AppointmentDetailScreen />); });
+    expect(hasText('In Progress')).toBe(true);
   });
 
   it('honours reduced motion and animates segments only when motion is enabled', async () => {

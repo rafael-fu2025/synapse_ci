@@ -12,7 +12,7 @@ import { statusPresentation, unitLabel } from '../status';
 export function AppointmentCard({ appointment, onOpen }: { appointment: Appointment; onOpen: (id: number) => void }) {
   const { theme } = useTheme();
   const styles = makeStyles(theme);
-  const status = statusPresentation(appointment.status);
+  const status = statusPresentation(appointment.status, appointment.queue_status);
   const isGuidance = appointment.unit === 'guidance';
 
   return (

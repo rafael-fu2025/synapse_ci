@@ -11,7 +11,19 @@ const STATUS_PRESENTATION: Record<Appointment['status'], { label: string; tone: 
   no_show: { label: 'Missed', tone: 'danger' },
 };
 
-export function statusPresentation(status: Appointment['status']) {
+export function statusPresentation(
+  status: Appointment['status'],
+  queueStatus?: Appointment['queue_status'],
+) {
+  if (status === 'checked_in') {
+    if (queueStatus === 'called' || queueStatus === 'in_consultation') {
+      return { label: 'In Progress', tone: 'info' as StatusTone };
+    }
+    if (queueStatus === 'skipped') {
+      return { label: 'Skipped', tone: 'warning' as StatusTone };
+    }
+    return { label: 'In Queue', tone: 'info' as StatusTone };
+  }
   return STATUS_PRESENTATION[status] ?? { label: status, tone: 'neutral' as StatusTone };
 }
 

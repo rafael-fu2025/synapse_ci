@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -16,7 +16,7 @@ import { useTheme } from '../../../theme/ThemeProvider';
 import { useAuth } from '../../../store/auth';
 import type { GuidanceCallSlip, StudentReferralSummary } from '../../../api/endpoints/guidance';
 import type { RootStackParamList } from '../../../navigation/types';
-import { useAcknowledgeCallSlip, useGuidanceDashboard } from '../hooks';
+import { useGuidanceDashboard } from '../hooks';
 
 type Nav = NativeStackNavigationProp<RootStackParamList, 'CallSlips'>;
 type Route = RouteProp<RootStackParamList, 'CallSlips'>;
@@ -72,8 +72,6 @@ export function CallSlipsScreen() {
   const isStudent = user?.role === 'student';
 
   const query = useGuidanceDashboard(isStudent);
-  const acknowledge = useAcknowledgeCallSlip();
-  const [ackErrorId, setAckErrorId] = useState<number | null>(null);
 
   const state = loadingState(query);
   const callSlips = query.data?.data?.call_slips ?? [];
@@ -93,7 +91,7 @@ export function CallSlipsScreen() {
         title="Guidance Call Slips"
         subtitle={
           pendingCount > 0
-            ? `${pendingCount} awaiting acknowledgment`
+            ? `${pendingCount} scheduled call slip${pendingCount === 1 ? '' : 's'}`
             : 'Official Guidance invitations & care coordination'
         }
         onBack={navigation.goBack}
@@ -145,13 +143,11 @@ export function CallSlipsScreen() {
               <EmptyState
                 icon={<Ticket size={30} color={theme.brandIcon} />}
                 title="No active Call Slips"
-                body="When Guidance & Counseling issues an official Call Slip for you, it will appear here so you can acknowledge receipt right from your phone."
+                body="When Guidance & Counseling issues an official Call Slip for you, your scheduled date and time will appear here."
               />
             ) : (
               callSlips.map((slip) => {
-                const isPending = slip.attendance_status === 'pending';
                 const isHighlighted = highlightId === slip.id;
-                const isSaving = acknowledge.isPending && acknowledge.variables === slip.id;
                 const scheduleIso = `${slip.call_date} ${slip.call_time}`;
                 return (
                   <View
@@ -161,7 +157,9 @@ export function CallSlipsScreen() {
                     <View style={styles.cardTop}>
                       <Text style={styles.cardCode}>{slip.call_slip_number}</Text>
                       <StatusPill tone={slipTone(slip.attendance_status)}>
-                        {slip.attendance_status.charAt(0).toUpperCase() + slip.attendance_status.slice(1)}
+                        {slip.attendance_status === 'pending'
+                          ? 'Scheduled'
+                          : slip.attendance_status.charAt(0).toUpperCase() + slip.attendance_status.slice(1)}
                       </StatusPill>
                     </View>
                     <Text style={styles.cardTitle}>{formatPurpose(slip)}</Text>
@@ -175,30 +173,9 @@ export function CallSlipsScreen() {
                       <UserCheck size={14} color={theme.ink500} />
                       <Text style={styles.cardSub}>Issued by {slip.counselor_name || 'Guidance Office'}</Text>
                     </View>
-                    {ackErrorId === slip.id ? (
-                      <Text accessibilityRole="alert" style={styles.errorText}>
-                        Could not acknowledge this call slip. Please try again.
-                      </Text>
-                    ) : null}
-                    {isPending ? (
-                      <View style={styles.cardAction}>
-                        <Action
-                          loading={isSaving}
-                          disabled={acknowledge.isPending}
-                          onPress={() => {
-                            setAckErrorId(null);
-                            acknowledge.mutate(slip.id, {
-                              onError: () => setAckErrorId(slip.id),
-                            });
-                          }}>
-                          Acknowledge receipt
-                        </Action>
-                      </View>
-                    ) : slip.acknowledged_at ? (
-                      <Text style={styles.ackNote}>
-                        Acknowledged {formatDate(slip.acknowledged_at)}
-                      </Text>
-                    ) : null}
+                    <Text style={styles.ackNote}>
+                      Official schedule notice — please visit the Guidance Office at the scheduled time.
+                    </Text>
                   </View>
                 );
               })
