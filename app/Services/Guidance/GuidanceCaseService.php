@@ -380,7 +380,7 @@ final class GuidanceCaseService
         return $session;
     }
 
-    public function closeSession(int $sessionId, ?array $actor = null): array
+    public function closeSession(int $sessionId, ?array $actor = null, ?string $evaluationType = null): array
     {
         $dispatchMeta = null;
         $closed = $this->transaction(function () use ($sessionId, $actor, &$dispatchMeta): array {
@@ -421,7 +421,8 @@ final class GuidanceCaseService
                 (new GuidanceEvaluationDispatchService($this->db))->onGuidanceSessionCompleted(
                     $dispatchMeta['session'],
                     $dispatchMeta['case'],
-                    $dispatchMeta['actor_id']
+                    $dispatchMeta['actor_id'],
+                    $evaluationType
                 );
             } catch (\Throwable $error) {
                 // Never fail session closure if evaluation invitation or SMTP fails. The closure is

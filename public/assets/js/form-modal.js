@@ -347,6 +347,7 @@
     window.BalayDateTimePicker?.init(root);
     window.BalayDateRangePicker?.init(root);
     window.SynapseCarouselForm?.init(root);
+    window.SynapseAnnouncementEditor?.init(root);
     initCatalogComboboxes(root);
   }
   function focusField(root) {
@@ -426,6 +427,7 @@
       record.controller.abort();
       clearModalStyles(record);
       window.SynapseCarouselForm?.destroy(root);
+      window.SynapseAnnouncementEditor?.destroy(root);
       window.BalayDateRangePicker?.destroy(root);
       window.BalaySelect?.destroy(root);
       if (window.Alpine) Alpine.mutateDom(() => Alpine.destroyTree(root));
@@ -508,6 +510,7 @@
       window.BalayDateTimePicker?.init(record.root);
       window.BalayDateRangePicker?.init(record.root);
       window.SynapseCarouselForm?.init(record.root);
+      window.SynapseAnnouncementEditor?.init(record.root);
       initCatalogComboboxes(record.root);
       if (record.root.classList.contains('show')) focusField(record.root);
     } catch (failure) {

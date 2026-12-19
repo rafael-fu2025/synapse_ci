@@ -18,8 +18,8 @@ $advisoryNote = $unit === 'clinic'
       </div>
       <div class="ga-field">
         <label for="announcementBody" class="form-label">Announcement text</label>
-        <textarea id="announcementBody" name="body" class="form-control" rows="8" maxlength="10000" required aria-describedby="announcementBodyHelp"><?= esc($announcement['body'] ?? '') ?></textarea>
-        <div id="announcementBodyHelp" class="form-text">Plain text only, up to 10,000 characters. No HTML or rich-text formatting.</div>
+        <textarea id="announcementBody" name="body" class="form-control" rows="8" maxlength="10000" data-announcement-editor required aria-describedby="announcementBodyHelp"><?= esc($announcement['body'] ?? '') ?></textarea>
+        <div id="announcementBodyHelp" class="form-text visually-hidden">Supports headings, bold, italic, underline, lists, and links, up to 10,000 characters.</div>
       </div>
     </section>
     <section class="ga-editor-section" aria-labelledby="ga-audience-title">

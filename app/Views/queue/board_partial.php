@@ -26,8 +26,7 @@ $canOpenClinicChart = $queueRole !== 'clinic_intern'
     || \App\Services\Access\InternCapabilities::has($queueActor, \App\Services\Access\InternCapabilities::CLINIC_ENCOUNTERS_DRAFT);
 $canOpenGuidanceSession = is_array($queueActor) && !$isQueueIntern && ($queueRole === 'superadmin'
     || in_array('guidance.cases.create', $queueActor['permissions'] ?? [], true));
-$canCompleteQueueTicket = !$isQueueIntern && ($unit !== 'guidance' || $canOpenGuidanceSession);
-$skipOnlyCard = ($unit === 'clinic' ? !$canOpenClinicChart : !$canOpenGuidanceSession) && !$canCompleteQueueTicket;
+$skipOnlyCard = ($unit === 'clinic' ? !$canOpenClinicChart : !$canOpenGuidanceSession);
 ?>
 
 <!-- Live KPI Counters -->
@@ -101,14 +100,14 @@ $skipOnlyCard = ($unit === 'clinic' ? !$canOpenClinicChart : !$canOpenGuidanceSe
 
               <div class="queue-card-actions">
                 <button type="button"
-                        class="btn btn-primary btn-sm w-100"
+                        class="btn btn-primary btn-sm flex-grow-1"
                         hx-post="<?= site_url($unit . '/queue/call/' . $item['id']) ?>"
                         hx-target="#queue-board-container"
                         hx-swap="innerHTML">
                   <i class="bi bi-megaphone" aria-hidden="true"></i> Call Patient
                 </button>
+                <?= view('queue/no_show_action', ['item' => $item, 'unit' => $unit]) ?>
               </div>
-              <?= view('queue/no_show_action', ['item' => $item, 'unit' => $unit]) ?>
             </div>
           <?php endforeach; ?>
         <?php endif; ?>
@@ -171,17 +170,6 @@ $skipOnlyCard = ($unit === 'clinic' ? !$canOpenClinicChart : !$canOpenGuidanceSe
                     <i class="bi bi-skip-forward" aria-hidden="true"></i> Skip
                   </button>
                 </form>
-                <?php if ($canCompleteQueueTicket): ?>
-                <button type="button"
-                        class="btn btn-outline-success btn-sm"
-                        title="Complete consultation"
-                        aria-label="Complete consultation"
-                        hx-post="<?= site_url($unit . '/queue/complete/' . $item['id']) ?>"
-                        hx-target="#queue-board-container"
-                        hx-swap="innerHTML">
-                  <i class="bi bi-check2" aria-hidden="true"></i>
-                </button>
-                <?php endif; ?>
               </div>
             </div>
           <?php endforeach; ?>
@@ -228,14 +216,14 @@ $skipOnlyCard = ($unit === 'clinic' ? !$canOpenClinicChart : !$canOpenGuidanceSe
                 </div>
                 <div class="queue-card-actions">
                   <button type="button"
-                          class="btn btn-outline-primary btn-sm w-100 queue-card-action-btn"
+                          class="btn btn-outline-primary btn-sm flex-grow-1 queue-card-action-btn"
                           hx-post="<?= site_url($unit . '/queue/recall/' . $item['id']) ?>"
                           hx-target="#queue-board-container"
                           hx-swap="innerHTML">
-                    <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> Recall to Waiting
+                    <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> Recall
                   </button>
+                  <?= view('queue/no_show_action', ['item' => $item, 'unit' => $unit]) ?>
                 </div>
-                <?= view('queue/no_show_action', ['item' => $item, 'unit' => $unit]) ?>
               </div>
             <?php endforeach; ?>
           <?php endif; ?>

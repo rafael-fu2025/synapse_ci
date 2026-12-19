@@ -853,8 +853,8 @@ HTML;
             // Phase 1 — Guidance Call Slips
             self::EVENT_GUIDANCE_CALL_SLIP_ISSUED => [
                 'subject'        => 'SYNAPSE — Official Guidance Call Slip Issued',
-                'headline'       => 'Guidance Call Slip Awaiting Acknowledgment',
-                'summary'        => 'You have an official Guidance Call Slip awaiting acknowledgment. Please sign in to your SYNAPSE portal to view the schedule and confirm receipt.',
+                'headline'       => 'Official Guidance Call Slip Issued',
+                'summary'        => 'An official Guidance Call Slip and matching confirmed appointment have been scheduled for you. Please sign in to your SYNAPSE portal to view the date, time, and details.',
                 'cta_label'      => 'View Call Slips',
                 'portal'         => PortalContext::PORTAL_MAIN,
                 'path'           => 'portal/call-slips',

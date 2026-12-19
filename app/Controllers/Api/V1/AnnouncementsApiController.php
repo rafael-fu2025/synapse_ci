@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controllers\Api\V1;
 
 use App\Services\AnnouncementService;
+use App\Services\Security\AnnouncementHtmlSanitizer;
 use CodeIgniter\HTTP\ResponseInterface;
 
 /** Targeted campus announcements: list, read, and mark-as-read. */
@@ -15,8 +16,17 @@ final class AnnouncementsApiController extends ApiV1Controller
         return $this->run(function (): ResponseInterface {
             $query = $this->query();
             $result = (new AnnouncementService())->portalListing($query['page'], $query);
+            $items = array_map(static function (array $row): array {
+                if (isset($row['body']) && is_string($row['body'])) {
+                    $row['body_html'] = AnnouncementHtmlSanitizer::renderHtml($row['body']);
+                    $row['body'] = AnnouncementHtmlSanitizer::toPlainText($row['body']);
+                }
+
+                return $row;
+            }, $result['announcements']);
+
             return $this->ok([
-                'data' => $result['announcements'],
+                'data' => $items,
                 'meta' => $result['pagination'],
                 'filters' => $result['filters'],
                 'counts' => $result['counts'],
@@ -27,7 +37,13 @@ final class AnnouncementsApiController extends ApiV1Controller
     public function show(int $id): ResponseInterface
     {
         return $this->run(function () use ($id): ResponseInterface {
-            return $this->ok(['data' => (new AnnouncementService())->show($id)]);
+            $row = (new AnnouncementService())->show($id);
+            if (isset($row['body']) && is_string($row['body'])) {
+                $row['body_html'] = AnnouncementHtmlSanitizer::renderHtml($row['body']);
+                $row['body'] = AnnouncementHtmlSanitizer::toPlainText($row['body']);
+            }
+
+            return $this->ok(['data' => $row]);
         });
     }
 

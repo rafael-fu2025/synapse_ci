@@ -571,3 +571,114 @@ html body section.ga-workspace :is(.ga-filter-actions, .ga-empty-action) .btn.bt
   .modal-content:has(.ga-editor) [data-modal-error]:not(.d-none),
   .modal-body:has(> .ga-editor) > .alert:not(.d-none) { margin-inline: 1rem; }
 }
+
+/* Quill Snow Rich-Text Editor Integration */
+.synapse-quill-shell {
+  border: 1px solid var(--bs-border-color, #d4d7de);
+  border-radius: 0.5rem;
+  background: var(--bs-body-bg, #ffffff);
+  overflow: hidden;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.synapse-quill-shell:focus-within {
+  border-color: #800000;
+  box-shadow: 0 0 0 0.2rem rgba(128, 0, 0, 0.14);
+}
+
+.synapse-quill-shell.is-invalid {
+  border-color: var(--bs-danger, #dc3545);
+}
+
+.synapse-quill-shell .ql-toolbar.ql-snow {
+  border: 0;
+  border-bottom: 1px solid var(--bs-border-color, #e2e5ec);
+  background: var(--bs-tertiary-bg, #f8f9fb);
+  padding: 0.45rem 0.6rem;
+  font-family: inherit;
+}
+
+.synapse-quill-shell .ql-container.ql-snow {
+  border: 0;
+  font-family: inherit;
+  font-size: 0.92rem;
+}
+
+.synapse-quill-shell .ql-editor {
+  min-height: 180px;
+  max-height: 360px;
+  overflow-y: auto;
+  line-height: 1.65;
+  color: var(--bs-body-color, #1f2430);
+}
+
+.synapse-quill-shell .ql-editor.ql-blank::before {
+  color: var(--bs-secondary-color, #6c757d);
+  font-style: normal;
+}
+
+.synapse-quill-shell .ql-snow.ql-toolbar button:hover,
+.synapse-quill-shell .ql-snow.ql-toolbar button.ql-active,
+.synapse-quill-shell .ql-snow.ql-toolbar .ql-picker-label:hover,
+.synapse-quill-shell .ql-snow.ql-toolbar .ql-picker-label.ql-active {
+  color: #800000;
+}
+
+.synapse-quill-shell .ql-snow.ql-toolbar button:hover .ql-stroke,
+.synapse-quill-shell .ql-snow.ql-toolbar button.ql-active .ql-stroke,
+.synapse-quill-shell .ql-snow.ql-toolbar .ql-picker-label:hover .ql-stroke {
+  stroke: #800000;
+}
+
+.synapse-quill-shell .ql-snow.ql-toolbar button:hover .ql-fill,
+.synapse-quill-shell .ql-snow.ql-toolbar button.ql-active .ql-fill {
+  fill: #800000;
+}
+
+:is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .synapse-quill-shell {
+  border-color: #2f3542;
+  background: #16181f;
+}
+
+:is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .synapse-quill-shell .ql-toolbar.ql-snow {
+  background: #1d2029;
+  border-bottom-color: #2f3542;
+}
+
+:is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .synapse-quill-shell .ql-editor {
+  color: #f1f5f9;
+}
+
+:is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .synapse-quill-shell .ql-stroke {
+  stroke: #cbd5e1;
+}
+
+:is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .synapse-quill-shell .ql-fill {
+  fill: #cbd5e1;
+}
+
+:is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .synapse-quill-shell .ql-picker {
+  color: #cbd5e1;
+}
+
+:is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .synapse-quill-shell .ql-picker-options {
+  background: #1d2029;
+  border-color: #2f3542;
+}
+
+.ga-workspace .ga-preview-text.ga-preview-text--rich {
+  white-space: normal;
+}
+
+.ga-workspace .ga-preview-text--rich p {
+  margin: 0 0 0.5rem;
+}
+
+.ga-workspace .ga-preview-text--rich p:last-child {
+  margin-bottom: 0;
+}
+
+.ga-workspace .ga-preview-text--rich :is(ul, ol) {
+  margin: 0 0 0.5rem;
+  padding-left: 1.25rem;
+}

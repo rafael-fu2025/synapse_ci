@@ -798,31 +798,63 @@ final class GuidanceIntakeService
             } else {
                 $counsellorUserId = (int) ($referral['assigned_counsellor_user_id'] ?? $authority['id']);
                 $caseCategory = $this->inferCaseCategory($referral);
-                try {
-                    $newCase = $this->guidanceCaseService->createCase(
-                        personId: (int) $referral['subject_person_id'],
-                        counsellorUserId: $counsellorUserId,
-                        title: 'Intake Referral ' . $referral['referral_number'],
-                        category: $caseCategory,
-                        summaryNotes: 'Created via Guidance Intake Referral ' . $referral['referral_number'],
-                        actor: $authority
-                    );
-                    $caseId = (int) ($newCase['case']['id'] ?? $newCase['id'] ?? 0);
-                } catch (RuntimeException $re) {
-                    if (str_contains($re->getMessage(), 'sign in')) {
-                        $caseId = (int) $this->caseModel->insert([
-                            'branch_id' => $tenantId,
-                            'person_id' => (int) $referral['subject_person_id'],
-                            'counsellor_user_id' => $counsellorUserId,
-                            'case_number' => $this->caseModel->nextCaseNumber(),
-                            'title' => 'Intake Referral ' . $referral['referral_number'],
-                            'category' => $caseCategory,
-                            'status' => 'open',
-                            'opened_at' => date('Y-m-d H:i:s'),
-                            'summary_notes' => 'Created via Guidance Intake Referral ' . $referral['referral_number'],
-                        ], true);
-                    } else {
-                        throw $re;
+                $isCrossCounselorAssign = $counsellorUserId !== (int) $authority['id'];
+                if ($isCrossCounselorAssign) {
+                    $perms = is_array($authority['permissions'] ?? null) ? $authority['permissions'] : [];
+                    $canAssignOther = ($authority['role'] ?? '') === 'superadmin'
+                        || in_array('guidance.cases.reassign', $perms, true)
+                        || in_array('guidance.intake.process', $perms, true);
+                    if (! $canAssignOther) {
+                        throw new DomainException('You are not authorized to open a case assigned to another counselor.', 403);
+                    }
+                    $assignee = $this->userModel->scoped($tenantId)
+                        ->where('id', $counsellorUserId)
+                        ->where('status', 'active')
+                        ->first();
+                    if ($assignee === null) {
+                        throw new InvalidArgumentException('Assigned counselor not found in active tenant.', 404);
+                    }
+                    $caseId = (int) $this->caseModel->insert([
+                        'branch_id'          => $tenantId,
+                        'person_id'          => (int) $referral['subject_person_id'],
+                        'counsellor_user_id' => $counsellorUserId,
+                        'case_number'        => $this->caseModel->nextCaseNumber(),
+                        'title'              => 'Intake Referral ' . $referral['referral_number'],
+                        'category'           => $caseCategory,
+                        'status'             => 'open',
+                        'opened_at'          => date('Y-m-d H:i:s'),
+                        'summary_notes'      => 'Created via Guidance Intake Referral ' . $referral['referral_number'],
+                    ], true);
+                    if ($caseId <= 0) {
+                        throw new RuntimeException('Unable to create linked counseling case.', 500);
+                    }
+                } else {
+                    try {
+                        $newCase = $this->guidanceCaseService->createCase(
+                            personId: (int) $referral['subject_person_id'],
+                            counsellorUserId: $counsellorUserId,
+                            title: 'Intake Referral ' . $referral['referral_number'],
+                            category: $caseCategory,
+                            summaryNotes: 'Created via Guidance Intake Referral ' . $referral['referral_number'],
+                            actor: $authority
+                        );
+                        $caseId = (int) ($newCase['case']['id'] ?? $newCase['id'] ?? 0);
+                    } catch (RuntimeException $re) {
+                        if (str_contains($re->getMessage(), 'sign in')) {
+                            $caseId = (int) $this->caseModel->insert([
+                                'branch_id' => $tenantId,
+                                'person_id' => (int) $referral['subject_person_id'],
+                                'counsellor_user_id' => $counsellorUserId,
+                                'case_number' => $this->caseModel->nextCaseNumber(),
+                                'title' => 'Intake Referral ' . $referral['referral_number'],
+                                'category' => $caseCategory,
+                                'status' => 'open',
+                                'opened_at' => date('Y-m-d H:i:s'),
+                                'summary_notes' => 'Created via Guidance Intake Referral ' . $referral['referral_number'],
+                            ], true);
+                        } else {
+                            throw $re;
+                        }
                     }
                 }
             }

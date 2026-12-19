@@ -87,7 +87,7 @@ final class QueueInternFrontdeskRestrictionTest extends CIUnitTestCase
         self::assertStringNotContainsString('/guidance/queue/complete/12', $html);
     }
 
-    public function testClinicStaffKeepsOpenChartAndCompleteButtons(): void
+    public function testClinicStaffKeepsOpenChartWithoutDirectCompleteShortcut(): void
     {
         $html = $this->renderBoard('clinic', [
             'id' => 12,
@@ -97,10 +97,11 @@ final class QueueInternFrontdeskRestrictionTest extends CIUnitTestCase
 
         self::assertStringContainsString('/clinic/encounters/start-for-ticket/12', $html);
         self::assertStringContainsString('Open Chart', $html);
-        self::assertStringContainsString('/clinic/queue/complete/12', $html);
+        self::assertStringContainsString('/clinic/queue/skip/12', $html);
+        self::assertStringNotContainsString('/clinic/queue/complete/12', $html);
     }
 
-    public function testCounsellorKeepsOpenChartAndCompleteButtons(): void
+    public function testCounsellorKeepsOpenChartWithoutDirectCompleteShortcut(): void
     {
         $html = $this->renderBoard('guidance', [
             'id' => 13,
@@ -110,6 +111,7 @@ final class QueueInternFrontdeskRestrictionTest extends CIUnitTestCase
 
         self::assertStringContainsString('/guidance/cases/choose-for-ticket/12', $html);
         self::assertStringContainsString('Open Chart', $html);
-        self::assertStringContainsString('/guidance/queue/complete/12', $html);
+        self::assertStringContainsString('/guidance/queue/skip/12', $html);
+        self::assertStringNotContainsString('/guidance/queue/complete/12', $html);
     }
 }

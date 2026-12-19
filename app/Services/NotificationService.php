@@ -122,9 +122,12 @@ final class NotificationService
         $table = $db->protectIdentifiers($db->prefixTable('referrals'));
         $stored = $db->query("SELECT id, branch_id, patient_person_id, source_module, target_module, status FROM {$table} WHERE branch_id=? AND id=? FOR UPDATE",
             [$referral['branch_id'], $referral['id']])->getRowArray();
+        $validCrossUnit = in_array($stored['target_module'] ?? null, ['clinic', 'guidance'], true)
+            && ($stored['source_module'] ?? null) === (($stored['target_module'] ?? null) === 'clinic' ? 'guidance' : 'clinic');
+        $validEmployeeClinic = ($stored['source_module'] ?? null) === 'employee'
+            && ($stored['target_module'] ?? null) === 'clinic';
         if ($stored === null || $stored['status'] !== 'submitted' || ($referral['status'] ?? null) !== 'submitted'
-            || !in_array($stored['target_module'], ['clinic', 'guidance'], true)
-            || $stored['source_module'] !== ($stored['target_module'] === 'clinic' ? 'guidance' : 'clinic')
+            || (!$validCrossUnit && !$validEmployeeClinic)
             || ($referral['source_module'] ?? null) !== $stored['source_module']
             || ($referral['target_module'] ?? null) !== $stored['target_module']) {
             throw new RuntimeException('Invalid referral notification.');
@@ -249,6 +252,14 @@ final class NotificationService
             ->orderBy('id', 'DESC')->limit($limit, $offset)->get()->getResultArray();
         $unread = $this->inbox($scope)->select('id')->where('read_at', null)->limit(100)->get()->getResultArray();
         $destinations = self::destinationUrls();
+        $isEmployeePortalOnly = (($scope['role'] ?? '') === 'employee')
+            || (!in_array('referrals.read', $scope['permissions'] ?? [], true) && ($scope['role'] ?? '') !== 'superadmin');
+        if ($isEmployeePortalOnly) {
+            $destinations['clinicReferralSent'] = $destinations['portalReferrals'];
+            $destinations['clinicReferralHistory'] = $destinations['portalReferrals'];
+            $destinations['guidanceReferralSent'] = $destinations['portalReferrals'];
+            $destinations['guidanceReferralHistory'] = $destinations['portalReferrals'];
+        }
         return ['items' => array_map(
             static fn (array $row): array => self::project($row, $destinations),
             $rows

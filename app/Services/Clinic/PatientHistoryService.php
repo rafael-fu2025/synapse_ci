@@ -406,6 +406,11 @@ final class PatientHistoryService
             ->join('unit_staff staff', 'staff.id = appointments.staff_assignment_id AND staff.branch_id = appointments.branch_id AND staff.unit = appointments.unit', 'left')
             ->join('university_users provider', 'provider.id = staff.person_id AND provider.branch_id = staff.branch_id', 'left')
             ->join('user_accounts u', 'u.id = appointments.provider_user_id AND u.branch_id = appointments.branch_id', 'left');
+        $db = $builder->builder()->db();
+        if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'queue_entries')) {
+            $queueTable = $db->protectIdentifiers($db->prefixTable('queue_entries'));
+            $builder->select("(SELECT qe.status FROM {$queueTable} qe WHERE qe.branch_id = appointments.branch_id AND qe.appointment_id = appointments.id ORDER BY qe.id DESC LIMIT 1) AS queue_status", false);
+        }
         $sort = $filters['sort'] ?? 'upcoming';
         if (in_array($sort, ['date_asc', 'date_desc'], true)) {
             $direction = $sort === 'date_asc' ? 'ASC' : 'DESC';
@@ -413,7 +418,6 @@ final class PatientHistoryService
         }
 
         // Match the portal's active-first order, including deterministic ties across pages.
-        $db = $builder->builder()->db();
         $status = $db->protectIdentifiers('appointments.status');
         $startsAt = $db->protectIdentifiers('appointments.starts_at');
         $id = $db->protectIdentifiers('appointments.id');
@@ -428,12 +432,18 @@ final class PatientHistoryService
     /** Returns one appointment only when it belongs to the given person. */
     public function getPortalAppointment(int $personId, int $appointmentId): ?array
     {
-        return $this->appointmentModel->scoped()
+        $builder = $this->appointmentModel->scoped()
             ->select('appointments.*')
             ->select("COALESCE(NULLIF(TRIM(CONCAT_WS(' ', provider.first_name, provider.last_name)), ''), u.username) AS provider_name", false)
             ->join('unit_staff staff', 'staff.id = appointments.staff_assignment_id AND staff.branch_id = appointments.branch_id AND staff.unit = appointments.unit', 'left')
             ->join('university_users provider', 'provider.id = staff.person_id AND provider.branch_id = staff.branch_id', 'left')
-            ->join('user_accounts u', 'u.id = appointments.provider_user_id AND u.branch_id = appointments.branch_id', 'left')
+            ->join('user_accounts u', 'u.id = appointments.provider_user_id AND u.branch_id = appointments.branch_id', 'left');
+        $db = $builder->builder()->db();
+        if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'queue_entries')) {
+            $queueTable = $db->protectIdentifiers($db->prefixTable('queue_entries'));
+            $builder->select("(SELECT qe.status FROM {$queueTable} qe WHERE qe.branch_id = appointments.branch_id AND qe.appointment_id = appointments.id ORDER BY qe.id DESC LIMIT 1) AS queue_status", false);
+        }
+        return $builder
             ->where('appointments.person_id', $personId)
             ->where('appointments.id', $appointmentId)
             ->first();

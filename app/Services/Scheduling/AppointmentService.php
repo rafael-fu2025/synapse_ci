@@ -597,6 +597,24 @@ final class AppointmentService
         });
     }
 
+    /**
+     * Returns true when an appointment was scheduled by a Guidance or Clinic office
+     * (Call Slip, referral handoff, or staff follow-up) rather than self-booked by the student/employee.
+     *
+     * @param array<string, mixed> $appt
+     */
+    public static function isOfficeScheduled(array $appt, int $viewerUserId): bool
+    {
+        $bookedBy = (int) ($appt['booked_by_user_id'] ?? 0);
+        if ($bookedBy > 0 && $viewerUserId > 0 && $bookedBy !== $viewerUserId) {
+            return true;
+        }
+        $reason = trim((string) ($appt['reason'] ?? ''));
+
+        return str_starts_with($reason, 'Guidance Call Slip ')
+            || str_starts_with($reason, 'Clinic Referral ');
+    }
+
     /** Optional context is only omitted by trusted legacy callers, never HTTP handlers. */
     public function cancelAppointment(int $appointmentId, string $reason, ?string $unit = null, ?array $actor = null, bool $personal = false): bool
     {
@@ -629,6 +647,9 @@ final class AppointmentService
             }
             if ($personal && ($user === null || empty($user['person_id']) || (int) $appt['person_id'] !== (int) $user['person_id'])) {
                 throw new \DomainException('You may only cancel your own appointments.', 403);
+            }
+            if ($personal && self::isOfficeScheduled($appt, (int) ($user['id'] ?? 0))) {
+                throw new \DomainException('Appointments scheduled by Guidance or Clinic cannot be cancelled from the portal. Please contact the office directly if you need to reschedule.', 403);
             }
             if (!in_array($appt['status'], ['requested', 'scheduled', 'confirmed'], true)) {
                 throw new \RuntimeException('This appointment can no longer be cancelled.', 409);

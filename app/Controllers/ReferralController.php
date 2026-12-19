@@ -208,11 +208,18 @@ final class ReferralController extends BaseController
             $actor = $this->actor('referrals.review');
             $this->actionContext($id, $actor, $unit);
             $result = $this->referralService->handoff($id, [
-                'mode' => $this->text('mode'), 'target_id' => $this->request->getPost('target_id'),
-                'title' => $this->text('title'), 'category' => $this->text('category'),
+                'mode'            => $this->text('mode'),
+                'target_id'       => $this->request->getPost('target_id'),
+                'title'           => $this->text('title'),
+                'category'        => $this->text('category'),
+                'schedule_date'   => $this->text('schedule_date'),
+                'schedule_time'   => $this->text('schedule_time'),
+                'schedule_reason' => $this->text('schedule_reason'),
             ], $actor);
-            return $this->success($result['created'] ? 'Referral handoff created.' : 'Referral linked to the existing record.',
-                $result['target_url'], $this->navigationRefresh($unit, $result['target_url']));
+            $msg = is_string($result['message'] ?? null) && $result['message'] !== ''
+                ? $result['message']
+                : ($result['created'] ? 'Referral handoff created.' : 'Referral linked to the existing record.');
+            return $this->success($msg, $result['target_url'], $this->navigationRefresh($unit, $result['target_url']));
         } catch (Throwable $e) { return $this->failure($e); }
     }
 

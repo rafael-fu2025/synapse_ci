@@ -336,7 +336,7 @@ final class TransactionalEmailServiceTest extends CIUnitTestCase
         self::assertTrue($result['sent']);
         self::assertSame('juan.delacruz@foundationu.com', $result['recipient']);
         self::assertCount(1, $sent);
-        self::assertStringContainsString('You have an official Guidance Call Slip awaiting acknowledgment', $sent[0]['html']);
+        self::assertStringContainsString('An official Guidance Call Slip and matching confirmed appointment have been scheduled for you', $sent[0]['html']);
         self::assertStringContainsString('/portal/call-slips', $sent[0]['url']);
         self::assertStringContainsString('CS-2026-0088', $sent[0]['html']);
         self::assertStringNotContainsString('personal_counseling', $sent[0]['html'] . $sent[0]['text']);

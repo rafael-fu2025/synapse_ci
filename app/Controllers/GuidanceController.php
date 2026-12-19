@@ -751,6 +751,7 @@ final class GuidanceController extends BaseController
 
             $package = $this->caseService()->getCaseDetails((int) $session['case_id']);
             $note = $this->caseService()->getDecryptedSessionNote($sessionId);
+            $notesHistory = $this->caseService()->getDecryptedSessionNoteHistory($sessionId);
 
             $author = null;
             if ($note !== null && !empty($note['author_id'])) {
@@ -759,18 +760,19 @@ final class GuidanceController extends BaseController
             }
 
             return view('guidance/sessions/read', [
-                'title'         => 'Session #' . $session['session_number'] . ' Note (' . ucfirst($session['session_type']) . ')',
-                'session'       => $session,
-                'case'          => $package['case'],
-                'patient'       => $package['patient'],
-                'student'       => $package['student'] ?? null,
-                'employee'      => $package['employee'] ?? null,
-                'note'          => $note,
-                'noteReadAudited' => $note !== null,
-                'oversightMode' => $package['oversight_mode'],
-                'author'        => $author,
-                'cancelUrl'     => site_url('/guidance/cases/' . $session['case_id']),
-                'formModalPage' => true,
+                'title'           => 'Session #' . $session['session_number'] . ' Notes (' . ucfirst($session['session_type']) . ')',
+                'session'         => $session,
+                'case'            => $package['case'],
+                'patient'         => $package['patient'],
+                'student'         => $package['student'] ?? null,
+                'employee'        => $package['employee'] ?? null,
+                'note'            => $note,
+                'notesHistory'    => $notesHistory,
+                'noteReadAudited' => $note !== null || $notesHistory !== [],
+                'oversightMode'   => $package['oversight_mode'],
+                'author'          => $author,
+                'cancelUrl'       => site_url('/guidance/cases/' . $session['case_id']),
+                'formModalPage'   => true,
             ]);
         } catch (\Throwable $e) {
             return $this->noteFailure($e, $sessionId);
@@ -1041,7 +1043,13 @@ final class GuidanceController extends BaseController
                     }
                 }
 
-                $this->caseService()->closeSession($sessionId, $actor);
+                $rawEvalType = trim((string) ($this->request->getPost('evaluation_type') ?? ''));
+                $evaluationType = in_array($rawEvalType, [
+                    \App\Services\Guidance\GuidanceServiceEvaluationService::TYPE_COUNSELING,
+                    \App\Services\Guidance\GuidanceServiceEvaluationService::TYPE_PSYCHOSOCIAL,
+                ], true) ? $rawEvalType : null;
+
+                $this->caseService()->closeSession($sessionId, $actor, $evaluationType);
                 $caseRow = $this->caseModel->scoped()->find((int) $session['case_id']);
                 $patientPersonId = (int) ($caseRow['person_id'] ?? $session['person_id'] ?? 0);
 

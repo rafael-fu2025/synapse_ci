@@ -485,10 +485,13 @@ final class ReferralService
         }
 
         if ($eventKind !== null && $occurrence !== null && WorkflowNotifications::available($this->db)) {
+            $notifyUnit = ($ref['source_module'] ?? '') === 'employee'
+                ? (string) $ref['target_module']
+                : (string) $ref['source_module'];
             WorkflowNotifications::record(
                 $this->db,
                 $eventKind,
-                (string) $ref['source_module'],
+                $notifyUnit,
                 $clinicReferralId,
                 $occurrence,
                 $actorId > 0 ? $actorId : null
@@ -650,10 +653,10 @@ final class ReferralService
             $builder->where('r.referral_scope', 'cross_unit');
         }
         if ($tab === 'history') {
-            $builder->whereIn('r.status', ['closed', 'declined'])->groupStart()->where('r.source_module', $unit)
+            $builder->whereIn('r.status', ['closed', 'declined', 'withdrawn'])->groupStart()->where('r.source_module', $unit)
                 ->orWhere('r.target_module', $unit)->groupEnd();
         } else {
-            $builder->where($tab === 'incoming' ? 'r.target_module' : 'r.source_module', $unit)->whereNotIn('r.status', ['closed', 'declined']);
+            $builder->where($tab === 'incoming' ? 'r.target_module' : 'r.source_module', $unit)->whereNotIn('r.status', ['closed', 'declined', 'withdrawn']);
         }
         return $builder;
     }
@@ -688,8 +691,93 @@ final class ReferralService
                 throw new RuntimeException('Legacy conversion has no linked target; manual reconciliation required.', 409);
             }
             $mode = $data['mode'] ?? null;
-            if (!in_array($mode, ['create', 'link'], true)) {
-                throw new RuntimeException('Choose create or link.', 422);
+            $allowedModes = $clinic ? ['create', 'link', 'schedule'] : ['create', 'link'];
+            if (!in_array($mode, $allowedModes, true)) {
+                throw new RuntimeException($clinic ? 'Choose create, link, or schedule.' : 'Choose create or link.', 422);
+            }
+            if ($clinic && $mode === 'schedule') {
+                $schedDate = trim((string) ($data['schedule_date'] ?? ''));
+                $schedTime = trim((string) ($data['schedule_time'] ?? ''));
+                $schedReason = trim((string) ($data['schedule_reason'] ?? ''));
+                if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $schedDate) || !preg_match('/^\d{1,2}:\d{2}(?::\d{2})?$/', $schedTime)) {
+                    throw new RuntimeException('Choose a valid future date and time for the Clinic appointment.', 422);
+                }
+                $parts = explode(':', $schedTime);
+                $paddedTime = sprintf('%02d:%02d:%02d', (int) ($parts[0] ?? 0), (int) ($parts[1] ?? 0), (int) ($parts[2] ?? 0));
+                $tz = \App\Services\Scheduling\SchedulingClock::timezone();
+                $startDt = \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $schedDate . ' ' . $paddedTime, $tz);
+                if ($startDt === false || $startDt <= \App\Services\Scheduling\SchedulingClock::now()) {
+                    throw new RuntimeException('Clinic appointment must be scheduled in the future (Asia/Manila).', 422);
+                }
+                $startsAt = $startDt->format('Y-m-d H:i:s');
+                $endsAt = $startDt->modify('+30 minutes')->format('Y-m-d H:i:s');
+                $nowManila = \App\Services\Scheduling\SchedulingClock::timestamp();
+                $tenantId = CurrentBranch::id();
+                $staffRow = \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'unit_staff')
+                    ? $this->db->table('unit_staff')
+                        ->select('id')
+                        ->where('branch_id', $tenantId)
+                        ->where('unit', 'clinic')
+                        ->where('user_id', (int) $fresh['id'])
+                        ->where('is_active', 1)
+                        ->get(1)
+                        ->getRowArray()
+                    : null;
+                $reasonText = $schedReason !== ''
+                    ? $schedReason
+                    : ('Clinic Referral ' . ($ref['referral_code'] ?? '') . ' — Medical Follow-up');
+                $this->db->table('appointments')->insert([
+                    'branch_id'            => $tenantId,
+                    'unit'                 => 'clinic',
+                    'person_id'            => (int) $ref['patient_person_id'],
+                    'provider_user_id'     => (int) $fresh['id'],
+                    'staff_assignment_id'  => $staffRow !== null ? (int) $staffRow['id'] : null,
+                    'starts_at'            => $startsAt,
+                    'ends_at'              => $endsAt,
+                    'local_date'           => $schedDate,
+                    'status'               => 'confirmed',
+                    'type'                 => 'follow_up',
+                    'reason'               => mb_substr($reasonText, 0, 255),
+                    'booked_by_user_id'    => (int) $fresh['id'],
+                    'confirmed_by_user_id' => (int) $fresh['id'],
+                    'confirmed_at'         => $nowManila,
+                    'assigned_by_user_id'  => (int) $fresh['id'],
+                    'assigned_at'          => $nowManila,
+                    'version'              => 1,
+                    'created_at'           => gmdate('Y-m-d H:i:s'),
+                    'updated_at'           => gmdate('Y-m-d H:i:s'),
+                ]);
+                $apptId = (int) $this->db->insertID();
+                if ($apptId <= 0) {
+                    throw new RuntimeException('Unable to schedule Clinic appointment.', 500);
+                }
+                $confirmedAppt = $this->db->table('appointments')
+                    ->where('branch_id', $tenantId)
+                    ->where('id', $apptId)
+                    ->get()
+                    ->getRowArray();
+                if ($confirmedAppt !== null) {
+                    (new NotificationService())->notifyConfirmation($confirmedAppt);
+                }
+                $this->transition($ref, ['acknowledged', 'under_review'], [
+                    'status'           => 'under_review',
+                    'assigned_user_id' => $fresh['id'],
+                ]);
+                $notifyUnit = ($ref['source_module'] ?? '') === 'employee'
+                    ? (string) $ref['target_module']
+                    : (string) $ref['source_module'];
+                WorkflowNotifications::record($this->db, 'referral_reviewed', $notifyUnit, $id,
+                    'appointment_' . $apptId, (int) $fresh['id']);
+                $this->workflowRecorded = true;
+                $formattedWhen = \App\Services\Scheduling\SchedulingClock::formatLocalWallClock($startsAt, 'M j, Y g:i A');
+                return [
+                    'referral'    => $this->visibleReferral($this->record($id), $fresh),
+                    'created'     => true,
+                    'target_id'   => $apptId,
+                    'target_type' => 'appointment',
+                    'target_url'  => '/clinic/appointments?date=' . $schedDate,
+                    'message'     => 'Confirmed Clinic appointment scheduled for ' . $formattedWhen . ' (student notified).',
+                ];
             }
             $created = false;
             if ($mode === 'link') {
@@ -722,7 +810,10 @@ final class ReferralService
                 $field => $targetId, 'status' => $clinic ? 'under_review' : 'converted_to_case',
                 'assigned_user_id' => $fresh['id'],
             ]);
-            WorkflowNotifications::record($this->db, 'referral_handoff', $ref['source_module'], $id,
+            $notifyUnit = ($ref['source_module'] ?? '') === 'employee'
+                ? (string) $ref['target_module']
+                : (string) $ref['source_module'];
+            WorkflowNotifications::record($this->db, 'referral_handoff', $notifyUnit, $id,
                 ($clinic ? 'encounter_' : 'case_') . $targetId, (int) $fresh['id']);
             $this->workflowRecorded = true;
             return $this->handoffResult($this->record($id), $targetId, $created, $fresh);
@@ -793,7 +884,10 @@ final class ReferralService
                 'under_review' => 'referral_reviewed',
                 'closed' => 'referral_closed',
             };
-            WorkflowNotifications::record($this->db, $kind, $ref['source_module'], $id,
+            $notifyUnit = ($ref['source_module'] ?? '') === 'employee'
+                ? (string) $ref['target_module']
+                : (string) $ref['source_module'];
+            WorkflowNotifications::record($this->db, $kind, $notifyUnit, $id,
                 $changes['status'], (int) $fresh['id']);
             $this->workflowRecorded = true;
             return $this->visibleReferral($this->record($id), $fresh);
@@ -835,9 +929,12 @@ final class ReferralService
         if ($ref === null) {
             throw new RuntimeException('Referral not found.', 404);
         }
-        if (!in_array($ref['source_module'], ['clinic', 'guidance'], true)
-            || !in_array($ref['target_module'], ['clinic', 'guidance'], true)
-            || $ref['source_module'] === $ref['target_module']) {
+        $validCrossUnit = in_array($ref['source_module'], ['clinic', 'guidance'], true)
+            && in_array($ref['target_module'], ['clinic', 'guidance'], true)
+            && $ref['source_module'] !== $ref['target_module'];
+        $validEmployeeClinic = ($ref['source_module'] ?? '') === 'employee'
+            && ($ref['target_module'] ?? '') === 'clinic';
+        if (!$validCrossUnit && !$validEmployeeClinic) {
             throw new RuntimeException('Invalid referral module state.', 409);
         }
         return $ref;

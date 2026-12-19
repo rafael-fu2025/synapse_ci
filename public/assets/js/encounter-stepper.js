@@ -42,7 +42,10 @@
 
   function init(root) {
     const events = new AbortController();
-    const on = (element, type, handler, capture = false) => element.addEventListener(type, handler, { signal: events.signal, capture });
+    const on = (element, type, handler, capture = false) => {
+      if (!element) return;
+      element.addEventListener(type, handler, { signal: events.signal, capture });
+    };
     let forms = Array.from(root.querySelectorAll('[data-clinical-form]'));
     let fields = forms.flatMap(form => Array.from(form.querySelectorAll('[name]')))
       .filter(field => field.type !== 'hidden' || ['follow_up_date', 'visited_at'].includes(field.name));

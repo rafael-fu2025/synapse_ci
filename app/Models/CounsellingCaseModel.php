@@ -85,16 +85,25 @@ final class CounsellingCaseModel extends BranchModel
         $year = \App\Services\Scheduling\SchedulingClock::now()->format('Y');
         $prefix = "GC-{$year}-";
         $table = $db->protectIdentifiers($db->prefixTable('counselling_cases'));
-        // Current read, including deleted rows: an earlier repeatable-read snapshot must not reuse a number.
-        $last = $db->query("SELECT case_number FROM {$table} WHERE branch_id = ? AND case_number LIKE ? ORDER BY id DESC LIMIT 1 FOR UPDATE",
-            [$tenant, $prefix . '%'])->getRowArray();
+        // Current read, including deleted rows: compute the true maximum numeric sequence so
+        // non-numeric seeded suffixes (e.g. GC-2026-AI001) never reset the sequence to 001.
+        $rows = $db->query(
+            "SELECT case_number FROM {$table} WHERE branch_id = ? AND case_number LIKE ? FOR UPDATE",
+            [$tenant, $prefix . '%']
+        )->getResultArray();
 
-        $nextSeq = 1;
-        if ($last !== null) {
-            $numPart = (int) substr($last['case_number'], strlen($prefix));
-            $nextSeq = $numPart + 1;
+        $maxSeq = 0;
+        $prefixLen = strlen($prefix);
+        foreach ($rows as $row) {
+            $suffix = substr((string) ($row['case_number'] ?? ''), $prefixLen);
+            if ($suffix !== '' && ctype_digit($suffix)) {
+                $seq = (int) $suffix;
+                if ($seq > $maxSeq) {
+                    $maxSeq = $seq;
+                }
+            }
         }
 
-        return sprintf('%s%03d', $prefix, $nextSeq);
+        return sprintf('%s%03d', $prefix, $maxSeq + 1);
     }
 }

@@ -218,45 +218,77 @@ final class GuidanceIntakeController extends BaseController
                     }
 
                     $refModel = new \App\Models\ReferralModel();
+                    $notificationService = new \App\Services\NotificationService();
                     $createdCodes = [];
-                    foreach ($subjectPersonIds as $personId) {
-                        $student = $this->db->table('university_users')
-                            ->where('branch_id', $tenantId)
-                            ->where('id', $personId)
-                            ->where('deleted_at', null)
-                            ->get()
-                            ->getRowArray();
-                        if (! is_array($student)) {
-                            throw new DomainException('One of the selected students could not be found.', 404);
+                    $notifiedIds = [];
+
+                    $this->db->transBegin();
+                    try {
+                        foreach ($subjectPersonIds as $personId) {
+                            $student = $this->db->table('university_users')
+                                ->where('branch_id', $tenantId)
+                                ->where('id', $personId)
+                                ->where('deleted_at', null)
+                                ->get()
+                                ->getRowArray();
+                            if (! is_array($student)) {
+                                throw new DomainException('One of the selected students could not be found.', 404);
+                            }
+                            $code = 'REF-' . date('Ymd') . '-' . strtoupper(bin2hex(random_bytes(3)));
+                            $refId = $refModel->insert([
+                                'branch_id'          => $tenantId,
+                                'referral_scope'     => 'cross_unit',
+                                'referral_code'      => $code,
+                                'patient_person_id'  => $personId,
+                                'source_module'      => 'employee',
+                                'target_module'      => 'clinic',
+                                'issuer_user_id'     => (int) $actor['id'],
+                                'priority'           => $priorityHint,
+                                'reason_code'        => $clinicReasonCode,
+                                'reason_description' => $description,
+                                'status'             => 'submitted',
+                            ], true);
+                            if (! $refId) {
+                                throw new DomainException('Unable to submit University Clinic referral.', 500);
+                            }
+                            $insertedRow = $this->db->table('referrals')
+                                ->where('branch_id', $tenantId)
+                                ->where('id', (int) $refId)
+                                ->get()
+                                ->getRowArray();
+                            if (is_array($insertedRow)) {
+                                foreach ($notificationService->notifyReferral($insertedRow) as $nid) {
+                                    $notifiedIds[] = (int) $nid;
+                                }
+                            }
+                            $createdCodes[] = $code;
+                            (new \App\Services\Audit\AuditService())->log(
+                                'referral.created',
+                                'referrals',
+                                (string) $refId,
+                                'create',
+                                ['referral_code' => $code, 'source_module' => 'employee', 'target_module' => 'clinic', 'priority' => $priorityHint],
+                                (int) $actor['id'],
+                                (string) ($actor['role'] ?? 'employee')
+                            );
                         }
-                        $code = 'REF-' . date('Ymd') . '-' . strtoupper(bin2hex(random_bytes(3)));
-                        $refId = $refModel->insert([
-                            'branch_id'          => $tenantId,
-                            'referral_scope'     => 'cross_unit',
-                            'referral_code'      => $code,
-                            'patient_person_id'  => $personId,
-                            'source_module'      => 'employee',
-                            'target_module'      => 'clinic',
-                            'issuer_user_id'     => (int) $actor['id'],
-                            'priority'           => $priorityHint,
-                            'reason_code'        => $clinicReasonCode,
-                            'reason_description' => $description,
-                            'status'             => 'submitted',
-                        ], true);
-                        if (! $refId) {
+                        if (! $this->db->transStatus()) {
                             throw new DomainException('Unable to submit University Clinic referral.', 500);
                         }
-                        $createdCodes[] = $code;
-                        (new \App\Services\Audit\AuditService())->log(
-                            'referral.created',
-                            'referrals',
-                            (string) $refId,
-                            'create',
-                            ['referral_code' => $code, 'source_module' => 'employee', 'target_module' => 'clinic', 'priority' => $priorityHint],
-                            (int) $actor['id'],
-                            (string) ($actor['role'] ?? 'employee')
-                        );
+                        $this->db->transCommit();
+                    } catch (Throwable $txError) {
+                        $this->db->transRollback();
+                        throw $txError;
                     }
+
+                    if ($notifiedIds !== []) {
+                        try {
+                            (new \App\Services\NotificationInvalidation($this->db))->publishCommitted($tenantId, $notifiedIds);
+                        } catch (Throwable $notifyError) {
+                            \App\Services\Logging\SafeExceptionLogger::log($notifyError, 'portal.referrals.clinic_notify', ['branch_id' => $tenantId], 'warning');
+                        }
+                    }
+
                     $count = count($createdCodes);
 
                     return [
@@ -797,13 +829,14 @@ final class GuidanceIntakeController extends BaseController
                 }
 
                 $callSlipPayload = [
-                    'call_date'                 => $callDate,
-                    'call_time'                 => $callTime,
-                    'purpose'                   => $callPurpose,
-                    'purpose_other'             => $callPurposeOther !== '' ? $callPurposeOther : null,
-                    'delivery_notes'            => $deliveryNotes !== '' ? $deliveryNotes : null,
-                    'issuing_counselor_user_id' => $issuingCounselorId,
-                    'actor'                     => $actor,
+                    'call_date'                    => $callDate,
+                    'call_time'                    => $callTime,
+                    'purpose'                      => $callPurpose,
+                    'purpose_other'                => $callPurposeOther !== '' ? $callPurposeOther : null,
+                    'delivery_notes'               => $deliveryNotes !== '' ? $deliveryNotes : null,
+                    'issuing_counselor_user_id'    => $issuingCounselorId,
+                    'appointment_provider_user_id' => $assignedId ?? $issuingCounselorId,
+                    'actor'                        => $actor,
                 ];
             }
 
@@ -824,11 +857,11 @@ final class GuidanceIntakeController extends BaseController
 
             $message = 'Referral accepted into Guidance caseload.';
             if ($autoOpenCase && $linkedCaseId !== null && $callSlipNumber !== null && $callSlipNumber !== '') {
-                $message = "Referral accepted, linked to Counseling Case #{$linkedCaseId}, and Call Slip {$callSlipNumber} issued (student notified).";
+                $message = "Referral accepted, linked to Counseling Case #{$linkedCaseId}, Call Slip {$callSlipNumber} issued, and confirmed appointment scheduled.";
             } elseif ($autoOpenCase && $linkedCaseId !== null) {
                 $message = "Referral accepted and linked to Counseling Case #{$linkedCaseId}.";
             } elseif ($callSlipNumber !== null && $callSlipNumber !== '') {
-                $message = "Referral accepted and Call Slip {$callSlipNumber} issued (student notified).";
+                $message = "Referral accepted, Call Slip {$callSlipNumber} issued, and confirmed appointment scheduled.";
             }
 
             return [
@@ -903,6 +936,46 @@ final class GuidanceIntakeController extends BaseController
             fn (): array => $this->employeePortalActor(),
             function (array $actor) use ($id): array {
                 $this->requireConfirmation();
+                $tenantId = (int) $actor['branch_id'];
+
+                $clinicRef = $this->db->table('referrals')
+                    ->where('branch_id', $tenantId)
+                    ->where('id', $id)
+                    ->where('referral_scope', 'cross_unit')
+                    ->where('source_module', 'employee')
+                    ->where('target_module', 'clinic')
+                    ->get()
+                    ->getRowArray();
+
+                if (is_array($clinicRef)) {
+                    if ((int) ($clinicRef['issuer_user_id'] ?? 0) !== (int) $actor['id']) {
+                        throw new DomainException('Only the original referrer may withdraw this referral.', 403);
+                    }
+                    if (($clinicRef['status'] ?? '') !== 'submitted') {
+                        throw new DomainException('Clinic referrals can only be withdrawn before Clinic acknowledges them.', 409);
+                    }
+                    $this->db->table('referrals')
+                        ->where('branch_id', $tenantId)
+                        ->where('id', $id)
+                        ->where('status', 'submitted')
+                        ->update(['status' => 'withdrawn', 'closed_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s')]);
+                    (new \App\Services\Audit\AuditService())->log(
+                        'referral.withdrawn',
+                        'referrals',
+                        (string) $id,
+                        'withdraw',
+                        ['referral_code' => $clinicRef['referral_code'] ?? '', 'target_module' => 'clinic'],
+                        (int) $actor['id'],
+                        (string) ($actor['role'] ?? 'employee')
+                    );
+
+                    return [
+                        '/portal/referrals/create',
+                        'University Clinic referral withdrawn prior to acknowledgment.',
+                        $this->portalReferralsRefresh(['referral-list']),
+                    ];
+                }
+
                 $this->intakeService->withdrawReferral($id, $actor);
 
                 $isGuidanceStaff = PortalContext::isRolePermitted((string) ($actor['role'] ?? ''), PortalContext::PORTAL_GUIDANCE);

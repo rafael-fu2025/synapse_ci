@@ -2,24 +2,31 @@
 <?= $this->section('content') ?>
 <?php
 $status = (string) $appointment['status'];
+$queueStatus = isset($appointment['queue_status']) ? (string) $appointment['queue_status'] : null;
 $unit = (string) $appointment['unit'];
-$statusLabel = match ($status) {
-    'requested' => 'Awaiting confirmation',
-    'scheduled' => 'Scheduled',
-    'confirmed' => 'Confirmed',
-    'checked_in' => 'In Queue',
-    'completed' => 'Completed',
-    'cancelled' => 'Cancelled',
-    'no_show' => 'No show',
-    default => ucwords(str_replace('_', ' ', $status)),
-};
-$statusTone = match ($status) {
-    'requested' => 'is-requested',
-    'scheduled', 'confirmed' => 'is-confirmed',
-    'checked_in' => 'is-queue',
-    'completed' => 'is-completed',
-    default => 'is-inactive',
-};
+$statusLabel = $status === 'checked_in'
+    ? (in_array((string) $queueStatus, ['called', 'in_consultation'], true)
+        ? 'In Progress'
+        : ((string) $queueStatus === 'skipped' ? 'Skipped' : 'In Queue'))
+    : match ($status) {
+        'requested' => 'Awaiting confirmation',
+        'scheduled' => 'Scheduled',
+        'confirmed' => 'Confirmed',
+        'completed' => 'Completed',
+        'cancelled' => 'Cancelled',
+        'no_show' => 'No show',
+        default => ucwords(str_replace('_', ' ', $status)),
+    };
+$statusTone = $status === 'checked_in'
+    ? (in_array((string) $queueStatus, ['called', 'in_consultation'], true)
+        ? 'is-in-progress'
+        : ((string) $queueStatus === 'skipped' ? 'is-requested' : 'is-queue'))
+    : match ($status) {
+        'requested' => 'is-requested',
+        'scheduled', 'confirmed' => 'is-confirmed',
+        'completed' => 'is-completed',
+        default => 'is-inactive',
+    };
 $reason = trim((string) ($appointment['reason'] ?? ''));
 $cancellationReason = trim((string) ($appointment['cancellation_reason'] ?? ''));
 $formatDateTime = static function (?string $value, \DateTimeZone $storedTimezone): string {
@@ -58,7 +65,13 @@ $unitName = $unit === 'clinic' ? 'University Clinic' : 'Guidance & Counseling';
       <?php if ($status === 'requested'): ?>
         <span class="pa-detail-hint">Preferred time—not yet confirmed</span>
       <?php elseif ($status === 'checked_in'): ?>
-        <span class="pa-detail-hint">Checked in—please wait for your turn</span>
+        <?php if (in_array((string) $queueStatus, ['called', 'in_consultation'], true)): ?>
+          <span class="pa-detail-hint">In progress—your consultation has started</span>
+        <?php elseif ((string) $queueStatus === 'skipped'): ?>
+          <span class="pa-detail-hint">Ticket skipped—please check in with the front desk</span>
+        <?php else: ?>
+          <span class="pa-detail-hint">Checked in—please wait for your turn</span>
+        <?php endif; ?>
       <?php endif; ?>
     </div>
   </div>
@@ -95,8 +108,15 @@ $unitName = $unit === 'clinic' ? 'University Clinic' : 'Guidance & Counseling';
     <?php endif; ?>
   </dl>
 
-  <?php if (in_array($status, ['requested', 'scheduled', 'confirmed'], true)): ?>
+  <?php
+    $viewerUserId = (int) (session()->get('user.id') ?? 0);
+    $officeScheduled = \App\Services\Scheduling\AppointmentService::isOfficeScheduled($appointment, $viewerUserId);
+    $canPersonalCancel = in_array($status, ['requested', 'scheduled', 'confirmed'], true) && !$officeScheduled;
+  ?>
+  <?php if ($canPersonalCancel): ?>
     <p class="pa-detail-note">You can cancel this appointment below or from your Dashboard.</p>
+  <?php elseif ($officeScheduled && in_array($status, ['requested', 'scheduled', 'confirmed'], true)): ?>
+    <p class="pa-detail-note">This appointment was scheduled by <?= esc($unitName) ?> and cannot be cancelled from the portal. Contact the office directly if you need to reschedule.</p>
   <?php elseif ($status === 'completed'): ?>
     <p class="pa-detail-note">This visit is complete. Contact the department if you need a follow-up appointment.</p>
   <?php elseif (in_array($status, ['cancelled', 'no_show'], true)): ?>
@@ -104,7 +124,7 @@ $unitName = $unit === 'clinic' ? 'University Clinic' : 'Guidance & Counseling';
   <?php endif; ?>
 
   <div class="pa-detail-actions">
-    <?php if (in_array($status, ['requested', 'scheduled', 'confirmed'], true)): ?>
+    <?php if ($canPersonalCancel): ?>
       <form action="<?= site_url('/portal/appointments/' . $unit . '/cancel/' . (int) $appointment['id']) ?>" method="POST" class="d-inline" data-modal-submit
             data-confirm-reason
             data-confirm="Cancel this appointment or pending request? Any reserved slot will be released."

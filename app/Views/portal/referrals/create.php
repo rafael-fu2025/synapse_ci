@@ -258,11 +258,12 @@ $statusTone = static fn (string $status): string => match ($status) {
                         <button type="submit" class="btn btn-outline-primary rf-btn-xs">Submit</button>
                       </form>
                     <?php endif; ?>
-                    <?php if (!$isClinicRef && in_array($ref['status'], ['draft', 'submitted', 'received'], true)): ?>
+                    <?php $canWithdraw = $isClinicRef ? ($ref['status'] === 'submitted') : in_array($ref['status'], ['draft', 'submitted', 'received'], true); ?>
+                    <?php if ($canWithdraw): ?>
                       <form action="<?= esc(site_url('/portal/referrals/' . (int) $ref['id'] . '/withdraw'), 'attr') ?>"
                             method="POST"
                             data-background-submit
-                            data-confirm="Withdraw referral <?= esc($ref['referral_number'], 'js') ?>? Referrals cannot be withdrawn once triaged."
+                            data-confirm="Withdraw referral <?= esc($ref['referral_number'], 'js') ?>? <?= $isClinicRef ? 'Clinic referrals cannot be withdrawn once acknowledged.' : 'Referrals cannot be withdrawn once triaged.' ?>"
                             data-confirm-title="Withdraw Referral"
                             data-confirm-label="Withdraw"
                             data-confirm-tone="danger"

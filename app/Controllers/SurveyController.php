@@ -264,7 +264,8 @@ final class SurveyController extends BaseController
                 ->setHeader('Content-Disposition', $disposition . '; filename="' . $file['name'] . '"')
                 ->setHeader('X-Content-Type-Options', 'nosniff')
                 ->setHeader('Cache-Control', 'private, no-store')
-                ->setHeader('Content-Security-Policy', "default-src 'none'")
+                ->setHeader('X-Frame-Options', 'SAMEORIGIN')
+                ->setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'self'")
                 ->setBody((string) file_get_contents($file['full_path']));
         } catch (Throwable $e) { return $this->failure($e); }
     }

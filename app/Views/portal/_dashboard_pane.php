@@ -291,7 +291,8 @@ $previewAnnouncements = array_slice($recentAnnouncements, 0, 3);
                 <span aria-hidden="true">·</span>
                 <span><?= esc($typeLabel((string) ($appt['type'] ?? $appt['appointment_type'] ?? 'routine'))) ?></span>
                 <span aria-hidden="true">·</span>
-                <span class="pa-status <?= esc($statusTone($status)) ?>"><?= esc($statusLabel($status)) ?></span>
+                <?php $apptQueueStatus = isset($appt['queue_status']) ? (string) $appt['queue_status'] : null; ?>
+                <span class="pa-status <?= esc($statusTone($status, $apptQueueStatus)) ?>"><?= esc($statusLabel($status, $apptQueueStatus)) ?></span>
               </div>
             </div>
             <div class="pd-list-action">

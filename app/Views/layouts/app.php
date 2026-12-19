@@ -32,6 +32,7 @@
   <!-- Vendor CSS Files -->
   <link href="<?= vite_asset('assets/vendor/bootstrap/css/bootstrap.min.css') ?>" rel="stylesheet">
   <link href="<?= vite_asset('assets/vendor/bootstrap-icons/bootstrap-icons.css') ?>" rel="stylesheet">
+  <link href="<?= vite_asset('assets/vendor/quill/quill.snow.css') ?>" rel="stylesheet">
 
   <!-- Template Main CSS File -->
   <link href="<?= vite_asset('assets/css/style.css') ?>" rel="stylesheet">
@@ -67,6 +68,7 @@
   <?= $this->include('partials/global_search') ?>
 
   <main id="main" class="main" tabindex="-1">
+    <?= $this->renderSection('top_banner') ?>
     <div class="main-content">
       <div class="pagetitle d-flex justify-content-between align-items-center mb-3">
         <div class="page-title-copy">
@@ -170,6 +172,9 @@
   <script src="<?= vite_asset('assets/js/csrf.js') ?>"></script>
   <script src="<?= vite_asset('assets/js/toast.js') ?>"></script>
   <script src="<?= vite_asset('assets/js/banner-dismiss.js') ?>"></script>
+  <script src="<?= vite_asset('assets/js/evidence-modal-zoom.js') ?>"></script>
+  <script src="<?= vite_asset('assets/vendor/quill/quill.js') ?>"></script>
+  <script src="<?= vite_asset('assets/js/announcement-editor.js') ?>"></script>
   <script src="<?= vite_asset('assets/js/realtime.js') ?>"></script>
   <script src="<?= vite_asset('assets/js/mis-sync.js') ?>"></script>
   <script src="<?= vite_asset('assets/js/report-download.js') ?>"></script>

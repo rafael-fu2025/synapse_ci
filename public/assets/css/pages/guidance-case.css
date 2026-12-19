@@ -257,6 +257,133 @@
   }
 }
 
+/* Redesigned Session History Cards */
+.guidance-case-workspace .gc-session-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.guidance-case-workspace .gc-session-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem 1.25rem;
+  padding: 1rem 1.15rem;
+  border-radius: 0.65rem;
+  border: 1px solid var(--bs-border-color, #e4e7ec);
+  background: var(--bs-body-bg, #ffffff);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.guidance-case-workspace .gc-session-card:hover {
+  border-color: rgba(128, 0, 0, 0.28);
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.05);
+}
+
+.guidance-case-workspace .gc-session-card-main {
+  display: flex;
+  align-items: center;
+  gap: 0.95rem;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.guidance-case-workspace .gc-session-num {
+  width: 2.6rem;
+  height: 2.6rem;
+  border-radius: 0.55rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-family: var(--mono-font, ui-monospace, monospace);
+  font-size: 0.85rem;
+  font-weight: 700;
+  background: rgba(20, 108, 67, 0.1);
+  color: #146c43;
+}
+
+.guidance-case-workspace .gc-session-card.is-active .gc-session-num {
+  background: rgba(180, 83, 9, 0.12);
+  color: #b45309;
+}
+
+.guidance-case-workspace .gc-session-card.is-neutral .gc-session-num {
+  background: rgba(100, 116, 139, 0.12);
+  color: #475569;
+}
+
+.guidance-case-workspace .gc-session-copy {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.guidance-case-workspace .gc-session-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-bottom: 0.35rem;
+}
+
+.guidance-case-workspace .gc-session-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--bs-emphasis-color, #111827);
+}
+
+.guidance-case-workspace .gc-session-type-pill {
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 0.16rem 0.5rem;
+  border-radius: 999px;
+  background: rgba(128, 0, 0, 0.08);
+  color: #800000;
+}
+
+.guidance-case-workspace .gc-session-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 1.15rem;
+  font-size: 0.8rem;
+  color: var(--bs-secondary-color, #64748b);
+}
+
+.guidance-case-workspace .gc-session-meta > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.guidance-case-workspace .gc-session-card-action {
+  flex: 0 0 auto;
+}
+
+:is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .guidance-case-workspace .gc-session-card {
+  background: #181b22;
+  border-color: #2b303c;
+}
+
+:is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .guidance-case-workspace .gc-session-type-pill {
+  background: rgba(244, 114, 130, 0.16);
+  color: #fda4af;
+}
+
+@media (max-width: 767.98px) {
+  .guidance-case-workspace .gc-session-card {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .guidance-case-workspace .gc-session-card-action .btn {
+    width: 100%;
+  }
+}
 
 /* Scoped Guidance, Surveys & Question Bank mobile-first layout & theme rules */
 .guidance-ui,

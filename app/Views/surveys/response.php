@@ -52,9 +52,9 @@
                   </span>
                 </div>
                 <div class="gs-evidence-actions">
-                  <a href="<?= esc($attachmentUrl, 'attr') ?>" target="_blank" rel="noopener" class="btn btn-outline-primary btn-sm">
-                    <i class="bi bi-box-arrow-up-right me-1" aria-hidden="true"></i>Open
-                  </a>
+                  <button type="button" class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#staffEvidenceModal">
+                    <i class="bi bi-eye me-1" aria-hidden="true"></i>Preview
+                  </button>
                   <a href="<?= esc($attachmentUrl . '?download=1', 'attr') ?>" class="btn btn-outline-secondary btn-sm">
                     <i class="bi bi-download me-1" aria-hidden="true"></i>Download
                   </a>
@@ -62,11 +62,60 @@
               </div>
               <?php if (!empty($attachment['is_image'])): ?>
                 <div class="gs-evidence-preview">
-                  <a href="<?= esc($attachmentUrl, 'attr') ?>" target="_blank" rel="noopener">
+                  <button type="button" class="btn p-0 border-0 bg-transparent text-start" data-bs-toggle="modal" data-bs-target="#staffEvidenceModal" aria-label="Preview respondent completion evidence">
                     <img src="<?= esc($attachmentUrl, 'attr') ?>" alt="Respondent completion evidence: <?= esc((string) $attachment['name'], 'attr') ?>" class="gs-evidence-img">
-                  </a>
+                  </button>
                 </div>
               <?php endif; ?>
+            </div>
+
+            <div class="modal fade" id="staffEvidenceModal" data-evidence-modal tabindex="-1" aria-labelledby="staffEvidenceModalLabel" aria-hidden="true">
+              <div class="modal-dialog modal-dialog-centered modal-xl">
+                <div class="modal-content">
+                  <div class="modal-header gap-2 flex-wrap">
+                    <h5 class="modal-title fs-6 fw-bold me-auto" id="staffEvidenceModalLabel">
+                      <i class="bi bi-paperclip me-1" aria-hidden="true"></i><?= esc((string) $attachment['name']) ?>
+                    </h5>
+                    <?php if (!empty($attachment['is_image'])): ?>
+                      <div class="btn-group btn-group-sm" role="group" aria-label="Image zoom controls">
+                        <button type="button" class="btn btn-outline-secondary" data-evidence-zoom-action="out" title="Zoom out" aria-label="Zoom out">
+                          <i class="bi bi-zoom-out" aria-hidden="true"></i>
+                        </button>
+                        <button type="button" class="btn btn-outline-secondary font-monospace" data-evidence-zoom-action="reset" title="Reset zoom to 100%" aria-label="Reset zoom" style="min-width: 3.6rem;" disabled>
+                          <span data-evidence-zoom-label>100%</span>
+                        </button>
+                        <button type="button" class="btn btn-outline-secondary" data-evidence-zoom-action="in" title="Zoom in" aria-label="Zoom in">
+                          <i class="bi bi-zoom-in" aria-hidden="true"></i>
+                        </button>
+                      </div>
+                    <?php endif; ?>
+                    <button type="button" class="btn-close ms-1" data-bs-dismiss="modal" aria-label="Close"></button>
+                  </div>
+                  <div class="modal-body bg-body-tertiary p-3" data-evidence-zoom-viewport style="height: 72vh; overflow: auto; user-select: none; -webkit-user-select: none;">
+                    <?php if (!empty($attachment['is_image'])): ?>
+                      <div style="min-width: 100%; min-height: 100%; width: max-content; display: flex; align-items: center; justify-content: center;">
+                        <img src="<?= esc($attachmentUrl, 'attr') ?>" alt="Respondent completion evidence: <?= esc((string) $attachment['name'], 'attr') ?>" draggable="false" class="rounded shadow-sm" data-evidence-zoom-img style="display: block; max-width: 100%; max-height: 100%; object-fit: contain; user-select: none; -webkit-user-drag: none;">
+                      </div>
+                    <?php else: ?>
+                      <iframe src="<?= esc($attachmentUrl, 'attr') ?>" title="<?= esc((string) $attachment['name'], 'attr') ?>" class="w-100 h-100 rounded border bg-white"></iframe>
+                    <?php endif; ?>
+                  </div>
+                  <div class="modal-footer justify-content-between">
+                    <small class="text-muted">
+                      <?= esc((string) $attachment['name']) ?>
+                      <?php if ((int) ($attachment['size_bytes'] ?? 0) > 0): ?>
+                        · <?= esc($formatBytes((int) $attachment['size_bytes'])) ?>
+                      <?php endif; ?>
+                    </small>
+                    <div class="d-flex gap-2">
+                      <a href="<?= esc($attachmentUrl . '?download=1', 'attr') ?>" class="btn btn-outline-secondary btn-sm">
+                        <i class="bi bi-download me-1" aria-hidden="true"></i>Download
+                      </a>
+                      <button type="button" class="btn btn-primary btn-sm" data-bs-dismiss="modal">Close</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
           <?php else: ?>
             <p class="gs-muted mt-2 mb-0">No optional evidence attachment was uploaded with this completion confirmation.</p>

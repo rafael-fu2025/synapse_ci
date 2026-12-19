@@ -94,14 +94,20 @@ final class GuidanceEvaluationDispatchService
     }
 
     /**
-     * Triggered automatically when a Guidance counseling session is marked completed.
+     * Triggered automatically when a Guidance session is marked completed.
+     * Selects Psychosocial Support Evaluation (PEF-008) for Counselor Associates or when explicitly
+     * chosen by a licensed counselor/supervisor; otherwise defaults to Counseling Service Evaluation (CEF-009).
      *
      * @param array<string, mixed> $session
      * @param array<string, mixed> $case
      * @return array<string, mixed>|null
      */
-    public function onGuidanceSessionCompleted(array $session, array $case, int $actorUserId): ?array
-    {
+    public function onGuidanceSessionCompleted(
+        array $session,
+        array $case,
+        int $actorUserId,
+        ?string $evaluationType = null
+    ): ?array {
         $personId = (int) ($case['person_id'] ?? 0);
         if ($personId <= 0) {
             return null;
@@ -115,10 +121,32 @@ final class GuidanceEvaluationDispatchService
         $sessionId = (int) ($session['id'] ?? 0);
         $appointmentId = ! empty($session['appointment_id']) ? (int) $session['appointment_id'] : null;
 
+        $isAssociate = false;
+        try {
+            $dir = (new GuidancePractitionerService(db: $this->db))->getPractitionerDirectory($tenantId);
+            $isAssociate = (bool) ($dir[$providerUserId]['is_associate'] ?? false);
+        } catch (\Throwable $e) {
+            \App\Services\Logging\SafeExceptionLogger::log($e, 'guidance.evaluation.practitioner_tier', [
+                'provider_user_id' => $providerUserId,
+            ], 'warning');
+            $isAssociate = false;
+        }
+
+        if ($isAssociate) {
+            $resolvedType = GuidanceServiceEvaluationService::TYPE_PSYCHOSOCIAL;
+        } elseif (in_array($evaluationType, [
+            GuidanceServiceEvaluationService::TYPE_PSYCHOSOCIAL,
+            GuidanceServiceEvaluationService::TYPE_COUNSELING,
+        ], true)) {
+            $resolvedType = $evaluationType;
+        } else {
+            $resolvedType = GuidanceServiceEvaluationService::TYPE_COUNSELING;
+        }
+
         return $this->dispatchForCompletedService(
             personId: $personId,
             providerUserId: $providerUserId,
-            evaluationType: GuidanceServiceEvaluationService::TYPE_COUNSELING,
+            evaluationType: $resolvedType,
             context: [
                 'branch_id'      => $tenantId,
                 'session_id'     => $sessionId > 0 ? $sessionId : null,

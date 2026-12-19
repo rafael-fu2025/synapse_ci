@@ -167,7 +167,7 @@ final class InternCapabilitiesTest extends CIUnitTestCase
         self::assertStringNotContainsString('/guidance/queue/complete/12', $html);
     }
 
-    public function testStaffRolesKeepOpenChartAndCompleteOnQueueBoard(): void
+    public function testStaffRolesKeepOpenChartAndNoDirectQueueCompleteShortcut(): void
     {
         $clinicHtml = $this->renderBoard('clinic', [
             'id'          => 12,
@@ -175,7 +175,8 @@ final class InternCapabilitiesTest extends CIUnitTestCase
             'permissions' => ['clinic.queue.read', 'clinic.queue.manage', 'clinic.encounters.create'],
         ]);
         self::assertStringContainsString('/clinic/encounters/start-for-ticket/12', $clinicHtml);
-        self::assertStringContainsString('/clinic/queue/complete/12', $clinicHtml);
+        self::assertStringContainsString('/clinic/queue/skip/12', $clinicHtml);
+        self::assertStringNotContainsString('/clinic/queue/complete/12', $clinicHtml);
 
         $guidanceHtml = $this->renderBoard('guidance', [
             'id'          => 13,
@@ -183,6 +184,7 @@ final class InternCapabilitiesTest extends CIUnitTestCase
             'permissions' => ['guidance.queue.read', 'guidance.queue.manage', 'guidance.cases.create'],
         ]);
         self::assertStringContainsString('/guidance/cases/choose-for-ticket/12', $guidanceHtml);
-        self::assertStringContainsString('/guidance/queue/complete/12', $guidanceHtml);
+        self::assertStringContainsString('/guidance/queue/skip/12', $guidanceHtml);
+        self::assertStringNotContainsString('/guidance/queue/complete/12', $guidanceHtml);
     }
 }

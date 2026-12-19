@@ -576,8 +576,33 @@ $statusDotClass = match ($caseStatus) {
                       </div>
                       <div class="modal-body">
                         <p class="small text-muted mb-3">
-                          Would you like to refer this student to the University Clinic, reschedule a follow-up session, or neither? Leave both unchecked to simply close the session.
+                          Choose the service evaluation form for the student, and optionally refer the student to the University Clinic or reschedule a follow-up session.
                         </p>
+
+                        <?php
+                          $isAssociateProvider = !empty($actInfo['is_associate']);
+                          $defaultEvalType = $isAssociateProvider
+                              ? \App\Services\Guidance\GuidanceServiceEvaluationService::TYPE_PSYCHOSOCIAL
+                              : \App\Services\Guidance\GuidanceServiceEvaluationService::TYPE_COUNSELING;
+                        ?>
+                        <div class="border rounded p-3 mb-3">
+                          <label class="form-label small fw-semibold mb-1" for="closeEvalType">Student Service Evaluation Form</label>
+                          <?php if ($isAssociateProvider): ?>
+                            <input type="hidden" name="evaluation_type" value="<?= esc(\App\Services\Guidance\GuidanceServiceEvaluationService::TYPE_PSYCHOSOCIAL, 'attr') ?>">
+                            <div class="form-control form-control-sm bg-body-secondary">Psychosocial Support Evaluation (F-OGC-GPS-PEF-008-00)</div>
+                            <div class="form-text">Counselor Associates automatically issue the Psychosocial Support Evaluation form.</div>
+                          <?php else: ?>
+                            <select id="closeEvalType" name="evaluation_type" class="form-select form-select-sm">
+                              <option value="<?= esc(\App\Services\Guidance\GuidanceServiceEvaluationService::TYPE_COUNSELING, 'attr') ?>" <?= $defaultEvalType === \App\Services\Guidance\GuidanceServiceEvaluationService::TYPE_COUNSELING ? 'selected' : '' ?>>
+                                Counseling Service Evaluation (F-OGC-GCS-CEF-009-00)
+                              </option>
+                              <option value="<?= esc(\App\Services\Guidance\GuidanceServiceEvaluationService::TYPE_PSYCHOSOCIAL, 'attr') ?>" <?= $defaultEvalType === \App\Services\Guidance\GuidanceServiceEvaluationService::TYPE_PSYCHOSOCIAL ? 'selected' : '' ?>>
+                                Psychosocial Support Evaluation (F-OGC-GPS-PEF-008-00)
+                              </option>
+                            </select>
+                            <div class="form-text">Determines which evaluation form appears automatically in the student's Completed Visits.</div>
+                          <?php endif; ?>
+                        </div>
 
                         <?php if ($canReferOnClose && $clinicReasons !== []): ?>
                           <div class="border rounded p-3 mb-3">
@@ -848,42 +873,65 @@ $statusDotClass = match ($caseStatus) {
           <?php if (empty($sessions)): ?>
             <div class="ce-empty-row">
               <i class="bi bi-calendar-x" aria-hidden="true"></i>
-              No counseling sessions held under this case yet. Click "Start New Session" above to begin.
+              No counseling sessions recorded under this case yet. Sessions start automatically when a student's queue ticket is opened.
             </div>
           <?php else: ?>
-            <div class="ce-entry-list">
+            <div class="gc-session-list">
               <?php foreach ($sessions as $s): ?>
                 <?php
                   $sOwnerId = (int) ($s['counsellor_user_id'] ?? 0);
                   $sInfo = $practitionerDirectory[$sOwnerId] ?? null;
                   $sServiceLabel = $sInfo['service_label'] ?? 'Counseling';
-                  $sHandlerLabel = $sInfo ? ($sInfo['name'] . ' · ' . $sInfo['tier_label']) : (string) ($s['counsellor_name'] ?? 'Staff');
-                  $sCardMod = ($s['status'] ?? '') === 'completed' ? 'ce-entry-card--normal' : 'ce-entry-card--pending';
+                  $sHandlerName = $sInfo['name'] ?? (string) ($s['counsellor_name'] ?? 'Staff');
+                  $sHandlerTier = $sInfo['tier_label'] ?? '';
+                  $sStatus = (string) ($s['status'] ?? '');
+                  $sTone = $sStatus === 'completed' ? 'is-completed' : ($sStatus === 'in_progress' ? 'is-active' : 'is-neutral');
+                  $sStarted = \App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) ($s['started_at'] ?? ''), 'M j, Y · g:i A');
+                  $sEnded = !empty($s['ended_at'])
+                      ? \App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) $s['ended_at'], 'g:i A')
+                      : '';
                 ?>
-                <div class="ce-entry-card <?= $sCardMod ?>">
-                  <div class="gc-history-row">
-                    <div>
-                      <h6 class="fw-bold mb-1">
-                        Session #<?= esc($s['session_number']) ?>: <?= esc($sServiceLabel) ?> · <?= esc(ucwords(str_replace('_', ' ', (string) $s['session_type']))) ?>
-                      </h6>
-                      <div class="ce-entry-notes mt-0">
-                        <?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) ($s['started_at'] ?? ''), 'F j, Y · h:i A')) ?> · Handled by: <?= esc($sHandlerLabel) ?>
+                <article class="gc-session-card <?= $sTone ?>">
+                  <div class="gc-session-card-main">
+                    <div class="gc-session-num" aria-hidden="true">
+                      <span>#<?= (int) ($s['session_number'] ?? 1) ?></span>
+                    </div>
+                    <div class="gc-session-copy">
+                      <div class="gc-session-title-row">
+                        <h6 class="gc-session-title mb-0">
+                          <?= esc($sServiceLabel) ?>
+                          <span class="gc-session-type-pill"><?= esc(ucwords(str_replace('_', ' ', (string) $s['session_type']))) ?></span>
+                        </h6>
+                        <?php if ($sStatus === 'in_progress'): ?>
+                          <span class="ce-status-dot ce-status-amber">In Progress</span>
+                        <?php elseif ($sStatus === 'completed'): ?>
+                          <span class="ce-status-dot ce-status-emerald">Completed</span>
+                        <?php else: ?>
+                          <span class="ce-status-dot ce-status-slate"><?= esc(ucwords(str_replace('_', ' ', $sStatus))) ?></span>
+                        <?php endif; ?>
+                      </div>
+                      <div class="gc-session-meta">
+                        <span>
+                          <i class="bi bi-calendar3" aria-hidden="true"></i>
+                          <?= esc($sStarted) ?><?= $sEnded !== '' ? ' – ' . esc($sEnded) : '' ?>
+                        </span>
+                        <span>
+                          <i class="bi bi-person-badge" aria-hidden="true"></i>
+                          <?= esc($sHandlerName) ?><?= $sHandlerTier !== '' ? ' · ' . esc($sHandlerTier) : '' ?>
+                        </span>
+                        <span>
+                          <i class="bi bi-shield-lock" aria-hidden="true"></i>
+                          Encrypted notes
+                        </span>
                       </div>
                     </div>
-                    <div class="gc-history-actions">
-                      <?php if (($s['status'] ?? '') === 'in_progress'): ?>
-                        <span class="ce-status-dot ce-status-amber">In Progress</span>
-                      <?php elseif (($s['status'] ?? '') === 'completed'): ?>
-                        <span class="ce-status-dot ce-status-emerald">Completed</span>
-                      <?php else: ?>
-                        <span class="ce-status-dot ce-status-slate"><?= esc(ucwords(str_replace('_', ' ', (string) ($s['status'] ?? '')))) ?></span>
-                      <?php endif; ?>
-                      <a href="<?= site_url('/guidance/sessions/' . $s['id'] . '/read') ?>" class="btn btn-outline-primary btn-sm" data-app-modal-open>
-                        <i class="bi bi-eye" aria-hidden="true"></i> View Decrypted Note
-                      </a>
-                    </div>
                   </div>
-                </div>
+                  <div class="gc-session-card-action">
+                    <a href="<?= site_url('/guidance/sessions/' . $s['id'] . '/read') ?>" class="btn btn-outline-primary btn-sm text-nowrap" data-app-modal-open>
+                      <i class="bi bi-journal-text me-1" aria-hidden="true"></i>View Decrypted Notes
+                    </a>
+                  </div>
+                </article>
               <?php endforeach; ?>
             </div>
           <?php endif; ?>

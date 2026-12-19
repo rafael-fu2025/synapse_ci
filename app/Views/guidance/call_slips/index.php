@@ -120,8 +120,8 @@ $matchingCount = (int) $pagination['filtered'];
   <div class="ce-card gcs-ledger" data-filter-region="list" data-refresh-region="list" tabindex="-1">
     <div class="ce-card-header">
       <div>
-        <h2 class="ce-card-title"><i class="bi bi-receipt" aria-hidden="true"></i> Guidance Call Slips</h2>
-        <p class="ce-filter-status mt-1">Scheduled invitations, acknowledgment, and attendance.</p>
+        <h2 class="ce-card-title"><i class="bi bi-receipt" aria-hidden="true"></i> Issued Call Slips</h2>
+        <p class="ce-filter-status mt-1">Scheduled invitations and attendance status.</p>
       </div>
       <span class="ce-tag ce-mono"><?= $matchingCount ?> matching</span>
     </div>
@@ -209,7 +209,7 @@ $matchingCount = (int) $pagination['filtered'];
                           <?php if ($regionalRefresh): ?>data-refresh-target-owner="<?= esc($refreshOwner, 'attr') ?>" data-refresh-regions="tabs list"<?php endif; ?>>
                       <?= csrf_field() ?>
                       <label for="callSlipStatus<?= $csId ?>" class="visually-hidden">Attendance status for <?= esc($slipNumber) ?></label>
-                      <select id="callSlipStatus<?= $csId ?>" name="attendance_status" class="form-select form-select-sm" data-native-select required>
+                      <select id="callSlipStatus<?= $csId ?>" name="attendance_status" class="form-select form-select-sm" required>
                         <?php foreach ($validStatuses as $st): ?>
                           <option value="<?= esc($st, 'attr') ?>" <?= $csStatus === $st ? 'selected' : '' ?>><?= esc(ucfirst($st)) ?></option>
                         <?php endforeach; ?>

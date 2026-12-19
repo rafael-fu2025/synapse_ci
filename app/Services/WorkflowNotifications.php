@@ -33,15 +33,15 @@ final class WorkflowNotifications
         'referral_overdue' => ['referrals', 'referral_receivers', 'Referral awaiting acknowledgment', 'An incoming referral has exceeded its acknowledgment window. Open Incoming Referrals.'],
         'guidance_intake_submitted' => ['guidance_intake_referrals', 'guidance_intake_staff', 'New Guidance intake referral', 'A new referral has been submitted to the Guidance intake queue. Open Intake & Safety Triage to review.'],
         'guidance_intake_crisis_submitted' => ['guidance_intake_referrals', 'guidance_supervisors', 'Crisis Guidance intake referral', 'A referral marked Crisis has been submitted to Guidance Intake and requires urgent supervisor review.'],
-        'guidance_intake_received' => ['guidance_intake_referrals', 'intake_referrer', 'Guidance referral received', 'The Guidance Office has received a student referral you submitted. Open Guidance Referral to check status.'],
-        'guidance_intake_accepted' => ['guidance_intake_referrals', 'intake_referrer', 'Guidance referral accepted', 'The Guidance Office has accepted a student referral you submitted. Open Guidance Referral to check status.'],
+        'guidance_intake_received' => ['guidance_intake_referrals', 'intake_referrer', 'Guidance referral received', 'The Guidance Office has received a student referral you submitted. Open Student Referral to check status.'],
+        'guidance_intake_accepted' => ['guidance_intake_referrals', 'intake_referrer', 'Guidance referral accepted', 'The Guidance Office has accepted a student referral you submitted. Open Student Referral to check status.'],
         'guidance_intake_case_linked' => ['guidance_intake_referrals', 'intake_referrer', 'Guidance referral linked to case', 'The Guidance Office has linked a student referral you submitted to a counseling case.'],
-        'guidance_intake_declined' => ['guidance_intake_referrals', 'intake_referrer', 'Guidance referral declined', 'The Guidance Office declined a student referral you submitted. Open Guidance Referral for status.'],
+        'guidance_intake_declined' => ['guidance_intake_referrals', 'intake_referrer', 'Guidance referral declined', 'The Guidance Office declined a student referral you submitted. Open Student Referral for status.'],
         'guidance_intake_closed' => ['guidance_intake_referrals', 'intake_referrer', 'Guidance referral closed', 'The Guidance Office has closed a student referral you submitted.'],
         'guidance_intake_overdue' => ['guidance_intake_referrals', 'guidance_intake_staff', 'Intake referral awaiting triage', 'A submitted Guidance intake referral is awaiting review. Open Guidance Intake.'],
         'guidance_safety_escalation' => ['guidance_safety_escalations', 'guidance_supervisors', 'Crisis safety escalation logged', 'A practitioner logged a crisis safety escalation requiring supervisor review and acknowledgment.'],
         'guidance_safety_escalation_overdue' => ['guidance_safety_escalations', 'guidance_supervisors', 'Safety escalation unacknowledged', 'A logged crisis safety escalation has not yet been acknowledged. Review immediately in Guidance Intake.'],
-        'guidance_call_slip_issued' => ['guidance_call_slips', 'patient', 'Guidance Call Slip', 'You have an official Guidance Call Slip awaiting acknowledgment. Open Call Slips to respond.'],
+        'guidance_call_slip_issued' => ['guidance_call_slips', 'patient', 'Guidance Call Slip', 'An official Guidance Call Slip and appointment schedule have been issued for you. Open Call Slips or My Appointments to view details.'],
         'queue_ticket_skipped' => ['queue_entries', 'patient', 'Queue ticket on hold', 'Your waiting ticket was placed on hold. Speak to reception before the recall window expires to rejoin the line.'],
         'queue_ticket_no_show' => ['queue_entries', 'patient', 'Queue ticket marked no-show', 'Your waiting ticket was marked no-show. Please check in at reception if you still need to be seen.'],
         'guidance_followup_due' => ['guidance_followups', 'counsellor', 'Follow-up due', 'An internal follow-up assigned to your case is due. Open Guidance cases.'],
@@ -107,7 +107,9 @@ final class WorkflowNotifications
         $tenant = (int) ($source['branch_id'] ?? 0);
         $sourceUnit = match ($table) {
             'appointments' => $source['unit'] ?? null,
-            'referrals' => $kind === 'referral_overdue' ? ($source['target_module'] ?? null) : ($source['source_module'] ?? null),
+            'referrals' => ($kind === 'referral_overdue' || ($source['source_module'] ?? null) === 'employee')
+                ? ($source['target_module'] ?? null)
+                : ($source['source_module'] ?? null),
             'guidance_followups', 'guidance_intake_referrals', 'guidance_safety_escalations', 'guidance_call_slips', 'guidance_case_transfers' => 'guidance',
             'queue_entries' => $source['unit'] ?? null,
             'clinic_medicines', 'clinic_medicine_batches', 'patient_charts' => 'clinic',
@@ -232,7 +234,7 @@ final class WorkflowNotifications
     {
         $query = $this->db->table('user_accounts')->select('id,person_id')->where('branch_id', $event['branch_id'])
             ->where('status', 'active')->where('deleted_at', null);
-        if ($audience !== 'intake_referrer') {
+        if (!in_array($audience, ['intake_referrer', 'issuer'], true)) {
             $roles = match ($audience) {
                 'guidance_supervisors' => ['guidance_supervisor', 'guidance_admin'],
                 'referral_receivers' => $event['unit'] === 'clinic'
@@ -412,13 +414,24 @@ final class WorkflowNotifications
                     foreach (['clinic', 'guidance'] as $department) if ($member($department)) $source->orWhere('we.unit', $department);
                     $source->groupEnd();
                 } else {
-                    $allowed = $grant('referrals.read');
-                    $source->where('ws.source_module=we.unit', null, false)->where('ws.issuer_user_id', $user)->groupStart()->where('1=0', null, false);
-                    foreach (['clinic', 'guidance'] as $department) if ($member($department)) $source->orWhere('we.unit', $department);
+                    $isStaffIssuer = $grant('referrals.read');
+                    $allowed = true;
+                    $source->where('ws.issuer_user_id', $user)->groupStart();
+                    $source->groupStart()
+                        ->where('ws.source_module', 'employee')
+                        ->where('ws.target_module=we.unit', null, false)
+                        ->groupEnd();
+                    if ($isStaffIssuer) {
+                        $source->orGroupStart()
+                            ->where('ws.source_module=we.unit', null, false)
+                            ->groupStart()->where('1=0', null, false);
+                        foreach (['clinic', 'guidance'] as $department) if ($member($department)) $source->orWhere('we.unit', $department);
+                        $source->groupEnd()->groupEnd();
+                    }
                     $source->groupEnd();
                     if ($kind === 'referral_closed') $source->where('ws.status', 'closed');
                     elseif ($kind === 'referral_declined') $source->where('ws.status', 'declined');
-                    else $source->whereNotIn('ws.status', ['closed', 'declined']);
+                    else $source->whereNotIn('ws.status', ['closed', 'declined', 'withdrawn']);
                 }
             } elseif ($table === 'guidance_intake_referrals') {
                 $source->join('university_users workflow_patient', 'workflow_patient.branch_id=ws.branch_id AND workflow_patient.id=ws.patient_person_id AND workflow_patient.deleted_at IS NULL')

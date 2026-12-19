@@ -31,13 +31,13 @@
       </header>
 
       <div class="an-reading-body-band">
-        <div class="pe-reading-body"><?= esc($announcement['body']) ?></div>
+        <div class="pe-reading-body pe-reading-body--rich"><?= \App\Services\Security\AnnouncementHtmlSanitizer::renderHtml((string) ($announcement['body'] ?? '')) ?></div>
       </div>
 
       <footer class="an-reading-footer" data-refresh-region="read-action">
         <?php if ($unread): ?>
           <div class="an-read-action-stack">
-            <form method="POST" data-background-submit action="<?= esc(site_url('/portal/announcements/' . (int) $announcement['id'] . '/read')) ?>">
+            <form method="POST" data-background-submit data-advisory-read-id="<?= (int) $announcement['id'] ?>" action="<?= esc(site_url('/portal/announcements/' . (int) $announcement['id'] . '/read')) ?>">
               <?= csrf_field() ?>
               <button type="submit" class="btn btn-primary an-btn">
                 <i class="bi bi-check2" aria-hidden="true"></i>Mark as read

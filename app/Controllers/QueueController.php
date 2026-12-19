@@ -93,7 +93,8 @@ final class QueueController extends BaseController
     }
 
     /**
-     * Complete consultation.
+     * Direct queue-board completion is disabled: consultations must be completed through
+     * the Clinical Encounter or Counseling Session so records, outcomes, and follow-ups stay intact.
      */
     public function complete(string $unit, int $id)
     {
@@ -110,7 +111,14 @@ final class QueueController extends BaseController
             return redirect()->to('/' . $unit . '/queue')->with('error', $message);
         }
 
-        return $this->mutate($unit, fn () => $this->queueService->completeConsultation($id, $unit));
+        $message = $unit === 'guidance'
+            ? 'Open the counseling chart and use Close Session to complete this ticket properly (or Skip → Mark no-show if the student did not attend).'
+            : 'Open the patient chart and use Save & Complete Encounter to finish this ticket (or Skip → Mark no-show if the patient did not attend).';
+        if ($this->request->isAJAX() || $this->request->getHeaderLine('HX-Request') === 'true') {
+            return $this->response->setStatusCode(409)->setJSON(['message' => $message]);
+        }
+
+        return redirect()->to('/' . $unit . '/queue')->with('error', $message);
     }
 
     /**

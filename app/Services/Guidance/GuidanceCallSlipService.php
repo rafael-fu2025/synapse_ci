@@ -237,6 +237,70 @@ final class GuidanceCallSlipService
                 throw new DomainException('Failed to persist guidance call slip record.', 500);
             }
 
+            // 9b. Automatically book a matching confirmed Guidance appointment so the student sees it
+            // under My Appointments and Guidance staff can 1-click Check-in to Queue on arrival.
+            if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'appointments')) {
+                $tz = \App\Services\Scheduling\SchedulingClock::timezone();
+                $timeParts = explode(':', $callTime);
+                $paddedTime = sprintf('%02d:%02d:%02d', (int) ($timeParts[0] ?? 0), (int) ($timeParts[1] ?? 0), (int) ($timeParts[2] ?? 0));
+                $startDt = \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $callDate . ' ' . $paddedTime, $tz);
+                if ($startDt !== false) {
+                    $startsAt = $startDt->format('Y-m-d H:i:s');
+                    $endsAt = $startDt->modify('+30 minutes')->format('Y-m-d H:i:s');
+                    $existingAppt = $this->db->table('appointments')
+                        ->select('id')
+                        ->where('branch_id', $tid)
+                        ->where('unit', 'guidance')
+                        ->where('person_id', $personId)
+                        ->where('starts_at', $startsAt)
+                        ->whereIn('status', ['requested', 'scheduled', 'confirmed', 'checked_in'])
+                        ->where('deleted_at', null)
+                        ->get(1)
+                        ->getRowArray();
+
+                    if ($existingAppt === null) {
+                        $apptProviderId = isset($data['appointment_provider_user_id']) && (int) $data['appointment_provider_user_id'] > 0
+                            ? (int) $data['appointment_provider_user_id']
+                            : $counselorUserId;
+                        $staffRow = \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'unit_staff')
+                            ? $this->db->table('unit_staff')
+                                ->select('id')
+                                ->where('branch_id', $tid)
+                                ->where('unit', 'guidance')
+                                ->where('user_id', $apptProviderId)
+                                ->where('is_active', 1)
+                                ->get(1)
+                                ->getRowArray()
+                            : null;
+                        $nowManila = \App\Services\Scheduling\SchedulingClock::timestamp();
+                        $purposeDisplay = $purpose === 'others' && $purposeOther !== null
+                            ? $purposeOther
+                            : ucwords(str_replace('_', ' ', $purpose));
+                        $this->db->table('appointments')->insert([
+                            'branch_id'            => $tid,
+                            'unit'                 => 'guidance',
+                            'person_id'            => $personId,
+                            'provider_user_id'     => $apptProviderId,
+                            'staff_assignment_id'  => $staffRow !== null ? (int) $staffRow['id'] : null,
+                            'starts_at'            => $startsAt,
+                            'ends_at'              => $endsAt,
+                            'local_date'           => $callDate,
+                            'status'               => 'confirmed',
+                            'type'                 => 'follow_up',
+                            'reason'               => mb_substr("Guidance Call Slip {$callSlipNumber} — {$purposeDisplay}", 0, 255),
+                            'booked_by_user_id'    => (int) $authority['id'],
+                            'confirmed_by_user_id' => (int) $authority['id'],
+                            'confirmed_at'         => $nowManila,
+                            'assigned_by_user_id'  => (int) $authority['id'],
+                            'assigned_at'          => $nowManila,
+                            'version'              => 1,
+                            'created_at'           => gmdate('Y-m-d H:i:s'),
+                            'updated_at'           => gmdate('Y-m-d H:i:s'),
+                        ]);
+                    }
+                }
+            }
+
             // 10. Audit event
             $this->audit(
                 'guidance.call_slip.issued',
@@ -627,11 +691,16 @@ final class GuidanceCallSlipService
     private function audit(string $action, string $tableName, int $recordId, array $actor, array $changes = []): void
     {
         try {
+            $shortAction = str_contains($action, '.')
+                ? substr($action, strrpos($action, '.') + 1)
+                : $action;
+            $shortAction = substr($shortAction, 0, 32);
+
             (new AuditService(null, $this->db))->log(
                 $action,
                 $tableName,
                 (string) $recordId,
-                $action,
+                $shortAction,
                 $changes,
                 (int) $actor['id'],
                 (string) ($actor['role'] ?? 'system')

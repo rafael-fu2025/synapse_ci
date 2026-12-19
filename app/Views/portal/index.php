@@ -11,22 +11,42 @@ $filters = array_replace(['service' => 'all', 'status' => 'all', 'sort' => 'upco
 $hasFilters = $filters['service'] !== 'all' || $filters['status'] !== 'all';
 $serviceLabel = static fn (string $unit): string => $unit === 'clinic' ? 'University Clinic' : 'Guidance & Counseling';
 $typeLabel = static fn (string $type): string => ucwords(str_replace('_', ' ', $type));
-$statusLabel = static fn (string $status): string => match ($status) {
-    'requested' => 'Awaiting confirmation',
-    'scheduled' => 'Scheduled',
-    'confirmed' => 'Confirmed',
-    'checked_in' => 'In Queue',
-    'completed' => 'Completed',
-    'cancelled' => 'Cancelled',
-    'no_show' => 'No show',
-    default => ucwords(str_replace('_', ' ', $status)),
+$statusLabel = static function (string $status, ?string $queueStatus = null): string {
+    if ($status === 'checked_in') {
+        if (in_array((string) $queueStatus, ['called', 'in_consultation'], true)) {
+            return 'In Progress';
+        }
+        if ((string) $queueStatus === 'skipped') {
+            return 'Skipped';
+        }
+        return 'In Queue';
+    }
+    return match ($status) {
+        'requested' => 'Awaiting confirmation',
+        'scheduled' => 'Scheduled',
+        'confirmed' => 'Confirmed',
+        'completed' => 'Completed',
+        'cancelled' => 'Cancelled',
+        'no_show' => 'No show',
+        default => ucwords(str_replace('_', ' ', $status)),
+    };
 };
-$statusTone = static fn (string $status): string => match ($status) {
-    'requested' => 'is-requested',
-    'scheduled', 'confirmed' => 'is-confirmed',
-    'checked_in' => 'is-queue',
-    'completed' => 'is-completed',
-    default => 'is-inactive',
+$statusTone = static function (string $status, ?string $queueStatus = null): string {
+    if ($status === 'checked_in') {
+        if (in_array((string) $queueStatus, ['called', 'in_consultation'], true)) {
+            return 'is-in-progress';
+        }
+        if ((string) $queueStatus === 'skipped') {
+            return 'is-requested';
+        }
+        return 'is-queue';
+    }
+    return match ($status) {
+        'requested' => 'is-requested',
+        'scheduled', 'confirmed' => 'is-confirmed',
+        'completed' => 'is-completed',
+        default => 'is-inactive',
+    };
 };
 
 $email = !empty($person['email']) ? $person['email'] : ($user['email'] ?? null);
@@ -63,15 +83,56 @@ $announcementsTooltip = 'Campus announcements: Read current notices from the Cli
     . ($unreadAnnouncementsCount > 0 ? ' (' . $unreadAnnouncementsCount . ' unread)' : '');
 $surveysTooltip = 'Campus surveys: View eligible Guidance surveys and your submission status.'
     . ($surveysBadgeCount > 0 ? ' (' . $surveysBadgeCount . ' available)' : '');
-$referralTooltip = 'Guidance referral: Submit confidential referrals for one or more students without leaving the portal.';
-$evaluationTooltip = 'Service evaluation: Redeem a pseudonymous Guidance evaluation token to share confidential feedback.';
-$settingsTooltip = 'Profile & settings: Manage your account photo, contact details, and personal settings.';
+$referralTooltip = 'Student referral: Submit confidential referrals to Guidance or University Clinic without leaving the portal.';
+$evaluationTooltip = 'Service evaluation: Share confidential feedback on completed Guidance visits.';
+$settingsTooltip = 'Profile & settings: View your official university profile and manage personal settings.';
 $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
-    ? 'Guidance Call Slips: ' . $unacknowledgedCallSlipsCount . ' call slip(s) awaiting acknowledgment. Click to view call slips.'
+    ? 'Guidance Call Slips: ' . $unacknowledgedCallSlipsCount . ' scheduled call slip(s). Click to view your schedule notice.'
     : ($callSlipsCount > 0
         ? 'Guidance Call Slips: ' . $callSlipsCount . ' active call slip(s). Click to view all call slips.'
         : 'Guidance Call Slips: View active and past Guidance Office call slips.');
 ?>
+
+<?php if (!empty($pinnedAdvisories)): ?>
+<?= $this->section('top_banner') ?>
+  <div class="portal-advisory-stack" data-pinned-advisories>
+    <?php foreach ($pinnedAdvisories as $adv): ?>
+      <?php
+        $advId = (int) ($adv['id'] ?? 0);
+        $advUnit = (string) ($adv['unit'] ?? 'clinic');
+        $isClinicAdv = $advUnit === 'clinic';
+        $advUrl = $advId > 0 ? site_url('/portal/announcements/' . $advId) : site_url('/portal/announcements');
+      ?>
+      <div class="alert portal-advisory-banner <?= $isClinicAdv ? 'portal-advisory-banner--clinic' : 'portal-advisory-banner--guidance' ?>"
+           role="region"
+           aria-label="<?= esc(ucfirst($advUnit)) ?> advisory"
+           data-banner-id="pinned-advisory-<?= $advId ?>"
+           data-banner-dismiss="off">
+        <a href="<?= esc($advUrl) ?>"
+           class="portal-advisory-link"
+           data-portal-pane-target="announcements">
+          <span class="portal-advisory-icon" aria-hidden="true">
+            <i class="bi <?= $isClinicAdv ? 'bi-megaphone-fill' : 'bi-info-circle-fill' ?>"></i>
+          </span>
+          <span class="portal-advisory-pill">
+            <?= view('partials/unit_vector_icon', ['unit' => $isClinicAdv ? 'clinic' : 'guidance', 'class' => 'portal-advisory-pill-icon']) ?>
+            <span><?= esc(ucfirst($advUnit)) ?> Advisory</span>
+          </span>
+          <span class="portal-advisory-title"><?= esc((string) ($adv['title'] ?? 'Campus Notice')) ?></span>
+          <span class="portal-advisory-cta" aria-hidden="true">
+            <span>Read</span>
+            <i class="bi bi-arrow-right-short"></i>
+          </span>
+        </a>
+        <button type="button"
+                class="btn-close"
+                data-advisory-dismiss="pinned-advisory-<?= $advId ?>"
+                aria-label="Dismiss advisory"></button>
+      </div>
+    <?php endforeach; ?>
+  </div>
+<?= $this->endSection() ?>
+<?php endif; ?>
 
 <?= $this->section('page_actions') ?>
 <nav class="portal-app-dock" aria-label="Student and Employee quick services">
@@ -243,38 +304,6 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
   </div>
 <?php endif; ?>
 
-<?php if (!empty($pinnedAdvisories)): ?>
-  <div class="portal-advisory-stack mb-3" data-pinned-advisories>
-    <?php foreach ($pinnedAdvisories as $adv): ?>
-      <?php
-        $advId = (int) ($adv['id'] ?? 0);
-        $advUnit = (string) ($adv['unit'] ?? 'clinic');
-        $isClinicAdv = $advUnit === 'clinic';
-        $advUrl = $advId > 0 ? site_url('/portal/announcements/' . $advId) : site_url('/portal/announcements');
-      ?>
-      <div class="alert portal-advisory-banner <?= $isClinicAdv ? 'portal-advisory-banner--clinic' : 'portal-advisory-banner--guidance' ?> mb-2"
-           role="region"
-           aria-label="<?= esc(ucfirst($advUnit)) ?> advisory"
-           data-banner-id="pinned-advisory-<?= $advId ?>">
-        <a href="<?= esc($advUrl) ?>"
-           class="portal-advisory-link"
-           data-portal-pane-target="announcements"
-           data-banner-dismiss-on-click>
-          <span class="portal-advisory-icon" aria-hidden="true">
-            <i class="bi <?= $isClinicAdv ? 'bi-megaphone-fill' : 'bi-info-circle-fill' ?>"></i>
-          </span>
-          <span class="portal-advisory-pill"><?= esc(ucfirst($advUnit)) ?> Advisory</span>
-          <span class="portal-advisory-title"><?= esc((string) ($adv['title'] ?? 'Campus Notice')) ?></span>
-          <span class="portal-advisory-cta" aria-hidden="true">
-            <span>Read</span>
-            <i class="bi bi-arrow-right-short"></i>
-          </span>
-        </a>
-      </div>
-    <?php endforeach; ?>
-  </div>
-<?php endif; ?>
-
 <div class="row g-4 align-items-start portal-main-row">
   <!-- Left Column: Live Waiting Room Tickets, Student / Employee ATM Profile Card, and Request Actions -->
   <div class="col-12 col-xl-auto portal-left-rail">
@@ -425,14 +454,14 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
       ?>
       <div class="pa-workspace">
         <?php if ($unacknowledgedCallSlipsCount > 0): ?>
-          <section class="pa-callslip-sheet mb-3 portal-callslip-strip" data-portal-callslips-strip aria-label="Guidance Call Slips awaiting acknowledgment">
+          <section class="pa-callslip-sheet mb-3 portal-callslip-strip" data-portal-callslips-strip aria-label="Active Guidance Call Slips">
             <div class="pa-callslip-head">
               <div class="pa-callslip-head-left">
                 <i class="bi bi-ticket-perforated" aria-hidden="true"></i>
                 <span class="pa-callslip-title">Guidance Call Slips</span>
                 <span class="pa-callslip-sep" aria-hidden="true">·</span>
                 <span class="pa-callslip-status">
-                  <?= $unacknowledgedCallSlipsCount ?> awaiting acknowledgment
+                  <?= $unacknowledgedCallSlipsCount ?> scheduled
                 </span>
               </div>
               <div class="pa-callslip-head-right">
@@ -616,12 +645,19 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
                             <span class="pa-time">
                               <?= esc(date('h:i A', strtotime($a['starts_at']))) ?>
                             </span>
+                            <?php $apptQueueStatus = isset($a['queue_status']) ? (string) $a['queue_status'] : null; ?>
                             <?php if ($a['status'] === 'requested'): ?>
                               <span class="pa-schedule-note">Preferred time—not yet confirmed</span>
                             <?php elseif (in_array($a['status'], ['confirmed', 'scheduled'], true)): ?>
                               <span class="pa-schedule-note">Confirmed time—please arrive before your appointment</span>
                             <?php elseif ($a['status'] === 'checked_in'): ?>
-                              <span class="pa-schedule-note">Checked in—please wait for your turn</span>
+                              <?php if (in_array((string) $apptQueueStatus, ['called', 'in_consultation'], true)): ?>
+                                <span class="pa-schedule-note">In progress—your consultation has started</span>
+                              <?php elseif ((string) $apptQueueStatus === 'skipped'): ?>
+                                <span class="pa-schedule-note">Ticket skipped—please check in with the front desk</span>
+                              <?php else: ?>
+                                <span class="pa-schedule-note">Checked in—please wait for your turn</span>
+                              <?php endif; ?>
                             <?php endif; ?>
                           </div>
                         </td>
@@ -629,7 +665,7 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
                           <span class="pa-type-label"><?= esc($typeLabel((string) $a['type'])) ?></span>
                         </td>
                         <td>
-                          <span class="pa-status <?= esc($statusTone((string) $a['status'])) ?>"><?= esc($statusLabel((string) $a['status'])) ?></span>
+                          <span class="pa-status <?= esc($statusTone((string) $a['status'], $apptQueueStatus)) ?>"><?= esc($statusLabel((string) $a['status'], $apptQueueStatus)) ?></span>
                         </td>
                         <td class="text-end">
                           <div class="pa-actions">
@@ -649,7 +685,7 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
                                class="btn btn-outline-secondary btn-sm pa-action-btn"
                                data-app-modal-open
                                aria-label="<?= esc('View details for ' . $serviceLabel($unitKey) . ' appointment on ' . date('M j, Y', strtotime($a['starts_at']))) ?>">Details</a>
-                            <?php if (in_array($a['status'], ['requested', 'scheduled', 'confirmed'], true)): ?>
+                            <?php if (in_array($a['status'], ['requested', 'scheduled', 'confirmed'], true) && !\App\Services\Scheduling\AppointmentService::isOfficeScheduled($a, (int) ($user['id'] ?? 0))): ?>
                               <form action="<?= site_url('/portal/appointments/' . $a['unit'] . '/cancel/' . $a['id']) ?>" method="POST" class="d-inline" data-background-submit
                                     data-confirm-reason
                                     data-confirm="Cancel this appointment or pending request? Any reserved slot will be released."
@@ -994,39 +1030,41 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
     }
   }
 
-  /* Compact Pinned Advisory Banner (title-only, click opens notice & dismisses) */
+  /* Compact Pinned Advisory Banner (full-width strip directly below header) */
   .portal-advisory-stack {
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
+    gap: 0;
+    width: 100%;
+    margin: 0;
   }
   .portal-advisory-banner {
     position: relative;
     display: flex;
     align-items: center;
+    width: 100%;
     padding: 0 !important;
-    margin-bottom: 0 !important;
-    border-radius: 12px;
-    border: 1px solid rgba(122, 18, 32, 0.16);
-    border-left: 3.5px solid #7a1220;
-    background: linear-gradient(90deg, #fff7f8 0%, #ffffff 55%);
+    margin: 0 !important;
+    border-radius: 0 !important;
+    border: 0 !important;
+    border-bottom: 1px solid rgba(122, 18, 32, 0.16) !important;
+    background: linear-gradient(90deg, #fff5f6 0%, #ffffff 60%);
     color: #1f2430;
-    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
-    transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+    box-shadow: none;
+    transition: border-color 0.16s ease, background-color 0.16s ease;
     overflow: hidden;
   }
   .portal-advisory-banner--guidance {
-    border-color: rgba(30, 64, 175, 0.18);
-    border-left-color: #1e40af;
-    background: linear-gradient(90deg, #f4f7ff 0%, #ffffff 55%);
+    border-bottom-color: rgba(30, 64, 175, 0.18) !important;
+    background: linear-gradient(90deg, #f1f5ff 0%, #ffffff 60%);
   }
   .portal-advisory-banner:hover {
-    border-color: rgba(122, 18, 32, 0.34);
-    box-shadow: 0 4px 12px rgba(122, 18, 32, 0.08);
+    border-bottom-color: rgba(122, 18, 32, 0.32) !important;
+    background: linear-gradient(90deg, #ffecef 0%, #fffafb 65%);
   }
   .portal-advisory-banner--guidance:hover {
-    border-color: rgba(30, 64, 175, 0.34);
-    box-shadow: 0 4px 12px rgba(30, 64, 175, 0.08);
+    border-bottom-color: rgba(30, 64, 175, 0.34) !important;
+    background: linear-gradient(90deg, #e8f0ff 0%, #f8faff 65%);
   }
   .portal-advisory-link {
     display: flex;
@@ -1034,7 +1072,7 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
     gap: 0.65rem;
     flex: 1 1 auto;
     min-width: 0;
-    padding: 0.65rem 2.75rem 0.65rem 0.9rem;
+    padding: 0.6rem 3.25rem 0.6rem 1.75rem;
     color: inherit;
     text-decoration: none;
   }
@@ -1063,15 +1101,24 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
     color: #1e40af;
   }
   .portal-advisory-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
     flex-shrink: 0;
     font-size: 0.68rem;
     font-weight: 700;
     letter-spacing: 0.04em;
     text-transform: uppercase;
-    padding: 0.2rem 0.5rem;
+    padding: 0.22rem 0.58rem;
     border-radius: 999px;
     background: rgba(122, 18, 32, 0.09);
     color: #7a1220;
+  }
+  .portal-advisory-pill-icon {
+    width: 0.85rem;
+    height: 0.85rem;
+    flex-shrink: 0;
+    display: inline-block;
   }
   .portal-advisory-banner--guidance .portal-advisory-pill {
     background: rgba(30, 64, 175, 0.09);
@@ -1106,7 +1153,7 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
   .portal-advisory-banner .btn-close {
     position: absolute;
     top: 50%;
-    right: 0.65rem;
+    right: 1.1rem;
     transform: translateY(-50%);
     padding: 0.45rem;
     font-size: 0.7rem;
@@ -1117,15 +1164,13 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
     opacity: 0.95;
   }
   [data-theme="dark"] .portal-advisory-banner {
-    background: linear-gradient(90deg, rgba(122, 18, 32, 0.22) 0%, rgba(30, 35, 48, 0.95) 60%);
-    border-color: rgba(244, 114, 130, 0.25);
-    border-left-color: #d9485b;
+    background: linear-gradient(90deg, rgba(122, 18, 32, 0.24) 0%, rgba(24, 28, 39, 0.96) 65%);
+    border-bottom-color: rgba(244, 114, 130, 0.28) !important;
     color: #f1f5f9;
   }
   [data-theme="dark"] .portal-advisory-banner--guidance {
-    background: linear-gradient(90deg, rgba(59, 130, 246, 0.18) 0%, rgba(30, 35, 48, 0.95) 60%);
-    border-color: rgba(147, 197, 253, 0.25);
-    border-left-color: #60a5fa;
+    background: linear-gradient(90deg, rgba(59, 130, 246, 0.2) 0%, rgba(24, 28, 39, 0.96) 65%);
+    border-bottom-color: rgba(147, 197, 253, 0.28) !important;
   }
   [data-theme="dark"] .portal-advisory-icon,
   [data-theme="dark"] .portal-advisory-pill,
@@ -1137,13 +1182,18 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
   [data-theme="dark"] .portal-advisory-banner--guidance .portal-advisory-cta {
     color: #93c5fd;
   }
+  @media (max-width: 767.98px) {
+    .portal-advisory-link {
+      padding: 0.6rem 2.75rem 0.6rem 1rem;
+    }
+    .portal-advisory-banner .btn-close {
+      right: 0.65rem;
+    }
+  }
   @media (max-width: 575.98px) {
     .portal-advisory-pill,
     .portal-advisory-cta {
       display: none;
-    }
-    .portal-advisory-link {
-      padding: 0.6rem 2.5rem 0.6rem 0.75rem;
     }
   }
 
@@ -1152,7 +1202,6 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
     .portal-main-row {
       --bs-gutter-y: 0.85rem;
     }
-    [data-pinned-advisories],
     [data-personal-queue] {
       margin-bottom: 0.85rem !important;
     }

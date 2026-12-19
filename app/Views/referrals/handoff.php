@@ -35,6 +35,7 @@ $handoffPhotoUrl = synapse_person_photo_url($handoffTenantId, (int) ($patient['i
         <select name="mode" id="referralHandoffMode" class="form-select rw-native-select" data-native-select x-model="mode" tabindex="-1" required>
           <option value="link" <?= $options === [] ? 'disabled' : '' ?>>Link an existing <?= $clinic ? 'open clinic visit' : 'accessible active guidance case' ?></option>
           <option value="create"><?= $clinic ? 'Start a new clinic visit' : 'Open a new guidance case' ?></option>
+          <?php if ($clinic): ?><option value="schedule">Schedule a clinic appointment</option><?php endif; ?>
         </select>
 
         <div class="rw-mode-choices" role="radiogroup" aria-label="Handoff continuation mode">
@@ -72,6 +73,24 @@ $handoffPhotoUrl = synapse_person_photo_url($handoffTenantId, (int) ($patient['i
             </span>
             <span class="rw-mode-dot" aria-hidden="true"></span>
           </button>
+
+          <?php if ($clinic): ?>
+          <button
+            type="button"
+            role="radio"
+            class="rw-mode-card"
+            :class="{ 'is-selected': mode === 'schedule' }"
+            :aria-checked="mode === 'schedule' ? 'true' : 'false'"
+            @click="mode = 'schedule'"
+          >
+            <span class="rw-mode-icon" aria-hidden="true"><i class="bi bi-calendar-plus" aria-hidden="true"></i></span>
+            <span class="rw-mode-body">
+              <span class="rw-mode-title">Schedule a clinic appointment</span>
+              <span class="rw-mode-desc">Book a confirmed Clinic appointment when the patient is not yet present.</span>
+            </span>
+            <span class="rw-mode-dot" aria-hidden="true"></span>
+          </button>
+          <?php endif; ?>
         </div>
       </div>
     </div>
@@ -91,11 +110,40 @@ $handoffPhotoUrl = synapse_person_photo_url($handoffTenantId, (int) ($patient['i
     </div>
 
     <?php if ($clinic): ?>
+      <?php
+        $todayManila = \App\Services\Scheduling\SchedulingClock::today();
+        $tomorrowManila = \App\Services\Scheduling\SchedulingClock::now()->modify('+1 day')->format('Y-m-d');
+        $tomorrowDisplay = \App\Services\Scheduling\SchedulingClock::formatLocalWallClock($tomorrowManila . ' 00:00:00', 'm/d/Y', date('m/d/Y'));
+      ?>
       <div class="rw-modal-section" x-show="mode === 'create'">
         <div class="rw-safety-note">
           <i class="bi bi-info-circle" aria-hidden="true"></i>
-          <p class="mb-0">Start a new visit only when the patient is present and you are ready to begin care. Otherwise, keep the referral under review and continue when appropriate.</p>
+          <p class="mb-0">Start a new visit only when the patient is present and you are ready to begin care. Otherwise, choose <strong>Schedule a clinic appointment</strong> so the patient is notified and ready for queue check-in.</p>
         </div>
+      </div>
+
+      <div class="rw-modal-section" x-show="mode === 'schedule'" x-cloak>
+        <div class="rw-section-head">
+          <span class="rw-section-num" aria-hidden="true">02</span>
+          <span class="rw-section-title">Clinic appointment schedule</span>
+        </div>
+        <div class="row g-3">
+          <div class="col-md-6">
+            <label for="referralScheduleDateDisplay" class="form-label">Appointment Date</label>
+            <input id="referralScheduleDateDisplay" type="text" class="form-control" data-datepicker data-target="#referralScheduleDate" data-min="<?= esc($todayManila, 'attr') ?>" value="<?= esc($tomorrowDisplay, 'attr') ?>" placeholder="MM/DD/YYYY" autocomplete="off" :required="mode === 'schedule'" :disabled="mode !== 'schedule'">
+            <input id="referralScheduleDate" type="hidden" name="schedule_date" value="<?= esc($tomorrowManila, 'attr') ?>" :disabled="mode !== 'schedule'">
+          </div>
+          <div class="col-md-6">
+            <label for="referralScheduleTimeDisplay" class="form-label">Time (Asia/Manila)</label>
+            <input id="referralScheduleTimeDisplay" type="text" class="form-control" data-timepicker data-target="#referralScheduleTime" data-default-hours="10" data-default-minutes="0" value="10:00 AM" placeholder="hh:mm A" autocomplete="off" :required="mode === 'schedule'" :disabled="mode !== 'schedule'">
+            <input id="referralScheduleTime" type="hidden" name="schedule_time" value="10:00" :disabled="mode !== 'schedule'">
+          </div>
+          <div class="col-12">
+            <label for="referralScheduleReason" class="form-label">Appointment Note (shown to student)</label>
+            <input id="referralScheduleReason" type="text" name="schedule_reason" maxlength="255" class="form-control" value="<?= esc('Clinic Referral ' . ($referral['referral_code'] ?? '') . ' — Medical Follow-up', 'attr') ?>" :disabled="mode !== 'schedule'">
+          </div>
+        </div>
+        <p class="form-text mt-2 mb-0">Creates a confirmed Clinic appointment visible in the student's portal and on Clinic Appointments for 1-click queue check-in.</p>
       </div>
     <?php else: ?>
       <div class="rw-modal-section" x-show="mode === 'create'">
@@ -122,7 +170,7 @@ $handoffPhotoUrl = synapse_person_photo_url($handoffTenantId, (int) ($patient['i
 
     <div class="form-actions rw-modal-actions">
       <a href="<?= esc($cancelUrl) ?>" class="btn btn-outline-secondary" data-app-modal-close>Cancel</a>
-      <button type="submit" class="btn btn-primary" x-text="mode === 'link' ? 'Link existing record' : '<?= $clinic ? 'Start clinic visit' : 'Open guidance case' ?>'">Continue handoff</button>
+      <button type="submit" class="btn btn-primary" x-text="mode === 'schedule' ? 'Schedule clinic appointment' : (mode === 'link' ? 'Link existing record' : '<?= $clinic ? 'Start clinic visit' : 'Open guidance case' ?>')">Continue handoff</button>
     </div>
   </form>
 </div>

@@ -719,18 +719,27 @@ html body #walkinModal .btn.queue-change-person.queue-change-person[class]:focus
 
 .queue-card-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: stretch;
   gap: 0.42rem;
 }
 
-.queue-card-actions>form {
+.queue-card-actions > form {
   display: inline-flex;
   margin: 0;
 }
 
+.queue-card-actions > .btn,
+.queue-card-actions > form > .btn {
+  white-space: nowrap;
+}
+
 .q-noshow-form {
   margin-top: 0.42rem;
+}
+
+.queue-card-actions > .q-noshow-form {
+  margin-top: 0;
 }
 
 .queue-column-empty {

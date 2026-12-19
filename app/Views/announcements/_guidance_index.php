@@ -170,7 +170,7 @@ $closeReadHistoryUrl = $baseUrl . ($closeReadHistoryQuery !== [] ? '?' . http_bu
                     <?php endif; ?>
                     <details class="ga-preview">
                       <summary>Preview text<span class="visually-hidden">: <?= esc($notice['title']) ?></span></summary>
-                      <div class="ga-preview-text"><?= esc($notice['body']) ?></div>
+                      <div class="ga-preview-text ga-preview-text--rich"><?= \App\Services\Security\AnnouncementHtmlSanitizer::renderHtml((string) ($notice['body'] ?? '')) ?></div>
                     </details>
                   </td>
                   <td class="ga-audience-cell" role="cell">

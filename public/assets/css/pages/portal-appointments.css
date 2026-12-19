@@ -498,6 +498,16 @@
   content: var(--status-icon-progress, "\f41f");
 }
 
+.pa-workspace .pa-status.is-in-progress,
+.pa-detail .pa-status.is-in-progress {
+  color: var(--pa-success);
+}
+
+.pa-workspace .pa-status.is-in-progress::before,
+.pa-detail .pa-status.is-in-progress::before {
+  content: "\f4f5";
+}
+
 .pa-workspace .pa-status.is-completed,
 .pa-detail .pa-status.is-completed {
   color: var(--pa-success);

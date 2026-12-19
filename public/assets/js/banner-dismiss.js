@@ -109,7 +109,20 @@
 
   }
 
+  function dismissAdvisoryById(key) {
+    if (!key) return;
+    remember(key);
+    document.querySelectorAll(`[data-pinned-advisories] [data-banner-id="${CSS.escape(key)}"]`).forEach(alert => {
+      removeAlertAndCleanWrapper(alert);
+    });
+  }
+
   function dismissForElement(el) {
+    const closeBtn = el?.closest?.('[data-advisory-dismiss]');
+    if (closeBtn) {
+      dismissAdvisoryById(closeBtn.getAttribute('data-advisory-dismiss') || '');
+      return;
+    }
     const trigger = el?.closest?.('[data-banner-dismiss-on-click]');
     if (!trigger) return;
     const alert = trigger.closest('.alert');
@@ -118,8 +131,23 @@
     removeAlertAndCleanWrapper(alert);
   }
 
+  function prunePinnedAdvisories(scope) {
+    const dismissed = loadStore();
+    const root = scope || document;
+    const banners = root.matches?.('[data-pinned-advisories] [data-banner-id]')
+      ? [root]
+      : Array.from(root.querySelectorAll('[data-pinned-advisories] [data-banner-id]'));
+    banners.forEach(alert => {
+      const key = alert.getAttribute('data-banner-id');
+      if (key && dismissed[key]) {
+        removeAlertAndCleanWrapper(alert);
+      }
+    });
+  }
+
   function init(root) {
     const scope = root || document;
+    prunePinnedAdvisories(scope);
     const alerts = scope.matches?.('.alert') ? [scope] : Array.from(scope.querySelectorAll('.alert'));
     alerts.forEach(alert => {
       if (isDismissTarget(alert)) arm(alert);
@@ -131,7 +159,20 @@
     if (target) dismissForElement(target);
   }, true);
 
+  document.addEventListener('submit', event => {
+    const form = event.target instanceof HTMLFormElement ? event.target : null;
+    const annId = form?.getAttribute('data-advisory-read-id');
+    if (annId) {
+      dismissAdvisoryById('pinned-advisory-' + annId);
+    }
+  }, true);
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => init(document));
+  } else {
+    init(document);
+  }
   document.addEventListener('synapse:page-load', event => init(event.detail?.root || document));
 
-  window.SynapseBannerDismiss = { init, dismissForElement };
+  window.SynapseBannerDismiss = { init, dismissForElement, dismissAdvisoryById };
 })();

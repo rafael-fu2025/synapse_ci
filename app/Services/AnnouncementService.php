@@ -101,6 +101,8 @@ final class AnnouncementService
             ->select('a.id, a.unit, a.title, a.body, a.published_at, r.read_at')
             ->where('a.is_pinned_advisory', 1);
         $this->withRead($builder, $actor);
+        // Once a student or employee marks the announcement as read, never show its pinned advisory banner again.
+        $builder->where('r.read_at IS NULL', null, false);
         return $builder->orderBy("CASE WHEN a.unit = 'clinic' THEN 0 ELSE 1 END", '', false)
             ->orderBy('a.published_at', 'DESC')
             ->orderBy('a.id', 'DESC')
