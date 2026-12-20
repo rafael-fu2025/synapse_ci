@@ -1,6 +1,9 @@
 <?= $this->extend('layouts/modal_form') ?>
 <?= $this->section('content') ?>
-<?php $today = \App\Services\Scheduling\SchedulingClock::today(); ?>
+<?php
+$today = \App\Services\Scheduling\SchedulingClock::today();
+$confirmOrigin = \App\Services\Scheduling\AppointmentService::describeOrigin($appointment);
+?>
 <div class="appt-confirm-shell" x-data="appointmentBooking($el.dataset)" data-unit="<?= esc($unit) ?>"
      data-initial-date="<?= esc($appointment['local_date']) ?>" data-slots-url="<?= site_url('/api/appointments/slots') ?>">
   <form action="<?= esc($formAction) ?>" method="POST" data-modal-submit>
@@ -12,7 +15,12 @@
     <div class="appt-confirm-context">
       <div class="appt-confirm-context-top">
         <strong class="appt-confirm-patient"><?= esc($appointment['last_name'] . ', ' . $appointment['first_name']) ?></strong>
-        <span class="appt-confirm-id">ID: <?= esc($appointment['mis_id']) ?></span>
+        <span class="appt-confirm-context-badges">
+          <?php if ($confirmOrigin['label'] !== ''): ?>
+            <span class="appt-origin-tag appt-origin-tag--<?= esc($confirmOrigin['tone'], 'attr') ?>"><?= esc($confirmOrigin['label']) ?></span>
+          <?php endif; ?>
+          <span class="appt-confirm-id">ID: <?= esc($appointment['mis_id']) ?></span>
+        </span>
       </div>
       <div class="appt-confirm-meta-grid">
         <div class="appt-confirm-meta-item">

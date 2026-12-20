@@ -91,14 +91,24 @@ final class AppointmentService
     public function appointment(string $unit, int $id): array
     {
         $this->assertUnit($unit);
-        $appointment = $this->appointmentModel->scoped()
+        $db = \Config\Database::connect();
+        $query = $this->appointmentModel->scoped()
             ->select('appointments.*, p.first_name, p.last_name, p.mis_id, p.kind')
             ->select("COALESCE(NULLIF(TRIM(CONCAT_WS(' ', provider.first_name, provider.last_name)), ''), u.username) AS provider_name", false)
             ->join('unit_staff staff', 'staff.id = appointments.staff_assignment_id AND staff.branch_id = appointments.branch_id AND staff.unit = appointments.unit', 'left')
             ->join('university_users provider', 'provider.id = staff.person_id AND provider.branch_id = staff.branch_id', 'left')
             ->join('university_users p', 'p.id = appointments.person_id AND p.branch_id = appointments.branch_id')
-            ->join('user_accounts u', 'u.id = appointments.provider_user_id AND u.branch_id = appointments.branch_id', 'left')
-            ->where('appointments.unit', $unit)->find($id);
+            ->join('user_accounts u', 'u.id = appointments.provider_user_id AND u.branch_id = appointments.branch_id', 'left');
+
+        if (
+            \App\Services\Database\SchemaCapabilities::fieldExists($db, 'booked_by_user_id', 'appointments')
+            && \App\Services\Database\SchemaCapabilities::fieldExists($db, 'person_id', 'user_accounts')
+        ) {
+            $query->select('booker.person_id AS booked_by_person_id, booker.role AS booked_by_role')
+                ->join('user_accounts booker', 'booker.id = appointments.booked_by_user_id AND booker.branch_id = appointments.branch_id', 'left');
+        }
+
+        $appointment = $query->where('appointments.unit', $unit)->find($id);
         if ($appointment === null) {
             throw new \InvalidArgumentException('Appointment not found.', 404);
         }
@@ -613,6 +623,231 @@ final class AppointmentService
 
         return str_starts_with($reason, 'Guidance Call Slip ')
             || str_starts_with($reason, 'Clinic Referral ');
+    }
+
+    /**
+     * Classifies how an appointment was created from existing columns so staff calendars
+     * can display its origin without requiring a separate schema column.
+     *
+     * @param array<string, mixed> $appt
+     * @return array{key: string, label: string, tone: string, detail: ?string}
+     */
+    public static function describeOrigin(array $appt): array
+    {
+        $unit = strtolower(trim((string) ($appt['unit'] ?? '')));
+        $reason = trim((string) ($appt['reason'] ?? ''));
+        $bookedBy = (int) ($appt['booked_by_user_id'] ?? 0);
+        $confirmedBy = (int) ($appt['confirmed_by_user_id'] ?? 0);
+        $providerUserId = (int) ($appt['provider_user_id'] ?? 0);
+        $personId = (int) ($appt['person_id'] ?? 0);
+        $bookedByPersonId = (int) ($appt['booked_by_person_id'] ?? 0);
+
+        if (str_starts_with($reason, 'Guidance Call Slip ')) {
+            $detail = null;
+            if (preg_match('/\b(CS-\d{8}-\d+)\b/', $reason, $m) === 1) {
+                $detail = $m[1];
+            } else {
+                $suffix = trim(substr($reason, strlen('Guidance Call Slip ')));
+                $detail = $suffix !== '' ? mb_substr($suffix, 0, 48) : null;
+            }
+
+            return [
+                'key'    => 'call_slip',
+                'label'  => 'Call Slip',
+                'tone'   => 'brand',
+                'detail' => $detail,
+            ];
+        }
+
+        if (str_starts_with($reason, 'Clinic Referral ')) {
+            $detail = null;
+            if (preg_match('/\b(REF-[A-Z0-9-]+)\b/i', $reason, $m) === 1) {
+                $detail = strtoupper($m[1]);
+            }
+
+            return [
+                'key'    => 'referral',
+                'label'  => 'Referral Handoff',
+                'tone'   => 'brand',
+                'detail' => $detail,
+            ];
+        }
+
+        $isDirectOfficeConfirm = $providerUserId > 0
+            && $bookedBy > 0
+            && $confirmedBy > 0
+            && $bookedBy === $confirmedBy
+            && ($personId <= 0 || $bookedByPersonId !== $personId);
+
+        if ($isDirectOfficeConfirm && $unit === 'guidance') {
+            $detail = ($reason !== '' && strcasecmp($reason, 'Follow-up counseling session') !== 0)
+                ? mb_substr($reason, 0, 48)
+                : null;
+
+            return [
+                'key'    => 'session_followup',
+                'label'  => 'Session Follow-up',
+                'tone'   => 'sky',
+                'detail' => $detail,
+            ];
+        }
+
+        if ($isDirectOfficeConfirm && $unit === 'clinic') {
+            return [
+                'key'    => 'referral',
+                'label'  => 'Referral Handoff',
+                'tone'   => 'brand',
+                'detail' => $reason !== '' ? mb_substr($reason, 0, 48) : null,
+            ];
+        }
+
+        if ($bookedBy > 0 && $personId > 0 && $bookedByPersonId > 0 && $bookedByPersonId === $personId) {
+            return [
+                'key'    => 'self_booked',
+                'label'  => 'Self-booked',
+                'tone'   => 'neutral',
+                'detail' => null,
+            ];
+        }
+
+        if ($bookedBy > 0) {
+            return [
+                'key'    => 'staff_requested',
+                'label'  => 'Staff-requested',
+                'tone'   => 'amber',
+                'detail' => null,
+            ];
+        }
+
+        return [
+            'key'    => 'unknown',
+            'label'  => '',
+            'tone'   => 'neutral',
+            'detail' => null,
+        ];
+    }
+
+    /**
+     * Resolves an active scheduling assignment (`unit_staff` with `staff_kind = 'staff'`)
+     * for a provider user account. Optionally auto-enrolls an active department employee
+     * if they do not yet have a scheduling row, while never reactivating an inactive row.
+     */
+    public static function resolveStaffAssignmentId(
+        string $unit,
+        int $providerUserId,
+        ?int $tenantId = null,
+        bool $autoEnroll = true,
+        ?int $enrolledByUserId = null
+    ): ?int {
+        if (!in_array($unit, ['clinic', 'guidance'], true) || $providerUserId <= 0) {
+            return null;
+        }
+
+        $db = \Config\Database::connect();
+        $branchId = $tenantId ?? CurrentBranch::id();
+
+        if (
+            !\App\Services\Database\SchemaCapabilities::tableExists($db, 'unit_staff')
+            || !\App\Services\Database\SchemaCapabilities::tableExists($db, 'user_accounts')
+        ) {
+            return null;
+        }
+
+        $user = $db->table('user_accounts')
+            ->select('id, person_id, status')
+            ->where('branch_id', $branchId)
+            ->where('id', $providerUserId)
+            ->where('deleted_at', null)
+            ->get(1)
+            ->getRowArray();
+
+        if ($user === null || strtolower((string) ($user['status'] ?? '')) !== 'active') {
+            return null;
+        }
+
+        $personId = (int) ($user['person_id'] ?? 0);
+        if ($personId <= 0) {
+            return null;
+        }
+
+        $hasStaffKind = \App\Services\Database\SchemaCapabilities::fieldExists($db, 'staff_kind', 'unit_staff');
+        $builder = $db->table('unit_staff')
+            ->select('id, status')
+            ->where('branch_id', $branchId)
+            ->where('unit', $unit)
+            ->where('person_id', $personId);
+        if ($hasStaffKind) {
+            $builder->where('staff_kind', 'staff');
+        }
+        $existing = $builder->orderBy('id', 'ASC')->get(1)->getRowArray();
+
+        if ($existing !== null) {
+            return strtolower((string) ($existing['status'] ?? '')) === 'active'
+                ? (int) $existing['id']
+                : null;
+        }
+
+        if (!$autoEnroll) {
+            return null;
+        }
+
+        $expectedDept = $unit === 'clinic' ? 'health services' : 'guidance';
+        $person = $db->table('university_users')
+            ->select('id, kind, department, employment_status')
+            ->where('branch_id', $branchId)
+            ->where('id', $personId)
+            ->where('deleted_at', null)
+            ->get(1)
+            ->getRowArray();
+
+        if (
+            $person === null
+            || strtolower((string) ($person['kind'] ?? '')) !== 'employee'
+            || strtolower(trim((string) ($person['employment_status'] ?? ''))) !== 'active'
+            || strtolower(trim((string) ($person['department'] ?? ''))) !== $expectedDept
+        ) {
+            return null;
+        }
+
+        $nowUtc = gmdate('Y-m-d H:i:s');
+
+        try {
+            $db->table('unit_staff')->insert(
+                [
+                    'branch_id'           => $branchId,
+                    'person_id'           => $personId,
+                    'unit'                => $unit,
+                    'status'              => 'active',
+                    'enrolled_by_user_id' => $enrolledByUserId ?? $providerUserId,
+                    'created_at'          => $nowUtc,
+                    'updated_at'          => $nowUtc,
+                ] + ($hasStaffKind ? ['staff_kind' => 'staff'] : [])
+            );
+            $insertedId = (int) $db->insertID();
+            if ($insertedId > 0) {
+                return $insertedId;
+            }
+        } catch (\Throwable $error) {
+            // Re-read below in case of concurrent enrollment on the same person/unit.
+            \App\Services\Logging\SafeExceptionLogger::log($error, 'appointment.staff_assignment.auto_enroll', [
+                'branch_id' => $branchId,
+                'unit'      => $unit,
+            ], 'warning');
+        }
+
+        $retryBuilder = $db->table('unit_staff')
+            ->select('id, status')
+            ->where('branch_id', $branchId)
+            ->where('unit', $unit)
+            ->where('person_id', $personId);
+        if ($hasStaffKind) {
+            $retryBuilder->where('staff_kind', 'staff');
+        }
+        $retry = $retryBuilder->orderBy('id', 'ASC')->get(1)->getRowArray();
+
+        return ($retry !== null && strtolower((string) ($retry['status'] ?? '')) === 'active')
+            ? (int) $retry['id']
+            : null;
     }
 
     /** Optional context is only omitted by trusted legacy callers, never HTTP handlers. */

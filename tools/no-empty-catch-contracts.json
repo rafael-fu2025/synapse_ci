@@ -158,6 +158,7 @@
     ],
     "app/Services/Reporting/LatexReportCompiler.php": ["latex.workspace.remove_subdirectory"],
     "app/Services/Scheduling/AppointmentService.php": [
+      "appointment.staff_assignment.auto_enroll",
       "appointment.workflow.dispatch",
       "appointment.invalidation.personal",
       "appointment.transaction.post_commit_notifications"

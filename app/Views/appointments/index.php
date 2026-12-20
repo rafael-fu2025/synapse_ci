@@ -57,6 +57,7 @@ $selectedDateLabel = date('D, M j, Y', strtotime($date));
               </tr>
             <?php endif; ?>
             <?php foreach ($requests ?? [] as $request): ?>
+              <?php $reqOrigin = \App\Services\Scheduling\AppointmentService::describeOrigin($request); ?>
               <tr class="appt-row">
                 <td class="appt-cell-header">
                   <span class="appt-person-name"><?= esc($request['last_name'] . ', ' . $request['first_name']) ?></span>
@@ -69,7 +70,14 @@ $selectedDateLabel = date('D, M j, Y', strtotime($date));
                   </span>
                 </td>
                 <td data-label="Type">
-                  <span class="appt-type-text"><?= esc(ucwords(str_replace('_', ' ', $request['type']))) ?></span>
+                  <div class="appt-type-stack">
+                    <span class="appt-type-text"><?= esc(ucwords(str_replace('_', ' ', $request['type']))) ?></span>
+                    <?php if ($reqOrigin['label'] !== ''): ?>
+                      <span class="appt-origin-row">
+                        <span class="appt-origin-tag appt-origin-tag--<?= esc($reqOrigin['tone'], 'attr') ?>"><?= esc($reqOrigin['label']) ?></span>
+                      </span>
+                    <?php endif; ?>
+                  </div>
                 </td>
                 <td data-label="Brief reason" class="appt-reason-cell appt-cell-full">
                   <?= esc($request['reason'] ?? 'Not provided') ?>
@@ -134,7 +142,7 @@ $selectedDateLabel = date('D, M j, Y', strtotime($date));
           <thead>
             <tr>
               <th scope="col">Time</th>
-              <th scope="col">Patient</th>
+              <th scope="col"><?= $unit === 'clinic' ? 'Patient' : 'Student / employee' ?></th>
               <th scope="col"><?= $unit === 'clinic' ? 'Assigned clinician' : 'Assigned counselor' ?></th>
               <th scope="col">Type</th>
               <th scope="col">Status</th>
@@ -159,6 +167,8 @@ $selectedDateLabel = date('D, M j, Y', strtotime($date));
                     'no_show' => 'appt-status-inline--danger',
                     default => 'appt-status-inline--muted',
                 };
+                $apptOrigin = \App\Services\Scheduling\AppointmentService::describeOrigin($appt);
+                $apptReasonFull = trim((string) ($appt['reason'] ?? ''));
               ?>
               <tr class="appt-row">
                 <td data-label="Time" class="appt-time-primary">
@@ -176,7 +186,17 @@ $selectedDateLabel = date('D, M j, Y', strtotime($date));
                   <?php endif; ?>
                 </td>
                 <td data-label="Type">
-                  <span class="appt-type-text"><?= esc(ucwords(str_replace('_', ' ', $appt['type']))) ?></span>
+                  <div class="appt-type-stack">
+                    <span class="appt-type-text"><?= esc(ucwords(str_replace('_', ' ', $appt['type']))) ?></span>
+                    <?php if ($apptOrigin['label'] !== ''): ?>
+                      <span class="appt-origin-row">
+                        <span class="appt-origin-tag appt-origin-tag--<?= esc($apptOrigin['tone'], 'attr') ?>"><?= esc($apptOrigin['label']) ?></span>
+                        <?php if (!empty($apptOrigin['detail'])): ?>
+                          <span class="appt-origin-detail"<?= $apptReasonFull !== '' ? ' title="' . esc($apptReasonFull, 'attr') . '"' : '' ?>><?= esc($apptOrigin['detail']) ?></span>
+                        <?php endif; ?>
+                      </span>
+                    <?php endif; ?>
+                  </div>
                 </td>
                 <td data-label="Status">
                   <span class="appt-status-inline <?= esc($statusClass) ?>">
@@ -192,7 +212,7 @@ $selectedDateLabel = date('D, M j, Y', strtotime($date));
                       </form>
                     <?php endif; ?>
                     <?php if (in_array($appt['status'], ['scheduled', 'confirmed'], true)): ?>
-                      <?php if ($appt['local_date'] === $today && !empty($appt['staff_assignment_id'])): ?>
+                      <?php if ($appt['local_date'] === $today && (!empty($appt['staff_assignment_id']) || !empty($appt['provider_user_id']))): ?>
                         <form action="<?= site_url('/' . $unit . '/appointments/check-in/' . $appt['id']) ?>" method="POST" class="d-inline">
                           <?= csrf_field() ?>
                           <button type="submit" class="btn btn-success btn-sm">Check-in to Queue</button>

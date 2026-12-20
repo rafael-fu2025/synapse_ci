@@ -582,10 +582,104 @@ html body :is(section.appt-workspace, #availability-workspace.availability-works
   color: var(--appt-muted-fg);
 }
 
+.appt-type-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.22rem;
+}
+
 .appt-type-text {
   font-weight: 500;
   color: var(--appt-fg);
   white-space: nowrap;
+}
+
+.appt-origin-row {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.appt-origin-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.08rem 0.42rem;
+  border-radius: var(--radius-sm, 0.25rem);
+  border: 1px solid var(--appt-border);
+  background: var(--appt-subtle);
+  font-size: 0.69rem;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  color: var(--appt-fg-secondary);
+}
+
+.appt-origin-tag--brand {
+  border-color: #d9b4b4;
+  background: #fdf6f6;
+  color: var(--appt-brand);
+}
+
+.appt-origin-tag--sky {
+  border-color: #bae6fd;
+  background: #f0f9ff;
+  color: var(--appt-sky);
+}
+
+.appt-origin-tag--amber {
+  border-color: #fde68a;
+  background: #fffbeb;
+  color: var(--appt-amber-text);
+}
+
+.appt-origin-tag--neutral {
+  border-color: var(--appt-border);
+  background: var(--appt-subtle);
+  color: var(--appt-slate);
+}
+
+:is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .appt-origin-tag--brand {
+  border-color: #5c2626;
+  background: #241416;
+  color: #fca5a5;
+}
+
+:is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .appt-origin-tag--sky {
+  border-color: #1e425e;
+  background: #13202b;
+  color: var(--appt-sky);
+}
+
+:is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .appt-origin-tag--amber {
+  border-color: #5a4218;
+  background: #241d11;
+  color: var(--appt-amber-text);
+}
+
+:is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .appt-origin-tag--neutral {
+  border-color: var(--appt-border);
+  background: var(--appt-muted);
+  color: var(--appt-slate);
+}
+
+.appt-origin-detail {
+  font-family: var(--appt-mono);
+  font-size: 0.71rem;
+  color: var(--appt-muted-fg);
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.appt-confirm-context-badges {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
 }
 
 .appt-reason-cell {

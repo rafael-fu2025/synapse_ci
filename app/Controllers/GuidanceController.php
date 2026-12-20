@@ -1085,14 +1085,13 @@ final class GuidanceController extends BaseController
 
                 if ($rescheduleNext && $patientPersonId > 0 && $nextStartsAt !== null && $nextEndsAt !== null) {
                     $db = \Config\Database::connect();
-                    $staffRow = $db->table('unit_staff')
-                        ->select('id')
-                        ->where('branch_id', $tenantId)
-                        ->where('unit', 'guidance')
-                        ->where('user_id', (int) $actor['id'])
-                        ->where('is_active', 1)
-                        ->get(1)
-                        ->getRowArray();
+                    $staffAssignmentId = \App\Services\Scheduling\AppointmentService::resolveStaffAssignmentId(
+                        'guidance',
+                        (int) $actor['id'],
+                        $tenantId,
+                        true,
+                        (int) $actor['id']
+                    );
                     $nowManila = \App\Services\Scheduling\SchedulingClock::timestamp();
                     $db->transStart();
                     $db->table('appointments')->insert([
@@ -1100,7 +1099,7 @@ final class GuidanceController extends BaseController
                         'unit'                 => 'guidance',
                         'person_id'            => $patientPersonId,
                         'provider_user_id'     => (int) $actor['id'],
-                        'staff_assignment_id'  => $staffRow !== null ? (int) $staffRow['id'] : null,
+                        'staff_assignment_id'  => $staffAssignmentId,
                         'starts_at'            => $nextStartsAt,
                         'ends_at'              => $nextEndsAt,
                         'local_date'           => $nextDate,

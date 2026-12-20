@@ -48,13 +48,23 @@ final class AppointmentModel extends BranchModel
 
     private function withProviderName(): self
     {
-        return $this->scoped()
+        $query = $this->scoped()
             ->select('appointments.*, p.first_name, p.last_name, p.mis_id, p.kind')
-                        ->select("COALESCE(NULLIF(TRIM(CONCAT_WS(' ', provider.first_name, provider.last_name)), ''), u.username) AS provider_name", false)
+            ->select("COALESCE(NULLIF(TRIM(CONCAT_WS(' ', provider.first_name, provider.last_name)), ''), u.username) AS provider_name", false)
             ->join('university_users p', 'p.id = appointments.person_id AND p.branch_id = appointments.branch_id')
             ->join('user_accounts u', 'u.id = appointments.provider_user_id AND u.branch_id = appointments.branch_id', 'left')
             ->join('unit_staff staff', 'staff.id = appointments.staff_assignment_id AND staff.branch_id = appointments.branch_id AND staff.unit = appointments.unit', 'left')
             ->join('university_users provider', 'provider.id = staff.person_id AND provider.branch_id = staff.branch_id', 'left');
+
+        if (
+            \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'booked_by_user_id', 'appointments')
+            && \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'person_id', 'user_accounts')
+        ) {
+            $query->select('booker.person_id AS booked_by_person_id, booker.role AS booked_by_role')
+                ->join('user_accounts booker', 'booker.id = appointments.booked_by_user_id AND booker.branch_id = appointments.branch_id', 'left');
+        }
+
+        return $query;
     }
 
     /** @return array<int, array<string, mixed>> */

@@ -109,7 +109,39 @@ final class QueueService
         if ($candidate === null || ($unit !== null && $candidate['unit'] !== $unit)) {
             throw new \InvalidArgumentException('Appointment not found.', 404);
         }
-        $assignment = $service->staffAssignment($candidate['unit'], (int) ($candidate['staff_assignment_id'] ?? 0));
+        $candidateStaffId = (int) ($candidate['staff_assignment_id'] ?? 0);
+        $repairedStaffId = null;
+        $providerUserId = (int) ($candidate['provider_user_id'] ?? 0);
+        if ($providerUserId > 0 && in_array((string) ($candidate['status'] ?? ''), ['scheduled', 'confirmed'], true)) {
+            $needsRepair = $candidateStaffId <= 0;
+            if (!$needsRepair) {
+                $dbProbe = \Config\Database::connect();
+                if (\App\Services\Database\SchemaCapabilities::fieldExists($dbProbe, 'staff_kind', 'unit_staff')) {
+                    $staffKindRow = $dbProbe->table('unit_staff')
+                        ->select('staff_kind')
+                        ->where('branch_id', CurrentBranch::id())
+                        ->where('id', $candidateStaffId)
+                        ->get(1)
+                        ->getRowArray();
+                    if ($staffKindRow !== null && strtolower((string) ($staffKindRow['staff_kind'] ?? 'staff')) !== 'staff') {
+                        $needsRepair = true;
+                    }
+                }
+            }
+            if ($needsRepair) {
+                $resolved = AppointmentService::resolveStaffAssignmentId(
+                    (string) $candidate['unit'],
+                    $providerUserId,
+                    CurrentBranch::id(),
+                    true,
+                    $actor !== null ? (int) ($actor['id'] ?? $providerUserId) : $providerUserId
+                );
+                if ($resolved !== null && $resolved > 0) {
+                    $repairedStaffId = $resolved;
+                }
+            }
+        }
+        $assignment = $service->staffAssignment($candidate['unit'], $repairedStaffId ?? $candidateStaffId);
         $db = \Config\Database::connect();
         if ($db->transDepth !== 0) {
             throw new \RuntimeException('Appointment changes require an independent transaction.');
@@ -142,7 +174,12 @@ final class QueueService
             if ($appt === null) {
                 throw new \InvalidArgumentException('Appointment not found.', 404);
             }
-            if ($appt['unit'] !== $candidate['unit'] || (int) ($appt['staff_assignment_id'] ?? 0) !== (int) $assignment['id']) {
+            $expectedStaffId = $repairedStaffId !== null ? $candidateStaffId : (int) $assignment['id'];
+            if (
+                $appt['unit'] !== $candidate['unit']
+                || (int) ($appt['staff_assignment_id'] ?? 0) !== $expectedStaffId
+                || ($repairedStaffId !== null && (int) ($appt['provider_user_id'] ?? 0) !== $providerUserId)
+            ) {
                 throw new \RuntimeException('Appointment changed. Reload before check-in.', 409);
             }
             $unit = $appt['unit'];
@@ -156,7 +193,11 @@ final class QueueService
             if ($appt['status'] === 'checked_in' && $existing !== null) {
                 $entry = $existing;
             } else {
-                if (!in_array($appt['status'], ['scheduled', 'confirmed'], true) || empty($appt['staff_assignment_id']) || $existing !== null) {
+                if (
+                    !in_array($appt['status'], ['scheduled', 'confirmed'], true)
+                    || (empty($appt['staff_assignment_id']) && $repairedStaffId === null)
+                    || $existing !== null
+                ) {
                     throw new \RuntimeException('Only assigned scheduled or confirmed appointments can be checked in.', 409);
                 }
                 $service->person((int) $appt['person_id']);
@@ -168,8 +209,11 @@ final class QueueService
                     'person_id' => (int) $appt['person_id'], 'appointment_id' => $appointmentId,
                     'status' => 'waiting', 'priority' => $appt['type'] === 'crisis' ? 'urgent' : 'routine',
                 ]);
-                if ($queueId === false || !$this->appointmentModel->scoped()->where('unit', $unit)->update($appointmentId,
-                    ['status' => 'checked_in', 'version' => (int) $appt['version'] + 1])) {
+                $updateData = ['status' => 'checked_in', 'version' => (int) $appt['version'] + 1];
+                if ($repairedStaffId !== null) {
+                    $updateData['staff_assignment_id'] = $repairedStaffId;
+                }
+                if ($queueId === false || !$this->appointmentModel->scoped()->where('unit', $unit)->update($appointmentId, $updateData)) {
                     throw new \RuntimeException('Unable to check in appointment.');
                 }
                 \App\Services\Guidance\GuidanceCallSlipService::syncFromAppointment($db, $appt, 'checked_in');

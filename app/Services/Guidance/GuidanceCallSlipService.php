@@ -262,16 +262,13 @@ final class GuidanceCallSlipService
                         $apptProviderId = isset($data['appointment_provider_user_id']) && (int) $data['appointment_provider_user_id'] > 0
                             ? (int) $data['appointment_provider_user_id']
                             : $counselorUserId;
-                        $staffRow = \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'unit_staff')
-                            ? $this->db->table('unit_staff')
-                                ->select('id')
-                                ->where('branch_id', $tid)
-                                ->where('unit', 'guidance')
-                                ->where('user_id', $apptProviderId)
-                                ->where('is_active', 1)
-                                ->get(1)
-                                ->getRowArray()
-                            : null;
+                        $staffAssignmentId = \App\Services\Scheduling\AppointmentService::resolveStaffAssignmentId(
+                            'guidance',
+                            $apptProviderId,
+                            $tid,
+                            true,
+                            (int) $authority['id']
+                        );
                         $nowManila = \App\Services\Scheduling\SchedulingClock::timestamp();
                         $purposeDisplay = $purpose === 'others' && $purposeOther !== null
                             ? $purposeOther
@@ -281,7 +278,7 @@ final class GuidanceCallSlipService
                             'unit'                 => 'guidance',
                             'person_id'            => $personId,
                             'provider_user_id'     => $apptProviderId,
-                            'staff_assignment_id'  => $staffRow !== null ? (int) $staffRow['id'] : null,
+                            'staff_assignment_id'  => $staffAssignmentId,
                             'starts_at'            => $startsAt,
                             'ends_at'              => $endsAt,
                             'local_date'           => $callDate,

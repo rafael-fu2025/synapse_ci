@@ -713,16 +713,13 @@ final class ReferralService
                 $endsAt = $startDt->modify('+30 minutes')->format('Y-m-d H:i:s');
                 $nowManila = \App\Services\Scheduling\SchedulingClock::timestamp();
                 $tenantId = CurrentBranch::id();
-                $staffRow = \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'unit_staff')
-                    ? $this->db->table('unit_staff')
-                        ->select('id')
-                        ->where('branch_id', $tenantId)
-                        ->where('unit', 'clinic')
-                        ->where('user_id', (int) $fresh['id'])
-                        ->where('is_active', 1)
-                        ->get(1)
-                        ->getRowArray()
-                    : null;
+                $staffAssignmentId = \App\Services\Scheduling\AppointmentService::resolveStaffAssignmentId(
+                    'clinic',
+                    (int) $fresh['id'],
+                    $tenantId,
+                    true,
+                    (int) $fresh['id']
+                );
                 $reasonText = $schedReason !== ''
                     ? $schedReason
                     : ('Clinic Referral ' . ($ref['referral_code'] ?? '') . ' — Medical Follow-up');
@@ -731,7 +728,7 @@ final class ReferralService
                     'unit'                 => 'clinic',
                     'person_id'            => (int) $ref['patient_person_id'],
                     'provider_user_id'     => (int) $fresh['id'],
-                    'staff_assignment_id'  => $staffRow !== null ? (int) $staffRow['id'] : null,
+                    'staff_assignment_id'  => $staffAssignmentId,
                     'starts_at'            => $startsAt,
                     'ends_at'              => $endsAt,
                     'local_date'           => $schedDate,
