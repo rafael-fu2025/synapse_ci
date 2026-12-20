@@ -4,14 +4,31 @@
   <section class="adm-sheet" data-mis-sync data-sync-action="references" data-status-url="<?= esc(site_url('admin/mis-sync'), 'attr') ?>" aria-label="MIS reference synchronization">
     <div class="adm-band">
       <div class="adm-sheet-head">
-        <h2 class="adm-intro-title">Local reference status</h2>
-        <span class="adm-tenant-tag">Tenant <?= esc((string) $actor['branch_id']) ?></span>
+        <div>
+          <h2 class="adm-intro-title">Reference catalogs synchronization</h2>
+          <p class="adm-intro-desc">Synchronize authoritative MIS department, program, and year-level reference catalogs for tenant <?= esc((string) $actor['branch_id']) ?>. Opening or refreshing this page reads local status only.</p>
+        </div>
+        <span class="adm-tenant-tag">Tenant #<?= esc((string) $actor['branch_id']) ?></span>
       </div>
-      <p class="adm-intro-desc">Synchronize authoritative MIS department, program and year-level reference catalogs for tenant <?= esc((string) $actor['branch_id']) ?>. Opening or refreshing this page reads local status only; it does not contact MIS or start synchronization.</p>
 
       <div class="adm-note" role="note">
         <i class="bi bi-info-circle" aria-hidden="true"></i>
-        <div>This is not employee or student directory synchronization. No people, accounts, roles, credentials or clinical records are changed. Existing references absent from a response are retained. Empty, malformed or inconsistent catalogs are rejected together.</div>
+        <div>This updates reference catalogs only—no people, accounts, roles, credentials, or clinical records are changed. Existing references absent from a response are retained; empty or malformed catalogs are rejected atomically.</div>
+      </div>
+    </div>
+
+    <div class="adm-stat-strip">
+      <div class="adm-stat-cell">
+        <span class="adm-stat-label">Departments</span>
+        <span class="adm-stat-value"><?= esc((string) $catalogs['departments']['total']) ?></span>
+      </div>
+      <div class="adm-stat-cell">
+        <span class="adm-stat-label">Programs</span>
+        <span class="adm-stat-value"><?= esc((string) $catalogs['programs']['total']) ?></span>
+      </div>
+      <div class="adm-stat-cell">
+        <span class="adm-stat-label">Year levels</span>
+        <span class="adm-stat-value"><?= esc((string) $catalogs['year_levels']['total']) ?></span>
       </div>
     </div>
 

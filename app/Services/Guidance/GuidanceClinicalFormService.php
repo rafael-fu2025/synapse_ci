@@ -948,7 +948,7 @@ class GuidanceClinicalFormService
         $tid = (int) $authority['branch_id'];
 
         $instance = $this->instanceModel->scoped($tid)->find($instanceId);
-        if ($instance === null) {
+        if ($instance === null || !empty($instance['deleted_at'])) {
             throw new InvalidArgumentException('Clinical form instance not found.', 404);
         }
 
@@ -1009,7 +1009,7 @@ class GuidanceClinicalFormService
         $tid = (int) $authority['branch_id'];
 
         $instance = $this->instanceModel->scoped($tid)->find($instanceId);
-        if ($instance === null) {
+        if ($instance === null || !empty($instance['deleted_at'])) {
             throw new InvalidArgumentException('Clinical form instance not found.', 404);
         }
 
@@ -1413,7 +1413,7 @@ class GuidanceClinicalFormService
         $actorId = (int) $authority['id'];
 
         $instance = $this->instanceModel->scoped($tid)->find($instanceId);
-        if ($instance === null) {
+        if ($instance === null || !empty($instance['deleted_at'])) {
             throw new InvalidArgumentException('Clinical form instance not found.', 404);
         }
 

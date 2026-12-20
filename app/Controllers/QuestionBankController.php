@@ -13,7 +13,15 @@ final class QuestionBankController extends BaseController
     public function index()
     {
         return $this->respond(fn () => view('question_bank/index', (new QuestionBankService())->listing($this->request->getGet())
-            + ['title' => 'Guidance Question Bank', 'baseUrl' => site_url('guidance/question-bank')]));
+            + [
+                'title'       => 'Guidance Question Bank',
+                'baseUrl'     => site_url('guidance/question-bank'),
+                'breadcrumbs' => [
+                    ['label' => 'Guidance', 'url' => site_url('/guidance')],
+                    ['label' => 'Surveys', 'url' => site_url('/guidance/surveys')],
+                    ['label' => 'Question Bank', 'url' => ''],
+                ],
+            ]));
     }
 
     public function catalog()
@@ -46,8 +54,16 @@ final class QuestionBankController extends BaseController
             }
             $service = new QuestionBankService();
             return view('question_bank/show', $service->history($id, $historyPage) + [
-                'selected' => $service->get($id, $this->request->getGet('revision')),
-                'title' => 'Question Revision History', 'baseUrl' => site_url('guidance/question-bank')]);
+                'selected'    => $service->get($id, $this->request->getGet('revision')),
+                'title'       => 'Question Revision History',
+                'baseUrl'     => site_url('guidance/question-bank'),
+                'breadcrumbs' => [
+                    ['label' => 'Guidance', 'url' => site_url('/guidance')],
+                    ['label' => 'Surveys', 'url' => site_url('/guidance/surveys')],
+                    ['label' => 'Question Bank', 'url' => site_url('/guidance/question-bank')],
+                    ['label' => 'Question #' . $id, 'url' => ''],
+                ],
+            ]);
         });
     }
 
@@ -83,11 +99,41 @@ final class QuestionBankController extends BaseController
         });
     }
 
+    public function bulkGroup()
+    {
+        return $this->respond(function () {
+            $rawIds = $this->request->getPost('ids');
+            $ids = is_array($rawIds) ? $rawIds : [];
+            $action = (string) ($this->request->getPost('bulk_action') ?? 'assign');
+            $groupName = $action === 'ungroup'
+                ? ''
+                : trim((string) ($this->request->getPost('category') ?? ''));
+
+            if ($action !== 'ungroup' && $groupName === '') {
+                throw new RuntimeException('Enter or pick a target group name, or click Ungroup to remove questions from their group.', 422);
+            }
+
+            $updated = (new QuestionBankService())->assignGroupToMany($ids, $groupName);
+            $message = $groupName === ''
+                ? ($updated > 0 ? "Removed {$updated} question" . ($updated === 1 ? '' : 's') . ' from their group.' : 'Selected questions are already ungrouped.')
+                : ($updated > 0 ? "Moved {$updated} question" . ($updated === 1 ? '' : 's') . " to group \"{$groupName}\"." : "Selected questions are already in group \"{$groupName}\".");
+
+            return $this->success($message, $this->listRefresh());
+        });
+    }
+
     private function editor(?array $entry = null): string
     {
         $base = site_url('guidance/question-bank');
-        return view('question_bank/form', ['entry' => $entry, 'title' => $entry === null ? 'Add Bank Question' : 'Revise Bank Question',
-            'cancelUrl' => $base, 'formModalPage' => true, 'formAction' => $base . ($entry === null ? '/store' : '/' . $entry['id'] . '/update')]);
+        $groups = (new QuestionBankService())->groups();
+        return view('question_bank/form', [
+            'entry'         => $entry,
+            'groups'        => $groups,
+            'title'         => $entry === null ? 'Add Bank Question' : 'Revise Bank Question',
+            'cancelUrl'     => $base,
+            'formModalPage' => true,
+            'formAction'    => $base . ($entry === null ? '/store' : '/' . $entry['id'] . '/update'),
+        ]);
     }
 
     private function input(): array

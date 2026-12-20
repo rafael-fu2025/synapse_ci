@@ -24,8 +24,14 @@ final class MisSyncController extends BaseController
                 return $this->response->setJSON(['catalogs' => $status['catalogs'],
                     'lastSync' => $status['lastSync'] === null ? null : ['occurred_at' => $status['lastSync']['occurred_at']]]);
             }
-            return view('admin/mis_sync', $status + ['title' => 'MIS synchronization',
-                'peopleStatus' => (new MisPeopleSyncService())->status()]);
+            return view('admin/mis_sync', $status + [
+                'title'        => 'MIS Reference Synchronization',
+                'peopleStatus' => (new MisPeopleSyncService())->status(),
+                'breadcrumbs'  => [
+                    ['label' => 'Administration', 'url' => ''],
+                    ['label' => 'MIS Synchronization', 'url' => ''],
+                ],
+            ]);
         });
     }
 

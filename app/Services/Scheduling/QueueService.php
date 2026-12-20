@@ -172,6 +172,7 @@ final class QueueService
                     ['status' => 'checked_in', 'version' => (int) $appt['version'] + 1])) {
                     throw new \RuntimeException('Unable to check in appointment.');
                 }
+                \App\Services\Guidance\GuidanceCallSlipService::syncFromAppointment($db, $appt, 'checked_in');
                 $entry = $this->queueModel->scoped()->find($queueId);
                 $changed = true;
             }
@@ -292,6 +293,7 @@ final class QueueService
                         'updated_at' => SchedulingClock::timestamp()]) || $this->db->affectedRows() !== 1) {
                     throw new \RuntimeException('Unable to complete linked appointment.', 409);
                 }
+                \App\Services\Guidance\GuidanceCallSlipService::syncFromAppointment($this->db, $appointment, 'completed');
             }
 
             return $this->updateLockedEntry($entry, [
@@ -490,6 +492,7 @@ final class QueueService
                 || $this->db->affectedRows() !== 1) {
                 throw new \RuntimeException('Appointment changed. Reload before marking no-show.', 409);
             }
+            \App\Services\Guidance\GuidanceCallSlipService::syncFromAppointment($this->db, $appt, 'no_show');
             if ($entries === []) {
                 // Linked tickets already produce the queue hint used to refresh appointments.
                 $this->recordInvalidation([

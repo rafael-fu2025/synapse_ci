@@ -82,8 +82,7 @@ final class WorkflowNotificationScanner
         ];
         foreach ($sources as $table => $kinds) {
             if (array_filter($kinds, fn ($kind) => $this->enabled($kind)) === []) continue;
-            if (in_array($table, ['referrals', 'guidance_safety_assessments'], true)
-                && !\App\Services\Database\SchemaCapabilities::tableExists($this->db, $table)) {
+            if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, $table)) {
                 continue;
             }
             // Capture a ceiling so concurrent inserts cannot turn this invocation into an endless loop.

@@ -93,11 +93,26 @@ $actor = $actor ?? [];
   <?php endif; ?>
 
   <!-- Filter Command Bar -->
+  <?php $search = is_string($search ?? null) ? $search : ''; ?>
   <div class="ce-toolbar-card">
-    <form method="GET" action="<?= esc(site_url('/guidance/cases'), 'attr') ?>" class="gc-case-filter-form" data-filter-form>
-      <div>
-        <label for="caseStatusFilter" class="visually-hidden">Filter by status</label>
-        <select id="caseStatusFilter" name="status" class="form-select form-select-sm w-100" aria-label="Filter by status">
+    <form method="GET" action="<?= esc(site_url('/guidance/cases'), 'attr') ?>" class="gc-case-filter-form" role="search" aria-label="Search and filter counseling cases" data-filter-form>
+      <div class="gc-case-filter-field gc-case-filter-field--search">
+        <label for="caseSearchInput" class="gc-case-filter-label">Search cases</label>
+        <div class="gc-case-search-wrap">
+          <i class="bi bi-search gc-case-search-icon" aria-hidden="true"></i>
+          <input id="caseSearchInput"
+                 type="search"
+                 name="q"
+                 maxlength="120"
+                 class="form-control form-control-sm gc-case-search-input"
+                 placeholder="Search case #, title, client name, or MIS ID..."
+                 value="<?= esc($search, 'attr') ?>">
+        </div>
+      </div>
+
+      <div class="gc-case-filter-field">
+        <label for="caseStatusFilter" class="gc-case-filter-label">Status</label>
+        <select id="caseStatusFilter" name="status" class="form-select form-select-sm w-100">
           <option value="">All Statuses</option>
           <option value="open" <?= ($status === 'open') ? 'selected' : '' ?>>Open</option>
           <option value="active" <?= ($status === 'active') ? 'selected' : '' ?>>Active</option>
@@ -109,9 +124,9 @@ $actor = $actor ?? [];
         </select>
       </div>
 
-      <div>
-        <label for="caseCategoryFilter" class="visually-hidden">Filter by category</label>
-        <select id="caseCategoryFilter" name="category" class="form-select form-select-sm w-100" aria-label="Filter by category">
+      <div class="gc-case-filter-field">
+        <label for="caseCategoryFilter" class="gc-case-filter-label">Category</label>
+        <select id="caseCategoryFilter" name="category" class="form-select form-select-sm w-100">
           <option value="">All Categories</option>
           <option value="academic" <?= ($category === 'academic') ? 'selected' : '' ?>>Academic</option>
           <option value="personal" <?= ($category === 'personal') ? 'selected' : '' ?>>Personal / Mental Health</option>
@@ -124,9 +139,9 @@ $actor = $actor ?? [];
 
       <div class="ce-filter-actions">
         <button type="submit" class="btn btn-primary btn-sm">
-          <i class="bi bi-funnel" aria-hidden="true"></i> Filter
+          <i class="bi bi-search" aria-hidden="true"></i> Search
         </button>
-        <a href="<?= site_url('/guidance/cases') ?>" class="btn btn-outline-secondary btn-sm">Reset</a>
+        <a href="<?= site_url('/guidance/cases') ?>" class="btn btn-outline-secondary btn-sm" data-filter-reset>Reset</a>
       </div>
     </form>
   </div>
@@ -304,7 +319,7 @@ $actor = $actor ?? [];
                 'page'     => $casePage['currentPage'],
             ],
             'rowCount'              => count($cases),
-            'filters'               => ['status' => $status],
+            'filters'               => ['q' => $search, 'status' => $status],
             'paginationExtraQuery'  => ['category' => $category],
             'baseUrl'               => site_url('/guidance/cases'),
             'totalLabel'            => 'counseling cases',

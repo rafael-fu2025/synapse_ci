@@ -38,18 +38,18 @@ The platform includes a server-rendered web application, a versioned mobile API,
 
 | Workspace | Key capabilities |
 | --- | --- |
-| **Personal portal** | Appointment requests and cancellation, queue tickets, visit history, health summary, announcements, identified surveys, notifications, and profile settings. |
-| **Clinic** | Patient directory, consultation workflows, vitals, health charts, appointment management, live queue boards, and batch-based medicine inventory with first-expiry-first-out dispensing. |
-| **Guidance & counseling** | Case and session management, encrypted counseling notes, follow-up commitments, scheduling, identified surveys, and a reusable question bank. |
-| **Care coordination** | Clinic–Guidance referrals with explicit acknowledgment, review, handoff, and closure workflows. Confidential clinical records remain separately authorized. |
+| **Personal portal** | Appointment requests, live queue status (`In Queue`, `In Progress`, `Skipped`), office-scheduled cancellation protection, visit history, health summary, rich-text announcements with pinned advisories, identified surveys (with in-page evidence zoom/pan), read-only Guidance Call Slips, service evaluations (Counseling & Psychosocial Support), employee student referrals (to Guidance or Clinic), notifications, and read-only MIS-managed profile views. |
+| **Clinic** | Patient directory, single-page clinical encounters (triage & vitals, assessment & plan, FEFO medicine dispensing, and outcome/referral with skippable sections), read-only visit history, enrollment clearances, communicable isolation watch, appointment management, live queue boards, batch-based medicine inventory, operational PDF/CSV reports, and AI insights. |
+| **Guidance & counseling** | Case and session management (one session per queue ticket, multi-note encrypted Notes History with edit/delete while open, and Close-Session Clinic referral & follow-up rescheduling), Employee & Walk-In Intake, Guidance Call Slips (auto-booking confirmed appointments), clinical forms & Co-Sign Queue, safety triage, service evaluation aggregates, identified surveys, a reusable question bank, operational reports, and AI insights. |
+| **Care coordination** | Bidirectional Clinic–Guidance referrals plus Employee → Guidance and Employee → Clinic student referrals, with explicit acknowledgment, review, Clinic handoff (start visit, link visit, or schedule clinic appointment), and closure workflows. Superadmin access is read-only and confidential clinical records remain separately authorized. |
 | **Team collaboration** | Department-scoped tasks, checklists, comments, activity, calendar events, and chat with mentions, replies, and task references. Teams is not a clinical record store. |
-| **BMG Facilities** | Composting drum and batch records, rotation schedules, controller registration, command/report history, and guarded USB commissioning workflows. |
-| **Administration** | Employee access management, login carousel content, operational reports, notification workflows, and permission-controlled audit views. |
+| **BMG Facilities** *(In Development)* | Composting drum and batch records, rotation schedules, controller registration, command/report history, mobile field operations, and guarded USB commissioning workflows. |
+| **Administration** | Employee access management, Student Intern Governance (dynamic per-intern capabilities with RA 10173 confidentiality lock for Guidance interns), login carousel content, AI provider configuration, operational report exports, notification workflows, and permission-controlled Audit Explorer with module filtering and PDF export. |
 
 ### Native mobile experience
 
-- **Personal:** Home, Visits, Queue, and Profile, with announcements, surveys, notifications, and account settings.
-- **Work:** Team Board, My Tasks, Team Chat, and Team Calendar for authorized unit members.
+- **Personal:** Home, Visits (with live `In Progress` / `Skipped` queue badges and office-scheduled cancellation protection), Queue, read-only Guidance Call Slips, and MIS-backed Profile, with announcements, surveys, notifications, and account settings.
+- **Work:** Team Board, My Tasks, Team Chat, Team Calendar, read-only Staff Queue monitoring, and BMG field operations for authorized unit members.
 - **Shared interaction patterns:** light/dark themes, reduced-motion support, guarded draft navigation, keyboard-aware forms, sheets, and confirmation dialogs.
 - **Session boundaries:** protected query data and drafts stay in memory; refresh credentials use the device keychain. Offline mutation queues are not supported.
 
@@ -73,10 +73,11 @@ flowchart TD
 | Layer | Technology |
 | --- | --- |
 | Backend | PHP, CodeIgniter 4.7, MySQL/MariaDB |
-| Web interface | Server-rendered PHP, Bootstrap/NiceAdmin, HTMX, Alpine.js |
+| Web interface | Server-rendered PHP, Bootstrap/NiceAdmin, HTMX, Alpine.js, locally bundled Quill Snow (with server-side HTML allowlist sanitization) |
+| Reporting & PDF | LaTeX (`pdflatex` / MiKTeX) with isolated compile workspaces and concurrency limits |
 | Native mobile | React Native 0.88, React 19.3, TypeScript, React Navigation, TanStack Query |
 | Optional realtime | Workerman WebSockets; authorized HTTP snapshots remain the source of truth |
-| Verification | PHPUnit, isolated database fixtures, browser interaction tests, Jest, TypeScript, ESLint, GitHub Actions |
+| Verification | PHPUnit, PHPStan, tenant-scope linter, isolated fresh-DB fixtures, Playwright browser regressions, Jest, TypeScript, ESLint, GitHub Actions |
 
 ### Data and access boundaries
 
@@ -97,7 +98,7 @@ See [session security](docs/SESSION_SECURITY.md), [web security](docs/WEB_SECURI
 | PHP | A security-patched supported branch satisfying `composer.json` and the [repository runtime gate](tools/php-security-baseline.php). Current patch floors: 8.2.35, 8.3.36, 8.4.27, or 8.5.12 within their respective branches. |
 | Composer | Composer 2 |
 | Database | MySQL or MariaDB, using MySQLi, InnoDB, and strict SQL mode. CI uses MariaDB 10.11. |
-| PHP extensions | `intl`, `mbstring`, `mysqli`, `curl`, and OpenSSL; SQLite support for isolated fixtures. GD with JPEG/PNG/WebP support is required for profile photo processing. |
+| PHP extensions | `intl`, `mbstring`, `mysqli`, `curl`, and OpenSSL; SQLite support for isolated fixtures. GD with JPEG/PNG/WebP support is required for image processing (carousel slides and survey evidence attachments). |
 | Mobile tooling | Node.js and the native platform toolchain; see [mobile setup](mobile/README.md). |
 
 PDF report generation additionally requires a configured local LaTeX runtime. Realtime, push, AI, and device commissioning have their own prerequisites; they are not required just to start the web application.
@@ -206,7 +207,17 @@ Run checks against the documented fixtures, not operational data. CI badges repo
 
 ```sh
 php tools/php-security-baseline.php
+php tools/tenant-scope-lint.php
+php vendor/bin/phpstan analyse --no-progress --memory-limit=512M
 php vendor/bin/phpunit --configuration phpunit.ci.xml --no-coverage
+php vendor/bin/phpunit --configuration phpunit.ai.xml --no-coverage
+```
+
+**Browser regressions** — from `tests/browser/`:
+
+```sh
+npm test
+npm run test:profile-settings
 ```
 
 **Mobile baseline** — from `mobile/`:

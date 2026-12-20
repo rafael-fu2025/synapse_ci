@@ -18,8 +18,9 @@ $formatManila = static function (?string $dt): string {
     }
 };
 ?>
-<div class="adm-results-meta">
-  <?= number_format($filteredCount) ?> student intern placement(s) shown<?= ($search ?? '') !== '' ? ' for this search' : ' in your unit scope' ?>
+<div class="adm-results-head">
+  <h3 class="adm-results-title">Placement ledger</h3>
+  <span class="adm-results-count"><?= number_format($filteredCount) ?> placement<?= $filteredCount === 1 ? '' : 's' ?><?= ($search ?? '') !== '' ? ' matching search' : '' ?></span>
 </div>
 <div class="adm-table-wrap">
   <table class="adm-table">
@@ -60,7 +61,7 @@ $formatManila = static function (?string $dt): string {
           <td>
             <span class="adm-dept"><?= esc($supervisorName) ?></span>
             <?php if ($row['unit'] === 'guidance'): ?>
-              <span class="adm-employment">Mandatory Co-Sign</span>
+              <span class="adm-employment">RA 10173 Lock · Front-Desk Only</span>
             <?php endif; ?>
           </td>
           <td>

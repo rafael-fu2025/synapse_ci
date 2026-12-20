@@ -61,7 +61,8 @@ $tabUrl = static fn (string $state): string => $baseUrl . '?' . http_build_query
           <div class="pe-feed">
             <?php foreach ($announcements as $notice):
               $unread = $notice['read_at'] === null;
-              $excerpt = trim(preg_replace('/\s+/u', ' ', $notice['excerpt'] ?? '') ?? '');
+              $plainExcerpt = \App\Services\Security\AnnouncementHtmlSanitizer::toPlainText((string) ($notice['excerpt'] ?? ''));
+              $excerpt = trim(preg_replace('/\s+/u', ' ', $plainExcerpt) ?? '');
               $excerpt = mb_strimwidth($excerpt, 0, 220, '…', 'UTF-8');
             ?>
             <article class="pe-content-card <?= $unread ? 'is-unread' : 'is-read' ?>" aria-labelledby="notice-title-<?= (int) $notice['id'] ?>">

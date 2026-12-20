@@ -29,6 +29,33 @@ final class QuestionBankService
             ->where('b.branch_id', $actor['branch_id']);
     }
 
+    /**
+     * Return distinct question groups (`category`) with counts for the tenant.
+     *
+     * @return list<array{name: string, count: int}>
+     */
+    public function groups(?array $actor = null, string $status = 'active'): array
+    {
+        $actor ??= $this->actor();
+        $rows = $this->query($actor)
+            ->where('b.status', $status)
+            ->select('r.category AS name, COUNT(*) AS cnt', false)
+            ->groupBy('r.category')
+            ->orderBy('r.category', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        $out = [];
+        foreach ($rows as $row) {
+            $name = trim((string) ($row['name'] ?? ''));
+            if ($name === '') {
+                continue;
+            }
+            $out[] = ['name' => $name, 'count' => (int) ($row['cnt'] ?? 0)];
+        }
+        return $out;
+    }
+
     public function listing(array $input, bool $catalog = false): array
     {
         $actor = $this->actor();
@@ -36,20 +63,52 @@ final class QuestionBankService
         $category = SurveyQuestion::text($input['category'] ?? '', 80, true);
         $audience = $input['audience'] ?? '';
         $status = $catalog ? 'active' : ($input['status'] ?? 'active');
+        $rawView = is_string($input['view'] ?? null) ? strtolower(trim($input['view'])) : 'list';
+        $viewMode = $rawView === 'grouped' ? 'grouped' : 'list';
         if (!is_string($audience) || !in_array($audience, ['', 'all', 'students', 'employees'], true)
             || !is_string($status) || !in_array($status, ['active', 'archived'], true)) throw new RuntimeException('Invalid bank filter.', 422);
         $page = SurveyQuestion::positive($input['page'] ?? 1);
-        $query = $this->query($actor)->where('b.status', $status);
-        if ($category !== '') $query->where('r.category', $category);
-        if ($audience !== '') $query->whereIn('r.audience', $audience === 'all' ? ['all'] : ['all', $audience]);
-        if ($search !== '') {
-            LikePattern::applyGroup($query, ['r.label', 'r.category'], $search);
+
+        $applyFilters = static function ($qb) use ($category, $audience, $search): void {
+            if ($category === '__ungrouped__') {
+                $qb->where('r.category', '');
+            } elseif ($category !== '') {
+                $qb->where('r.category', $category);
+            }
+            if ($audience !== '') $qb->whereIn('r.audience', $audience === 'all' ? ['all'] : ['all', $audience]);
+            if ($search !== '') {
+                LikePattern::applyGroup($qb, ['r.label', 'r.category'], $search);
+            }
+        };
+
+        $counts = ['active' => 0, 'archived' => 0];
+        $ungroupedCount = 0;
+        if (!$catalog) {
+            $countQuery = $this->query($actor);
+            $applyFilters($countQuery);
+            foreach ($countQuery->select('b.status, COUNT(*) AS cnt', false)->groupBy('b.status')->get()->getResultArray() as $cr) {
+                $st = (string) ($cr['status'] ?? '');
+                if (isset($counts[$st])) {
+                    $counts[$st] = (int) ($cr['cnt'] ?? 0);
+                }
+            }
+            $ungroupedCount = (int) $this->query($actor)
+                ->where('b.status', $status)
+                ->where('r.category', '')
+                ->countAllResults();
         }
+
+        $groups = $this->groups($actor, $status);
+
+        $query = $this->query($actor)->where('b.status', $status);
+        $applyFilters($query);
         $total = $query->countAllResults(false);
         $pages = max(1, (int) ceil($total / 20));
         $page = min($page, $pages);
         $items = $query->select('b.id,b.status,b.version,b.current_revision,r.category,r.audience,r.review_note,r.question_json,r.created_at')
-            ->orderBy('b.id', 'DESC')->get(20, ($page - 1) * 20)->getResultArray();
+            ->orderBy($viewMode === 'grouped' && !$catalog ? 'r.category' : 'b.id', $viewMode === 'grouped' && !$catalog ? 'ASC' : 'DESC')
+            ->orderBy('b.id', 'DESC')
+            ->get(20, ($page - 1) * 20)->getResultArray();
         foreach ($items as &$item) {
             $item['id'] = (int) $item['id'];
             $item['revision'] = (int) $item['current_revision'];
@@ -57,7 +116,7 @@ final class QuestionBankService
             unset($item['question_json']);
         }
         unset($item);
-        return compact('items', 'search', 'category', 'audience', 'status', 'page', 'pages', 'total');
+        return compact('items', 'search', 'category', 'audience', 'status', 'page', 'pages', 'total', 'groups', 'counts', 'ungroupedCount', 'viewMode');
     }
 
     public function get(int $id, mixed $revision = null): array
@@ -179,13 +238,72 @@ final class QuestionBankService
         return $questions;
     }
 
+    /**
+     * Bulk-assign or move multiple active bank questions to a target group (or empty string to ungroup).
+     * Creates a clean immutable revision per updated question so existing survey copies never change.
+     *
+     * @param array<int|string> $rawIds
+     */
+    public function assignGroupToMany(array $rawIds, string $groupName): int
+    {
+        $actor = $this->actor();
+        $cleanGroup = SurveyQuestion::text($groupName, 80, true);
+
+        $ids = [];
+        foreach ($rawIds as $rawId) {
+            if (is_int($rawId) || (is_string($rawId) && preg_match('/\A[1-9][0-9]*\z/D', $rawId) === 1)) {
+                $ids[(int) $rawId] = (int) $rawId;
+            }
+        }
+        $ids = array_values($ids);
+        if ($ids === []) {
+            throw new RuntimeException('Select at least one active question to update.', 422);
+        }
+        if (count($ids) > 50) {
+            throw new RuntimeException('Update at most 50 questions at a time.', 422);
+        }
+
+        return $this->transaction(function () use ($actor, $ids, $cleanGroup): int {
+            $db = Database::connect();
+            $updated = 0;
+            foreach ($ids as $id) {
+                $entry = $this->get($id);
+                if (($entry['status'] ?? '') !== 'active') {
+                    continue;
+                }
+                if ((string) ($entry['category'] ?? '') === $cleanGroup) {
+                    continue;
+                }
+                $nextRevision = (int) $entry['current_revision'] + 1;
+                $version = (int) $entry['version'];
+                $this->must($db->table('survey_question_bank')
+                    ->where(['branch_id' => $actor['branch_id'], 'id' => $id, 'version' => $version])
+                    ->update([
+                        'current_revision' => $nextRevision,
+                        'version'          => $version + 1,
+                        'updated_at'       => gmdate('Y-m-d H:i:s'),
+                    ]));
+                $this->revision($id, $nextRevision, [
+                    'category'      => $cleanGroup,
+                    'audience'      => (string) $entry['audience'],
+                    'review_note'   => (string) ($entry['review_note'] ?? ''),
+                    'label'         => (string) $entry['label'],
+                    'question_json' => json_encode($entry['question'], JSON_THROW_ON_ERROR),
+                ], $actor);
+                $this->audit('group_updated', $id, $nextRevision, $actor);
+                $updated++;
+            }
+            return $updated;
+        });
+    }
+
     private function validate(array $input): array
     {
         if (array_diff(array_keys($input), ['question', 'category', 'audience', 'review_note']) !== []) throw new RuntimeException('Unexpected bank fields.', 422);
         $audience = $input['audience'] ?? null;
         if (!is_string($audience) || !in_array($audience, ['all', 'students', 'employees'], true)) throw new RuntimeException('Choose a valid intended audience.', 422);
         $question = SurveyQuestion::normalize($input['question'] ?? null, false);
-        return ['category' => SurveyQuestion::text($input['category'] ?? null, 80), 'audience' => $audience,
+        return ['category' => SurveyQuestion::text($input['category'] ?? '', 80, true), 'audience' => $audience,
             'review_note' => SurveyQuestion::text($input['review_note'] ?? '', 1000, true),
             'label' => $question['label'], 'question_json' => json_encode($question, JSON_THROW_ON_ERROR)];
     }

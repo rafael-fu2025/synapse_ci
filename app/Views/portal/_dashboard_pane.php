@@ -63,20 +63,20 @@ $previewAnnouncements = array_slice($recentAnnouncements, 0, 3);
         <i class="bi bi-ticket-perforated pd-stat-icon" aria-hidden="true"></i>
       </div>
       <div class="pd-stat-value<?= $unacknowledgedCallSlipsCount > 0 ? ' is-warning' : '' ?>"><?= $unacknowledgedCallSlipsCount ?></div>
-      <div class="pd-stat-meta"><?= $unacknowledgedCallSlipsCount === 1 ? 'Awaiting reply' : 'Awaiting reply' ?></div>
+      <div class="pd-stat-meta"><?= $unacknowledgedCallSlipsCount === 1 ? 'Scheduled notice' : 'Scheduled notices' ?></div>
     </a>
   </section>
 
-  <!-- Pending Call Slips (Action Required) -->
+  <!-- Scheduled Call Slips -->
   <?php if ($unacknowledgedCallSlipsCount > 0): ?>
-    <section class="pa-callslip-sheet mb-3 portal-callslip-strip" data-portal-callslips-strip aria-label="Guidance Call Slips awaiting acknowledgment">
+    <section class="pa-callslip-sheet mb-3 portal-callslip-strip" data-portal-callslips-strip aria-label="Scheduled Guidance Call Slips">
       <div class="pa-callslip-head">
         <div class="pa-callslip-head-left">
           <i class="bi bi-ticket-perforated" aria-hidden="true"></i>
           <span class="pa-callslip-title">Guidance Call Slips</span>
           <span class="pa-callslip-sep" aria-hidden="true">·</span>
           <span class="pa-callslip-status">
-            <?= $unacknowledgedCallSlipsCount ?> awaiting acknowledgment
+            <?= $unacknowledgedCallSlipsCount ?> scheduled
           </span>
         </div>
         <div class="pa-callslip-head-right">

@@ -29,6 +29,7 @@ export interface SurveyListItem {
   published_at: string | null;
   status: 'published' | 'closed';
   external_url?: string | null;
+  require_evidence?: boolean;
   submitted: boolean;
   closed: boolean;
 }
@@ -39,6 +40,7 @@ export interface SurveyForm {
   description: string | null;
   ends_at: string | null;
   external_url?: string | null;
+  require_evidence?: boolean;
   questions: SurveyQuestion[];
   submitted: boolean;
   submitted_attachment?: SurveyAttachmentMeta | null;

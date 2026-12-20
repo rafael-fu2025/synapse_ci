@@ -33,7 +33,7 @@ $clientFilters = ($filters ?? []) + ['q' => '', 'kind' => 'all', 'per_page' => 2
       </div>
       <div class="cp-filter-field">
         <label for="guidanceClientKind" class="cp-filter-label">Client type</label>
-        <select name="kind" id="guidanceClientKind" class="form-select" data-native-select>
+        <select name="kind" id="guidanceClientKind" class="form-select">
           <?php foreach (['all' => 'Students & employees', 'student' => 'Students', 'employee' => 'Employees'] as $key => $label): ?>
             <option value="<?= esc($key) ?>" <?= $clientFilters['kind'] === $key ? 'selected' : '' ?>><?= esc($label) ?></option>
           <?php endforeach; ?>
@@ -41,7 +41,7 @@ $clientFilters = ($filters ?? []) + ['q' => '', 'kind' => 'all', 'per_page' => 2
       </div>
       <div class="cp-filter-field">
         <label for="guidanceClientPerPage" class="cp-filter-label">Per page</label>
-        <select name="per_page" id="guidanceClientPerPage" class="form-select" data-native-select>
+        <select name="per_page" id="guidanceClientPerPage" class="form-select">
           <?php foreach ([25, 50, 100] as $size): ?>
             <option value="<?= $size ?>" <?= (int) $clientFilters['per_page'] === $size ? 'selected' : '' ?>><?= $size ?></option>
           <?php endforeach; ?>

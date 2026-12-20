@@ -5,8 +5,8 @@
   <a href="<?= site_url('guidance') ?>" class="btn btn-outline-secondary btn-sm">
     <i class="bi bi-arrow-left" aria-hidden="true"></i> Guidance Hub
   </a>
-  <a href="<?= site_url('guidance/episodes') ?>" class="btn btn-outline-secondary btn-sm">
-    <i class="bi bi-journal-medical" aria-hidden="true"></i> Episodes
+  <a href="<?= site_url('guidance/cases') ?>" class="btn btn-outline-secondary btn-sm">
+    <i class="bi bi-folder2-open" aria-hidden="true"></i> Counseling Cases
   </a>
   <button type="button" class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#issueCallSlipModal">
     <i class="bi bi-plus-lg" aria-hidden="true"></i> Issue Call Slip
@@ -44,12 +44,11 @@ if ($prefillEpisodeId > 0) {
     $prefillQuery['episode_id'] = $prefillEpisodeId;
 }
 $filterTabs = [
-    ''             => ['label' => 'All', 'icon' => 'bi-collection'],
-    'pending'      => ['label' => 'Pending', 'icon' => 'bi-clock'],
-    'acknowledged' => ['label' => 'Acknowledged', 'icon' => 'bi-envelope-check'],
-    'attended'     => ['label' => 'Attended', 'icon' => 'bi-check2-circle'],
-    'missed'       => ['label' => 'Missed', 'icon' => 'bi-exclamation-circle'],
-    'cancelled'    => ['label' => 'Cancelled', 'icon' => 'bi-x-circle'],
+    ''          => ['label' => 'All', 'icon' => 'bi-collection'],
+    'pending'   => ['label' => 'Pending', 'icon' => 'bi-clock'],
+    'attended'  => ['label' => 'Attended', 'icon' => 'bi-check2-circle'],
+    'missed'    => ['label' => 'Missed', 'icon' => 'bi-exclamation-circle'],
+    'cancelled' => ['label' => 'Cancelled', 'icon' => 'bi-x-circle'],
 ];
 $pagination = $pagination ?? \App\Libraries\TablePage::forList([])->metadata(count($callSlips), count($callSlips));
 $perPage = (int) $pagination['per_page'];
@@ -121,7 +120,7 @@ $matchingCount = (int) $pagination['filtered'];
     <div class="ce-card-header">
       <div>
         <h2 class="ce-card-title"><i class="bi bi-receipt" aria-hidden="true"></i> Issued Call Slips</h2>
-        <p class="ce-filter-status mt-1">Scheduled invitations and attendance status.</p>
+        <p class="ce-filter-status mt-1">Attendance status syncs automatically with Guidance Appointments &amp; Queue.</p>
       </div>
       <span class="ce-tag ce-mono"><?= $matchingCount ?> matching</span>
     </div>
@@ -172,8 +171,8 @@ $matchingCount = (int) $pagination['filtered'];
                     <div class="ce-patient-sub ce-mono"><?= esc((string) $cs['form_instance_number']) ?></div>
                   <?php endif; ?>
                   <?php if (!empty($cs['episode_id'])): ?>
-                    <a href="<?= site_url('guidance/episodes/' . (int) $cs['episode_id']) ?>" class="ce-patient-link ce-mono small">
-                      Episode #<?= (int) $cs['episode_id'] ?>
+                    <a href="<?= site_url('guidance/cases/' . (int) $cs['episode_id']) ?>" class="ce-patient-link ce-mono small">
+                      Case #<?= (int) $cs['episode_id'] ?>
                     </a>
                   <?php endif; ?>
                 </td>
@@ -202,20 +201,28 @@ $matchingCount = (int) $pagination['filtered'];
                 <td data-label="Attendance">
                   <div class="gcs-attendance">
                     <span class="ce-status-dot <?= $statusDotClass ?>"><?= esc(ucfirst($csStatus)) ?></span>
-                    <?php if (!empty($cs['acknowledged_at'])): ?>
-                      <div class="ce-date-sub ce-mono">Ack: <?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) $cs['acknowledged_at'], 'M d, g:i A')) ?></div>
+                    <?php if (!empty($cs['attended_at'])): ?>
+                      <div class="ce-date-sub ce-mono">Attended: <?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) $cs['attended_at'], 'M d, g:i A')) ?></div>
                     <?php endif; ?>
-                    <form method="post" action="<?= site_url('guidance/call-slips/' . $csId . '/status') ?>" class="gcs-status-form" data-background-submit
-                          <?php if ($regionalRefresh): ?>data-refresh-target-owner="<?= esc($refreshOwner, 'attr') ?>" data-refresh-regions="tabs list"<?php endif; ?>>
-                      <?= csrf_field() ?>
-                      <label for="callSlipStatus<?= $csId ?>" class="visually-hidden">Attendance status for <?= esc($slipNumber) ?></label>
-                      <select id="callSlipStatus<?= $csId ?>" name="attendance_status" class="form-select form-select-sm" required>
-                        <?php foreach ($validStatuses as $st): ?>
-                          <option value="<?= esc($st, 'attr') ?>" <?= $csStatus === $st ? 'selected' : '' ?>><?= esc(ucfirst($st)) ?></option>
-                        <?php endforeach; ?>
-                      </select>
-                      <button type="submit" class="btn btn-sm btn-outline-secondary" aria-label="Save attendance for <?= esc($slipNumber, 'attr') ?>">Save</button>
-                    </form>
+                    <?php if (in_array($csStatus, ['pending', 'acknowledged'], true)): ?>
+                      <div class="ce-date-sub">Synced from Appointments &amp; Queue</div>
+                      <form method="post" action="<?= site_url('guidance/call-slips/' . $csId . '/status') ?>" class="mt-1" data-background-submit
+                            data-confirm="Cancel call slip <?= esc($slipNumber, 'attr') ?> and its linked Guidance appointment?"
+                            data-confirm-title="Cancel Call Slip"
+                            data-confirm-accept="Cancel Slip"
+                            data-confirm-tone="danger"
+                            <?php if ($regionalRefresh): ?>data-refresh-target-owner="<?= esc($refreshOwner, 'attr') ?>" data-refresh-regions="tabs list"<?php endif; ?>>
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="attendance_status" value="cancelled">
+                        <button type="submit" class="btn btn-sm btn-outline-danger" aria-label="Cancel call slip <?= esc($slipNumber, 'attr') ?>">
+                          <i class="bi bi-x-circle me-1" aria-hidden="true"></i>Cancel Slip
+                        </button>
+                      </form>
+                    <?php elseif ($csStatus === 'missed'): ?>
+                      <div class="ce-date-sub">Synced from No Show</div>
+                    <?php elseif ($csStatus === 'cancelled'): ?>
+                      <div class="ce-date-sub">Cancelled</div>
+                    <?php endif; ?>
                   </div>
                 </td>
                 <td data-label="Print Options">
@@ -287,7 +294,7 @@ $matchingCount = (int) $pagination['filtered'];
         </div>
         <div class="modal-body">
           <fieldset class="gcs-form-section">
-            <legend class="gcs-section-title"><i class="bi bi-person" aria-hidden="true"></i> Client &amp; Episode</legend>
+            <legend class="gcs-section-title"><i class="bi bi-person" aria-hidden="true"></i> Client &amp; Case</legend>
             <div class="row g-3">
               <div class="col-md-8">
                 <label for="callSlipPersonSearch" class="form-label">Student / Client <span class="text-danger" aria-hidden="true">*</span></label>
@@ -327,9 +334,9 @@ $matchingCount = (int) $pagination['filtered'];
                 </div>
               </div>
               <div class="col-md-4">
-                <label for="callSlipEpisodeId" class="form-label">Episode ID <span class="text-muted fw-normal">(Optional)</span></label>
-                <input type="number" min="1" id="callSlipEpisodeId" name="episode_id" class="form-control ce-mono" value="<?= $prefillEpisodeId > 0 ? $prefillEpisodeId : '' ?>" placeholder="Episode #">
-                <div class="form-text">Link this invitation to an existing care episode.</div>
+                <label for="callSlipEpisodeId" class="form-label">Case ID <span class="text-muted fw-normal">(Optional)</span></label>
+                <input type="number" min="1" id="callSlipEpisodeId" name="episode_id" class="form-control ce-mono" value="<?= $prefillEpisodeId > 0 ? $prefillEpisodeId : '' ?>" placeholder="Case #">
+                <div class="form-text">Link this invitation to an existing counseling case.</div>
               </div>
             </div>
           </fieldset>

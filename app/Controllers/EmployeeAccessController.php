@@ -16,7 +16,14 @@ final class EmployeeAccessController extends BaseController
     {
         return $this->respond(function () {
             $data = (new EmployeeAccessService())->listing($this->request->getGet())
-                + ['title' => 'Employees & Access', 'baseUrl' => site_url('admin/access')];
+                + [
+                    'title'       => 'Employees & Access',
+                    'baseUrl'     => site_url('admin/access'),
+                    'breadcrumbs' => [
+                        ['label' => 'Administration', 'url' => ''],
+                        ['label' => 'Employees & Access', 'url' => ''],
+                    ],
+                ];
             if ($this->request->getGet('fragment') !== '1') return view('admin/employee_access', $data);
             return $this->response->setBody('<div data-table-content>' . view('admin/_employee_access_results', $data) . '</div>');
         });

@@ -5,7 +5,8 @@
 <?= $this->section('content') ?>
 <?php $question = $entry['question'] ?? ['type' => 'text', 'label' => '', 'required' => true, 'options' => [], 'allow_other' => false, 'scale_min_label' => '', 'scale_max_label' => '']; ?>
 <?php $question = ['allow_other' => false, 'scale_min_label' => '', 'scale_max_label' => ''] + $question; ?>
-<form class="guidance-ui qb-editor" method="POST" action="<?= esc($formAction, 'attr') ?>" data-modal-submit x-data="{ question: <?= esc(json_encode($question, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), 'attr') ?> }">
+<?php $groups = is_array($groups ?? null) ? $groups : []; ?>
+<form class="guidance-ui qb-editor" method="POST" action="<?= esc($formAction, 'attr') ?>" data-modal-submit x-data="{ question: <?= esc(json_encode($question, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), 'attr') ?>, groupName: <?= esc(json_encode((string) ($entry['category'] ?? ''), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), 'attr') ?> }">
   <?= csrf_field() ?>
   <?php if ($entry !== null): ?><input type="hidden" name="version" value="<?= (int) $entry['version'] ?>"><?php endif; ?>
   <div class="qb-editor-intro" role="note">
@@ -20,8 +21,21 @@
     </div>
     <div class="qb-editor-grid">
       <div class="qb-field">
-        <label for="bankQuestionCategory" class="form-label">Category</label>
-        <input id="bankQuestionCategory" name="category" maxlength="80" required class="form-control" value="<?= esc($entry['category'] ?? '', 'attr') ?>" placeholder="e.g. Service feedback">
+        <label for="bankQuestionCategory" class="form-label">Question group <span class="text-muted fw-normal">(Optional)</span></label>
+        <input id="bankQuestionCategory" name="category" maxlength="80" class="form-control" x-model="groupName" value="<?= esc($entry['category'] ?? '', 'attr') ?>" placeholder="Leave blank for ungrouped, or enter a group name">
+        <?php if ($groups !== []): ?>
+          <div class="qb-group-chips" role="group" aria-label="Existing question groups">
+            <span class="qb-group-chips-label">Existing groups:</span>
+            <?php foreach (array_slice($groups, 0, 12) as $g): ?>
+              <button type="button"
+                      class="qb-group-chip"
+                      :class="{ 'is-selected': groupName === <?= esc(json_encode($g['name']), 'attr') ?> }"
+                      @click="groupName = <?= esc(json_encode($g['name']), 'attr') ?>">
+                <?= esc($g['name']) ?>
+              </button>
+            <?php endforeach; ?>
+          </div>
+        <?php endif; ?>
       </div>
       <div class="qb-field">
         <label for="bankQuestionAudience" class="form-label">Intended audience</label>

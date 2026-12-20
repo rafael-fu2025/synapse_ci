@@ -19,13 +19,17 @@ final class SurveyController extends BaseController
     {
         try {
             $query = $this->request->getGet();
-            $archivedView = ($query['view'] ?? '') === 'archived';
             $data = (new SurveyService())->listing($query);
+            $archivedView = (($data['filters']['status'] ?? '') === 'archived') || (($query['view'] ?? '') === 'archived');
             $this->response->setHeader('Cache-Control', 'private, no-store');
             return view('surveys/index', $data + [
                 'title'        => 'Guidance Surveys',
                 'baseUrl'      => site_url('guidance/surveys'),
                 'archivedView' => $archivedView,
+                'breadcrumbs'  => [
+                    ['label' => 'Guidance', 'url' => site_url('/guidance')],
+                    ['label' => 'Surveys', 'url' => ''],
+                ],
             ]);
         } catch (Throwable $e) { return $this->failure($e); }
     }
@@ -65,8 +69,14 @@ final class SurveyController extends BaseController
             // stay distinguishable from "AI is genuinely unavailable" (CWE-390).
             \App\Services\Logging\SafeExceptionLogger::log($error, 'survey.editor.ai_status', [], 'warning');
         }
+        $bankGroups = [];
+        try {
+            $bankGroups = (new \App\Services\Guidance\QuestionBankService())->groups();
+        } catch (Throwable) {
+            $bankGroups = [];
+        }
         return view('surveys/form', ['title' => $survey === null ? 'Create Survey' : 'Edit Draft Survey',
-            'survey' => $survey, 'cancelUrl' => site_url('guidance/surveys'), 'formModalPage' => true,
+            'survey' => $survey, 'bankGroups' => $bankGroups, 'cancelUrl' => site_url('guidance/surveys'), 'formModalPage' => true,
             'aiPrefillStatus' => $aiStatus,
             'aiPrefillUrl' => site_url('guidance/surveys/ai-prefill'),
             'formAction' => site_url('guidance/surveys/' . ($survey === null ? 'store' : $survey['id'] . '/update'))]);
@@ -224,10 +234,20 @@ final class SurveyController extends BaseController
     public function responses(int $id)
     {
         try {
-            $data = (new SurveyService())->responses($id, $this->request->getGet());
+            $query = $this->request->getGet();
+            $data = (new SurveyService())->responses($id, $query);
             $this->response->setHeader('Cache-Control', 'private, no-store');
-            return view('surveys/responses', $data + ['title' => 'Survey Responses',
-                'baseUrl' => site_url('guidance/surveys/' . $id . '/responses')]);
+            $surveyTitle = (string) ($data['survey']['title'] ?? ('Survey #' . $id));
+            return view('surveys/responses', $data + [
+                'title'       => 'Survey Responses',
+                'baseUrl'     => site_url('guidance/surveys/' . $id . '/responses'),
+                'activeTab'   => is_string($query['tab'] ?? null) ? $query['tab'] : '',
+                'breadcrumbs' => [
+                    ['label' => 'Guidance', 'url' => site_url('/guidance')],
+                    ['label' => 'Surveys', 'url' => site_url('/guidance/surveys')],
+                    ['label' => $surveyTitle, 'url' => ''],
+                ],
+            ]);
         } catch (Throwable $e) { return $this->failure($e); }
     }
 
@@ -249,7 +269,16 @@ final class SurveyController extends BaseController
         try {
             $data = (new SurveyService())->responseDetail($id, $responseId);
             $this->response->setHeader('Cache-Control', 'private, no-store');
-            return view('surveys/response', $data + ['title' => 'Identified Survey Response']);
+            $surveyTitle = (string) ($data['survey']['title'] ?? ('Survey #' . $id));
+            return view('surveys/response', $data + [
+                'title'       => 'Identified Survey Response',
+                'breadcrumbs' => [
+                    ['label' => 'Guidance', 'url' => site_url('/guidance')],
+                    ['label' => 'Surveys', 'url' => site_url('/guidance/surveys')],
+                    ['label' => $surveyTitle, 'url' => site_url('/guidance/surveys/' . $id . '/responses')],
+                    ['label' => 'Response #' . $responseId, 'url' => ''],
+                ],
+            ]);
         } catch (Throwable $e) { return $this->failure($e); }
     }
 

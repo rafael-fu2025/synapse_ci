@@ -162,6 +162,9 @@ final class GuidanceController extends BaseController
                     $cosignQuery = $db->table('guidance_form_instances')
                         ->where('branch_id', $tenantId)
                         ->where('status', 'pending_cosign');
+                    if (\App\Services\Database\SchemaCapabilities::fieldExists($db, 'deleted_at', 'guidance_form_instances')) {
+                        $cosignQuery->where('deleted_at', null);
+                    }
                     InternRecordGuard::excludeSelf($cosignQuery, $user, 'person_id');
                     if (!$hasOversight) {
                         $cosignQuery->where('assigned_supervisor_user_id', $actorId);
@@ -451,6 +454,8 @@ final class GuidanceController extends BaseController
     {
         $status = (string) $this->request->getGet('status');
         $category = (string) $this->request->getGet('category');
+        $rawSearch = $this->request->getGet('q');
+        $search = is_string($rawSearch) ? mb_substr(trim(preg_replace('/[\x00-\x1F\x7F]+/', ' ', $rawSearch) ?? ''), 0, 120) : '';
 
         $actor = \App\Services\EngagementAccess::actor('guidance.cases.read', 'guidance');
         $db = \Config\Database::connect();
@@ -535,6 +540,9 @@ final class GuidanceController extends BaseController
             $cosignQuery = $db->table('guidance_form_instances')
                 ->where('branch_id', $tenantId)
                 ->where('status', 'pending_cosign');
+            if (\App\Services\Database\SchemaCapabilities::fieldExists($db, 'deleted_at', 'guidance_form_instances')) {
+                $cosignQuery->where('deleted_at', null);
+            }
             InternRecordGuard::excludeSelf($cosignQuery, $actor, 'person_id');
             if (!$hasOversight) {
                 $cosignQuery->where('assigned_supervisor_user_id', $actorId);
@@ -543,7 +551,7 @@ final class GuidanceController extends BaseController
         }
 
         $page = filter_var($this->request->getGet('page'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 1;
-        $cases = $this->caseModel->getListWithPatients($status, $category, 25, $page);
+        $cases = $this->caseModel->getListWithPatients($status, $category, 25, $page, $search);
         $incomingTransfers = (new GuidanceTransferService(db: $db))->getIncomingPendingTransfers($actorId, $tenantId);
 
         return view('guidance/cases/index', [
@@ -556,6 +564,7 @@ final class GuidanceController extends BaseController
             'pager'                 => $this->caseModel->pager,
             'status'                => $status,
             'category'              => $category,
+            'search'                => $search,
             'canArchive'            => $canArchive,
             'canViewArchived'       => $canViewArchived,
             'canCoSign'             => $canCoSign,
@@ -619,7 +628,7 @@ final class GuidanceController extends BaseController
             $actor = $this->freshActor('guidance.cases.read');
             $formsPage = \App\Libraries\TablePage::forList($this->request->getGet(), 'forms_page');
             $requestedTab = $this->request->getGet('tab');
-            $caseTab = is_string($requestedTab) && in_array($requestedTab, ['session', 'timeline', 'followups', 'clinical-forms'], true)
+            $caseTab = is_string($requestedTab) && in_array($requestedTab, ['session', 'timeline', 'clinical-forms', 'transfers', 'status'], true)
                 ? $requestedTab : null;
             $package = $this->caseService()->getCaseDetails($id);
             $tenantId = (int) $package['case']['branch_id'];

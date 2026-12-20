@@ -441,6 +441,10 @@ final class GuidanceCallSlipService
 
         $this->callSlipModel->update($callSlipId, $updateData);
 
+        if (in_array($status, ['cancelled', 'missed'], true)) {
+            self::syncLinkedAppointmentFromCallSlip($this->db, $tid, $slip, $status);
+        }
+
         $this->audit(
             'guidance.call_slip.status_recorded',
             'guidance_call_slips',
@@ -453,6 +457,172 @@ final class GuidanceCallSlipService
         );
 
         return $this->getCallSlip($callSlipId, $tid, $authority);
+    }
+
+    /**
+     * Automatically sync a matching Guidance Call Slip's attendance_status whenever its
+     * linked Guidance appointment transitions via Appointments or the Queue Board.
+     *
+     * @param array<string, mixed> $appointment
+     */
+    public static function syncFromAppointment(
+        BaseConnection $db,
+        array $appointment,
+        string $newAppointmentStatus
+    ): void {
+        if (($appointment['unit'] ?? '') !== 'guidance') {
+            return;
+        }
+        if (!\App\Services\Database\SchemaCapabilities::tableExists($db, 'guidance_call_slips')) {
+            return;
+        }
+        $targetStatus = match ($newAppointmentStatus) {
+            'checked_in', 'completed' => 'attended',
+            'no_show'                 => 'missed',
+            'cancelled'               => 'cancelled',
+            default                   => null,
+        };
+        if ($targetStatus === null) {
+            return;
+        }
+
+        $branchId = (int) ($appointment['branch_id'] ?? CurrentBranch::id());
+        $personId = (int) ($appointment['person_id'] ?? 0);
+        if ($branchId <= 0 || $personId <= 0) {
+            return;
+        }
+
+        $allowedCurrent = $targetStatus === 'attended'
+            ? ['pending', 'acknowledged', 'missed']
+            : ['pending', 'acknowledged'];
+
+        $slip = null;
+        $reason = (string) ($appointment['reason'] ?? '');
+        if (preg_match('/\b(CS-\d{8}-\d+)\b/', $reason, $m) === 1) {
+            $slip = $db->table('guidance_call_slips')
+                ->where('branch_id', $branchId)
+                ->where('person_id', $personId)
+                ->where('call_slip_number', $m[1])
+                ->whereIn('attendance_status', $allowedCurrent)
+                ->where('deleted_at', null)
+                ->get(1)
+                ->getRowArray();
+        }
+
+        if ($slip === null && !empty($appointment['local_date']) && !empty($appointment['starts_at'])) {
+            $startsAt = (string) $appointment['starts_at'];
+            $timePart = strlen($startsAt) >= 19 ? substr($startsAt, 11, 8) : (strlen($startsAt) >= 16 ? substr($startsAt, 11, 5) . ':00' : '');
+            $shortTime = strlen($timePart) >= 5 ? substr($timePart, 0, 5) : '';
+            if ($shortTime !== '') {
+                $slip = $db->table('guidance_call_slips')
+                    ->where('branch_id', $branchId)
+                    ->where('person_id', $personId)
+                    ->where('call_date', (string) $appointment['local_date'])
+                    ->whereIn('call_time', [$timePart, $shortTime])
+                    ->whereIn('attendance_status', $allowedCurrent)
+                    ->where('deleted_at', null)
+                    ->orderBy('id', 'DESC')
+                    ->get(1)
+                    ->getRowArray();
+            }
+        }
+
+        if ($slip === null) {
+            return;
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $update = [
+            'attendance_status' => $targetStatus,
+            'updated_at'        => $now,
+        ];
+        if ($targetStatus === 'attended') {
+            if (empty($slip['acknowledged_at'])) {
+                $update['acknowledged_at'] = $now;
+            }
+            if (empty($slip['attended_at'])) {
+                $update['attended_at'] = $now;
+            }
+        }
+
+        $db->table('guidance_call_slips')
+            ->where('branch_id', $branchId)
+            ->where('id', (int) $slip['id'])
+            ->update($update);
+    }
+
+    /**
+     * When staff manually cancel or mark a Call Slip missed, keep any matching active
+     * Guidance appointment in sync so stale confirmed appointments do not linger.
+     *
+     * @param array<string, mixed> $slip
+     */
+    private static function syncLinkedAppointmentFromCallSlip(
+        BaseConnection $db,
+        int $branchId,
+        array $slip,
+        string $newSlipStatus
+    ): void {
+        if (!\App\Services\Database\SchemaCapabilities::tableExists($db, 'appointments')) {
+            return;
+        }
+        $personId = (int) ($slip['person_id'] ?? 0);
+        if ($branchId <= 0 || $personId <= 0) {
+            return;
+        }
+
+        $appt = null;
+        $slipNumber = trim((string) ($slip['call_slip_number'] ?? ''));
+        if ($slipNumber !== '') {
+            $appt = $db->table('appointments')
+                ->where('branch_id', $branchId)
+                ->where('unit', 'guidance')
+                ->where('person_id', $personId)
+                ->like('reason', "Guidance Call Slip {$slipNumber}", 'after')
+                ->whereIn('status', ['requested', 'scheduled', 'confirmed'])
+                ->where('deleted_at', null)
+                ->orderBy('id', 'DESC')
+                ->get(1)
+                ->getRowArray();
+        }
+
+        if ($appt === null && !empty($slip['call_date']) && !empty($slip['call_time'])) {
+            $timeParts = explode(':', (string) $slip['call_time']);
+            $paddedTime = sprintf('%02d:%02d:%02d', (int) ($timeParts[0] ?? 0), (int) ($timeParts[1] ?? 0), (int) ($timeParts[2] ?? 0));
+            $startsAt = (string) $slip['call_date'] . ' ' . $paddedTime;
+            $appt = $db->table('appointments')
+                ->where('branch_id', $branchId)
+                ->where('unit', 'guidance')
+                ->where('person_id', $personId)
+                ->where('local_date', (string) $slip['call_date'])
+                ->where('starts_at', $startsAt)
+                ->whereIn('status', ['requested', 'scheduled', 'confirmed'])
+                ->where('deleted_at', null)
+                ->orderBy('id', 'DESC')
+                ->get(1)
+                ->getRowArray();
+        }
+
+        if ($appt === null) {
+            return;
+        }
+
+        $nowManila = \App\Services\Scheduling\SchedulingClock::timestamp();
+        $nextVersion = (int) ($appt['version'] ?? 1) + 1;
+        $update = [
+            'status'     => $newSlipStatus === 'cancelled' ? 'cancelled' : 'no_show',
+            'version'    => $nextVersion,
+            'updated_at' => $nowManila,
+        ];
+        if ($newSlipStatus === 'cancelled') {
+            $update['cancellation_reason'] = 'Call slip cancelled by Guidance.';
+        }
+
+        $db->table('appointments')
+            ->where('branch_id', $branchId)
+            ->where('id', (int) $appt['id'])
+            ->where('version', (int) ($appt['version'] ?? 1))
+            ->update($update);
     }
 
     /**

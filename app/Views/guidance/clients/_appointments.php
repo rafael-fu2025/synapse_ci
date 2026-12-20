@@ -6,11 +6,11 @@
 <section class="cp-record-section" aria-labelledby="guidance-client-scheduled-title">
   <div class="cp-record-section-head">
     <h4 class="cp-record-section-title" id="guidance-client-scheduled-title">
-      Shared scheduling appointments
+      Guidance appointments
       <span class="cp-card-count"><?= number_format((int) $totals['sharedAppointments']) ?></span>
     </h4>
   </div>
-  <p class="cp-record-section-note">Guidance calendar bookings are listed separately from controlled appointment slips. They are not added together as visits.</p>
+  <p class="cp-record-section-note">Scheduled Guidance appointments for this client, including Call Slip and follow-up bookings.</p>
   <?php if ($sharedAppointments === []): ?>
     <div class="cp-empty-pane">No Guidance calendar appointments are recorded.</div>
   <?php else: ?>
@@ -59,42 +59,6 @@
     </div>
   <?php endif; ?>
   <?= $historyPager('sharedAppointments') ?>
-</section>
-
-<section class="cp-record-section" aria-labelledby="guidance-client-appointment-slips-title">
-  <div class="cp-record-section-head">
-    <h4 class="cp-record-section-title" id="guidance-client-appointment-slips-title">
-      Controlled appointment slips
-      <span class="cp-card-count"><?= number_format((int) $totals['guidanceAppointments']) ?></span>
-    </h4>
-  </div>
-  <?php if ($guidanceAppointments === []): ?>
-    <div class="cp-empty-pane">No controlled appointment slips are available to you.</div>
-  <?php else: ?>
-    <div class="cp-visit-list">
-      <?php foreach ($guidanceAppointments as $appointment): ?>
-        <article class="cp-visit-card">
-          <div class="cp-visit-head">
-            <div class="cp-visit-title-col">
-              <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
-                <span class="cp-id-code"><?= esc((string) $appointment['appointment_number']) ?></span>
-                <span class="cp-tag"><?= esc($displayStatus($appointment['status'])) ?></span>
-              </div>
-              <span class="cp-visit-meta">
-                <span class="cp-mono"><?= esc($formatDate($appointment['scheduled_date'], false)) ?> · <?= esc(substr((string) $appointment['scheduled_time'], 0, 5)) ?> Manila</span> · <?= esc($staffName($appointment['counselor_user_id'])) ?>
-              </span>
-            </div>
-            <?php if ($can['documents']): ?>
-              <div class="cp-visit-actions">
-                <a href="<?= esc(site_url('/guidance/appointments/' . (int) $appointment['id'] . '/pdf?layout=single&mode=preview')) ?>" class="btn btn-outline-primary btn-sm" target="_blank" rel="noopener">Slip Preview</a>
-              </div>
-            <?php endif; ?>
-          </div>
-        </article>
-      <?php endforeach; ?>
-    </div>
-  <?php endif; ?>
-  <?= $historyPager('guidanceAppointments') ?>
 </section>
 <?php endif; ?>
 

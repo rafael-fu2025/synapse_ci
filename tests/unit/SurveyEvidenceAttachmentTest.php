@@ -171,8 +171,8 @@ final class SurveyEvidenceAttachmentTest extends CIUnitTestCase
         ], ['saveData' => false]);
 
         $postXpath = $this->xpath($postSubmitHtml);
-        self::assertSame(1, $postXpath->query('//img[contains(@src, "/portal/surveys/42/attachment")]')->length);
-        self::assertSame(1, $postXpath->query('//a[contains(@href, "/portal/surveys/42/attachment?download=1")]')->length);
+        self::assertSame(2, $postXpath->query('//img[contains(@src, "/portal/surveys/42/attachment")]')->length);
+        self::assertSame(2, $postXpath->query('//a[contains(@href, "/portal/surveys/42/attachment?download=1")]')->length);
         self::assertStringContainsString('proof_screenshot.png', $postSubmitHtml);
     }
 
@@ -210,8 +210,8 @@ final class SurveyEvidenceAttachmentTest extends CIUnitTestCase
         ], ['saveData' => false]);
 
         $detailXpath = $this->xpath($detailHtml);
-        self::assertSame(1, $detailXpath->query('//img[contains(@src, "/guidance/surveys/42/responses/77/attachment")]')->length);
-        self::assertSame(1, $detailXpath->query('//a[contains(@href, "/guidance/surveys/42/responses/77/attachment?download=1")]')->length);
+        self::assertSame(2, $detailXpath->query('//img[contains(@src, "/guidance/surveys/42/responses/77/attachment")]')->length);
+        self::assertSame(2, $detailXpath->query('//a[contains(@href, "/guidance/surveys/42/responses/77/attachment?download=1")]')->length);
         self::assertStringContainsString('Uploaded Completion Evidence', $detailHtml);
         self::assertStringContainsString('proof_screenshot.png', $detailHtml);
 

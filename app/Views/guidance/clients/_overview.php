@@ -34,7 +34,7 @@
           </div>
         <?php endif; ?>
       </div>
-      <p class="cp-record-section-note">Identity and contact details come from the shared campus profile. This record does not create a separate person or medical chart.</p>
+      <p class="cp-record-section-note">Identity and enrollment/employment details come from the shared MIS campus profile. This record does not create a separate person or medical chart.</p>
     </div>
   </div>
 
@@ -47,13 +47,10 @@
       <div class="cp-engagement-grid">
         <?php foreach ([
             ['Queue visits completed', $metrics['queue_visits_completed'], $can['queue'], 'overview'],
-            ['MI assessment attempts', $metrics['mi_attempts_total'], $can['assessments'], 'assessments'],
-            ['Pending MI assessments', $metrics['mi_pending_total'], $can['assessments'], 'assessments'],
             ['Survey responses', $metrics['surveys_completed'], $can['surveys'], 'assessments'],
             ['Intake referrals', $metrics['intake_referrals_total'], $can['intake'], 'coordination'],
             ['Forms & documents', $metrics['forms_total'], $can['forms'], 'forms'],
             ['Scheduled appointments', $metrics['shared_appointments_total'], $can['schedule'], 'appointments'],
-            ['Controlled appointment slips', $metrics['guidance_appointments'], $can['schedule'], 'appointments'],
             ['Call slips issued', $metrics['call_slips_issued'], $can['callSlips'], 'appointments'],
         ] as [$label, $value, $allowed, $tab]): ?>
           <?php if ($allowed): ?>

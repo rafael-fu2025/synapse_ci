@@ -189,7 +189,7 @@ $shiftNow = method_exists(\App\Services\Scheduling\SchedulingClock::class, 'now'
             <span>Encrypted session ledger</span>
           </span>
         <?php endif; ?>
-        <a href="<?= site_url('/guidance/episodes') ?>" class="cdc-micro-link">Episodes <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        <a href="<?= site_url('/guidance/cases') ?>" class="cdc-micro-link">Cases <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
       </div>
     </article>
 
@@ -613,9 +613,9 @@ $shiftNow = method_exists(\App\Services\Scheduling\SchedulingClock::class, 'now'
 
       <!-- Understated 4-Item Quick Jump Footer -->
       <nav class="cdc-tools-footer" aria-label="Guidance workstation shortcuts">
-        <a href="<?= site_url('/guidance/episodes') ?>" class="cdc-tool-link">
-          <i class="bi bi-journal-medical" aria-hidden="true"></i>
-          <span>Episodes</span>
+        <a href="<?= site_url('/guidance/cases') ?>" class="cdc-tool-link">
+          <i class="bi bi-folder2-open" aria-hidden="true"></i>
+          <span>Cases</span>
         </a>
         <a href="<?= site_url('/guidance/call-slips') ?>" class="cdc-tool-link">
           <i class="bi bi-ticket-perforated" aria-hidden="true"></i>

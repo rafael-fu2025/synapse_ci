@@ -63,7 +63,7 @@ $evalIssueCanSelectProvider = !empty($evalIssueCanSelectProvider) && $evalIssueP
               <div class="mb-3">
                 <label for="evalIssueSessionId" class="form-label fw-semibold">Session Context <span class="text-muted fw-normal">(Optional)</span></label>
                 <select id="evalIssueSessionId" name="session_id" class="form-select form-select-sm">
-                  <option value="">General case / episode evaluation</option>
+                  <option value="">General counseling case evaluation</option>
                   <?php foreach ($evalIssueSessions as $sess): ?>
                     <?php
                       $sessId = (int) ($sess['id'] ?? 0);

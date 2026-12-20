@@ -47,8 +47,8 @@ $wsClass = $isContactWorkspace ? 'guidance-contact' : 'guidance-interview';
         <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Back to Case
     </a>
 <?php elseif ($episodeId > 0): ?>
-    <a href="<?= site_url('guidance/episodes/' . $episodeId) ?>" class="btn btn-outline-secondary btn-sm">
-        <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Back to Episode
+    <a href="<?= site_url('guidance/cases/' . $episodeId) ?>" class="btn btn-outline-secondary btn-sm">
+        <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Back to Case
     </a>
 <?php else: ?>
     <a href="<?= site_url('guidance') ?>" class="btn btn-outline-secondary btn-sm">
@@ -330,7 +330,7 @@ if ($fieldsToRender === [] && $schemaFields !== []) {
         <dt>Record context</dt>
         <dd class="<?= $wsPrefix ?>-context-links">
           <?php if ($caseId > 0): ?><a href="<?= esc(site_url('guidance/cases/' . $caseId), 'attr') ?>" class="ce-mono">Case #<?= $caseId ?></a><?php endif; ?>
-          <?php if ($episodeId > 0): ?><a href="<?= esc(site_url('guidance/episodes/' . $episodeId), 'attr') ?>" class="ce-mono">Episode #<?= $episodeId ?></a><?php endif; ?>
+          <?php if ($episodeId > 0 && $episodeId !== $caseId): ?><a href="<?= esc(site_url('guidance/cases/' . $episodeId), 'attr') ?>" class="ce-mono">Case #<?= $episodeId ?></a><?php endif; ?>
           <?php if (!empty($contextIds['session_id'])): ?><span class="ce-mono">Session #<?= (int) $contextIds['session_id'] ?></span><?php endif; ?>
           <?php if ($caseId <= 0 && $episodeId <= 0 && empty($contextIds['session_id'])): ?><span><?= esc($isCounselingContact ? 'Counseling contact' : ($isContactWorkspace ? 'Psychosocial contact' : 'Client interview')) ?></span><?php endif; ?>
         </dd>
@@ -393,9 +393,8 @@ if ($fieldsToRender === [] && $schemaFields !== []) {
                     <?php endif; ?>
                     <?php if ($caseId > 0): ?>
                         &middot; Case #<?= $caseId ?>
-                    <?php endif; ?>
-                    <?php if ($episodeId > 0): ?>
-                        &middot; Episode #<?= $episodeId ?>
+                    <?php elseif ($episodeId > 0): ?>
+                        &middot; Case #<?= $episodeId ?>
                     <?php endif; ?>
                     <?php if (! empty($contextIds['session_id'])): ?>
                         &middot; Session #<?= (int) $contextIds['session_id'] ?>

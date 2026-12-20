@@ -162,6 +162,10 @@ export function SurveyFormScreen() {
     if (!survey || !isExternal || submissionInFlight.current || busy || submitted.current || complete) {
       return;
     }
+    if (survey.require_evidence && !evidence) {
+      setError('Please attach a screenshot as proof of completion before submitting.');
+      return;
+    }
     submissionInFlight.current = true;
     setIsSubmitting(true);
     setError(null);
@@ -310,15 +314,25 @@ export function SurveyFormScreen() {
           />
           <FactRow
             icon={<ShieldCheck size={15} color={palette.violet600} />}
-            label="EVIDENCE (OPTIONAL)"
-            value="You may attach a screenshot (JPG/PNG/WebP, max 5 MB) as proof of completion"
+            label={survey.require_evidence ? 'EVIDENCE (REQUIRED)' : 'EVIDENCE (OPTIONAL)'}
+            value={
+              survey.require_evidence
+                ? 'Attach a screenshot (JPG/PNG/WebP, max 5 MB) as proof of completion before submitting'
+                : 'You may attach a screenshot (JPG/PNG/WebP, max 5 MB) as proof of completion'
+            }
           />
         </View>
 
         <View style={styles.evidenceCard}>
-          <Text style={styles.evidenceTitle}>Completion evidence (optional)</Text>
+          <Text style={styles.evidenceTitle}>
+            {survey.require_evidence ? 'Completion evidence (required)' : 'Completion evidence (optional)'}
+          </Text>
           <Text style={styles.evidenceMeta}>
-            {evidence ? evidence.name : 'No file selected. Optional if the external link is not a tracked form.'}
+            {evidence
+              ? evidence.name
+              : survey.require_evidence
+                ? 'No file selected yet. Attach a screenshot of your completed external form to submit.'
+                : 'No file selected. Optional if the external link is not a tracked form.'}
           </Text>
           {evidence ? (
             <Image

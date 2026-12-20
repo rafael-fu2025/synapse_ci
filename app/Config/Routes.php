@@ -260,6 +260,7 @@ $routes->group('', ['filter' => ['auth', 'web_csrf', 'portal_host', 'web_access'
         $routes->get('catalog', 'QuestionBankController::catalog');
         $routes->get('create', 'QuestionBankController::create');
         $routes->post('store', 'QuestionBankController::store');
+        $routes->post('bulk-group', 'QuestionBankController::bulkGroup');
         $routes->get('(:num)', 'QuestionBankController::show/$1');
         $routes->get('(:num)/edit', 'QuestionBankController::edit/$1');
         $routes->post('(:num)/update', 'QuestionBankController::update/$1');

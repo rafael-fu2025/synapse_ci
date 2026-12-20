@@ -30,11 +30,14 @@
       return /^https?:$/.test(url.protocol) && !url.username && !url.password ? url : null;
     } catch (_) { return null; }
   }
-  const destinations = new Set([root.dataset.portalUrl, root.dataset.clinicReferralsUrl, root.dataset.guidanceReferralsUrl,
+  const destinations = new Set([root.dataset.portalUrl, root.dataset.portalQueueUrl,
+      root.dataset.portalReferralsUrl, root.dataset.callSlipsUrl,
+      root.dataset.clinicReferralsUrl, root.dataset.guidanceReferralsUrl, root.dataset.guidanceIntakeUrl,
       root.dataset.clinicReferralHistoryUrl, root.dataset.guidanceReferralHistoryUrl,
       root.dataset.clinicAppointmentsUrl, root.dataset.guidanceAppointmentsUrl,
       root.dataset.clinicReferralSentUrl, root.dataset.guidanceReferralSentUrl,
-      root.dataset.guidanceCasesUrl, root.dataset.clinicInventoryUrl, root.dataset.facilitiesOperationsUrl,
+      root.dataset.guidanceCasesUrl, root.dataset.clinicAwaitingSealUrl,
+      root.dataset.clinicInventoryUrl, root.dataset.facilitiesOperationsUrl,
             root.dataset.announcementsUrl, root.dataset.surveysUrl,
       root.dataset.clinicTeamsUrl, root.dataset.clinicTeamCalendarUrl,
       root.dataset.guidanceTeamsUrl, root.dataset.guidanceTeamCalendarUrl,
@@ -81,8 +84,9 @@
   };
   function workflowIcon(title) {
     if (title.startsWith('Appointment ') || title === 'Upcoming appointment') return 'bi bi-calendar-check';
-    if (title.startsWith('Referral ')) return 'bi bi-arrow-left-right';
-    if (title.startsWith('Follow-up ')) return 'bi bi-journal-check';
+    if (title.includes('Call Slip') || title.includes('call slip')) return 'bi bi-ticket-perforated';
+    if (title.startsWith('Referral ') || title.includes('intake referral') || title.includes('referral ')) return 'bi bi-arrow-left-right';
+    if (title.startsWith('Follow-up ') || title.includes('case transfer')) return 'bi bi-journal-check';
     if (title.startsWith('Medicine stock ') || title === 'Expired medicine stock') return 'bi bi-capsule';
     if (title.startsWith('BMG ')) return 'bi bi-gear';
     return null;

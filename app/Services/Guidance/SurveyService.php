@@ -38,18 +38,90 @@ final class SurveyService
     {
         $actor = $this->staff();
         $db = Database::connect();
-        $archived = ($query['view'] ?? '') === 'archived' || ($query['archived'] ?? '') === '1';
-        $builder = $db->table('surveys s')->where('s.branch_id', $actor['branch_id']);
-        if (\App\Services\Database\SchemaCapabilities::fieldExists($db, 'deleted_at', 'surveys')) {
-            if ($archived) {
-                $builder->where('s.deleted_at !=', null);
-            } else {
-                $builder->where('s.deleted_at', null);
-            }
-        } elseif ($archived) {
-            $builder->where('1 = 0', null, false);
+        $hasDeletedAt = \App\Services\Database\SchemaCapabilities::fieldExists($db, 'deleted_at', 'surveys');
+        $hasExternalUrl = \App\Services\Database\SchemaCapabilities::fieldExists($db, 'external_url', 'surveys');
+
+        $rawQ = is_string($query['q'] ?? null) ? trim(preg_replace('/[\x00-\x1F\x7F]+/', ' ', $query['q']) ?? '') : '';
+        $status = is_string($query['status'] ?? null) ? strtolower(trim($query['status'])) : '';
+        if ($status === '' && (($query['view'] ?? '') === 'archived' || ($query['archived'] ?? '') === '1')) {
+            $status = 'archived';
         }
-        return $this->page($builder->select('s.*'), $query, 's.id');
+        $audience = is_string($query['audience'] ?? null) ? strtolower(trim($query['audience'])) : '';
+        $format = is_string($query['format'] ?? null) ? strtolower(trim($query['format'])) : '';
+
+        $filters = [
+            'q'        => mb_substr($rawQ, 0, 120),
+            'status'   => in_array($status, ['all', 'draft', 'published', 'closed', 'archived'], true) ? $status : 'all',
+            'audience' => in_array($audience, ['', 'all', 'students', 'employees'], true) ? $audience : '',
+            'format'   => in_array($format, ['', 'in_app', 'external'], true) ? $format : '',
+        ];
+
+        $applyCommon = static function (BaseBuilder $builder) use ($filters, $hasExternalUrl): void {
+            if ($filters['q'] !== '') {
+                \App\Libraries\LikePattern::applyGroup($builder, ['s.title', 's.description'], $filters['q']);
+            }
+            if ($filters['audience'] !== '') {
+                $builder->where('s.audience', $filters['audience']);
+            }
+            if ($hasExternalUrl && $filters['format'] === 'external') {
+                $builder->where("TRIM(COALESCE(s.external_url, '')) <> ''", null, false);
+            } elseif ($hasExternalUrl && $filters['format'] === 'in_app') {
+                $builder->where("TRIM(COALESCE(s.external_url, '')) = ''", null, false);
+            }
+        };
+
+        $unfilteredActive = $db->table('surveys s')->where('s.branch_id', $actor['branch_id']);
+        if ($hasDeletedAt) {
+            $unfilteredActive->where('s.deleted_at', null);
+        }
+        $totalUnfiltered = (clone $unfilteredActive)->countAllResults();
+
+        $activeBase = $db->table('surveys s')->where('s.branch_id', $actor['branch_id']);
+        if ($hasDeletedAt) {
+            $activeBase->where('s.deleted_at', null);
+        }
+        $applyCommon($activeBase);
+
+        $counts = ['all' => 0, 'draft' => 0, 'published' => 0, 'closed' => 0, 'archived' => 0];
+        $statusRows = (clone $activeBase)->select('s.status, COUNT(*) AS cnt', false)->groupBy('s.status')->get()->getResultArray();
+        foreach ($statusRows as $sr) {
+            $st = (string) ($sr['status'] ?? '');
+            $cnt = (int) ($sr['cnt'] ?? 0);
+            $counts['all'] += $cnt;
+            if (isset($counts[$st])) {
+                $counts[$st] = $cnt;
+            }
+        }
+
+        if ($hasDeletedAt) {
+            $archivedBase = $db->table('surveys s')
+                ->where('s.branch_id', $actor['branch_id'])
+                ->where('s.deleted_at !=', null);
+            $applyCommon($archivedBase);
+            $counts['archived'] = (clone $archivedBase)->countAllResults();
+        } else {
+            $archivedBase = $db->table('surveys s')
+                ->where('s.branch_id', $actor['branch_id'])
+                ->where('1 = 0', null, false);
+        }
+
+        if ($filters['status'] === 'archived') {
+            $targetBuilder = $archivedBase;
+        } else {
+            $targetBuilder = $activeBase;
+            if ($filters['status'] !== 'all') {
+                $targetBuilder->where('s.status', $filters['status']);
+            }
+        }
+
+        $result = $this->page($targetBuilder->select('s.*'), $query, 's.id');
+        $result['pagination']['total'] = $filters['status'] === 'archived'
+            ? $counts['archived']
+            : $totalUnfiltered;
+        $result['filters'] = $filters;
+        $result['counts'] = $counts;
+
+        return $result;
     }
 
     public function get(int $id): array
@@ -189,7 +261,8 @@ final class SurveyService
         foreach ($conditions as $state => $condition) $counts[$state] = (clone $builder)->where($condition, null, false)->countAllResults();
         if ($filters['status'] !== 'all') $builder->where($conditions[$filters['status']], null, false);
         $externalSelect = self::hasExternalUrlColumn($db) ? ',s.external_url' : ',NULL AS external_url';
-        $builder->select('s.id,s.title,s.description,s.starts_at,s.ends_at,s.published_at,s.status' . $externalSelect)
+        $requireEvidenceSelect = self::hasRequireEvidenceColumn($db) ? ',s.require_evidence' : ',0 AS require_evidence';
+        $builder->select('s.id,s.title,s.description,s.starts_at,s.ends_at,s.published_at,s.status' . $externalSelect . $requireEvidenceSelect)
             ->select($submitted . ' AS submitted', false)->select('CASE WHEN ' . $open . ' THEN 0 ELSE 1 END AS closed', false);
         if ($sliceOffset !== null && $sliceLimit !== null) {
             $filtered = (clone $builder)->countAllResults();
@@ -274,6 +347,9 @@ final class SurveyService
                     if (!is_array($answers) || $answers !== [] || !is_array($otherAnswers) || $otherAnswers !== []) {
                         throw new RuntimeException('External link surveys do not accept in-app question answers.', 422);
                     }
+                    if (!empty($row['require_evidence']) && !$hasUpload) {
+                        throw new RuntimeException('Completion evidence (screenshot or PDF) is required before submitting this survey.', 422);
+                    }
                     $normalized = ['_external_link_completed' => true, 'external_url' => (string) $row['external_url']];
                     if ($hasUpload) {
                         if (!self::hasAttachmentColumns($db)) {
@@ -326,14 +402,52 @@ final class SurveyService
         $db = Database::connect();
         $hasInterviewCols = self::hasInterviewColumns($db);
         $hasAttachmentCols = self::hasAttachmentColumns($db);
-        $select = 'r.id,r.submitted_at,p.first_name,p.last_name'
+
+        $rawQ = is_string($query['q'] ?? null) ? trim(preg_replace('/[\x00-\x1F\x7F]+/', ' ', $query['q']) ?? '') : '';
+        $interview = is_string($query['interview'] ?? null) ? strtolower(trim($query['interview'])) : 'all';
+        $evidence = is_string($query['evidence'] ?? null) ? strtolower(trim($query['evidence'])) : '';
+        $filters = [
+            'q'         => mb_substr($rawQ, 0, 120),
+            'interview' => in_array($interview, ['all', 'pending', 'interviewed'], true) ? $interview : 'all',
+            'evidence'  => $evidence === 'attached' ? 'attached' : '',
+        ];
+
+        $select = 'r.id,r.submitted_at,p.first_name,p.last_name,p.mis_id'
             . ($hasInterviewCols ? ',r.interviewed_by_user_id,r.interviewed_at' : '')
             . ($hasAttachmentCols ? ',r.attachment_disk_path,r.attachment_original_name,r.attachment_mime,r.attachment_size_bytes' : '');
+
+        $unfilteredTotal = (int) $db->table('survey_responses r')
+            ->where('r.branch_id', $actor['branch_id'])
+            ->where('r.survey_id', $id)
+            ->countAllResults();
+
         $builder = $db->table('survey_responses r')
             ->join('university_users p', 'p.branch_id=r.branch_id AND p.id=r.person_id')
             ->where('r.branch_id', $actor['branch_id'])->where('r.survey_id', $id)
             ->select($select);
+
+        if ($filters['q'] !== '') {
+            \App\Libraries\LikePattern::applyGroup($builder, ['p.first_name', 'p.last_name', 'p.mis_id'], $filters['q']);
+        }
+        if ($hasAttachmentCols && $filters['evidence'] === 'attached') {
+            $builder->where("TRIM(COALESCE(r.attachment_disk_path, '')) <> ''", null, false);
+        }
+
+        $counts = ['all' => (clone $builder)->countAllResults(), 'pending' => 0, 'interviewed' => 0];
+        if ($hasInterviewCols) {
+            $counts['interviewed'] = (clone $builder)->where('r.interviewed_by_user_id IS NOT NULL', null, false)->countAllResults();
+            $counts['pending'] = max(0, $counts['all'] - $counts['interviewed']);
+            if ($filters['interview'] === 'interviewed') {
+                $builder->where('r.interviewed_by_user_id IS NOT NULL', null, false);
+            } elseif ($filters['interview'] === 'pending') {
+                $builder->where('r.interviewed_by_user_id IS NULL', null, false);
+            }
+        }
+
         $result = $this->page($builder, $query, 'r.id');
+        $result['pagination']['total'] = $unfilteredTotal;
+        $result['filters'] = $filters;
+        $result['counts'] = $counts;
         if (!empty($result['items'])) {
             $directory = $hasInterviewCols
                 ? (new GuidancePractitionerService(db: $db))->getPractitionerDirectory((int) $actor['branch_id'])
@@ -694,6 +808,12 @@ final class SurveyService
         return \App\Services\Database\SchemaCapabilities::fieldExists($db, 'external_url', 'surveys');
     }
 
+    public static function hasRequireEvidenceColumn(?\CodeIgniter\Database\BaseConnection $db = null): bool
+    {
+        $db ??= Database::connect();
+        return \App\Services\Database\SchemaCapabilities::fieldExists($db, 'require_evidence', 'surveys');
+    }
+
     /**
      * Records staff-only "Interviewed by / date" attribution and encrypted staff remarks on an identified response.
      *
@@ -782,26 +902,55 @@ final class SurveyService
         });
     }
 
-    /** Explicit identified download, never part of the aggregate operational report. */
+    /** Explicit survey response CSV download (de-identified or identified), never part of operational reports. */
     public function exportResponses(int $id, array $input): array
     {
         $actor = ExportAccess::actor(true);
-        if (($input['confirm_identified'] ?? null) !== '1') {
+        $rawMode = is_string($input['export_mode'] ?? null) ? strtolower(trim($input['export_mode'])) : 'identified';
+        if (!in_array($rawMode, ['deidentified', 'identified'], true)) {
+            throw new RuntimeException('Choose either de-identified or identified CSV export mode.', 422);
+        }
+        $identified = $rawMode === 'identified';
+        if ($identified && ($input['confirm_identified'] ?? null) !== '1') {
             throw new RuntimeException('Confirm that this download contains identified survey answers.', 422);
         }
-        $range = ExportRange::fromInput($input);
+        $range = ExportRange::fromInput($input, null);
         $survey = $this->hydrate($this->record($id, $actor));
         [$from, $until] = $range->bounds();
-        $rows = Database::connect()->table('survey_responses r')
+
+        $chunkSize = 500;
+        $hasExplicitPart = array_key_exists('part', $input) && $input['part'] !== '' && $input['part'] !== null;
+        $part = $hasExplicitPart ? $this->integer($input['part'], 1, 10000) : 1;
+
+        $baseQuery = Database::connect()->table('survey_responses r')
             ->join('university_users p', 'p.branch_id=r.branch_id AND p.id=r.person_id')
             ->where('r.branch_id', $actor['branch_id'])->where('r.survey_id', $id)
-            ->where('r.submitted_at >=', $from)->where('r.submitted_at <', $until)
+            ->where('r.submitted_at >=', $from)->where('r.submitted_at <', $until);
+
+        $matchingTotal = (int) (clone $baseQuery)->countAllResults();
+        $totalParts = max(1, (int) ceil($matchingTotal / $chunkSize));
+        if ($part > $totalParts) {
+            throw new RuntimeException("Export batch {$part} exceeds the {$totalParts} available batch(es) for this date range.", 422);
+        }
+
+        $offset = ($part - 1) * $chunkSize;
+        $fetchBuilder = (clone $baseQuery)
             ->select('r.id,r.branch_id,r.survey_id,r.person_id,r.submitted_at,r.payload_cipher,r.payload_nonce,r.payload_tag,r.payload_key_version,p.first_name,p.last_name')
-            ->orderBy('r.id', 'ASC')->limit(501)->get()->getResultArray();
-        $csv = $this->responseCsv($survey, $rows);
+            ->orderBy('r.id', 'ASC');
+        if ($offset > 0) {
+            $fetchBuilder->offset($offset);
+        }
+        $rows = $fetchBuilder->limit(501)->get()->getResultArray();
+        if ($hasExplicitPart && count($rows) > $chunkSize) {
+            $rows = array_slice($rows, 0, $chunkSize);
+        }
+
+        $csv = $this->responseCsv($survey, $rows, $totalParts, $identified, $offset);
         $this->audit('responses_exported', $id, $actor, null,
-            $range->metadata() + ['row_count' => count($rows), 'format' => 'csv', 'identified' => true]);
-        return ['csv' => $csv, 'filename' => 'survey_' . $id . '_identified_' . $range->start->format('Y-m-d') . '_' . $range->end->format('Y-m-d') . '.csv'];
+            $range->metadata() + ['row_count' => count($rows), 'matching_total' => $matchingTotal, 'part' => $part, 'total_parts' => $totalParts, 'format' => 'csv', 'identified' => $identified]);
+        $modeSlug = $identified ? 'identified' : 'deidentified';
+        $partSuffix = $totalParts > 1 ? "_part{$part}of{$totalParts}" : '';
+        return ['csv' => $csv, 'filename' => 'survey_' . $id . '_' . $modeSlug . '_' . $range->start->format('Y-m-d') . '_' . $range->end->format('Y-m-d') . $partSuffix . '.csv'];
     }
 
     private function decryptResponse(array $row): array
@@ -814,39 +963,47 @@ final class SurveyService
         return $answers;
     }
 
-    private function responseCsv(array $survey, array $rows): string
+    private function responseCsv(array $survey, array $rows, int $totalParts = 1, bool $identified = true, int $offset = 0): string
     {
         if (count($rows) > 500) {
-            throw new RuntimeException('Export exceeds 500 responses. Select a smaller date range; no rows were exported.', 422);
+            throw new RuntimeException("Export exceeds 500 responses ({$totalParts} batches needed). Choose an export batch or narrow the date range; no rows were exported.", 422);
         }
         // Published survey copies are immutable; do not consult live/archived question-bank revisions.
         $questions = $survey['questions'];
         $externalUrl = $survey['external_url'] ?? null;
         if (!empty($externalUrl) && $questions === []) {
-            $header = ['response_id', 'first_name', 'last_name', 'submitted_at_manila', 'delivery_mode', 'external_url', 'completion_status'];
-            $csvRows = (function () use ($header, $rows, $externalUrl): iterable {
+            $header = $identified
+                ? ['response_id', 'first_name', 'last_name', 'submitted_at_manila', 'delivery_mode', 'external_url', 'completion_status']
+                : ['entry_number', 'submitted_at_manila', 'delivery_mode', 'external_url', 'completion_status'];
+            $csvRows = (function () use ($header, $rows, $externalUrl, $identified, $offset): iterable {
                 yield $header;
-                foreach ($rows as $row) {
+                foreach ($rows as $idx => $row) {
                     $this->decryptResponse($row);
                     $manilaAt = (new DateTimeImmutable($row['submitted_at'], new DateTimeZone('UTC')))
                         ->setTimezone(new DateTimeZone('Asia/Manila'))->format('Y-m-d H:i:s');
-                    yield [$row['id'], $row['first_name'], $row['last_name'], $manilaAt, 'External Link', (string) $externalUrl, 'Completed via external form'];
+                    yield $identified
+                        ? [$row['id'], $row['first_name'], $row['last_name'], $manilaAt, 'External Link', (string) $externalUrl, 'Completed via external form']
+                        : [$offset + $idx + 1, $manilaAt, 'External Link', (string) $externalUrl, 'Completed via external form'];
                 }
             })();
             return ExportCsv::encode($csvRows);
         }
-        $header = ['response_id', 'first_name', 'last_name', 'submitted_at_manila'];
+        $header = $identified
+            ? ['response_id', 'first_name', 'last_name', 'submitted_at_manila']
+            : ['entry_number', 'submitted_at_manila'];
         foreach ($questions as $index => $question) { $header[] = 'Q' . ($index + 1) . ': ' . $question['label']; }
-        $csvRows = (function () use ($header, $rows, $questions): iterable {
+        $csvRows = (function () use ($header, $rows, $questions, $identified, $offset): iterable {
             yield $header;
-            foreach ($rows as $row) {
+            foreach ($rows as $idx => $row) {
                 $answers = $this->decryptResponse($row);
                 if (!array_is_list($answers) || count($answers) !== count($questions)) {
                     throw new RuntimeException('Survey response does not match its retained instrument.', 503);
                 }
-                $cells = [$row['id'], $row['first_name'], $row['last_name'],
-                    (new DateTimeImmutable($row['submitted_at'], new DateTimeZone('UTC')))
-                        ->setTimezone(new DateTimeZone('Asia/Manila'))->format('Y-m-d H:i:s')];
+                $manilaAt = (new DateTimeImmutable($row['submitted_at'], new DateTimeZone('UTC')))
+                    ->setTimezone(new DateTimeZone('Asia/Manila'))->format('Y-m-d H:i:s');
+                $cells = $identified
+                    ? [$row['id'], $row['first_name'], $row['last_name'], $manilaAt]
+                    : [$offset + $idx + 1, $manilaAt];
                 foreach ($questions as $index => $question) {
                     if (!is_array($answers[$index]) || !array_key_exists('value', $answers[$index])) {
                         throw new RuntimeException('Invalid retained survey answer.', 503);
@@ -875,6 +1032,7 @@ final class SurveyService
     {
         $row['questions'] = json_decode($row['questions_json'], true, 512, JSON_THROW_ON_ERROR);
         $row['external_url'] = $row['external_url'] ?? null;
+        $row['require_evidence'] = !empty($row['require_evidence']);
         return $row;
     }
 
@@ -895,7 +1053,7 @@ final class SurveyService
 
     private function validate(array $input, array $existing = []): array
     {
-        $this->shape($input, ['title', 'description', 'audience', 'target_year_levels', 'target_student_categories', 'starts_at', 'ends_at', 'survey_mode', 'external_url', 'questions']);
+        $this->shape($input, ['title', 'description', 'audience', 'target_year_levels', 'target_student_categories', 'starts_at', 'ends_at', 'survey_mode', 'external_url', 'require_evidence', 'questions']);
         $audience = EngagementAudience::validate($input['audience'] ?? null);
         $target = EngagementAudience::targeting($input, $audience);
         $start = $this->date($input['starts_at'] ?? null);
@@ -908,6 +1066,7 @@ final class SurveyService
             throw new RuntimeException('Invalid survey delivery mode.', 422);
         }
         $hasExternalCol = self::hasExternalUrlColumn();
+        $hasRequireEvidenceCol = self::hasRequireEvidenceColumn();
         $rawUrl = $input['external_url'] ?? null;
         $isExternal = $rawMode === 'external'
             || ($rawMode === null && is_string($rawUrl) && trim($rawUrl) !== '');
@@ -926,6 +1085,9 @@ final class SurveyService
             }
             $fields['external_url'] = $this->normalizeExternalUrl($rawUrl, true);
             $fields['questions_json'] = json_encode([], JSON_THROW_ON_ERROR);
+            if ($hasRequireEvidenceCol) {
+                $fields['require_evidence'] = in_array($input['require_evidence'] ?? null, ['1', 1, true, 'true', 'on'], true) ? 1 : 0;
+            }
         } else {
             $questions = $this->questions($input['questions'] ?? null);
             if (array_filter($questions, static fn (array $question): bool => isset($question['bank_id'])) !== []) {
@@ -934,6 +1096,9 @@ final class SurveyService
             $fields['questions_json'] = json_encode($questions, JSON_THROW_ON_ERROR);
             if ($hasExternalCol) {
                 $fields['external_url'] = null;
+            }
+            if ($hasRequireEvidenceCol) {
+                $fields['require_evidence'] = 0;
             }
         }
 

@@ -26,7 +26,10 @@
       <form data-table-filters action="<?= esc($baseUrl) ?>" method="GET" class="adm-filter-form" role="search" aria-label="Search employee accounts">
         <div class="adm-filter-field">
           <label for="employee-search" class="adm-filter-label">Find an employee</label>
-          <input id="employee-search" type="search" name="q" maxlength="100" value="<?= esc($search) ?>" class="form-control adm-input" placeholder="Name, employee ID or username">
+          <div class="adm-search-wrap">
+            <i class="bi bi-search adm-search-icon" aria-hidden="true"></i>
+            <input id="employee-search" type="search" name="q" maxlength="100" value="<?= esc($search) ?>" class="form-control adm-input adm-search-input" placeholder="Search by name, employee ID, or username...">
+          </div>
         </div>
         <div class="adm-filter-field">
           <label for="employee-per-page" class="adm-filter-label">Per page</label>
@@ -38,7 +41,7 @@
         </div>
         <div class="adm-filter-actions">
           <button class="btn btn-primary adm-btn" type="submit"><i class="bi bi-search" aria-hidden="true"></i>Search</button>
-          <a class="btn btn-outline-secondary adm-btn" href="<?= esc($baseUrl) ?>" data-table-reset>Clear</a>
+          <a class="btn btn-outline-secondary adm-btn" href="<?= esc($baseUrl) ?>" data-table-reset>Reset</a>
         </div>
       </form>
 

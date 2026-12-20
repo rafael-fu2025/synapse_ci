@@ -1786,9 +1786,45 @@ html body section.ce-encounter .ce-corrected-tag.badge {
    ========================================================================== */
 .guidance-ui.ce-workspace .gc-case-filter-form {
   display: grid;
-  grid-template-columns: minmax(180px, 1fr) minmax(220px, 1.2fr) auto;
-  gap: 0.65rem;
-  align-items: center;
+  grid-template-columns: minmax(14rem, 1.8fr) minmax(10.5rem, 1fr) minmax(11.5rem, 1.1fr) auto;
+  gap: 0.65rem 0.75rem;
+  align-items: end;
+}
+
+.guidance-ui.ce-workspace .gc-case-filter-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+  min-width: 0;
+}
+
+.guidance-ui.ce-workspace .gc-case-filter-label {
+  margin: 0;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--ce-muted-fg, #6b7280);
+}
+
+.guidance-ui.ce-workspace .gc-case-search-wrap {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
+.guidance-ui.ce-workspace .gc-case-search-icon {
+  position: absolute;
+  left: 0.72rem;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 0.8rem;
+  color: var(--ce-muted-fg, #6b7280);
+  pointer-events: none;
+}
+
+.guidance-ui.ce-workspace .gc-case-search-input {
+  width: 100%;
+  min-height: 36px;
+  padding-left: 2.05rem !important;
 }
 
 /* Prevent mid-word column crushing from .guidance-ui { overflow-wrap: anywhere } */
@@ -2648,6 +2684,7 @@ html body #appFormModal .modal-footer > .gc-case-modal-actions .btn.btn-primary:
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .guidance-ui.ce-workspace .gc-case-filter-form .gc-case-filter-field--search,
   .guidance-ui.ce-workspace .gc-case-filter-form .ce-filter-actions {
     grid-column: 1 / -1;
   }

@@ -130,7 +130,7 @@ test('cumulative record tabs, KPI cards, history page size, and Back/Forward upd
 
     await page.click('.nav-tabs a[data-record-tab-link="cases"]');
     await page.waitForFunction(() => (
-      document.querySelector('[data-refresh-heading]')?.textContent.trim() === 'Cases & Episodes'
+      document.querySelector('[data-refresh-heading]')?.textContent.trim() === 'Counseling Cases'
       && new URL(location.href).searchParams.get('tab') === 'cases'
     ));
     await assertSameShell('Cases tab click');
@@ -148,14 +148,14 @@ test('cumulative record tabs, KPI cards, history page size, and Back/Forward upd
 
     await page.goForward();
     await page.waitForFunction(() => (
-      document.querySelector('[data-refresh-heading]')?.textContent.trim() === 'Cases & Episodes'
+      document.querySelector('[data-refresh-heading]')?.textContent.trim() === 'Counseling Cases'
       && new URL(location.href).searchParams.get('tab') === 'cases'
     ));
     await assertSameShell('Browser Forward to Cases');
 
     await page.click('.nav-tabs a[data-record-tab-link="sessions"]');
     await page.waitForFunction(() => (
-      document.querySelector('[data-refresh-heading]')?.textContent.trim() === 'Sessions & Follow-ups'
+      document.querySelector('[data-refresh-heading]')?.textContent.trim() === 'Sessions'
       && new URL(location.href).searchParams.get('tab') === 'sessions'
     ));
     await assertSameShell('Sessions tab click');
@@ -163,16 +163,16 @@ test('cumulative record tabs, KPI cards, history page size, and Back/Forward upd
 
     await page.click('.nav-tabs a[data-record-tab-link="assessments"]');
     await page.waitForFunction(() => (
-      document.querySelector('[data-refresh-heading]')?.textContent.trim() === 'Assessments & Surveys'
+      document.querySelector('[data-refresh-heading]')?.textContent.trim() === 'Surveys'
       && new URL(location.href).searchParams.get('tab') === 'assessments'
     ));
     await assertSameShell('Assessments tab click');
-    assert.match(await page.locator('[data-refresh-region="history"]').innerText(), /Multiple Intelligence history/);
+    assert.match(await page.locator('[data-refresh-region="history"]').innerText(), /Surveys & routine interviews/);
 
     // Click a KPI summary card above the tabs.
     await page.click('[data-guidance-client-record] > .row a[data-record-tab-link="cases"]');
     await page.waitForFunction(() => (
-      document.querySelector('[data-refresh-heading]')?.textContent.trim() === 'Cases & Episodes'
+      document.querySelector('[data-refresh-heading]')?.textContent.trim() === 'Counseling Cases'
       && new URL(location.href).searchParams.get('tab') === 'cases'
     ));
     await assertSameShell('KPI summary card click');

@@ -4,9 +4,9 @@ $fullName = trim((string) ($person['last_name'] ?? '') . ', ' . (string) ($perso
 $recordBaseUrl = $baseUrl ?? site_url('/guidance/clients/' . (int) $person['id']);
 $tabLabels = [
     'overview' => ['Overview', 'bi-person-lines-fill'],
-    'cases' => ['Cases & Episodes', 'bi-folder2-open'],
-    'sessions' => ['Sessions & Follow-ups', 'bi-chat-left-text'],
-    'assessments' => ['Assessments & Surveys', 'bi-bar-chart-line'],
+    'cases' => ['Counseling Cases', 'bi-folder2-open'],
+    'sessions' => ['Sessions', 'bi-chat-left-text'],
+    'assessments' => ['Surveys', 'bi-bar-chart-line'],
     'coordination' => ['Referrals & Coordination', 'bi-arrows-angle-contract'],
     'forms' => ['Forms & Documents', 'bi-file-earmark-text'],
     'appointments' => ['Appointments & Call Slips', 'bi-calendar-check'],
@@ -114,14 +114,14 @@ $affiliationText = !empty($studentProfile)
         <span class="cp-snapshot-sub">Campus identity</span>
       </div>
       <div class="cp-snapshot-cell">
-        <span class="cp-snapshot-label">Contact Phone</span>
-        <span class="cp-snapshot-value cp-mono"><?= esc((string) ($person['phone'] ?: 'Not provided')) ?></span>
-        <span class="cp-snapshot-sub">Shared directory</span>
+        <span class="cp-snapshot-label">University ID</span>
+        <span class="cp-snapshot-value cp-mono"><?= esc((string) ($person['mis_id'] ?: 'Not on file')) ?></span>
+        <span class="cp-snapshot-sub">Managed by MIS</span>
       </div>
       <div class="cp-snapshot-cell">
-        <span class="cp-snapshot-label">Current Address</span>
-        <span class="cp-snapshot-value"><?= esc((string) ($person['address'] ?: 'Not provided')) ?></span>
-        <span class="cp-snapshot-sub">Recorded location</span>
+        <span class="cp-snapshot-label">Profile Type</span>
+        <span class="cp-snapshot-value"><?= esc(ucfirst((string) ($person['kind'] ?? 'member'))) ?></span>
+        <span class="cp-snapshot-sub"><?= esc((string) ($studentProfile['department'] ?? $employeeProfile['department'] ?? 'Shared directory')) ?></span>
       </div>
     </div>
   </div>
@@ -129,9 +129,9 @@ $affiliationText = !empty($studentProfile)
   <div class="row g-3 cp-kpi-row">
     <?php foreach ([
         ['Visible cases', $metrics['cases_total'], $metrics['cases_active'] . ' active · ' . $metrics['cases_closed'] . ' closed', 'cases'],
-        ['Visible episodes', $metrics['episodes_total'], 'Authorized Guidance journeys', 'cases'],
+        ['Clinical forms', $metrics['forms_total'] ?? 0, 'Recorded OGC documents', 'forms'],
         ['Recorded sessions', $metrics['sessions_total'], 'Across visible cases', 'sessions'],
-        ['Pending follow-ups', $metrics['followups_pending'], 'Check-ins for visible cases', 'sessions'],
+        ['Call slips issued', $metrics['call_slips_issued'] ?? 0, 'Scheduled Guidance notices', 'appointments'],
     ] as [$label, $value, $hint, $tab]): ?>
       <div class="col-6 col-xl-3">
         <a href="<?= esc($sectionUrl($tab)) ?>" data-record-tab-link="<?= esc($tab) ?>" class="cp-kpi-card">
@@ -161,7 +161,7 @@ $affiliationText = !empty($studentProfile)
           <form action="<?= esc($recordBaseUrl) ?>" method="GET" data-record-history-form class="d-flex align-items-center gap-2 flex-wrap">
             <input type="hidden" name="tab" value="<?= esc($activeTab) ?>">
             <label for="guidanceHistorySize" class="small text-muted mb-0 text-nowrap">Per history</label>
-            <select id="guidanceHistorySize" name="per_page" class="form-select form-select-sm" style="width: 5.5rem;" aria-label="Rows per history" data-native-select>
+            <select id="guidanceHistorySize" name="per_page" class="form-select form-select-sm" style="width: 5.5rem;" aria-label="Rows per history">
               <?php foreach ([25, 50, 100] as $size): ?>
                 <option value="<?= $size ?>" <?= (int) ($recordQuery['per_page'] ?? 25) === $size ? 'selected' : '' ?>><?= $size ?></option>
               <?php endforeach; ?>

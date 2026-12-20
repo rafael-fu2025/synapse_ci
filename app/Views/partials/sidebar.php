@@ -137,7 +137,6 @@ $canMisNavigation = $canMain && in_array($role, ['superadmin', 'clinic_admin', '
           <?= $sidebarGroup('Clients & Counseling', 'bi bi-folder2-open', [
               ['portal' => 'guidance', 'path' => 'guidance/clients', 'label' => 'Clients & Records', 'icon' => 'bi bi-person-lines-fill', 'permissions' => ['guidance.cases.read']],
               ['portal' => 'guidance', 'path' => 'guidance/cases', 'label' => 'Counseling Cases', 'icon' => 'bi bi-folder2-open', 'permissions' => ['guidance.cases.read']],
-              ['portal' => 'guidance', 'path' => 'guidance/episodes', 'label' => 'Guidance Episodes', 'icon' => 'bi bi-journal-medical', 'permissions' => ['guidance.cases.read']],
               ['portal' => 'guidance', 'path' => 'guidance/clinical/cosign-queue', 'label' => 'Co-Sign Queue', 'icon' => 'bi bi-pen', 'permissions' => ['guidance.clinical.cosign'], 'visible' => in_array($role, ['superadmin', 'guidance_admin', 'guidance_supervisor'], true)],
           ]) ?>
           <?= $sidebarGroup('Surveys & Evaluations', 'bi bi-clipboard2-check', [

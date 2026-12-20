@@ -188,17 +188,30 @@ if (!empty($survey['ends_at'])) {
             <?= csrf_field() ?>
             <div class="alert alert-danger d-none sv-take-error" role="alert" data-survey-error></div>
 
+            <?php $requireEvidence = !empty($survey['require_evidence']); ?>
             <div class="sv-evidence-upload">
               <label for="surveyEvidenceAttachment" class="sv-evidence-label">
-                Completion Evidence Attachment <span class="sv-optional-tag">(Optional)</span>
+                Completion Evidence Attachment
+                <?php if ($requireEvidence): ?>
+                  <span class="badge bg-danger-subtle text-danger border border-danger-subtle ms-1">Required</span>
+                <?php else: ?>
+                  <span class="sv-optional-tag">(Optional)</span>
+                <?php endif; ?>
               </label>
-              <p class="sv-evidence-help">If the external link is not a tracked form, you can upload a screenshot or PDF proof of completion (JPG, PNG, WebP, or PDF, max 5 MB).</p>
+              <p class="sv-evidence-help">
+                <?php if ($requireEvidence): ?>
+                  Upload a screenshot or PDF proof of completion (JPG, PNG, WebP, or PDF, max 5 MB) before marking this external survey completed.
+                <?php else: ?>
+                  If the external link is not a tracked form, you can upload a screenshot or PDF proof of completion (JPG, PNG, WebP, or PDF, max 5 MB).
+                <?php endif; ?>
+              </p>
               <div class="sv-evidence-input-row">
                 <input id="surveyEvidenceAttachment"
                        name="evidence_attachment"
                        type="file"
                        class="form-control form-control-sm"
                        accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf"
+                       <?= $requireEvidence ? 'required' : '' ?>
                        data-evidence-input>
                 <button type="button" class="btn btn-outline-secondary btn-sm d-none" data-evidence-clear>Clear</button>
               </div>

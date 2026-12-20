@@ -657,6 +657,7 @@ final class AppointmentService
             $this->person((int) $appt['person_id']);
             $version = (int) $appt['version'] + 1;
             $this->save($unit, $appointmentId, ['status' => 'cancelled', 'cancellation_reason' => $reason, 'version' => $version]);
+            \App\Services\Guidance\GuidanceCallSlipService::syncFromAppointment(\Config\Database::connect(), $appt, 'cancelled');
             $this->changedPeople[(int) $appt['person_id']] = true;
             WorkflowNotifications::record(\Config\Database::connect(),
                 $personal ? 'appointment_cancelled_staff' : 'appointment_cancelled_patient',

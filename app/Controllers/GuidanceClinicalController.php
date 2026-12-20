@@ -83,6 +83,9 @@ final class GuidanceClinicalController extends BaseController
                     GuidanceClinicalFormService::FORM_PSYCHOSOCIAL_CONTACT,
                     GuidanceClinicalFormService::FORM_COUNSELING_CONTACT,
                 ]);
+            if (\App\Services\Database\SchemaCapabilities::fieldExists($db, 'deleted_at', 'guidance_form_instances')) {
+                $builder->where('gfi.deleted_at', null);
+            }
 
             if (!$hasOversight) {
                 $builder->where('gfi.assigned_supervisor_user_id', $actorId);
@@ -800,10 +803,13 @@ final class GuidanceClinicalController extends BaseController
     private function loadInstanceAndDefinition(int $instanceId, int $tenantId): array
     {
         $db = Database::connect();
-        $instance = $db->table('guidance_form_instances')
+        $instanceBuilder = $db->table('guidance_form_instances')
             ->where('id', $instanceId)
-            ->where('branch_id', $tenantId)
-            ->get()->getRowArray();
+            ->where('branch_id', $tenantId);
+        if (\App\Services\Database\SchemaCapabilities::fieldExists($db, 'deleted_at', 'guidance_form_instances')) {
+            $instanceBuilder->where('deleted_at', null);
+        }
+        $instance = $instanceBuilder->get()->getRowArray();
 
         if ($instance === null) {
             throw new InvalidArgumentException('Clinical form instance not found.', 404);

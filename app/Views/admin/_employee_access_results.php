@@ -7,8 +7,9 @@ $statusTone = static fn (string $status): string => match (strtolower($status)) 
     default => 'is-inactive',
 };
 ?>
-<div class="adm-results-meta">
-  <?= number_format($employeeFiltered) ?> employee account(s) shown<?= ($search ?? '') !== '' ? ' for this search' : ' in your management scope' ?>
+<div class="adm-results-head">
+  <h3 class="adm-results-title">Employee directory</h3>
+  <span class="adm-results-count"><?= number_format($employeeFiltered) ?> account<?= $employeeFiltered === 1 ? '' : 's' ?><?= ($search ?? '') !== '' ? ' matching search' : '' ?></span>
 </div>
 <div class="adm-table-wrap">
   <table class="adm-table">

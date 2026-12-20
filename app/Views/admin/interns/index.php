@@ -22,44 +22,50 @@ $search = (string) ($search ?? '');
            aria-label="Student Interns &amp; Supervision">
 
     <div class="adm-band">
-      <div class="mb-3">
-        <?php if (($actor['role'] ?? '') === 'superadmin'): ?>
-          <p class="adm-intro-desc mb-0">Manage time-bounded Clinic, Guidance, and Facilities (BMG) student intern placements with mandatory staff supervision, automatic expiry, and RA 10173 self-access protection.</p>
-        <?php else: ?>
-          <p class="adm-intro-desc mb-0">Assign and monitor active student interns for your unit. Placements automatically activate at the scheduled start time, revert cleanly on expiry or revocation, and preserve the student's personal health portal identity.</p>
-        <?php endif; ?>
-      </div>
-
-      <div class="adm-intern-kpis" aria-label="Placement status summary">
-        <div class="adm-intern-kpi">
-          <span class="adm-intern-kpi-label">Active Placements</span>
-          <strong class="adm-intern-kpi-val is-active"><?= number_format((int) ($counts['active'] ?? 0)) ?></strong>
-        </div>
-        <div class="adm-intern-kpi">
-          <span class="adm-intern-kpi-label">Scheduled</span>
-          <strong class="adm-intern-kpi-val is-scheduled"><?= number_format((int) ($counts['scheduled'] ?? 0)) ?></strong>
-        </div>
-        <div class="adm-intern-kpi">
-          <span class="adm-intern-kpi-label">Expired / Ended</span>
-          <strong class="adm-intern-kpi-val"><?= number_format((int) (($counts['expired'] ?? 0) + ($counts['completed'] ?? 0))) ?></strong>
-        </div>
-        <div class="adm-intern-kpi">
-          <span class="adm-intern-kpi-label">Revoked</span>
-          <strong class="adm-intern-kpi-val is-revoked"><?= number_format((int) ($counts['revoked'] ?? 0)) ?></strong>
-        </div>
-      </div>
+      <h2 class="adm-intro-title">Student Intern Placements &amp; Supervision</h2>
+      <?php if (($actor['role'] ?? '') === 'superadmin'): ?>
+        <p class="adm-intro-desc">Manage time-bounded Clinic, Guidance, and Facilities (BMG) student intern placements with mandatory staff supervision, dynamic per-intern capabilities, automatic expiry, and RA 10173 confidentiality protection.</p>
+      <?php else: ?>
+        <p class="adm-intro-desc">Assign and monitor active student interns for your unit. Placements automatically activate at the scheduled start time, revert cleanly on expiry or revocation, and preserve the student's personal health portal identity.</p>
+      <?php endif; ?>
 
       <div class="adm-note" role="note">
         <i class="bi bi-shield-check" aria-hidden="true"></i>
-        <div><strong>Enrolled students only:</strong> interns keep their student identity (`university_users.kind = 'student'`), are strictly blocked from viewing or modifying their own clinical/guidance records on staff workstations, and Guidance interns automatically receive supervised `counselor_associate` co-sign enforcement.</div>
+        <div><strong>Enrolled students only:</strong> interns keep their student identity, are strictly blocked from viewing or modifying their own records on staff workstations, and Guidance interns are barred from confidential counseling cases, notes, intakes, referrals, call slips, and clinical forms (RA 10173).</div>
+      </div>
+    </div>
+
+    <div class="adm-intern-kpis" aria-label="Placement status summary">
+      <div class="adm-intern-kpi">
+        <span class="adm-intern-kpi-label">Active Placements</span>
+        <strong class="adm-intern-kpi-val is-active"><?= number_format((int) ($counts['active'] ?? 0)) ?></strong>
+        <span class="adm-intern-kpi-sub">Currently on duty</span>
+      </div>
+      <div class="adm-intern-kpi">
+        <span class="adm-intern-kpi-label">Scheduled</span>
+        <strong class="adm-intern-kpi-val is-scheduled"><?= number_format((int) ($counts['scheduled'] ?? 0)) ?></strong>
+        <span class="adm-intern-kpi-sub">Upcoming rotations</span>
+      </div>
+      <div class="adm-intern-kpi">
+        <span class="adm-intern-kpi-label">Expired / Ended</span>
+        <strong class="adm-intern-kpi-val"><?= number_format((int) (($counts['expired'] ?? 0) + ($counts['completed'] ?? 0))) ?></strong>
+        <span class="adm-intern-kpi-sub">Completed terms</span>
+      </div>
+      <div class="adm-intern-kpi">
+        <span class="adm-intern-kpi-label">Revoked</span>
+        <strong class="adm-intern-kpi-val is-revoked"><?= number_format((int) ($counts['revoked'] ?? 0)) ?></strong>
+        <span class="adm-intern-kpi-sub">Ended early</span>
       </div>
     </div>
 
     <div class="adm-band adm-filter-band">
-      <form data-table-filters action="<?= esc($baseUrl) ?>" method="GET" class="adm-filter-form" role="search" aria-label="Filter student intern placements">
-        <div class="adm-filter-field">
+      <form data-table-filters action="<?= esc($baseUrl) ?>" method="GET" class="adm-filter-form adm-filter-form--interns<?= count($allowedUnits) > 1 ? ' has-unit' : '' ?>" role="search" aria-label="Filter student intern placements">
+        <div class="adm-filter-field adm-filter-field--search">
           <label for="intern-search" class="adm-filter-label">Find intern or supervisor</label>
-          <input id="intern-search" type="search" name="q" maxlength="100" value="<?= esc($search) ?>" class="form-control adm-input" placeholder="Student name, ID, term, or supervisor">
+          <div class="adm-search-wrap">
+            <i class="bi bi-search adm-search-icon" aria-hidden="true"></i>
+            <input id="intern-search" type="search" name="q" maxlength="100" value="<?= esc($search) ?>" class="form-control adm-input adm-search-input" placeholder="Search student name, ID, term, or supervisor...">
+          </div>
         </div>
         <?php if (count($allowedUnits) > 1): ?>
           <div class="adm-filter-field">
@@ -91,8 +97,8 @@ $search = (string) ($search ?? '');
           </select>
         </div>
         <div class="adm-filter-actions">
-          <button class="btn btn-primary adm-btn" type="submit"><i class="bi bi-search" aria-hidden="true"></i>Filter</button>
-          <a class="btn btn-outline-secondary adm-btn" href="<?= esc($baseUrl) ?>" data-table-reset>Clear</a>
+          <button class="btn btn-primary adm-btn" type="submit"><i class="bi bi-search" aria-hidden="true"></i>Search</button>
+          <a class="btn btn-outline-secondary adm-btn" href="<?= esc($baseUrl) ?>" data-table-reset>Reset</a>
         </div>
       </form>
 

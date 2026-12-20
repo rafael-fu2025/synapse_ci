@@ -43,7 +43,7 @@ final class CounsellingCaseModel extends BranchModel
      *
      * @return array<int, array<string, mixed>>
      */
-    public function getListWithPatients(?string $status = null, ?string $category = null, int $limit = 50, ?int $page = null): array
+    public function getListWithPatients(?string $status = null, ?string $category = null, int $limit = 50, ?int $page = null, ?string $search = null): array
     {
         $builder = $this->scoped()
             ->select('counselling_cases.*, p.first_name, p.last_name, p.mis_id, p.kind, u.username as counsellor_name, sp.program, sp.year_level, ep.department as emp_dept, ep.position as emp_position')
@@ -62,6 +62,13 @@ final class CounsellingCaseModel extends BranchModel
         }
         if ($category !== null && $category !== '') {
             $builder->where('counselling_cases.category', $category);
+        }
+        if ($search !== null && trim($search) !== '') {
+            \App\Libraries\LikePattern::applyGroup(
+                $builder->builder(),
+                ['counselling_cases.case_number', 'counselling_cases.title', 'p.first_name', 'p.last_name', 'p.mis_id'],
+                trim($search)
+            );
         }
 
         return $page === null ? $builder->findAll($limit) : $builder->paginate($limit, 'default', max(1, $page));

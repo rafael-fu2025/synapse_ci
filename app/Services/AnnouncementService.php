@@ -235,7 +235,7 @@ final class AnnouncementService
         $actor = EngagementAccess::actor();
         $filters = PortalContent::filters(['page' => $page] + $query, ['all', 'unread', 'read'], ['clinic', 'guidance']);
         $builder = $this->visible($actor)->select('a.id,a.unit,a.title,a.audience,a.published_at,a.ends_at,r.read_at')
-            ->select('SUBSTR(a.body, 1, 400) AS excerpt', false);
+            ->select('SUBSTR(a.body, 1, 800) AS excerpt', false);
         $this->withRead($builder, $actor);
         if ($filters['unit'] !== 'all') $builder->where('a.unit', $filters['unit']);
         if ($filters['q'] !== '') LikePattern::applyGroup($builder, ['a.title', 'a.body'], $filters['q']);
@@ -245,6 +245,12 @@ final class AnnouncementService
         if ($filters['status'] === 'unread') $builder->where('r.read_at', null);
         if ($filters['status'] === 'read') $builder->where('r.read_at IS NOT NULL', null, false);
         $result = PortalContent::page($builder, $filters, 'a.id');
+        foreach ($result['items'] as &$item) {
+            if (isset($item['excerpt']) && is_string($item['excerpt'])) {
+                $item['excerpt'] = \App\Services\Security\AnnouncementHtmlSanitizer::toPlainText($item['excerpt']);
+            }
+        }
+        unset($item);
         return ['announcements' => $result['items'], 'pagination' => $result['pagination'], 'filters' => $filters, 'counts' => $counts];
     }
 

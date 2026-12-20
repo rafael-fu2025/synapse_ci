@@ -1,56 +1,53 @@
 <?= $this->extend('layouts/app') ?>
 
 <?= $this->section('page_actions') ?>
-<div class="gc-page-links ce-page-actions d-flex flex-wrap gap-2">
-  <?php $referralActor = session()->get('user') ?? []; ?>
-  <?php if (!empty($episode['id'])): ?>
-    <a href="<?= esc(site_url('/guidance/episodes/' . (int) $episode['id'])) ?>" class="btn btn-outline-secondary btn-sm">
-      <i class="bi bi-diagram-3" aria-hidden="true"></i> Episode #<?= (int) $episode['id'] ?>
+<div class="gc-page-links ce-page-actions d-flex flex-wrap align-items-center gap-2">
+  <?php
+    $referralActor = session()->get('user') ?? [];
+    $isCaseOpenForActions = ($case['status'] ?? '') !== 'closed';
+    $canIssueCallSlip = $isCaseOpenForActions && (($referralActor['role'] ?? '') === 'superadmin' || in_array('guidance.call_slips.issue', $referralActor['permissions'] ?? [], true));
+    $canScheduleAppt = $isCaseOpenForActions && (($referralActor['role'] ?? '') === 'superadmin' || in_array('guidance.schedule.manage', $referralActor['permissions'] ?? [], true));
+    $canReferToClinic = empty($activeSession) && ($referralActor['role'] ?? '') !== 'superadmin' && in_array('referrals.create', $referralActor['permissions'] ?? [], true);
+  ?>
+  <?php if ($canIssueCallSlip): ?>
+    <a href="<?= esc(site_url('/guidance/call-slips?' . http_build_query(['person_id' => (int) $case['person_id']]))) ?>" class="btn btn-primary btn-sm">
+      <i class="bi bi-ticket-perforated" aria-hidden="true"></i> Issue Call Slip
     </a>
   <?php endif; ?>
-  <a href="<?= esc(site_url('/guidance/students/' . (int) $case['person_id'] . '/cumulative')) ?>" class="btn btn-outline-secondary btn-sm">
-    <i class="bi bi-person-lines-fill" aria-hidden="true"></i> Cumulative Record
-  </a>
-  <?php if (($case['status'] ?? '') !== 'closed'): ?>
-    <?php if (($referralActor['role'] ?? '') === 'superadmin' || in_array('guidance.call_slips.issue', $referralActor['permissions'] ?? [], true)): ?>
-      <a href="<?= esc(site_url('/guidance/call-slips?' . http_build_query(['person_id' => (int) $case['person_id']]))) ?>" class="btn btn-primary btn-sm">
-        <i class="bi bi-ticket-perforated" aria-hidden="true"></i> Issue Call Slip
-      </a>
-    <?php endif; ?>
-    <?php if (($referralActor['role'] ?? '') === 'superadmin' || in_array('guidance.schedule.manage', $referralActor['permissions'] ?? [], true)): ?>
-      <a href="<?= esc(site_url('/guidance/appointments?' . http_build_query(['person_id' => (int) $case['person_id']]))) ?>" class="btn btn-outline-primary btn-sm">
-        <i class="bi bi-calendar-plus" aria-hidden="true"></i> Schedule Appointment
-      </a>
-    <?php endif; ?>
-  <?php endif; ?>
-  <?php if (empty($activeSession) && ($referralActor['role'] ?? '') !== 'superadmin' && in_array('referrals.create', $referralActor['permissions'] ?? [], true)): ?>
-    <a href="<?= esc(site_url('/guidance/referrals/create?' . http_build_query(['person_id' => $case['person_id']]))) ?>"
-       class="btn btn-outline-primary btn-sm"
-       data-app-modal-open>
-      <i class="bi bi-send" aria-hidden="true"></i> Refer to Clinic
-    </a>
-  <?php endif; ?>
-  <button class="btn btn-outline-secondary btn-sm"
-          type="button"
-          data-bs-toggle="collapse"
-          data-bs-target="#case-transfers-panel"
-          aria-expanded="false"
-          aria-controls="case-transfers-panel">
-    <i class="bi bi-people" aria-hidden="true"></i> Transfers &amp; Supervision
-    <?php if (!empty($pendingIncomingTransfers)): ?>
-      <span class="badge text-bg-warning ms-1"><?= count($pendingIncomingTransfers) ?></span>
-    <?php endif; ?>
-  </button>
-  <?php if (($case['status'] ?? '') !== 'closed' && empty($activeSession)): ?>
-    <button class="btn btn-outline-secondary btn-sm"
-            type="button"
-            data-bs-toggle="collapse"
-            data-bs-target="#case-status-actions"
-            aria-expanded="false"
-            aria-controls="case-status-actions">
-      <i class="bi bi-sliders" aria-hidden="true"></i> Case Status
+  <div class="dropdown gc-actions-dropdown">
+    <button type="button" class="btn btn-outline-secondary btn-sm gc-actions-toggle" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false">
+      <i class="bi bi-sliders2" aria-hidden="true"></i>
+      <span>Case Actions</span>
+      <i class="bi bi-chevron-down gc-actions-chevron" aria-hidden="true"></i>
     </button>
-  <?php endif; ?>
+    <ul class="dropdown-menu dropdown-menu-end bd-select-menu gc-actions-menu">
+      <?php if ($canScheduleAppt): ?>
+        <li>
+          <a class="dropdown-item" href="<?= esc(site_url('/guidance/appointments?' . http_build_query(['person_id' => (int) $case['person_id']]))) ?>">
+            <i class="bi bi-calendar-plus" aria-hidden="true"></i>
+            <span>Schedule Appointment</span>
+          </a>
+        </li>
+      <?php endif; ?>
+      <?php if ($canReferToClinic): ?>
+        <li>
+          <a class="dropdown-item" href="<?= esc(site_url('/guidance/referrals/create?' . http_build_query(['person_id' => $case['person_id']]))) ?>" data-app-modal-open>
+            <i class="bi bi-send" aria-hidden="true"></i>
+            <span>Refer to Clinic</span>
+          </a>
+        </li>
+      <?php endif; ?>
+      <?php if ($canScheduleAppt || $canReferToClinic): ?>
+        <li><hr class="dropdown-divider my-1"></li>
+      <?php endif; ?>
+      <li>
+        <a class="dropdown-item" href="<?= esc(site_url('/guidance/students/' . (int) $case['person_id'] . '/cumulative')) ?>">
+          <i class="bi bi-person-lines-fill" aria-hidden="true"></i>
+          <span>Cumulative Record</span>
+        </a>
+      </li>
+    </ul>
+  </div>
   <a href="<?= site_url('/guidance/cases') ?>" class="btn btn-outline-secondary btn-sm">
     <i class="bi bi-arrow-left" aria-hidden="true"></i> Cases List
   </a>
@@ -72,7 +69,7 @@ $controlledForms = $clinicalHistory['controlled_forms'] ?? [];
 $formsPagination = $clinicalHistory['formsPagination'] ?? null;
 $controlledFormsTotal = (int) ($formsPagination['total'] ?? count($controlledForms));
 $caseTab = $caseTab ?? (!empty($activeSession) ? 'session' : 'timeline');
-if (!in_array($caseTab, ['session', 'timeline', 'clinical-forms'], true)
+if (!in_array($caseTab, ['session', 'timeline', 'clinical-forms', 'transfers', 'status'], true)
     || ($caseTab === 'session' && empty($activeSession))) {
     $caseTab = !empty($activeSession) ? 'session' : 'timeline';
 }
@@ -151,6 +148,18 @@ $statusDotClass = match ($caseStatus) {
     <?php endif; ?>
 
     <!-- Case Identity Context Card -->
+    <?php
+      $clientAffiliation = !empty($student)
+          ? trim((string) ($student['program'] ?? '') . (!empty($student['year_level']) ? ' · Year ' . $student['year_level'] : ''))
+          : trim((string) ($employee['department'] ?? 'University Member'));
+      $clientDept = !empty($student)
+          ? (string) ($student['department'] ?? 'Campus Directory')
+          : (string) ($employee['position'] ?? 'Employee');
+      $assignedName = (string) ($ownerInfo['name'] ?? ($userDirectory[$ownerId] ?? 'Staff #' . $ownerId));
+      $assignedTier = (string) ($ownerInfo['tier_label'] ?? 'Guidance Staff');
+      $serviceLabel = (string) ($ownerInfo['service_label'] ?? 'Counseling');
+      $openedLabel = \App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) ($case['opened_at'] ?? ''), 'M j, Y');
+    ?>
     <div class="ce-patient-card">
       <div class="ce-patient-top">
         <div class="ce-patient-identity gc-patient-identity">
@@ -159,35 +168,17 @@ $statusDotClass = match ($caseStatus) {
                  alt="" width="48" height="48"
                  data-avatar-fallback="<?= esc(\App\Services\ProfileAvatar::dataUri($patient), 'attr') ?>">
           </div>
-          <div style="min-width: 0;">
+          <div class="gc-identity-copy">
             <div class="ce-patient-heading gc-case-heading">
+              <h2 class="h5 mb-0 fw-bold ce-patient-name"><?= esc($patient['last_name'] . ', ' . $patient['first_name']) ?></h2>
               <span class="ce-tag ce-mono fw-bold"><?= esc($case['case_number']) ?></span>
-              <h4 class="ce-patient-name"><?= esc($case['title']) ?></h4>
               <span class="ce-tag text-capitalize"><?= esc($case['category']) ?></span>
               <span class="ce-status-dot <?= $statusDotClass ?> text-capitalize"><?= esc($caseStatus) ?></span>
             </div>
             <div class="ce-patient-meta">
-              <span>
-                <?= ($patient['kind'] ?? 'student') === 'employee' ? 'Employee' : 'Student' ?>:
-                <strong><?= esc($patient['last_name'] . ', ' . $patient['first_name']) ?></strong>
-                (ID: <span class="ce-mono"><?= esc($patient['mis_id']) ?></span>)
-              </span>
-              <?php if (!empty($student)): ?>
-                <span class="ce-meta-sep" aria-hidden="true">·</span>
-                <span><?= esc($student['program']) ?>-<?= esc($student['year_level']) ?> (<?= esc($student['department'] ?? 'FU') ?>)</span>
-              <?php elseif (!empty($employee)): ?>
-                <span class="ce-meta-sep" aria-hidden="true">·</span>
-                <span><?= esc($employee['department'] ?? 'FU') ?><?= !empty($employee['position']) ? ' (' . esc($employee['position']) . ')' : '' ?></span>
-              <?php endif; ?>
+              <span><?= ($patient['kind'] ?? 'student') === 'employee' ? 'Employee' : 'Student' ?> · ID: <strong class="ce-mono"><?= esc($patient['mis_id']) ?></strong></span>
               <span class="ce-meta-sep" aria-hidden="true">·</span>
-              <span>Opened <?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) ($case['opened_at'] ?? ''), 'M j, Y')) ?></span>
-            </div>
-            <div class="ce-patient-meta mt-1">
-              <span>
-                Service: <strong><?= esc($ownerInfo['service_label'] ?? 'Counseling') ?></strong>
-                · Assigned: <strong><?= esc($ownerInfo['name'] ?? ($userDirectory[$ownerId] ?? 'Staff #' . $ownerId)) ?></strong>
-                (<?= esc($ownerInfo['tier_label'] ?? 'Guidance Staff') ?>)
-              </span>
+              <span><?= esc($serviceLabel) ?></span>
             </div>
           </div>
         </div>
@@ -212,8 +203,31 @@ $statusDotClass = match ($caseStatus) {
             </span>
           <?php endif; ?>
           <span class="ce-tag">
-            <i class="bi bi-shield-lock-fill" aria-hidden="true"></i> Encrypted notes · AES-256-GCM
+            <i class="bi bi-shield-lock-fill" aria-hidden="true"></i> AES-256-GCM Encrypted
           </span>
+        </div>
+      </div>
+
+      <div class="ce-flags-bar">
+        <div class="ce-flag-cell ce-flag-cell--wide">
+          <span class="ce-flag-label"><i class="bi bi-mortarboard" aria-hidden="true"></i> Affiliation</span>
+          <span class="ce-flag-value"><?= esc($clientAffiliation !== '' ? $clientAffiliation : 'Not recorded') ?></span>
+          <span class="small text-muted"><?= esc($clientDept) ?></span>
+        </div>
+        <div class="ce-flag-cell ce-flag-cell--wide">
+          <span class="ce-flag-label"><i class="bi bi-person-badge" aria-hidden="true"></i> Assigned Counselor</span>
+          <span class="ce-flag-value"><?= esc($assignedName) ?></span>
+          <span class="small text-muted"><?= esc($assignedTier) ?></span>
+        </div>
+        <div class="ce-flag-cell">
+          <span class="ce-flag-label"><i class="bi bi-calendar2-event" aria-hidden="true"></i> Opened</span>
+          <span class="ce-flag-value ce-mono"><?= esc($openedLabel) ?></span>
+          <span class="small text-muted"><?= esc($serviceLabel) ?></span>
+        </div>
+        <div class="ce-flag-cell">
+          <span class="ce-flag-label"><i class="bi bi-layers" aria-hidden="true"></i> Records</span>
+          <span class="ce-flag-value ce-mono"><?= count($sessions) ?> session<?= count($sessions) === 1 ? '' : 's' ?> · <?= number_format($controlledFormsTotal) ?> form<?= $controlledFormsTotal === 1 ? '' : 's' ?></span>
+          <span class="small text-muted"><?= !empty($activeSession) ? 'Active session open' : 'No active session' ?></span>
         </div>
       </div>
     </div>
@@ -224,255 +238,33 @@ $statusDotClass = match ($caseStatus) {
           <i class="bi bi-arrow-left-right ce-notice-icon" aria-hidden="true"></i>
           <span><strong>Pending Transfer Offer:</strong> You have <?= count($pendingIncomingTransfers) ?> incoming transfer/consultation request(s) for this case.</span>
         </div>
-        <button type="button" class="btn btn-outline-secondary btn-sm flex-shrink-0" data-bs-toggle="collapse" data-bs-target="#case-transfers-panel">
+        <button type="button" class="btn btn-outline-secondary btn-sm flex-shrink-0" data-bs-toggle="tab" data-bs-target="#tab-transfers">
           Review Transfer Offer
         </button>
       </div>
     <?php endif; ?>
-    </div>
 
-    <!-- Collapsible Case Status & Transfers Panels (triggered from header actions) -->
-    <div data-refresh-region="case-actions">
-      <?php if ($caseStatus !== 'closed' && $canWriteCase && empty($activeSession)): ?>
-        <div class="collapse mb-3" id="case-status-actions">
-          <div class="ce-card">
-            <div class="ce-card-body">
-              <div class="gc-status-panel">
-                <p class="small text-muted mb-3">Status changes require your explicit confirmation. Closing a session does not close the case.</p>
-                <?php if (in_array($caseStatus, ['open', 'active'], true)): ?>
-                  <form action="<?= site_url('/guidance/cases/' . (int) $case['id'] . '/monitor') ?>"
-                        method="POST"
-                        data-background-submit
-                        class="gc-status-row"
-                        data-confirm="Move this case to monitoring? This is an explicit staff decision, not an inferred outcome."
-                        data-confirm-title="Monitor case"
-                        data-confirm-label="Move to monitoring"
-                        data-confirm-tone="warning">
-                    <?= csrf_field() ?>
-                    <div>
-                      <h3 class="h6 fw-semibold mb-1">Move to monitoring</h3>
-                      <p class="small text-muted mb-2">Keep the case open for ongoing observation and follow-up.</p>
-                      <label class="gc-confirm-label">
-                        <input type="checkbox" name="confirmed" value="1" required> Confirm monitoring
-                      </label>
-                    </div>
-                    <button type="submit" class="btn btn-outline-primary">
-                      <i class="bi bi-eye" aria-hidden="true"></i> Move to Monitoring
-                    </button>
-                  </form>
-                <?php endif; ?>
-
-                <form action="<?= site_url('/guidance/cases/' . (int) $case['id'] . '/close') ?>"
-                      method="POST"
-                      data-background-submit
-                      class="gc-status-row"
-                      data-confirm="Close this counseling case? No new sessions can be opened after closure."
-                      data-confirm-title="Close case"
-                      data-confirm-label="Close case"
-                      data-confirm-tone="warning">
-                  <?= csrf_field() ?>
-                  <div>
-                    <h3 class="h6 fw-semibold mb-1">Close this case</h3>
-                    <p class="small text-muted mb-2">No new sessions can be opened after closure.</p>
-                    <label class="form-label" for="closure-disposition">Closure disposition</label>
-                    <textarea id="closure-disposition"
-                              name="closure_disposition"
-                              class="form-control form-control-sm mb-2"
-                              rows="2"
-                              maxlength="2000"
-                              required
-                              placeholder="Record the case outcome and closure reason"></textarea>
-                    <label class="gc-confirm-label">
-                      <input type="checkbox" name="confirmed" value="1" required> Confirm case closure
-                    </label>
-                  </div>
-                  <button type="submit" class="btn btn-outline-danger">
-                    <i class="bi bi-folder-x" aria-hidden="true"></i> Close Case
-                  </button>
-                </form>
-              </div>
-            </div>
-          </div>
-        </div>
-      <?php elseif ($caseStatus === 'closed' || !$canWriteCase): ?>
-        <div class="ce-card mb-3">
-          <div class="ce-card-body">
-            <p class="text-muted mb-0">
-              <i class="bi bi-lock me-2" aria-hidden="true"></i>
-              <?= $caseStatus === 'closed' ? 'This case is closed. Review its sessions and notes history below.' : 'Read-only case access. Review sessions and encrypted history below.' ?>
-            </p>
+    <?php if ($caseStatus === 'closed' || !$canWriteCase): ?>
+      <div class="alert ce-notice ce-notice-sky">
+        <div class="ce-notice-body">
+          <i class="bi bi-lock ce-notice-icon" aria-hidden="true"></i>
+          <div>
+            <span><?= $caseStatus === 'closed' ? 'This case is closed. Review its sessions, clinical forms, and transfer history below.' : 'Read-only case access. Review sessions and encrypted history below.' ?></span>
             <?php if (isset($outcomes['closure_disposition'])): ?>
-              <div class="gc-outcome-note">
-                <div class="ce-kv-label">Closure disposition</div>
-                <p class="small mb-0"><?= esc($outcomes['closure_disposition']) ?></p>
-              </div>
+              <div class="small mt-1"><strong>Closure disposition:</strong> <?= esc($outcomes['closure_disposition']) ?></div>
             <?php endif; ?>
           </div>
         </div>
-      <?php endif; ?>
-
-      <!-- Transfers & Supervision Collapse Panel -->
-      <div class="collapse mb-3" id="case-transfers-panel">
-        <div class="ce-card">
-          <div class="ce-card-body">
-            <div class="row g-3">
-            <div class="col-lg-6">
-              <h3 class="ce-section-heading">Pending &amp; Actionable Transfers</h3>
-              <?php if (!empty($pendingIncomingTransfers)): ?>
-                <?php foreach ($pendingIncomingTransfers as $pt): ?>
-                  <div class="ce-dispense-panel mb-3" style="border-left: 3px solid var(--ce-amber);">
-                    <div class="small fw-semibold mb-1">
-                      <?= esc(ucwords(str_replace('_', ' ', (string) $pt['transfer_type']))) ?> from
-                      <?= esc($userDirectory[(int) $pt['from_counsellor_user_id']] ?? ('Staff #' . (int) $pt['from_counsellor_user_id'])) ?>
-                    </div>
-                    <p class="small mb-2"><?= esc($pt['reason']) ?></p>
-                    <form action="<?= site_url('/guidance/clinical/transfers/' . (int) $pt['id'] . '/respond') ?>" method="POST" data-background-submit>
-                      <?= csrf_field() ?>
-                      <input type="text" name="response_notes" class="form-control form-control-sm mb-2" maxlength="500" placeholder="Optional response notes" aria-label="Optional response notes">
-                      <div class="d-flex flex-wrap gap-2">
-                        <button type="submit" name="decision" value="accept" class="btn btn-success btn-sm">Accept</button>
-                        <button type="submit" name="decision" value="decline" class="btn btn-outline-danger btn-sm">Decline</button>
-                      </div>
-                    </form>
-                  </div>
-                <?php endforeach; ?>
-              <?php endif; ?>
-
-              <?php if ($canRequestTransfer): ?>
-                <div class="ce-dispense-panel mb-3">
-                  <h4 class="h6 fw-semibold mb-2">Request Case Transfer / Consultation</h4>
-                  <form action="<?= site_url('/guidance/clinical/cases/' . (int) $case['id'] . '/transfer/request') ?>" method="POST" data-background-submit>
-                    <?= csrf_field() ?>
-                    <div class="mb-2">
-                      <label class="form-label" for="transfer-to-user">Target Counselor</label>
-                      <select id="transfer-to-user" name="to_counsellor_user_id" class="form-select form-select-sm" required>
-                        <option value="">Select counselor...</option>
-                        <?php foreach ($counselors as $cRow): ?>
-                          <?php if ((int) $cRow['id'] !== (int) ($case['counsellor_user_id'] ?? 0)): ?>
-                            <?php $cName = trim(($cRow['first_name'] ?? '') . ' ' . ($cRow['last_name'] ?? '')); ?>
-                            <option value="<?= (int) $cRow['id'] ?>">
-                              <?= esc($cName !== '' ? $cName : $cRow['username']) ?> (<?= esc(ucwords(str_replace('_', ' ', (string) $cRow['role']))) ?>)
-                            </option>
-                          <?php endif; ?>
-                        <?php endforeach; ?>
-                      </select>
-                    </div>
-                    <div class="mb-2">
-                      <label class="form-label" for="transfer-type">Transfer Type</label>
-                      <select id="transfer-type" name="transfer_type" class="form-select form-select-sm" required>
-                        <option value="consultation">Consultation</option>
-                        <option value="full_transfer">Full Case Transfer</option>
-                      </select>
-                    </div>
-                    <div class="mb-2">
-                      <label class="form-label" for="transfer-reason">Reason</label>
-                      <textarea id="transfer-reason" name="reason" rows="2" maxlength="500" class="form-control form-control-sm" required placeholder="Clinical handover or consultation reason"></textarea>
-                    </div>
-                    <button type="submit" class="btn btn-primary btn-sm">Send Transfer Request</button>
-                  </form>
-                </div>
-              <?php endif; ?>
-
-              <?php if ($canReassign): ?>
-                <div class="ce-dispense-panel">
-                  <h4 class="h6 fw-semibold mb-2">Supervisor Reassignment</h4>
-                  <form action="<?= site_url('/guidance/clinical/cases/' . (int) $case['id'] . '/reassign') ?>"
-                        method="POST"
-                        data-background-submit
-                        data-confirm="Reassign ownership of this counseling case to the selected counselor? This change is logged in the assignment ledger."
-                        data-confirm-title="Reassign Case"
-                        data-confirm-label="Yes, Reassign"
-                        data-confirm-tone="danger">
-                    <?= csrf_field() ?>
-                    <div class="mb-2">
-                      <label class="form-label" for="reassign-to-user">Assign Counselor</label>
-                      <select id="reassign-to-user" name="new_counsellor_user_id" class="form-select form-select-sm" required>
-                        <option value="">Select counselor...</option>
-                        <?php foreach ($counselors as $cRow): ?>
-                          <?php $cName = trim(($cRow['first_name'] ?? '') . ' ' . ($cRow['last_name'] ?? '')); ?>
-                          <option value="<?= (int) $cRow['id'] ?>" <?= (int) $cRow['id'] === (int) ($case['counsellor_user_id'] ?? 0) ? 'selected' : '' ?>>
-                            <?= esc($cName !== '' ? $cName : $cRow['username']) ?>
-                          </option>
-                        <?php endforeach; ?>
-                      </select>
-                    </div>
-                    <div class="mb-2">
-                      <label class="form-label" for="reassign-reason">Audit Reason</label>
-                      <textarea id="reassign-reason" name="reason" rows="2" maxlength="500" class="form-control form-control-sm" required placeholder="Supervisor reassignment justification"></textarea>
-                    </div>
-                    <button type="submit" class="btn btn-outline-danger btn-sm">Reassign Case</button>
-                  </form>
-                </div>
-              <?php endif; ?>
-            </div>
-
-            <div class="col-lg-6">
-              <h3 class="ce-section-heading">Assignment &amp; Transfer History</h3>
-              <?php if (empty($assignments) && empty($transfers)): ?>
-                <p class="small text-muted">No assignment changes or transfers recorded yet.</p>
-              <?php else: ?>
-                <?php if (!empty($assignments)): ?>
-                  <div class="mb-3">
-                    <div class="ce-kv-label mb-2">Counselor Assignments</div>
-                    <div class="ce-entry-list">
-                      <?php foreach ($assignments as $a): ?>
-                        <div class="ce-entry-card">
-                          <div class="ce-entry-head">
-                            <strong><?= esc($userDirectory[(int) $a['counsellor_user_id']] ?? ('Staff #' . (int) $a['counsellor_user_id'])) ?></strong>
-                            <span class="ce-tag"><?= esc(ucwords(str_replace('_', ' ', (string) $a['assignment_type']))) ?></span>
-                          </div>
-                          <div class="ce-entry-notes mt-0">
-                            Assigned: <?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) ($a['assigned_at'] ?? ''), 'M j, Y g:i A')) ?>
-                            <?php if (!empty($a['relinquished_at'])): ?>
-                              · Ended: <?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) $a['relinquished_at'], 'M j, Y g:i A')) ?>
-                            <?php endif; ?>
-                          </div>
-                          <?php if (!empty($a['reason'])): ?>
-                            <div class="ce-entry-notes"><?= esc($a['reason']) ?></div>
-                          <?php endif; ?>
-                        </div>
-                      <?php endforeach; ?>
-                    </div>
-                  </div>
-                <?php endif; ?>
-
-                <?php if (!empty($transfers)): ?>
-                  <div>
-                    <div class="ce-kv-label mb-2">Transfer Requests</div>
-                    <div class="ce-entry-list">
-                      <?php foreach ($transfers as $t): ?>
-                        <?php
-                          $tStatus = (string) ($t['status'] ?? 'pending');
-                          $tCardMod = $tStatus === 'accepted' ? 'ce-entry-card--normal' : ($tStatus === 'declined' ? 'ce-entry-card--abnormal' : 'ce-entry-card--pending');
-                          $tDotMod = $tStatus === 'accepted' ? 'ce-status-emerald' : ($tStatus === 'declined' ? 'ce-status-crimson' : 'ce-status-amber');
-                        ?>
-                        <div class="ce-entry-card <?= $tCardMod ?>">
-                          <div class="ce-entry-head">
-                            <span>
-                              <?= esc($userDirectory[(int) $t['from_counsellor_user_id']] ?? ('#' . (int) $t['from_counsellor_user_id'])) ?>
-                              <i class="bi bi-arrow-right mx-1" aria-hidden="true"></i>
-                              <?= esc($userDirectory[(int) $t['to_counsellor_user_id']] ?? ('#' . (int) $t['to_counsellor_user_id'])) ?>
-                            </span>
-                            <span class="ce-status-dot <?= $tDotMod ?>"><?= esc(ucfirst($tStatus)) ?></span>
-                          </div>
-                          <div class="ce-entry-notes mt-0"><?= esc(ucwords(str_replace('_', ' ', (string) $t['transfer_type']))) ?> · <?= esc($t['reason']) ?></div>
-                        </div>
-                      <?php endforeach; ?>
-                    </div>
-                  </div>
-                <?php endif; ?>
-              <?php endif; ?>
-            </div>
-          </div>
-        </div>
       </div>
+    <?php endif; ?>
     </div>
-    </div>
+
+    <?php $showCaseStatusTab = ($caseStatus !== 'closed' && $canWriteCase && empty($activeSession)); ?>
 
     <!-- Case Workspace Tabs Card -->
-    <div class="ce-card" x-data="{ currentTab: '<?= esc($caseTab, 'attr') ?>' }">
-      <div class="ce-stepper-track" data-refresh-region="case-tabs-nav">
-        <ul class="nav nav-tabs gc-case-tabs" role="tablist">
+    <div class="ce-card gc-workspace-card" x-data="{ currentTab: '<?= esc($caseTab, 'attr') ?>' }">
+      <div class="gc-tabs-bar" data-refresh-region="case-tabs-nav">
+        <ul class="nav nav-tabs gc-workspace-tabs" role="tablist">
           <?php if (!empty($activeSession)): ?>
             <li class="nav-item">
               <button id="case-active-tab"
@@ -499,7 +291,8 @@ $statusDotClass = match ($caseStatus) {
                     data-bs-toggle="tab"
                     data-bs-target="#tab-timeline">
               <i class="bi bi-clock-history" aria-hidden="true"></i>
-              <span>Session History (<?= count($sessions) ?>)</span>
+              <span>Session History</span>
+              <span class="gc-tab-count"><?= count($sessions) ?></span>
             </button>
           </li>
           <?php endif; ?>
@@ -513,9 +306,41 @@ $statusDotClass = match ($caseStatus) {
                     data-bs-toggle="tab"
                     data-bs-target="#tab-clinical-forms">
               <i class="bi bi-file-earmark-medical" aria-hidden="true"></i>
-              <span>Clinical Forms &amp; Attestations (<?= number_format($controlledFormsTotal) ?>)</span>
+              <span>Clinical Forms</span>
+              <span class="gc-tab-count"><?= number_format($controlledFormsTotal) ?></span>
             </button>
           </li>
+          <li class="nav-item">
+            <button id="case-transfers-tab"
+                    type="button"
+                    role="tab"
+                    aria-selected="<?= $caseTab === 'transfers' ? 'true' : 'false' ?>"
+                    aria-controls="tab-transfers"
+                    class="nav-link <?= $caseTab === 'transfers' ? 'active' : '' ?>"
+                    data-bs-toggle="tab"
+                    data-bs-target="#tab-transfers">
+              <i class="bi bi-people" aria-hidden="true"></i>
+              <span>Transfers &amp; Supervision</span>
+              <?php if (!empty($pendingIncomingTransfers)): ?>
+                <span class="badge text-bg-warning ms-1"><?= count($pendingIncomingTransfers) ?></span>
+              <?php endif; ?>
+            </button>
+          </li>
+          <?php if ($showCaseStatusTab): ?>
+            <li class="nav-item">
+              <button id="case-status-tab"
+                      type="button"
+                      role="tab"
+                      aria-selected="<?= $caseTab === 'status' ? 'true' : 'false' ?>"
+                      aria-controls="tab-case-status"
+                      class="nav-link <?= $caseTab === 'status' ? 'active' : '' ?>"
+                      data-bs-toggle="tab"
+                      data-bs-target="#tab-case-status">
+                <i class="bi bi-sliders" aria-hidden="true"></i>
+                <span>Case Status</span>
+              </button>
+            </li>
+          <?php endif; ?>
         </ul>
       </div>
 
@@ -1074,6 +899,223 @@ $statusDotClass = match ($caseStatus) {
             ], ['saveData' => false]) ?>
           <?php endif; ?>
         </div>
+
+        <!-- TAB 4: TRANSFERS & SUPERVISION -->
+        <div class="tab-pane fade <?= $caseTab === 'transfers' ? 'show active' : '' ?>" id="tab-transfers" role="tabpanel" aria-labelledby="case-transfers-tab" data-refresh-region="case-actions">
+          <div class="row g-4">
+            <div class="col-lg-6">
+              <h3 class="ce-section-heading">Pending &amp; Actionable Transfers</h3>
+              <?php if (!empty($pendingIncomingTransfers)): ?>
+                <?php foreach ($pendingIncomingTransfers as $pt): ?>
+                  <div class="ce-dispense-panel mb-3" style="border-left: 3px solid var(--ce-amber);">
+                    <div class="small fw-semibold mb-1">
+                      <?= esc(ucwords(str_replace('_', ' ', (string) $pt['transfer_type']))) ?> from
+                      <?= esc($userDirectory[(int) $pt['from_counsellor_user_id']] ?? ('Staff #' . (int) $pt['from_counsellor_user_id'])) ?>
+                    </div>
+                    <p class="small mb-2"><?= esc($pt['reason']) ?></p>
+                    <form action="<?= site_url('/guidance/clinical/transfers/' . (int) $pt['id'] . '/respond') ?>" method="POST" data-background-submit>
+                      <?= csrf_field() ?>
+                      <input type="text" name="response_notes" class="form-control form-control-sm mb-2" maxlength="500" placeholder="Optional response notes" aria-label="Optional response notes">
+                      <div class="d-flex flex-wrap gap-2">
+                        <button type="submit" name="decision" value="accept" class="btn btn-success btn-sm">Accept</button>
+                        <button type="submit" name="decision" value="decline" class="btn btn-outline-danger btn-sm">Decline</button>
+                      </div>
+                    </form>
+                  </div>
+                <?php endforeach; ?>
+              <?php endif; ?>
+
+              <?php if ($canRequestTransfer): ?>
+                <div class="ce-dispense-panel mb-3">
+                  <h4 class="h6 fw-semibold mb-2">Request Case Transfer / Consultation</h4>
+                  <form action="<?= site_url('/guidance/clinical/cases/' . (int) $case['id'] . '/transfer/request') ?>" method="POST" data-background-submit>
+                    <?= csrf_field() ?>
+                    <div class="mb-2">
+                      <label class="form-label" for="transfer-to-user">Target Counselor</label>
+                      <select id="transfer-to-user" name="to_counsellor_user_id" class="form-select form-select-sm" required>
+                        <option value="">Select counselor...</option>
+                        <?php foreach ($counselors as $cRow): ?>
+                          <?php if ((int) $cRow['id'] !== (int) ($case['counsellor_user_id'] ?? 0)): ?>
+                            <?php $cName = trim(($cRow['first_name'] ?? '') . ' ' . ($cRow['last_name'] ?? '')); ?>
+                            <option value="<?= (int) $cRow['id'] ?>">
+                              <?= esc($cName !== '' ? $cName : $cRow['username']) ?> (<?= esc(ucwords(str_replace('_', ' ', (string) $cRow['role']))) ?>)
+                            </option>
+                          <?php endif; ?>
+                        <?php endforeach; ?>
+                      </select>
+                    </div>
+                    <div class="mb-2">
+                      <label class="form-label" for="transfer-type">Transfer Type</label>
+                      <select id="transfer-type" name="transfer_type" class="form-select form-select-sm" required>
+                        <option value="consultation">Consultation (Read-Only)</option>
+                        <option value="full_transfer">Full Case Transfer</option>
+                      </select>
+                    </div>
+                    <div class="mb-2">
+                      <label class="form-label" for="transfer-reason">Reason</label>
+                      <textarea id="transfer-reason" name="reason" rows="2" maxlength="500" class="form-control form-control-sm" required placeholder="Clinical handover or consultation reason"></textarea>
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-sm">Send Transfer Request</button>
+                  </form>
+                </div>
+              <?php endif; ?>
+
+              <?php if ($canReassign): ?>
+                <div class="ce-dispense-panel">
+                  <h4 class="h6 fw-semibold mb-2">Supervisor Reassignment</h4>
+                  <form action="<?= site_url('/guidance/clinical/cases/' . (int) $case['id'] . '/reassign') ?>"
+                        method="POST"
+                        data-background-submit
+                        data-confirm="Reassign ownership of this counseling case to the selected counselor? This change is logged in the assignment ledger."
+                        data-confirm-title="Reassign Case"
+                        data-confirm-label="Yes, Reassign"
+                        data-confirm-tone="danger">
+                    <?= csrf_field() ?>
+                    <div class="mb-2">
+                      <label class="form-label" for="reassign-to-user">Assign Counselor</label>
+                      <select id="reassign-to-user" name="new_counsellor_user_id" class="form-select form-select-sm" required>
+                        <option value="">Select counselor...</option>
+                        <?php foreach ($counselors as $cRow): ?>
+                          <?php $cName = trim(($cRow['first_name'] ?? '') . ' ' . ($cRow['last_name'] ?? '')); ?>
+                          <option value="<?= (int) $cRow['id'] ?>" <?= (int) $cRow['id'] === (int) ($case['counsellor_user_id'] ?? 0) ? 'selected' : '' ?>>
+                            <?= esc($cName !== '' ? $cName : $cRow['username']) ?>
+                          </option>
+                        <?php endforeach; ?>
+                      </select>
+                    </div>
+                    <div class="mb-2">
+                      <label class="form-label" for="reassign-reason">Audit Reason</label>
+                      <textarea id="reassign-reason" name="reason" rows="2" maxlength="500" class="form-control form-control-sm" required placeholder="Supervisor reassignment justification"></textarea>
+                    </div>
+                    <button type="submit" class="btn btn-outline-danger btn-sm">Reassign Case</button>
+                  </form>
+                </div>
+              <?php endif; ?>
+
+              <?php if (empty($pendingIncomingTransfers) && !$canRequestTransfer && !$canReassign): ?>
+                <p class="small text-muted">No transfer actions are available for your current role on this case.</p>
+              <?php endif; ?>
+            </div>
+
+            <div class="col-lg-6">
+              <h3 class="ce-section-heading">Assignment &amp; Transfer History</h3>
+              <?php if (empty($assignments) && empty($transfers)): ?>
+                <p class="small text-muted">No assignment changes or transfers recorded yet.</p>
+              <?php else: ?>
+                <?php if (!empty($assignments)): ?>
+                  <div class="mb-3">
+                    <div class="ce-kv-label mb-2">Counselor Assignments</div>
+                    <div class="ce-entry-list">
+                      <?php foreach ($assignments as $a): ?>
+                        <div class="ce-entry-card">
+                          <div class="ce-entry-head">
+                            <strong><?= esc($userDirectory[(int) $a['counsellor_user_id']] ?? ('Staff #' . (int) $a['counsellor_user_id'])) ?></strong>
+                            <span class="ce-tag"><?= esc(ucwords(str_replace('_', ' ', (string) $a['assignment_type']))) ?></span>
+                          </div>
+                          <div class="ce-entry-notes mt-0">
+                            Assigned: <?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) ($a['assigned_at'] ?? ''), 'M j, Y g:i A')) ?>
+                            <?php if (!empty($a['relinquished_at'])): ?>
+                              · Ended: <?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) $a['relinquished_at'], 'M j, Y g:i A')) ?>
+                            <?php endif; ?>
+                          </div>
+                          <?php if (!empty($a['reason'])): ?>
+                            <div class="ce-entry-notes"><?= esc($a['reason']) ?></div>
+                          <?php endif; ?>
+                        </div>
+                      <?php endforeach; ?>
+                    </div>
+                  </div>
+                <?php endif; ?>
+
+                <?php if (!empty($transfers)): ?>
+                  <div>
+                    <div class="ce-kv-label mb-2">Transfer Requests</div>
+                    <div class="ce-entry-list">
+                      <?php foreach ($transfers as $t): ?>
+                        <?php
+                          $tStatus = (string) ($t['status'] ?? 'pending');
+                          $tCardMod = $tStatus === 'accepted' ? 'ce-entry-card--normal' : ($tStatus === 'declined' ? 'ce-entry-card--abnormal' : 'ce-entry-card--pending');
+                          $tDotMod = $tStatus === 'accepted' ? 'ce-status-emerald' : ($tStatus === 'declined' ? 'ce-status-crimson' : 'ce-status-amber');
+                        ?>
+                        <div class="ce-entry-card <?= $tCardMod ?>">
+                          <div class="ce-entry-head">
+                            <span>
+                              <?= esc($userDirectory[(int) $t['from_counsellor_user_id']] ?? ('#' . (int) $t['from_counsellor_user_id'])) ?>
+                              <i class="bi bi-arrow-right mx-1" aria-hidden="true"></i>
+                              <?= esc($userDirectory[(int) $t['to_counsellor_user_id']] ?? ('#' . (int) $t['to_counsellor_user_id'])) ?>
+                            </span>
+                            <span class="ce-status-dot <?= $tDotMod ?>"><?= esc(ucfirst($tStatus)) ?></span>
+                          </div>
+                          <div class="ce-entry-notes mt-0"><?= esc(ucwords(str_replace('_', ' ', (string) $t['transfer_type']))) ?> · <?= esc($t['reason']) ?></div>
+                        </div>
+                      <?php endforeach; ?>
+                    </div>
+                  </div>
+                <?php endif; ?>
+              <?php endif; ?>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 5: CASE STATUS -->
+        <?php if ($showCaseStatusTab): ?>
+          <div class="tab-pane fade <?= $caseTab === 'status' ? 'show active' : '' ?>" id="tab-case-status" role="tabpanel" aria-labelledby="case-status-tab">
+            <div class="gc-status-panel gc-status-panel--tab">
+              <p class="small text-muted mb-3">Status changes require your explicit confirmation. Closing a session does not close the case.</p>
+              <?php if (in_array($caseStatus, ['open', 'active'], true)): ?>
+                <form action="<?= site_url('/guidance/cases/' . (int) $case['id'] . '/monitor') ?>"
+                      method="POST"
+                      data-background-submit
+                      class="gc-status-row"
+                      data-confirm="Move this case to monitoring? This is an explicit staff decision, not an inferred outcome."
+                      data-confirm-title="Monitor case"
+                      data-confirm-label="Move to monitoring"
+                      data-confirm-tone="warning">
+                  <?= csrf_field() ?>
+                  <div>
+                    <h3 class="h6 fw-semibold mb-1">Move to monitoring</h3>
+                    <p class="small text-muted mb-2">Keep the case open for ongoing observation and follow-up.</p>
+                    <label class="gc-confirm-label">
+                      <input type="checkbox" name="confirmed" value="1" required> Confirm monitoring
+                    </label>
+                  </div>
+                  <button type="submit" class="btn btn-outline-primary">
+                    <i class="bi bi-eye" aria-hidden="true"></i> Move to Monitoring
+                  </button>
+                </form>
+              <?php endif; ?>
+
+              <form action="<?= site_url('/guidance/cases/' . (int) $case['id'] . '/close') ?>"
+                    method="POST"
+                    data-background-submit
+                    class="gc-status-row"
+                    data-confirm="Close this counseling case? No new sessions can be opened after closure."
+                    data-confirm-title="Close case"
+                    data-confirm-label="Close case"
+                    data-confirm-tone="warning">
+                <?= csrf_field() ?>
+                <div>
+                  <h3 class="h6 fw-semibold mb-1">Close this case</h3>
+                  <p class="small text-muted mb-2">No new sessions can be opened after closure.</p>
+                  <label class="form-label" for="closure-disposition">Closure disposition</label>
+                  <textarea id="closure-disposition"
+                            name="closure_disposition"
+                            class="form-control form-control-sm mb-2"
+                            rows="2"
+                            maxlength="2000"
+                            required
+                            placeholder="Record the case outcome and closure reason"></textarea>
+                  <label class="gc-confirm-label">
+                    <input type="checkbox" name="confirmed" value="1" required> Confirm case closure
+                  </label>
+                </div>
+                <button type="submit" class="btn btn-outline-danger">
+                  <i class="bi bi-folder-x" aria-hidden="true"></i> Close Case
+                </button>
+              </form>
+            </div>
+          </div>
+        <?php endif; ?>
 
       </div>
     </div>

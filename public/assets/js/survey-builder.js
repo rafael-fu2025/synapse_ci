@@ -14,7 +14,7 @@
       aiShowRawSse: false, aiRawLog: [], aiClarifications: [],
       aiController: null, aiTimeout: null, aiSequence: 0,
       bankOpen: false, bankBusy: false,
-      bankQuery: '', bankCategory: '', bankAudience: '', bankItems: [], bankPage: 1, bankPages: 1,
+      bankQuery: '', bankCategory: '', bankAudience: '', bankItems: [], bankGroups: [], bankPage: 1, bankPages: 1,
       bankTotal: 0, bankFrom: 0, bankTo: 0, bankLoaded: false,
       bankError: '', bankMessage: '', bankSelected: [], bankSelectionError: '', controller: null,
       bankDebounce: null, bankTimeout: null, bankSequence: 0, bankDestroyed: false,
@@ -114,6 +114,9 @@
           const count = Math.min(20, Math.max(0, data.total - offset));
           if (data.items.length !== count) throw new Error('Invalid question bank data. Please retry.');
           this.bankItems = data.items;
+          if (Array.isArray(data.groups)) {
+            this.bankGroups = data.groups.filter(g => g && typeof g.name === 'string' && Number.isSafeInteger(g.count));
+          }
           this.bankPage = data.page;
           this.bankPages = data.pages;
           this.bankTotal = data.total;
@@ -209,6 +212,21 @@
       },
       addSelectedBankQuestions() {
         if (this.addBankQuestions(this.bankSelected)) this.clearBankSelection();
+      },
+      addCurrentBankGroup() {
+        if (!this.bankCategory || this.bankBusy || this.bankItems.length === 0) return;
+        const groupItems = this.bankItems.filter(item => item.category === this.bankCategory);
+        if (groupItems.length === 0) {
+          this.bankSelectionError = 'No questions loaded for group "' + this.bankCategory + '".';
+          return;
+        }
+        if (this.bankTotal > this.bankItems.length) {
+          this.bankSelectionError = 'This group has ' + this.bankTotal + ' questions, which exceeds the 20-question survey limit. Select individual questions instead.';
+          return;
+        }
+        if (this.addBankQuestions(groupItems)) {
+          this.bankMessage = 'Added all ' + groupItems.length + ' question(s) from group "' + this.bankCategory + '". Review their intended audiences before saving.';
+        }
       },
       detach(question) {
         delete question.bank_id;

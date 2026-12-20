@@ -264,7 +264,10 @@ final class GuidanceCumulativeService
             'intakes' => ['i.created_at', 'i.id'], 'bridgeReferrals' => ['r.created_at', 'r.id'],
             'transfers' => ['t.requested_at', 't.id'], 'assignments' => ['a.assigned_at', 'a.id'],
             'safetyReviews' => ['s.assessed_at', 's.id'], 'forms' => ['f.created_at', 'f.id'],
-            'sharedAppointments' => ['a.starts_at', 'a.id'], 'guidanceAppointments' => ['a.scheduled_date', 'a.scheduled_time', 'a.id'],
+            'sharedAppointments' => ['a.starts_at', 'a.id'],
+            'guidanceAppointments' => $this->hasTable('guidance_appointments')
+                ? ['a.scheduled_date', 'a.scheduled_time', 'a.id']
+                : ['a.starts_at', 'a.id'],
             'callSlips' => ['s.call_date', 's.call_time', 's.id'],
         ];
         foreach ($tabHistories as $key) {

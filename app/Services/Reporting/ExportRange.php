@@ -16,7 +16,7 @@ final class ExportRange
 
     private function __construct(public readonly DateTimeImmutable $start, public readonly DateTimeImmutable $end) {}
 
-    public static function fromInput(array $input): self
+    public static function fromInput(array $input, ?int $maxDays = self::MAX_DAYS): self
     {
         $dates = [];
         foreach (['from', 'to'] as $key) {
@@ -32,8 +32,11 @@ final class ExportRange
             $dates[] = $date;
         }
         [$start, $end] = $dates;
-        if ($end < $start || (int) $start->diff($end)->days >= self::MAX_DAYS) {
-            throw new RuntimeException('Select an ordered range of at most 31 Manila calendar days.', 422);
+        if ($end < $start) {
+            throw new RuntimeException('End date must be on or after the start date.', 422);
+        }
+        if ($maxDays !== null && (int) $start->diff($end)->days >= $maxDays) {
+            throw new RuntimeException("Select an ordered range of at most {$maxDays} Manila calendar days.", 422);
         }
         return new self($start, $end);
     }

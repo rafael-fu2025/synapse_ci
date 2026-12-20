@@ -17,7 +17,14 @@ final class StudentInternController extends BaseController
     {
         return $this->respond(function () {
             $data = (new StudentInternService())->listing($this->request->getGet())
-                + ['title' => 'Student Interns & Supervision', 'baseUrl' => site_url('admin/interns')];
+                + [
+                    'title'       => 'Student Interns & Supervision',
+                    'baseUrl'     => site_url('admin/interns'),
+                    'breadcrumbs' => [
+                        ['label' => 'Administration', 'url' => ''],
+                        ['label' => 'Student Interns', 'url' => ''],
+                    ],
+                ];
             if ($this->request->getGet('fragment') !== '1') {
                 return view('admin/interns/index', $data);
             }
