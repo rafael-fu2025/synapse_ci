@@ -26,11 +26,11 @@ const forms = {
   '/guidance/appointments/create': 'guidance'
 };
 
-function render(kind, requestPath, fragment = false) {
-  const key = `${kind}:${requestPath}:${fragment}`;
+function render(kind, requestPath, fragment = false, role = 'superadmin') {
+  const key = `${kind}:${requestPath}:${fragment}:${role}`;
   if (!cache.has(key)) {
     const result = spawnSync('php', ['tests/_support/render-modal-fixture.php'], {
-      cwd: root, input: JSON.stringify({ origin, path: requestPath, kind, fragment }),
+      cwd: root, input: JSON.stringify({ origin, path: requestPath, kind, fragment, role }),
       encoding: 'utf8', timeout: 10_000
     });
     assert.equal(result.status, 0, result.stderr);
@@ -93,7 +93,7 @@ before(async () => {
       res.end(synthetic(url.pathname.split('/').pop()));
       return;
     }
-    if (url.pathname === '/api/patients/search') {
+    if (url.pathname === '/api/patients/search' || url.pathname === '/api/guidance/clients/search') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ results: [{ id: 11, first_name: 'Ada', last_name: 'Student', mis_id: 'S001', kind: 'student' }] }));
       return;
@@ -107,8 +107,10 @@ before(async () => {
     const kind = parents[url.pathname] || forms[url.pathname];
     if (kind) {
       try {
+        const cookieRole = (req.headers.cookie || '').match(/(?:^|;\s*)fixture_role=([^;]+)/)?.[1];
+        const role = cookieRole ? decodeURIComponent(cookieRole) : (url.searchParams.get('role') || 'superadmin');
         res.writeHead(200, { 'Content-Type': 'text/html' });
-        res.end(render(kind, url.pathname + url.search, url.searchParams.has('fragment')));
+        res.end(render(kind, url.pathname + url.search, url.searchParams.has('fragment'), role));
       } catch (error) { res.destroy(error); }
       return;
     }
@@ -138,7 +140,10 @@ after(async () => {
 }, { timeout: 20_000 });
 
 async function pageFor(t, route, options = {}) {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const context = await browser.newContext({ viewport: options.viewport || { width: 1280, height: 900 } });
+  if (options.role) {
+    await context.addCookies([{ name: 'fixture_role', value: options.role, url: origin }]);
+  }
   const errors = [], documents = [], requests = [];
   await context.route('https://fonts.googleapis.com/**', route => route.fulfill({ contentType: 'text/css', body: '' }));
   await context.addInitScript(() => localStorage.setItem('na-dark-mode', '0'));
@@ -341,7 +346,7 @@ test('explicit navigation preserves tooltip, Bootstrap toggle, modal, disabled, 
 });
 
 test('actual PHP shell wiring, sidebar identity, server active route, title and focus', { timeout: 30_000 }, async t => {
-  const { page, documents, requests } = await pageFor(t, '/admin/carousel');
+  const { page, documents, requests } = await pageFor(t, '/admin/carousel', { role: 'clinic_admin' });
   assert.equal(await page.evaluate(() => {
     const findScript = suffix => [...document.querySelectorAll('script[src]')].find(script => {
       try { return new URL(script.src, location.href).pathname.endsWith(suffix); }
@@ -355,11 +360,11 @@ test('actual PHP shell wiring, sidebar identity, server active route, title and 
       navigation.parentElement === document.body && Boolean(navigation.compareDocumentPosition(scripts) & Node.DOCUMENT_POSITION_FOLLOWING) &&
       Boolean(core.compareDocumentPosition(lifecycle) & Node.DOCUMENT_POSITION_FOLLOWING) && !document.querySelector('#main').contains(document.querySelector('#page-styles'));
   }), true, 'Navigation belongs at body bottom before page scripts; lifecycle follows core; styles are independently swappable');
-  for (const route of ['/clinic/appointments', '/guidance/appointments', '/clinic/referrals', '/admin/carousel']) {
+  for (const route of ['/clinic/appointments', '/clinic/referrals', '/admin/carousel']) {
     const expected = await page.evaluate(html => {
       const doc = new DOMParser().parseFromString(html, 'text/html');
       return { title: doc.title, active: [...doc.querySelectorAll('.sidebar-nav a.active')].map(a => a.href) };
-    }, render(parents[route], route));
+    }, render(parents[route], route, false, 'clinic_admin'));
     await clickRoute(page, route);
     await assertShell(page);
     assert.equal(await page.title(), expected.title);
@@ -370,7 +375,7 @@ test('actual PHP shell wiring, sidebar identity, server active route, title and 
   }
   assert.equal(documents.length, 1, 'Sidebar clicks must not load another document');
   const navigationRequests = requests.filter(request => request.resourceType() === 'fetch' && parents[new URL(request.url()).pathname]);
-  assert.equal(navigationRequests.length, 4);
+  assert.equal(navigationRequests.length, 3);
   for (const request of navigationRequests) {
     const headers = request.headers();
     assert.equal(headers.accept, 'text/html');
@@ -380,7 +385,7 @@ test('actual PHP shell wiring, sidebar identity, server active route, title and 
 });
 
 test('real carousel CSS applies initially, leaves with appointments and returns with carousel', { timeout: 20_000 }, async t => {
-  const { page, documents } = await pageFor(t, '/admin/carousel');
+  const { page, documents } = await pageFor(t, '/admin/carousel', { role: 'clinic_admin' });
   // Keep the stylesheet's scope outside the swapped main to detect leaked CSS.
   await page.evaluate(() => {
     const scope = document.createElement('div');
@@ -485,21 +490,21 @@ for (const mismatch of ['scope', 'sidebar link signature']) {
 }
 
 test('actual fixtures use same-document Back/Forward and retain sidebar scroll', { timeout: 30_000 }, async t => {
-  const { page, documents } = await pageFor(t, '/admin/carousel');
+  const { page, documents } = await pageFor(t, '/admin/carousel', { role: 'clinic_admin', viewport: { width: 1280, height: 600 } });
   await clickRoute(page, '/clinic/appointments');
-  await clickRoute(page, '/guidance/appointments');
+  await clickRoute(page, '/clinic/referrals');
   const sidebarTop = await page.locator('.sidebar-nav').evaluate(nav => { nav.scrollTop = 180; return nav.scrollTop; });
   assert.ok(sidebarTop > 0);
   await traverse(page, 'back', '/clinic/appointments');
-  await traverse(page, 'forward', '/guidance/appointments');
+  await traverse(page, 'forward', '/clinic/referrals');
   await assertShell(page);
   assert.ok(Math.abs(await page.locator('.sidebar-nav').evaluate(nav => nav.scrollTop) - sidebarTop) <= 1);
   assert.equal(documents.length, 1);
 });
 
 test('actual appointment Alpine factory and modal datepicker work after repeated navigation', { timeout: 35_000 }, async t => {
-  const { page, documents, requests } = await pageFor(t, '/admin/carousel');
-  for (const route of ['/clinic/appointments', '/guidance/appointments']) {
+  for (const [role, route] of [['clinic_admin', '/clinic/appointments'], ['guidance_admin', '/guidance/appointments']]) {
+    const { page, documents, requests } = await pageFor(t, '/admin/carousel', { role });
     await clickRoute(page, route);
     await page.locator(`a[data-app-modal-open][href="${origin + route}/create"]`).click();
     await page.waitForFunction(() => document.querySelector('#appFormModal form') && document.querySelector('#appFormModal')?.getAttribute('aria-modal') === 'true');
@@ -518,11 +523,13 @@ test('actual appointment Alpine factory and modal datepicker work after repeated
     await page.locator('#appFormModal [data-app-modal-close]').first().click();
     await page.waitForFunction(() => !document.querySelector('#appFormModal'));
     await clickRoute(page, '/admin/carousel');
-  }
-  await assertShell(page);
-  assert.equal(documents.length, 1);
-  for (const asset of ['care-forms.js', 'datepicker.js', 'form-modal.js', 'navigation.js']) {
-    assert.equal(requests.filter(request => new URL(request.url()).pathname.endsWith('/' + asset)).length, 1, `${asset} must load once`);
+    await clickRoute(page, route);
+    await clickRoute(page, '/admin/carousel');
+    await assertShell(page);
+    assert.equal(documents.length, 1);
+    for (const asset of ['care-forms.js', 'datepicker.js', 'form-modal.js', 'navigation.js']) {
+      assert.equal(requests.filter(request => new URL(request.url()).pathname.endsWith('/' + asset)).length, 1, `${role}: ${asset} must load once`);
+    }
   }
 });
 

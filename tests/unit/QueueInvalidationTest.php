@@ -45,7 +45,6 @@ final class QueueInvalidationTest extends CIUnitTestCase
             $service->publish(7, $unit, '2026-10-22');
             self::assertSame([
                 ['private.tenant.7.user.1', 'queue.invalidated', ['unit' => $unit, 'date' => '2026-10-22']],
-                ['private.tenant.7.user.6', 'queue.invalidated', ['unit' => $unit, 'date' => '2026-10-22']],
             ], $sent);
         }
     }
@@ -70,7 +69,7 @@ final class QueueInvalidationTest extends CIUnitTestCase
             static fn () => [['id' => 1], ['id' => 2], ['id' => 3]],
             static function ($id, $tenant) {
                 if ($id === 1) throw new RuntimeException('identity unavailable');
-                return ['id' => $id, 'branch_id' => $tenant, 'logged_in' => true, 'role' => 'superadmin'];
+                return ['id' => $id, 'branch_id' => $tenant, 'logged_in' => true, 'role' => 'clinic_staff', 'permissions' => ['clinic.queue.read']];
             },
             static function ($channel) use (&$attempts) { $attempts[] = $channel; throw new RuntimeException('transport unavailable'); }, true,
         ))->publish(7, 'clinic', '2026-10-22');
@@ -83,7 +82,7 @@ final class QueueInvalidationTest extends CIUnitTestCase
             $sent = [];
             $service = new QueueInvalidation(
                 static fn () => [['id' => 1], ['id' => 2], ['id' => 3]],
-                static fn ($id, $tenant) => ['id' => $id, 'branch_id' => $tenant, 'logged_in' => true, 'role' => 'superadmin'],
+                static fn ($id, $tenant) => ['id' => $id, 'branch_id' => $tenant, 'logged_in' => true, 'role' => 'clinic_staff', 'permissions' => ['clinic.queue.read']],
                 static function ($channel) use (&$sent, $result) { $sent[] = $channel; return $result; }, true,
             );
             $service->publish(7, 'clinic', '2026-10-22');
@@ -100,7 +99,7 @@ final class QueueInvalidationTest extends CIUnitTestCase
             static function ($id, $tenant) use (&$now, &$checked) {
                 $now += 0.2;
                 $checked[] = $id;
-                return ['id' => $id, 'branch_id' => $tenant, 'logged_in' => true, 'role' => 'superadmin'];
+                return ['id' => $id, 'branch_id' => $tenant, 'logged_in' => true, 'role' => 'clinic_staff', 'permissions' => ['clinic.queue.read']];
             },
             static function ($channel) use (&$now, &$sent) { $now += 0.25; $sent[] = $channel; return true; }, true,
             static function () use (&$now) { return $now; },
@@ -134,7 +133,7 @@ final class QueueInvalidationTest extends CIUnitTestCase
                 static fn () => $rows,
                 static function ($id, $tenant) use ($authorized, &$checks) {
                     ++$checks;
-                    return $authorized ? ['id' => $id, 'branch_id' => $tenant, 'logged_in' => true, 'role' => 'superadmin'] : null;
+                    return $authorized ? ['id' => $id, 'branch_id' => $tenant, 'logged_in' => true, 'role' => 'counsellor', 'permissions' => ['guidance.queue.read']] : null;
                 },
                 static function () use (&$sends) { ++$sends; return true; }, true, static fn () => 0.0,
             ))->publish(7, 'guidance', '2026-10-22');
@@ -285,7 +284,7 @@ final class QueueInvalidationTest extends CIUnitTestCase
             );
             $staff = new QueueInvalidation(
                 static fn () => [['id' => 4]],
-                static fn () => ['id' => 4, 'branch_id' => 7, 'logged_in' => true, 'role' => 'superadmin'],
+                static fn () => ['id' => 4, 'branch_id' => 7, 'logged_in' => true, 'role' => 'clinic_staff', 'permissions' => ['clinic.queue.read']],
                 static function (...$hint) use (&$attempts, $failure) {
                     $attempts[] = ['staff', ...$hint];
                     if ($failure === 'staff') throw new RuntimeException('staff transport failed');

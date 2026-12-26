@@ -256,6 +256,7 @@ final class TeamApiHttpTest extends CIUnitTestCase
         $stale = $this->json($this->postJson(1, "api/v1/team/clinic/tasks/$id/status", ['status' => 'done', 'version' => 99]), 409);
         $this->assertSame('stale_version', $stale['error']['code']);
         $this->json($this->withHeaders($this->headers(7))->get("api/v1/team/clinic/tasks/$id"), 404);
-        $this->json($this->withHeaders($this->headers(6))->get("api/v1/team/guidance/tasks/$id"), 404);
+        $this->json($this->withHeaders($this->headers(6))->get("api/v1/team/guidance/tasks/$id"), 403);
+        $this->json($this->withHeaders($this->headers(3))->get("api/v1/team/guidance/tasks/$id"), 404);
     }
 }

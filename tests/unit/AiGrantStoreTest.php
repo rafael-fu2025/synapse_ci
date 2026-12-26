@@ -325,36 +325,76 @@ final class AiGrantStoreTest extends TestCase
     {
         $identity = $this->actor();
         $session = $this->createMock(\CodeIgniter\Session\Session::class);
-        $session->method('get')->with('user')->willReturnCallback(static function () use (&$identity): array { return $identity; });
+        $session->method('get')->willReturnCallback(static function (string $key) use (&$identity): mixed {
+            return $key === 'user' ? $identity : null;
+        });
         Services::injectMock('session', $session);
         $request = Services::incomingrequest(null, false);
         $request->setGlobal('server', ['HTTP_HOST' => 'localhost']);
         Services::injectMock('request', $request);
-        $render = static function (): string {
-            ob_start();
-            try { require APPPATH . 'Views/partials/sidebar.php'; return ob_get_contents(); }
-            finally { ob_end_clean(); }
-        };
-        $paths = ['clinic' => 'clinic/insights', 'guidance' => 'guidance/insights', 'bmg' => 'facilities/insights'];
-        $html = $render();
-        foreach ($paths as $path) { self::assertStringNotContainsString('/' . $path, $html); }
-        foreach ($paths as $unit => $path) { $this->store->grant($this->actor(), $unit, 'superadmin', 'ai.insights.read'); }
-        $html = $render();
-        foreach ($paths as $path) { self::assertStringContainsString('/' . $path, $html); }
-        $this->store->revoke($this->actor(), 'clinic', 'superadmin', 'ai.insights.read');
-        $html = $render();
-        self::assertStringNotContainsString('/clinic/insights', $html);
-        self::assertStringContainsString('/guidance/insights', $html);
-        self::assertStringContainsString('/facilities/insights', $html);
-        Database::forge($this->db)->dropTable('ai_department_access');
-        $html = $render();
-        foreach ($paths as $path) { self::assertStringNotContainsString('/' . $path, $html); }
-        self::assertStringContainsString('/admin/ai', $html);
-        $identity['permissions'][] = 'ai.insights.read';
-        $html = $render();
-        foreach ($paths as $path) { self::assertStringContainsString('/' . $path, $html); }
-        Services::resetSingle('session');
-        Services::resetSingle('request');
+        try {
+            $render = static function (): string {
+                ob_start();
+                try { require APPPATH . 'Views/partials/sidebar.php'; return ob_get_contents(); }
+                finally { ob_end_clean(); }
+            };
+            $targets = [
+                'clinic' => ['role' => 'clinic_admin', 'path' => 'clinic/insights'],
+                'guidance' => ['role' => 'guidance_admin', 'path' => 'guidance/insights'],
+                'bmg' => ['role' => 'superadmin', 'path' => 'facilities/insights'],
+            ];
+
+            // Without grants, none of the roles see their department /insights link.
+            foreach ($targets as $unit => $target) {
+                $identity = $this->actor($target['role']);
+                self::assertStringNotContainsString('/' . $target['path'], $render(), $unit . ' initial');
+            }
+
+            // Grant each role in its own department and verify it appears.
+            foreach ($targets as $unit => $target) {
+                $this->store->grant($this->actor(), $unit, $target['role'], 'ai.insights.read');
+                $identity = $this->actor($target['role']);
+                self::assertStringContainsString('/' . $target['path'], $render(), $unit . ' granted');
+            }
+
+            // Superadmin never sees Clinic or Guidance /insights even if explicitly granted.
+            $this->store->grant($this->actor(), 'clinic', 'superadmin', 'ai.insights.read');
+            $this->store->grant($this->actor(), 'guidance', 'superadmin', 'ai.insights.read');
+            $identity = $this->actor('superadmin');
+            $superHtml = $render();
+            self::assertStringNotContainsString('/clinic/insights', $superHtml);
+            self::assertStringNotContainsString('/guidance/insights', $superHtml);
+            self::assertStringContainsString('/facilities/insights', $superHtml);
+
+            // Revoking removes only the revoked department's link.
+            $this->store->revoke($this->actor(), 'clinic', 'clinic_admin', 'ai.insights.read');
+            $identity = $this->actor('clinic_admin');
+            self::assertStringNotContainsString('/clinic/insights', $render());
+            $identity = $this->actor('guidance_admin');
+            self::assertStringContainsString('/guidance/insights', $render());
+            $identity = $this->actor('superadmin');
+            self::assertStringContainsString('/facilities/insights', $render());
+
+            // Missing schema hides grant-backed links while superadmin keeps /admin/ai.
+            Database::forge($this->db)->dropTable('ai_department_access');
+            foreach ($targets as $unit => $target) {
+                $identity = $this->actor($target['role']);
+                $html = $render();
+                self::assertStringNotContainsString('/' . $target['path'], $html, $unit . ' dropped');
+                if ($target['role'] === 'superadmin') {
+                    self::assertStringContainsString('/admin/ai', $html);
+                }
+            }
+
+            // Direct actor permission fallback still surfaces each role's own department link.
+            foreach ($targets as $unit => $target) {
+                $identity = $this->actor($target['role'], 17, ['ai.insights.read']);
+                self::assertStringContainsString('/' . $target['path'], $render(), $unit . ' fallback');
+            }
+        } finally {
+            Services::resetSingle('session');
+            Services::resetSingle('request');
+        }
     }
 
     private function controller(array $post, string $method = 'POST', ?array $identity = null): AiGrantHttpFixtureController

@@ -23,5 +23,6 @@
         <env name="realtime.enabled" value="false" force="true"/>
         <env name="push.enabled" value="false" force="true"/>
         <env name="FUMIS_ENABLED" value="false" force="true"/>
+        <env name="COUNSELLING_KEY" value="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" force="true"/>
     </php>
 </phpunit>

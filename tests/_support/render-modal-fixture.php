@@ -21,7 +21,17 @@ $request->setGlobal('get', $_GET);
 \Config\Services::injectMock('request', $request);
 \Config\Services::injectMock('uri', $request->getUri());
 helper(['url', 'form']);
-session()->set(['user' => ['id' => 1, 'name' => 'Fixture Admin', 'username' => 'fixture-admin', 'role' => 'superadmin', 'logged_in' => true], 'branch_id' => 1]);
+$fixtureRole = (string) ($fixture['role'] ?? 'superadmin');
+$fixturePermissions = match ($fixtureRole) {
+    'clinic_admin' => ['rbac.manage', 'referrals.read', 'archive.read', 'reports.read', 'reports.export', 'interns.manage', 'mis.sync',
+        'clinic.queue.read', 'clinic.encounters.read', 'clinic.appointments.read', 'clinic.inventory.read', 'clinic.patients.read',
+        'clinic.isolation.read', 'clinic.reports.export', 'clinic.announcements.manage'],
+    'guidance_admin' => ['rbac.manage', 'referrals.read', 'archive.read', 'reports.read', 'reports.export', 'interns.manage', 'mis.sync',
+        'guidance.cases.read', 'guidance.queue.read', 'guidance.schedule.read', 'guidance.intake.process', 'guidance.call_slips.issue',
+        'guidance.clinical.cosign', 'guidance.evaluations.view_aggregates', 'guidance.surveys.manage', 'guidance.announcements.manage'],
+    default => [],
+};
+session()->set(['user' => ['id' => 1, 'name' => 'Fixture Admin', 'username' => 'fixture-admin', 'role' => $fixtureRole, 'permissions' => $fixturePermissions, 'logged_in' => true], 'branch_id' => 1]);
 $slide = ['id' => 23, 'title' => 'Existing Slide', 'subtitle' => 'Stored subtitle',
     'light_image' => 'assets/img/brand/fuel-bg.jpg', 'dark_image' => null,
     'fit_mode' => 'cover', 'is_active' => 1, 'sort_order' => 1];
@@ -147,7 +157,7 @@ switch ($kind) {
         $view = 'referrals/index';
         $unit = str_starts_with($fixture['path'], '/guidance/') ? 'guidance' : 'clinic';
                 $data = ['title' => 'Referrals', 'referrals' => [], 'unit' => $unit, 'tab' => 'incoming',
-                    'actor' => ['role' => 'superadmin'], 'counts' => ['incoming' => 0, 'sent' => 0, 'history' => 0],
+                    'actor' => ['role' => $fixtureRole], 'counts' => ['incoming' => 0, 'sent' => 0, 'history' => 0],
                     'pagination' => ['page' => 1, 'per_page' => 25, 'filtered' => 0, 'total' => 0, 'pages' => 1],
                     'filters' => ['q' => '', 'status' => 'all', 'target_unit' => 'all', 'per_page' => 25], 'baseUrl' => site_url('/' . $unit . '/referrals'), 'formModalPage' => false];
                 break;

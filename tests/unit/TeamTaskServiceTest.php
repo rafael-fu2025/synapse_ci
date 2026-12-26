@@ -21,12 +21,13 @@ final class TeamTaskServiceTest extends TestCase
     {
         $service = $this->service();
         $task = ['branch_id' => 1, 'unit' => 'clinic', 'created_by_user_id' => 10, 'assignee_user_id' => 11];
-        foreach (['clinic_staff' => [10, 11], 'clinic_admin' => [12], 'superadmin' => [13]] as $role => $ids) {
+        foreach (['clinic_staff' => [10, 11], 'clinic_admin' => [12]] as $role => $ids) {
             foreach ($ids as $id) {
                 $this->assertTrue($service->canEdit($task, ['id' => $id, 'branch_id' => 1, 'role' => $role]));
             }
         }
         foreach ([['id' => 12, 'branch_id' => 1, 'role' => 'clinic_staff'],
+            ['id' => 13, 'branch_id' => 1, 'role' => 'superadmin'],
             ['id' => 10, 'branch_id' => 2, 'role' => 'superadmin'],
             ['id' => 10, 'branch_id' => 1, 'role' => 'guidance_admin'], []] as $actor) {
             $this->assertFalse($service->canEdit($task, $actor));
@@ -35,6 +36,10 @@ final class TeamTaskServiceTest extends TestCase
             $task['unit'] = $unit;
             $this->assertTrue($service->canEdit($task, ['id' => 12, 'branch_id' => 1, 'role' => $role]));
         }
+        $task['unit'] = 'guidance';
+        $this->assertFalse($service->canEdit($task, ['id' => 13, 'branch_id' => 1, 'role' => 'superadmin']));
+        $task['unit'] = 'facilities';
+        $this->assertTrue($service->canEdit($task, ['id' => 13, 'branch_id' => 1, 'role' => 'superadmin']));
     }
 
     public static function invalidFields(): iterable

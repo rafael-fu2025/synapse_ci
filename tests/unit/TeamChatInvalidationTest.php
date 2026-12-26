@@ -37,10 +37,11 @@ final class TeamChatInvalidationTest extends TestCase
                 static function (...$args) use (&$sent) { $sent[] = $args; }, true);
             $publisher->publish(10, $unit);
             $this->assertCount(8, $checked);
-            $this->assertSame([
-                ['private.tenant.10.user.1', 'team.chat.changed', ['unit' => $unit]],
-                ['private.tenant.10.user.8', 'team.chat.changed', ['unit' => $unit]],
-            ], $sent);
+            $expected = [['private.tenant.10.user.1', 'team.chat.changed', ['unit' => $unit]]];
+            if ($unit === 'facilities') {
+                $expected[] = ['private.tenant.10.user.8', 'team.chat.changed', ['unit' => $unit]];
+            }
+            $this->assertSame($expected, $sent);
         }
     }
 
@@ -104,8 +105,8 @@ final class TeamChatInvalidationTest extends TestCase
     {
         $roster = [1, 2, 3, 4, 5, 17, 36, 37];
         $roles = [
-            1 => 'superadmin',
-            2 => 'superadmin',
+            1 => 'clinic_staff',
+            2 => 'clinic_staff',
             3 => 'clinic_admin',
             4 => 'clinic_staff',
             5 => 'clinic_staff',
