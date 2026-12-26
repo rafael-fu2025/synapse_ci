@@ -88,7 +88,7 @@ final class TeamChatMentionInboxTest extends CIUnitTestCase
     {
         $this->assertTrue($this->chatDb->table('notifications')->insert(array_replace([
             'branch_id' => 1, 'recipient_user_id' => 1, 'type' => 'team_chat_mentioned',
-            'chat_unit' => 'clinic', 'chat_message_id' => 1, 'created_at' => '2026-10-26 00:00:00',
+            'chat_unit' => 'facilities', 'chat_message_id' => 3, 'created_at' => '2026-10-26 00:00:00',
         ], $changes)));
         return (int) $this->chatDb->insertID();
     }
@@ -109,8 +109,14 @@ final class TeamChatMentionInboxTest extends CIUnitTestCase
     {
         service('request')->setGlobal('server', ['HTTP_HOST' => 'synapse.foundationu.com']);
         $origin = parse_url(site_url());
+        $unitRoles = ['clinic' => 'clinic_staff', 'guidance' => 'counsellor', 'facilities' => 'superadmin'];
         foreach (['clinic', 'guidance', 'facilities'] as $index => $unit) {
-            $id = $this->notice(['chat_unit' => $unit, 'chat_message_id' => $index + 1]);
+            $recipient = $unit === 'facilities' ? 1 : 3;
+            if ($recipient === 3) {
+                $this->chatDb->table('user_accounts')->where('id', 3)->update(['role' => $unitRoles[$unit]]);
+            }
+            $this->login($recipient);
+            $id = $this->notice(['recipient_user_id' => $recipient, 'chat_unit' => $unit, 'chat_message_id' => $index + 1]);
             $item = $this->bell->ownInbox()['items'][0];
             $base = $origin['scheme'] . '://' . ($unit === 'facilities' ? 'bmg' : $unit) . '.foundationu.com'
                             . (isset($origin['port']) ? ':' . $origin['port'] : '')
@@ -124,9 +130,11 @@ final class TeamChatMentionInboxTest extends CIUnitTestCase
             $this->assertSame(['id', 'title', 'message', 'created_at', 'read_at', 'target', 'url'], array_keys($item));
             $this->assertStringNotContainsString('PRIVATE', json_encode($item, JSON_THROW_ON_ERROR));
             $this->assertStringNotContainsString('SECRET', json_encode($item, JSON_THROW_ON_ERROR));
-            $this->assertTrue($this->bell->canReceiveInvalidation(1, 1, [$id]));
+            $this->assertTrue($this->bell->canReceiveInvalidation(1, $recipient, [$id]));
         }
-        $this->assertSame(3, $this->bell->ownPage()['total']);
+        // Personless superadmin sees only its own facilities mention, never clinic/guidance.
+        $this->login(1);
+        $this->assertSame(1, $this->bell->ownPage()['total']);
     }
 
     public function testMalformedShapesAndOtherRecipientsNeverLeakOrBecomeRead(): void
@@ -135,11 +143,11 @@ final class TeamChatMentionInboxTest extends CIUnitTestCase
         $invalid = [];
         foreach ([
             ['recipient_user_id' => null], ['recipient_user_id' => 2], ['recipient_person_id' => 3], ['branch_id' => 2],
-            ['chat_unit' => null], ['chat_unit' => 'bmg'], ['chat_unit' => 'guidance'],
+            ['chat_unit' => null], ['chat_unit' => 'bmg'], ['chat_unit' => 'guidance'], ['chat_unit' => 'clinic'],
             ['chat_message_id' => null], ['chat_message_id' => 0], ['chat_message_id' => -1], ['chat_message_id' => 99],
             ['type' => 'team_chat_unknown'], ['appointment_id' => 1], ['appointment_version' => 1],
             ['referral_id' => 1], ['announcement_id' => 1], ['survey_id' => 1], ['workflow_event_id' => 1],
-            ['team_unit' => 'clinic'], ['team_event_id' => 1], ['team_task_id' => 1], ['team_version' => 1], ['team_comment_id' => 1],
+            ['team_unit' => 'facilities'], ['team_event_id' => 1], ['team_task_id' => 1], ['team_version' => 1], ['team_comment_id' => 1],
         ] as $changes) $invalid[] = $this->notice($changes);
         $this->assertSame([$valid], array_column($this->bell->ownInbox()['items'], 'id'));
         $this->assertSame(1, $this->bell->ownInbox()['unread_count']);
@@ -158,7 +166,7 @@ final class TeamChatMentionInboxTest extends CIUnitTestCase
 
     public function testPersonLinkedRecipientIsUserScopedAndCurrentDepartmentScoped(): void
     {
-        $mine = $this->notice(['recipient_user_id' => 3]);
+        $mine = $this->notice(['recipient_user_id' => 3, 'chat_unit' => 'clinic', 'chat_message_id' => 1]);
         $other = $this->notice();
         $guidance = $this->notice(['recipient_user_id' => 3, 'chat_unit' => 'guidance', 'chat_message_id' => 2]);
         $this->login(3);
@@ -220,7 +228,7 @@ final class TeamChatMentionInboxTest extends CIUnitTestCase
     #[DataProvider('revokedIdentities')]
     public function testRevokedIdentityLosesInboxReadAndRealtime(string $table, array $changes, bool $unauthenticated): void
     {
-        $id = $this->notice(['recipient_user_id' => 3]);
+        $id = $this->notice(['recipient_user_id' => 3, 'chat_unit' => 'clinic', 'chat_message_id' => 1]);
         $this->login(3);
         $this->assertSame(1, $this->bell->ownInbox()['unread_count']);
         $this->chatDb->table($table)->where('id', $table === 'branches' ? 1 : 3)->update($changes);
@@ -238,13 +246,13 @@ final class TeamChatMentionInboxTest extends CIUnitTestCase
     public function testDeletedOrRescopedMessageLosesVisibilityAndReadAuthority(): void
     {
         $id = $this->notice();
-        foreach ([['unit' => 'guidance'], ['unit' => 'clinic', 'branch_id' => 2]] as $changes) {
-            $this->chatDb->table('team_chat_messages')->where('id', 1)->update($changes);
+        foreach ([['unit' => 'guidance'], ['unit' => 'facilities', 'branch_id' => 2]] as $changes) {
+            $this->chatDb->table('team_chat_messages')->where('id', 3)->update($changes);
             $this->assertSame(['items' => [], 'unread_count' => 0], $this->bell->ownInbox());
             $this->cannotRead($id);
             $this->bell->markAllRead();
         }
-        $this->chatDb->table('team_chat_messages')->where('id', 1)->delete();
+        $this->chatDb->table('team_chat_messages')->where('id', 3)->delete();
         $this->assertSame(0, $this->bell->ownPage()['total']);
         $this->cannotRead($id);
     }

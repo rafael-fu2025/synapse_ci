@@ -147,11 +147,10 @@ final class TeamAccessTest extends CIUnitTestCase
             'person_id' => null, 'branch_id' => 1, 'permissions' => ['facilities.read'],
         ]);
         $this->assertFalse($root['personal']['enabled']);
-        $this->assertSame(['clinic', 'guidance', 'facilities'], array_column($root['work']['units'], 'unit'));
-        $this->assertSame(['Clinic', 'Guidance', 'BMG Facilities'], array_column($root['work']['units'], 'label'));
-        $this->assertSame([true, true, true], array_column($root['work']['units'], 'can_manage'));
-        $this->assertTrue($root['work']['units'][2]['features']['bmg_operations'] ?? false);
-        $this->assertArrayNotHasKey('bmg_operations', $root['work']['units'][0]['features']);
+        $this->assertSame(['facilities'], array_column($root['work']['units'], 'unit'));
+        $this->assertSame(['BMG Facilities'], array_column($root['work']['units'], 'label'));
+        $this->assertSame([true], array_column($root['work']['units'], 'can_manage'));
+        $this->assertTrue($root['work']['units'][0]['features']['bmg_operations'] ?? false);
     }
 
     public function testTenantAlwaysComesFromValidatedIdentity(): void

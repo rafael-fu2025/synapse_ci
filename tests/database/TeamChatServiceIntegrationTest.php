@@ -140,14 +140,14 @@ final class TeamChatServiceIntegrationTest extends CIUnitTestCase
     public function testContextDelegatesAuthoritativeDepartmentMembership(): void
     {
         $this->assertSame($this->tasks->context('clinic'), $this->chat->context('clinic'));
-        $this->assertSame([1, 2, 3, 4, 9], array_column($this->chat->context('clinic')['members'], 'id'));
+        $this->assertSame([1, 2, 3, 4], array_column($this->chat->context('clinic')['members'], 'id'));
         $this->signIn(9);
-        foreach (['clinic', 'guidance', 'facilities'] as $unit) {
-            $this->assertTrue($this->chat->context($unit)['canManage']);
-            $this->assertSame($this->tasks->context($unit), $this->chat->context($unit));
-            $message = $this->chat->send($unit, $this->input($unit));
-            $this->assertSame([$message], $this->chat->history($unit)['messages']);
-        }
+        $this->fails(403, fn () => $this->chat->context('clinic'));
+        $this->fails(403, fn () => $this->chat->context('guidance'));
+        $this->assertTrue($this->chat->context('facilities')['canManage']);
+        $this->assertSame($this->tasks->context('facilities'), $this->chat->context('facilities'));
+        $message = $this->chat->send('facilities', $this->input('facilities'));
+        $this->assertSame([$message], $this->chat->history('facilities')['messages']);
         $this->signIn(8);
         $this->assertFalse($this->chat->context('facilities')['canManage']);
         $this->chat->send('facilities', $this->input());
@@ -250,7 +250,7 @@ final class TeamChatServiceIntegrationTest extends CIUnitTestCase
         $second = $this->chat->send('clinic', $input);
         $this->assertNotSame($first['id'], $second['id']);
         $this->chat->markRead('clinic', ['last_read_id' => $second['id']]);
-        $this->signIn(9);
+        $this->signIn(6);
         $this->assertSame([], $this->chat->history('guidance')['messages']);
         $this->fails(422, fn () => $this->chat->markRead('guidance', ['last_read_id' => $first['id']]));
         $third = $this->chat->send('guidance', $input);
@@ -264,10 +264,10 @@ final class TeamChatServiceIntegrationTest extends CIUnitTestCase
 
     public function testSameSenderNonceCanBeUsedIndependentlyInEveryDepartment(): void
     {
-        $this->signIn(9);
         $input = $this->input('Shared nonce, separate channels');
         $ids = [];
-        foreach (['clinic', 'guidance', 'facilities'] as $unit) {
+        foreach (['clinic' => 1, 'guidance' => 6, 'facilities' => 9] as $unit => $userId) {
+            $this->signIn($userId);
             $message = $this->chat->send($unit, $input);
             $this->assertSame($message, $this->chat->send($unit, $input));
             $this->assertSame([$message], $this->chat->history($unit)['messages']);
@@ -282,11 +282,13 @@ final class TeamChatServiceIntegrationTest extends CIUnitTestCase
         $this->signIn(11);
         $foreign = $this->tasks->create('clinic', ['title' => 'FOREIGN SECRET']);
         $this->fails(422, fn () => $this->chat->send('clinic', $this->input() + ['task_id' => $clinic['id']]));
-        $this->signIn(9);
+        $this->signIn(5);
         $guidance = $this->tasks->create('guidance', ['title' => 'GUIDANCE SECRET']);
+        $this->signIn(1);
         foreach ([$guidance['id'], $foreign['id'], 9999] as $id) {
             $this->fails(422, fn () => $this->chat->send('clinic', $this->input() + ['task_id' => $id]));
         }
+        $this->signIn(4);
         $this->tasks->move('clinic', $clinic['id'], ['status' => 'done', 'version' => 1]);
         $this->fails(422, fn () => $this->chat->send('clinic', $this->input() + ['task_id' => $clinic['id']]));
         $this->assertSame(0, $this->db->table('team_chat_messages')->countAllResults());
@@ -327,7 +329,7 @@ final class TeamChatServiceIntegrationTest extends CIUnitTestCase
         $this->signIn(11);
         $foreign = $this->tasks->create('clinic', ['title' => 'Foreign']);
         $this->fails(422, fn () => $this->chat->send('clinic', $this->input() + ['reply_to_id' => $parent['id']]));
-        $this->signIn(9);
+        $this->signIn(5);
         $other = $this->chat->send('guidance', $this->input());
         $otherTask = $this->tasks->create('guidance', ['title' => 'Other']);
         $this->signIn(1);
@@ -354,7 +356,7 @@ final class TeamChatServiceIntegrationTest extends CIUnitTestCase
         $this->tasks->move('clinic', $done['id'], ['status' => 'done', 'version' => 1]);
         $this->signIn(11);
         $this->tasks->create('clinic', ['title' => 'Needle foreign']);
-        $this->signIn(9);
+        $this->signIn(5);
         $this->tasks->create('guidance', ['title' => 'Needle other']);
         $this->signIn(1);
         $this->assertSame(['tasks' => [['id' => $local['id'], 'title' => 'Needle']]], $this->chat->tasks('clinic', ['q' => 'Needle']));
@@ -481,9 +483,9 @@ final class TeamChatServiceIntegrationTest extends CIUnitTestCase
 
     public function testMentionDeliveryDeduplicatesExcludesSelfAndContainsNoFreeText(): void
     {
-        $input = $this->input('@Person 2 @Person 1 @Person 2 @Person 9 SECRET') + ['mentions' => [
+        $input = $this->input('@Person 2 @Person 1 @Person 2 @Person 3 SECRET') + ['mentions' => [
             ['user_id' => 2, 'start' => 0, 'length' => 9], ['user_id' => 1, 'start' => 10, 'length' => 9],
-            ['user_id' => 2, 'start' => 20, 'length' => 9], ['user_id' => 9, 'start' => 30, 'length' => 9],
+            ['user_id' => 2, 'start' => 20, 'length' => 9], ['user_id' => 3, 'start' => 30, 'length' => 9],
         ]];
         $hints = 0;
         $chat = new TeamChatService($this->db, function () use (&$hints): void {
@@ -493,7 +495,7 @@ final class TeamChatServiceIntegrationTest extends CIUnitTestCase
         });
         $message = $chat->send('clinic', $input);
         $rows = $this->db->table('notifications')->orderBy('recipient_user_id')->get()->getResultArray();
-        $this->assertSame([2, 9], array_map('intval', array_column($rows, 'recipient_user_id')));
+        $this->assertSame([2, 3], array_map('intval', array_column($rows, 'recipient_user_id')));
         foreach ($rows as $row) {
             $this->assertSame('team_chat_mentioned', $row['type']);
             $this->assertSame('clinic', $row['chat_unit']);
@@ -626,15 +628,26 @@ final class TeamChatServiceIntegrationTest extends CIUnitTestCase
 
     public function testMentionRolesIncludeGuidanceFacilitiesAndSuperadminWithoutBroadcasts(): void
     {
-        foreach (['clinic' => [1, 2], 'guidance' => [6, 5], 'facilities' => [8, 7]] as $unit => [$actor, $recipient]) {
+        foreach (['clinic' => [1, 2, 3], 'guidance' => [6, 5, null], 'facilities' => [8, 7, 9]] as $unit => [$actor, $recipient, $extra]) {
             $this->signIn($actor);
-            $body = '@Person ' . $recipient . ' @Person 9';
-            $message = $this->chat->send($unit, $this->input($body) + ['mentions' => [
-                ['user_id' => $recipient, 'start' => 0, 'length' => 9], ['user_id' => 9, 'start' => 10, 'length' => 9]]]);
+            if ($extra === null) {
+                $this->fails(422, fn () => $this->chat->send($unit, $this->input('@Person 9') + ['mentions' => [['user_id' => 9, 'start' => 0, 'length' => 9]]]));
+                $body = '@Person ' . $recipient;
+                $mentions = [['user_id' => $recipient, 'start' => 0, 'length' => 9]];
+                $expected = [$recipient];
+            } else {
+                $body = '@Person ' . $recipient . ' @Person ' . $extra;
+                $mentions = [['user_id' => $recipient, 'start' => 0, 'length' => 9], ['user_id' => $extra, 'start' => 10, 'length' => 9]];
+                $expected = [$recipient, $extra];
+                sort($expected);
+            }
+            $message = $this->chat->send($unit, $this->input($body) + ['mentions' => $mentions]);
             $rows = $this->db->table('notifications')->where('chat_message_id', $message['id'])->orderBy('recipient_user_id')->get()->getResultArray();
-            $this->assertSame([$recipient, 9], array_map('intval', array_column($rows, 'recipient_user_id')));
-            $this->assertSame([$unit, $unit], array_column($rows, 'chat_unit'));
+            $this->assertSame($expected, array_map('intval', array_column($rows, 'recipient_user_id')));
+            $this->assertSame(array_fill(0, count($expected), $unit), array_column($rows, 'chat_unit'));
         }
+        $this->signIn(1);
+        $this->fails(422, fn () => $this->chat->send('clinic', $this->input('@Person 9') + ['mentions' => [['user_id' => 9, 'start' => 0, 'length' => 9]]]));
     }
 
     public function testAroundAnchorsTargetLastAndKeepsOlderPaginationSemantics(): void
@@ -658,7 +671,7 @@ final class TeamChatServiceIntegrationTest extends CIUnitTestCase
         $this->fails(422, fn () => $this->chat->history('clinic', ['around' => 99999]));
         $this->signIn(11);
         $this->fails(422, fn () => $this->chat->history('clinic', ['around' => $ids[0]]));
-        $this->signIn(9);
+        $this->signIn(6);
         $this->fails(422, fn () => $this->chat->history('guidance', ['around' => $ids[0]]));
         $this->assertSame(0, $this->db->table('team_chat_reads')->countAllResults());
     }

@@ -446,7 +446,7 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
 
         $this->expectException(DomainException::class);
         $this->expectExceptionCode(403);
-        $this->expectExceptionMessage('Clinical record authoring requires an active practitioner profile.');
+        $this->expectExceptionMessage('An active same-tenant guidance account is required.');
 
         $this->clinicalService->createClinicalDraft(
             GuidanceClinicalFormService::FORM_PSYCHOSOCIAL_INTERVIEW,
@@ -470,7 +470,7 @@ final class GuidanceClinicalFormServiceTest extends FreshDatabaseTestCase
 
         $this->expectException(DomainException::class);
         $this->expectExceptionCode(403);
-        $this->expectExceptionMessage('Form access requires its creator or current assigned supervisor.');
+        $this->expectExceptionMessage('An active same-tenant guidance account is required.');
 
         $this->clinicalService->finalizeDirectly(
             (int) $draft['id'],

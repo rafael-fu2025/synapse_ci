@@ -127,7 +127,8 @@ final class AuthServiceTest extends FreshDatabaseTestCase
         $session = $this->authService->login('admin@foundationu.com', 'secret123');
         $this->assertNotNull($session);
         $this->assertSame('superadmin', $session['role']);
-        $this->assertContains('clinic.queue.read', $session['permissions']);
+        $this->assertContains('rbac.manage', $session['permissions']);
+        $this->assertNotContains('clinic.queue.read', $session['permissions']);
     }
 
     public function testUnknownCredentialsReturnsNull(): void

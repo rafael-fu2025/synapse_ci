@@ -225,8 +225,11 @@ final class TeamsNotificationInboxTest extends FreshDatabaseTestCase
         [$owner, $member, $spectator] = $this->crew($unit);
         $admin = $this->account('superadmin', true);
         $this->login($owner);
-        $event = (new TeamCalendarService())->create($unit, $this->eventInput(['participant_ids' => [$owner['id'], $member['id'], $admin['id']]]));
-        $this->assertCount(2, $this->notices());
+        $includeAdmin = $unit === 'facilities';
+        $participantIds = $includeAdmin ? [$owner['id'], $member['id'], $admin['id']] : [$owner['id'], $member['id']];
+        $expectedCount = $includeAdmin ? 2 : 1;
+        $event = (new TeamCalendarService())->create($unit, $this->eventInput(['participant_ids' => $participantIds]));
+        $this->assertCount($expectedCount, $this->notices());
         $this->assertSame([], $this->notices($owner['id']));
         $this->login($member);
         $inbox = $this->latest('Team event invitation', $unit . 'TeamCalendar', 1);
@@ -243,17 +246,19 @@ final class TeamsNotificationInboxTest extends FreshDatabaseTestCase
         $this->login($spectator);
         $this->assertSame(['items' => [], 'unread_count' => 0], $this->bell->ownInbox());
         $this->rejected(404, fn () => $this->bell->markRead($id));
-        $this->login($admin);
-        $adminInbox = $this->latest('Team event invitation', $unit . 'TeamCalendar', 1);
-        $this->assertTrue($this->bell->canReceiveInvalidation($this->tenant, $admin['id'], [$adminInbox['items'][0]['id']]));
-        $this->bell->markAllRead();
-        $this->assertSame(0, $this->bell->ownInbox()['unread_count']);
+        if ($includeAdmin) {
+            $this->login($admin);
+            $adminInbox = $this->latest('Team event invitation', $unit . 'TeamCalendar', 1);
+            $this->assertTrue($this->bell->canReceiveInvalidation($this->tenant, $admin['id'], [$adminInbox['items'][0]['id']]));
+            $this->bell->markAllRead();
+            $this->assertSame(0, $this->bell->ownInbox()['unread_count']);
+        }
         $this->login($owner);
         $same = (new TeamCalendarService())->update($unit, $event['id'], $this->eventInput([
-            'version' => 1, 'participant_ids' => [$admin['id'], $member['id'], $owner['id']],
+            'version' => 1, 'participant_ids' => array_reverse($participantIds),
         ]));
         $this->assertSame(1, $same['version']);
-        $this->assertCount(2, $this->notices());
+        $this->assertCount($expectedCount, $this->notices());
     }
 
     #[DataProvider('units')]
@@ -378,11 +383,14 @@ final class TeamsNotificationInboxTest extends FreshDatabaseTestCase
     public function testPersonlessSuperadminReceivesOnlyAddressedTeamsNeverNullRecipientLegacyRows(): void
     {
         $admin = $this->account('superadmin', true);
-        foreach (['clinic', 'guidance', 'facilities'] as $unit) {
+        foreach (['clinic', 'guidance'] as $unit) {
             [$owner] = $this->crew($unit);
             $this->login($owner);
-            (new TeamCalendarService())->create($unit, $this->eventInput(['participant_ids' => [$admin['id']]]));
+            $this->rejected(422, fn () => (new TeamCalendarService())->create($unit, $this->eventInput(['participant_ids' => [$admin['id']]])));
         }
+        [$owner] = $this->crew('facilities');
+        $this->login($owner);
+        (new TeamCalendarService())->create('facilities', $this->eventInput(['participant_ids' => [$admin['id']]]));
         $legacy = [];
         foreach (['appointment_confirmed', 'referral_received', 'announcement_published', 'survey_published'] as $type) {
             // Legacy nullable polymorphic fields may contain malformed rows; null is never a recipient wildcard.
@@ -390,7 +398,7 @@ final class TeamsNotificationInboxTest extends FreshDatabaseTestCase
         }
         $this->login($admin);
         $inbox = $this->bell->ownInbox();
-        $this->assertSame(3, $inbox['unread_count']);
+        $this->assertSame(1, $inbox['unread_count']);
         $this->assertSame(['Team event invitation'], array_values(array_unique(array_column($inbox['items'], 'title'))));
         foreach ($legacy as $id) {
             $this->rejected(404, fn () => $this->bell->markRead($id));
@@ -419,10 +427,10 @@ final class TeamsNotificationInboxTest extends FreshDatabaseTestCase
 
     public function testRealtimeUsesActualInboxAuthorityOnlyAfterCommitAndPublishesNoContent(): void
     {
-        [$owner, $member, $spectator] = $this->crew('clinic');
+        [$owner, $member, $spectator] = $this->crew('facilities');
         $admin = $this->account('superadmin', true);
         $this->login($owner);
-        $event = (new TeamCalendarService())->create('clinic', $this->eventInput(['participant_ids' => [$member['id'], $admin['id']]]));
+        $event = (new TeamCalendarService())->create('facilities', $this->eventInput(['participant_ids' => [$member['id'], $admin['id']]]));
         $ids = array_map('intval', array_column($this->notices(), 'id'));
         $sent = [];
         $publisher = new NotificationInvalidation($this->db, null, null, function (...$hint) use (&$sent) {
@@ -519,8 +527,9 @@ final class TeamsNotificationInboxTest extends FreshDatabaseTestCase
         $this->assertSame(['portal', 'portalQueue', 'portalReferrals', 'callSlips', 'clinicReferrals', 'guidanceReferrals', 'guidanceIntake', 'clinicReferralHistory', 'guidanceReferralHistory', 'announcements', 'surveys',
             'clinicTeams', 'clinicTeamCalendar', 'clinicTeamChat', 'guidanceTeams', 'guidanceTeamCalendar', 'guidanceTeamChat',
             'facilitiesTeams', 'facilitiesTeamCalendar', 'facilitiesTeamChat',
-            'clinicAppointments', 'guidanceAppointments', 'clinicReferralSent', 'guidanceReferralSent', 'guidanceCases', 'clinicAwaitingSeal', 'clinicInventory', 'facilitiesOperations'], array_keys($destinations));
+            'clinicAppointments', 'guidanceAppointments', 'clinicReferralSent', 'guidanceReferralSent', 'guidanceCases', 'clinicAwaitingSeal', 'clinicIsolation', 'clinicInventory', 'facilitiesOperations'], array_keys($destinations));
         $this->assertSame(PortalContext::urlFor(PortalContext::PORTAL_CLINIC, 'clinic/encounters?status=awaiting_seal'), $destinations['clinicAwaitingSeal']);
+        $this->assertSame(PortalContext::urlFor(PortalContext::PORTAL_CLINIC, 'clinic/isolation'), $destinations['clinicIsolation']);
         $this->assertSame(PortalContext::urlFor(PortalContext::PORTAL_MAIN, 'portal'), $destinations['portalQueue']);
         $this->assertSame(PortalContext::urlFor(PortalContext::PORTAL_MAIN, 'portal/referrals/create'), $destinations['portalReferrals']);
         $this->assertSame(PortalContext::urlFor(PortalContext::PORTAL_MAIN, 'portal/call-slips'), $destinations['callSlips']);

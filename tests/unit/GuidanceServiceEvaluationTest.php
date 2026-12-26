@@ -582,10 +582,11 @@ final class GuidanceServiceEvaluationTest extends FreshDatabaseTestCase
         // Boolean rate: 4 true out of 5 = 0.8
         self::assertSame(0.8, $agg5['boolean_rate']);
         self::assertCount(5, $agg5['comments']);
-        self::assertSame(2, $agg5['visit_type_distribution']['walk_in']);
-        self::assertSame(1, $agg5['visit_type_distribution']['called']);
-        self::assertSame(1, $agg5['visit_type_distribution']['referred']);
-        self::assertSame(1, $agg5['visit_type_distribution']['follow_up']);
+        // Re-identification suppression: visit_type buckets with count < 5 are suppressed to null.
+        self::assertNull($agg5['visit_type_distribution']['walk_in']);
+        self::assertNull($agg5['visit_type_distribution']['called']);
+        self::assertNull($agg5['visit_type_distribution']['referred']);
+        self::assertNull($agg5['visit_type_distribution']['follow_up']);
     }
 
     public function testCommentModerationGatingOnlyReturnsApprovedComments(): void
@@ -630,8 +631,8 @@ final class GuidanceServiceEvaluationTest extends FreshDatabaseTestCase
 
         self::assertTrue($agg['cohort_met']);
         self::assertSame(5, $agg['total_responses']);
-        self::assertSame(3, $agg['visit_type_distribution']['walk_in']);
-        self::assertSame(2, $agg['visit_type_distribution']['called']);
+        self::assertNull($agg['visit_type_distribution']['walk_in']);
+        self::assertNull($agg['visit_type_distribution']['called']);
         self::assertSame([
             'Feedback statement #1',
             'Feedback statement #3',
@@ -743,7 +744,7 @@ final class GuidanceServiceEvaluationTest extends FreshDatabaseTestCase
     {
         $studentId = $this->studentPersonIds[1];
         $episodeId = $this->createEpisode($studentId);
-        $counsellorActor = ['id' => $this->counselorAUserId, 'branch_id' => 1, 'role' => 'counsellor'];
+        $supervisorActor = ['id' => $this->supervisorUserId, 'branch_id' => 1, 'role' => 'guidance_supervisor'];
 
         // 1. Issue token -> must emit guidance.evaluation.token_issued with zero raw token / person_id
         $issued = $this->service->issueEvaluationToken(
@@ -752,7 +753,7 @@ final class GuidanceServiceEvaluationTest extends FreshDatabaseTestCase
             $this->counselorAUserId,
             ['episode_id' => $episodeId],
             1,
-            $counsellorActor
+            $supervisorActor
         );
 
         $issuedAudit = $this->db->table('audit_logs')
@@ -762,7 +763,7 @@ final class GuidanceServiceEvaluationTest extends FreshDatabaseTestCase
             ->get()
             ->getRowArray();
         self::assertNotNull($issuedAudit, 'Token issuance must emit a hash-chained audit event.');
-        self::assertSame($this->counselorAUserId, (int) $issuedAudit['actor_user_id']);
+        self::assertSame($this->supervisorUserId, (int) $issuedAudit['actor_user_id']);
         self::assertStringNotContainsString($issued['token'], (string) ($issuedAudit['payload_json'] ?? ''));
         self::assertStringNotContainsString('person_id', (string) ($issuedAudit['payload_json'] ?? ''));
 

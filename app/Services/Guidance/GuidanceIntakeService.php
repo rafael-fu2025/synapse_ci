@@ -950,7 +950,7 @@ final class GuidanceIntakeService
         $tenantId = (int) $authority['branch_id'];
         $actorId = (int) ($authority['id'] ?? 0);
 
-        return $this->transaction(function () use ($referralId, $tenantId, $actorId, $authority, $actor): array {
+        return $this->transaction(function () use ($referralId, $tenantId, $actorId, $authority): array {
             $allowedStatuses = ['draft', 'submitted', 'received'];
             $table = $this->db->protectIdentifiers($this->db->prefixTable('referrals'));
             $lockSql = $this->db->DBDriver === 'MySQLi' ? ' FOR UPDATE' : '';
