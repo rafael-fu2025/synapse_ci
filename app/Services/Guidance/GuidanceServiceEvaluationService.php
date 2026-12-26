@@ -286,6 +286,10 @@ class GuidanceServiceEvaluationService
         if ($providerUserId <= 0) {
             throw new InvalidArgumentException('Valid provider user ID is required to issue an evaluation token.', 422);
         }
+        $effectiveActor = $actor ?? $this->defaultActor;
+        if ($effectiveActor !== null && (int) ($effectiveActor['id'] ?? 0) === $providerUserId) {
+            throw new RuntimeException('Providers cannot issue evaluation tokens for their own sessions.', 403);
+        }
 
         $canonicalType = $this->resolveEvaluationType($evaluationType);
         $formCode = self::FORM_CODES[$canonicalType];
