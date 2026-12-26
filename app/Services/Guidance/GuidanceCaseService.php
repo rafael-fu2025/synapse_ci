@@ -516,7 +516,7 @@ final class GuidanceCaseService
         return $history;
     }
 
-    /** Edit an individual encrypted note entry while the counseling session is still open. */
+    /** Append a superseding encrypted note version for the latest finalized entry while open. */
     public function updateSessionNote(
         int $sessionId,
         int $noteId,
@@ -537,27 +537,39 @@ final class GuidanceCaseService
                 throw new InvalidArgumentException('Session note not found.', 404);
             }
 
-            $payload = $this->notePayload($sessionId, $plaintext, (int) $authority['id']);
-            unset($payload['branch_id'], $payload['session_id'], $payload['created_at']);
-            $this->must($this->db->table('counselling_notes')
-                ->where('branch_id', CurrentBranch::id())
-                ->where('session_id', $sessionId)
-                ->where('id', $noteId)
-                ->update($payload));
-            $this->audit('session', $sessionId, 'note_updated', $authority);
+            $latest = $this->db->query(
+                'SELECT * FROM ' . $this->table('counselling_notes') . ' WHERE branch_id = ? AND session_id = ? AND is_draft = 0 ORDER BY version DESC, id DESC LIMIT 1 FOR UPDATE',
+                [CurrentBranch::id(), $sessionId]
+            )->getRowArray();
+            if ($latest === null || (int) $existing['id'] !== (int) $latest['id']) {
+                throw new RuntimeException('Only the latest finalized note version can be superseded.', 409);
+            }
 
-            return $this->noteModel->scoped()->find($noteId) ?? [];
+            $nextVersion = (int) $latest['version'] + 1;
+            if ($nextVersion > 4294967295) {
+                throw new RuntimeException('Note version numbering is exhausted.', 409);
+            }
+
+            $newId = $this->noteModel->insert($this->notePayload($sessionId, $plaintext, (int) $authority['id']) + [
+                'version'            => $nextVersion,
+                'is_draft'           => 0,
+                'supersedes_note_id' => (int) $existing['id'],
+            ]);
+            $this->must($newId !== false);
+            $this->audit('session', $sessionId, 'note_superseded', $authority);
+
+            return $this->noteModel->scoped()->find((int) $newId) ?? [];
         });
     }
 
-    /** Remove an individual encrypted note entry while the counseling session is still open. */
+    /** Remove only an unfinalized draft note; finalized counseling notes are immutable (409). */
     public function deleteSessionNote(
         int $sessionId,
         int $noteId,
         int $userId,
         ?array $actor = null
     ): void {
-        $this->transaction(function () use ($sessionId, $noteId, $userId, $actor): void {
+        $this->transaction(function () use ($sessionId, $noteId, $userId, $actor): array {
             $authority = $this->mutationActor($actor, 'guidance.cases.write', $userId);
             $candidate = $this->sessionRow($sessionId);
             $case = $this->caseRow((int) $candidate['case_id'], true);
@@ -565,24 +577,23 @@ final class GuidanceCaseService
             $session = $this->lockedSession($sessionId, $candidate);
             $this->assertSessionOpenForNotes($session);
 
-            $existing = $this->current('counselling_notes', 'id = ? AND session_id = ? AND is_draft = 0', [$noteId, $sessionId]);
+            $existing = $this->current('counselling_notes', 'id = ? AND session_id = ?', [$noteId, $sessionId]);
             if ($existing === null) {
                 throw new InvalidArgumentException('Session note not found.', 404);
             }
-
-            // Detach any supersedes_note_id FK reference before deleting the row.
-            $this->db->table('counselling_notes')
-                ->where('branch_id', CurrentBranch::id())
-                ->where('session_id', $sessionId)
-                ->where('supersedes_note_id', $noteId)
-                ->update(['supersedes_note_id' => $existing['supersedes_note_id'] ?? null]);
+            if ((int) ($existing['is_draft'] ?? 0) === 0) {
+                throw new RuntimeException('Finalized counseling notes are immutable and cannot be deleted.', 409);
+            }
 
             $this->must($this->db->table('counselling_notes')
                 ->where('branch_id', CurrentBranch::id())
                 ->where('session_id', $sessionId)
                 ->where('id', $noteId)
+                ->where('is_draft', 1)
                 ->delete());
-            $this->audit('session', $sessionId, 'note_deleted', $authority);
+            $this->audit('session', $sessionId, 'note_draft_deleted', $authority);
+
+            return [];
         });
     }
 
