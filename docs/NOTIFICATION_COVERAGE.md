@@ -128,7 +128,7 @@ Confirmation notices describe a historical event: an old confirmation can remain
 | Save draft/clear optional fields | No | Keep autosaves/drafts quiet; retain actor-local save status. |
 | Complete/seal/disposition | No | Stored clinical record and queue completion. A patient summary-release workflow would need separate authorization/design. |
 | Store recommended follow-up date | No | Date alone creates neither an appointment nor a reminder. |
-| Update allergies/conditions/emergency contact | No | Keep confidential data out of shared header. A care-team review task would require explicit recipients. |
+| Update allergies/conditions | No | Keep confidential data out of shared header. A care-team review task would require explicit recipients. |
 | Read directory/chart/history | No | Reads are not bell events; auditing is a separate concern. |
 | Create/edit/archive/reactivate medicine | No | Configuration/ledger; no blanket department alerts. |
 | Receive stock | No | Ledger/local result; may resolve a future low-stock episode. |

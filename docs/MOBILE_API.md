@@ -95,7 +95,7 @@ with `Retry-After: 60`.
 | Endpoint | Purpose |
 |---|---|
 | `GET me` | Identity, permissions, Personal entitlement, authorized Team Workspace units/features, `staff_queue_units`, and `branding.profile_card_logo` metadata |
-| `GET me/health-summary` | Lean health card: person + blood type/allergies/conditions/emergency contact. **No clinical encounter data.** |
+| `GET me/health-summary` | Lean health card: person + blood type/allergies/conditions. **No clinical encounter data.** |
 | `GET me/photo` | WebP bytes or initials SVG fallback |
 | `POST me/photo` | Multipart `photo` (JPEG/PNG/WebP ≤10 MB) |
 | `GET branding/profile-card-logo` | Active tenant profile card logo bytes (`image/svg+xml` sanitized or `image/png` with alpha), falling back to built-in default SVG |

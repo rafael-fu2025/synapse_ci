@@ -20,8 +20,8 @@ First-parent merge commits between these patches are merge wrappers. They duplic
 | `a06b70b` | Team Chat visibility/composer clearance and Android navigation insets | TW-MOB-012, TW-MOB-013, TW-MOB-016; MB-PLAT-007, MB-PLAT-008; UX-WEB-006 |
 | `39f7339` | Hidden LAN server control and preserved ordinary login behavior | MB-001, MB-PER-001, MB-PLAT-001, MB-PLAT-002 |
 | `c179273` | Android notification onboarding, system notifications, named-region refresh rollout | RT-NT-003, RT-NT-005, RT-NT-006; MB-010, MB-012; MB-PLAT-003 through MB-PLAT-007; AD-007 |
-| `b868a49` | Clinic/Guidance controlled workflows, intake/governance/forms/episodes/MI/evaluations, Guidance mobile API, AI survey prefill and student-view fixes | GD-API-001 through GD-API-006; UX-WEB-004; MB-005, MB-007, MB-009; CL-005, CL-007, CL-008, CL-010 |
-| `884b9f0` | Guidance cumulative records/context corrections, clinic inventory/history updates, broad responsive workspace pass | UX-WEB-001 through UX-WEB-008; GD-API-001 through GD-API-006; MB-005, MB-007; AD-001, AD-002; BM-001, BM-013 |
+| `b868a49` | Clinic/Guidance controlled workflows, intake/governance/forms/evaluations, Guidance mobile API, AI survey prefill and student-view fixes | GD-API-001 through GD-API-003, GD-API-005, GD-API-006; UX-WEB-004; MB-005, MB-007, MB-009; CL-005, CL-007, CL-008, CL-010 |
+| `884b9f0` | Guidance cumulative records/context corrections, clinic inventory/history updates, broad responsive workspace pass | UX-WEB-001 through UX-WEB-008; GD-API-001 through GD-API-003, GD-API-005, GD-API-006; MB-005, MB-007; AD-001, AD-002; BM-001, BM-013 |
 | `c755cb0` | MIS login compatibility and employee identifier normalization hardening | AU-001, AU-002, AU-010 |
 | `292bd11` | Hybrid batched operational aggregate reporting and Clinic PDF export updates | CL-RPT-001, CL-RPT-002, AD-010, AD-011 |
 | `6deffdf` | Unified login hardening, survey linear-scale rating question support, and personal portal shell updates | PT-001, PT-010, GD-009, GD-010, UX-WEB-007 |

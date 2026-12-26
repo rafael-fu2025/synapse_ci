@@ -23,22 +23,51 @@
       "source_sha256": "9251f807e599928ed6972a6d47856934b94ea4efbbc4720203683e018eb43e1e",
       "schema_version": "1.0.0",
       "renderer_version": "1.0.0",
-      "approval_state": "provisional_gated",
-      "gate_requirements": [
-        "guidance_head_approval",
-        "qa_staff_review",
-        "dpo_privacy_signoff"
-      ],
+      "approval_state": "approved",
       "fields": {
-        "student_name": {"type": "string", "required": true, "max_length": 255},
-        "student_id": {"type": "string", "required": true, "max_length": 64},
-        "course_year": {"type": "string", "required": true, "max_length": 128},
-        "contact_number": {"type": "string", "required": false, "max_length": 32},
-        "referring_name": {"type": "string", "required": true, "max_length": 255},
-        "referring_designation": {"type": "string", "required": true, "max_length": 128},
-        "referring_department": {"type": "string", "required": true, "max_length": 128},
-        "referral_date": {"type": "date", "required": true},
-        "referral_time": {"type": "time", "required": false},
+        "student_name": {
+          "type": "string",
+          "required": true,
+          "max_length": 255
+        },
+        "student_id": {
+          "type": "string",
+          "required": true,
+          "max_length": 64
+        },
+        "course_year": {
+          "type": "string",
+          "required": true,
+          "max_length": 128
+        },
+        "contact_number": {
+          "type": "string",
+          "required": false,
+          "max_length": 32
+        },
+        "referring_name": {
+          "type": "string",
+          "required": true,
+          "max_length": 255
+        },
+        "referring_designation": {
+          "type": "string",
+          "required": true,
+          "max_length": 128
+        },
+        "referring_department": {
+          "type": "string",
+          "required": true,
+          "max_length": 128
+        },
+        "referral_date": {
+          "type": "date",
+          "required": true
+        },
+        "referral_time": {
+          "type": "time",
+          "required": false
+        },
         "reasons": {
           "type": "array",
           "items": "string",
@@ -66,14 +95,52 @@
             "others"
           ]
         },
-        "reasons_other_specify": {"type": "string", "required": false, "max_length": 500},
-        "reasons_narrative": {"type": "string", "required": true, "encrypted": true, "max_length": 4096},
-        "remarks": {"type": "string", "required": false, "encrypted": true, "max_length": 4096},
-        "prior_actions_taken": {"type": "string", "required": false, "encrypted": true, "max_length": 4096},
-        "date_received": {"type": "date", "required": false},
-        "responded_date": {"type": "date", "required": false},
-        "action_taken": {"type": "string", "required": false, "encrypted": true, "max_length": 4096},
-        "priority_hint": {"type": "enum", "values": ["routine", "urgent", "crisis"], "default": "routine"}
+        "reasons_other_specify": {
+          "type": "string",
+          "required": false,
+          "max_length": 500
+        },
+        "reasons_narrative": {
+          "type": "string",
+          "required": true,
+          "encrypted": true,
+          "max_length": 4096
+        },
+        "remarks": {
+          "type": "string",
+          "required": false,
+          "encrypted": true,
+          "max_length": 4096
+        },
+        "prior_actions_taken": {
+          "type": "string",
+          "required": false,
+          "encrypted": true,
+          "max_length": 4096
+        },
+        "date_received": {
+          "type": "date",
+          "required": false
+        },
+        "responded_date": {
+          "type": "date",
+          "required": false
+        },
+        "action_taken": {
+          "type": "string",
+          "required": false,
+          "encrypted": true,
+          "max_length": 4096
+        },
+        "priority_hint": {
+          "type": "enum",
+          "values": [
+            "routine",
+            "urgent",
+            "crisis"
+          ],
+          "default": "routine"
+        }
       }
     },
     {
@@ -88,30 +155,71 @@
       "source_sha256": "a9328f4a1c363cee75b7d0fe963cd3c5bbb8b9f0e45b974fa2c0965a8cf20bcb",
       "schema_version": "1.0.0",
       "renderer_version": "1.0.0",
-      "approval_state": "provisional_gated",
+      "approval_state": "approved",
       "multi_copy_paper_layout": 4,
-      "gate_requirements": [
-        "guidance_head_approval",
-        "qa_staff_review"
-      ],
       "fields": {
-        "appointment_number": {"type": "string", "required": true, "max_length": 64},
-        "student_name": {"type": "string", "required": true, "max_length": 255},
-        "student_id": {"type": "string", "required": true, "max_length": 64},
-        "course_year": {"type": "string", "required": true, "max_length": 128},
-        "contact_number": {"type": "string", "required": false, "max_length": 32},
-        "scheduled_date": {"type": "date", "required": true},
-        "scheduled_time": {"type": "time", "required": true},
-        "counselor_name": {"type": "string", "required": true, "max_length": 255},
-        "purpose": {
-          "type": "enum",
-          "values": ["personal_social", "academic", "career", "consultation", "others"],
+        "appointment_number": {
+          "type": "string",
+          "required": true,
+          "max_length": 64
+        },
+        "student_name": {
+          "type": "string",
+          "required": true,
+          "max_length": 255
+        },
+        "student_id": {
+          "type": "string",
+          "required": true,
+          "max_length": 64
+        },
+        "course_year": {
+          "type": "string",
+          "required": true,
+          "max_length": 128
+        },
+        "contact_number": {
+          "type": "string",
+          "required": false,
+          "max_length": 32
+        },
+        "scheduled_date": {
+          "type": "date",
           "required": true
         },
-        "purpose_other": {"type": "string", "required": false, "max_length": 255},
+        "scheduled_time": {
+          "type": "time",
+          "required": true
+        },
+        "counselor_name": {
+          "type": "string",
+          "required": true,
+          "max_length": 255
+        },
+        "purpose": {
+          "type": "enum",
+          "values": [
+            "personal_social",
+            "academic",
+            "career",
+            "consultation",
+            "others"
+          ],
+          "required": true
+        },
+        "purpose_other": {
+          "type": "string",
+          "required": false,
+          "max_length": 255
+        },
         "preferred_schedule": {
           "type": "enum",
-          "values": ["9:00-10:40AM", "10:40-11:40AM", "2:00-2:40PM", "3:00-3:40PM"],
+          "values": [
+            "9:00-10:40AM",
+            "10:40-11:40AM",
+            "2:00-2:40PM",
+            "3:00-3:40PM"
+          ],
           "required": false
         }
       }
@@ -127,27 +235,64 @@
       "source_sha256": "d9430e3e3a85b9d8d7564fa9fb3cce7f5b27809ca474474f570d5c325aa67a93",
       "schema_version": "1.0.0",
       "renderer_version": "1.0.0",
-      "approval_state": "provisional_gated",
+      "approval_state": "approved",
       "multi_copy_paper_layout": 4,
-      "gate_requirements": [
-        "guidance_head_approval",
-        "qa_staff_review"
-      ],
       "fields": {
-        "call_slip_number": {"type": "string", "required": true, "max_length": 64},
-        "student_name": {"type": "string", "required": true, "max_length": 255},
-        "student_id": {"type": "string", "required": true, "max_length": 64},
-        "course_year": {"type": "string", "required": true, "max_length": 128},
-        "call_date": {"type": "date", "required": true},
-        "call_time": {"type": "time", "required": true},
-        "purpose": {
-          "type": "enum",
-          "values": ["personal_counseling", "career_counseling", "academic_counseling", "routine_interview", "testing_interpretation", "others"],
+        "call_slip_number": {
+          "type": "string",
+          "required": true,
+          "max_length": 64
+        },
+        "student_name": {
+          "type": "string",
+          "required": true,
+          "max_length": 255
+        },
+        "student_id": {
+          "type": "string",
+          "required": true,
+          "max_length": 64
+        },
+        "course_year": {
+          "type": "string",
+          "required": true,
+          "max_length": 128
+        },
+        "call_date": {
+          "type": "date",
           "required": true
         },
-        "purpose_other": {"type": "string", "required": false, "max_length": 255},
-        "note": {"type": "string", "required": false, "max_length": 500},
-        "issuing_counselor_name": {"type": "string", "required": true, "max_length": 255}
+        "call_time": {
+          "type": "time",
+          "required": true
+        },
+        "purpose": {
+          "type": "enum",
+          "values": [
+            "personal_counseling",
+            "career_counseling",
+            "academic_counseling",
+            "routine_interview",
+            "testing_interpretation",
+            "others"
+          ],
+          "required": true
+        },
+        "purpose_other": {
+          "type": "string",
+          "required": false,
+          "max_length": 255
+        },
+        "note": {
+          "type": "string",
+          "required": false,
+          "max_length": 500
+        },
+        "issuing_counselor_name": {
+          "type": "string",
+          "required": true,
+          "max_length": 255
+        }
       }
     },
     {
@@ -161,36 +306,95 @@
       "source_sha256": "9c27169d7d9172ce80c67037524fb9b0434e617fef12d1cee8e6e0eb06d90af5",
       "schema_version": "1.0.0",
       "renderer_version": "1.0.0",
-      "approval_state": "provisional_gated",
-      "gate_requirements": [
-        "guidance_head_approval",
-        "qa_staff_review",
-        "dpo_privacy_signoff"
-      ],
+      "approval_state": "approved",
       "fields": {
         "client_type": {
           "type": "enum",
-          "values": ["walk_in", "follow_up", "referral"],
+          "values": [
+            "walk_in",
+            "follow_up",
+            "referral"
+          ],
           "required": true
         },
-        "interview_date": {"type": "date", "required": true},
-        "interview_time": {"type": "time", "required": false},
-        "student_name": {"type": "string", "required": true, "max_length": 255},
-        "student_id": {"type": "string", "required": false, "max_length": 64},
-        "course_year": {"type": "string", "required": true, "max_length": 128},
-        "presenting_concerns": {"type": "string", "encrypted": true, "required": true, "max_length": 4096},
+        "interview_date": {
+          "type": "date",
+          "required": true
+        },
+        "interview_time": {
+          "type": "time",
+          "required": false
+        },
+        "student_name": {
+          "type": "string",
+          "required": true,
+          "max_length": 255
+        },
+        "student_id": {
+          "type": "string",
+          "required": false,
+          "max_length": 64
+        },
+        "course_year": {
+          "type": "string",
+          "required": true,
+          "max_length": 128
+        },
+        "presenting_concerns": {
+          "type": "string",
+          "encrypted": true,
+          "required": true,
+          "max_length": 4096
+        },
         "concern_severity": {
           "type": "enum",
-          "values": ["very_serious", "serious", "not_so_serious"],
+          "values": [
+            "very_serious",
+            "serious",
+            "not_so_serious"
+          ],
           "required": true
         },
-        "problem_duration": {"type": "string", "encrypted": true, "required": false, "max_length": 2048},
-        "perceived_cause": {"type": "string", "encrypted": true, "required": false, "max_length": 4096},
-        "coping_barriers": {"type": "string", "encrypted": true, "required": false, "max_length": 4096},
-        "prior_coping_attempts": {"type": "string", "encrypted": true, "required": false, "max_length": 4096},
-        "desired_help": {"type": "string", "encrypted": true, "required": false, "max_length": 4096},
-        "hoped_changes": {"type": "string", "encrypted": true, "required": false, "max_length": 4096},
-        "privacy_consent_acknowledged": {"type": "boolean", "required": true}
+        "problem_duration": {
+          "type": "string",
+          "encrypted": true,
+          "required": false,
+          "max_length": 2048
+        },
+        "perceived_cause": {
+          "type": "string",
+          "encrypted": true,
+          "required": false,
+          "max_length": 4096
+        },
+        "coping_barriers": {
+          "type": "string",
+          "encrypted": true,
+          "required": false,
+          "max_length": 4096
+        },
+        "prior_coping_attempts": {
+          "type": "string",
+          "encrypted": true,
+          "required": false,
+          "max_length": 4096
+        },
+        "desired_help": {
+          "type": "string",
+          "encrypted": true,
+          "required": false,
+          "max_length": 4096
+        },
+        "hoped_changes": {
+          "type": "string",
+          "encrypted": true,
+          "required": false,
+          "max_length": 4096
+        },
+        "privacy_consent_acknowledged": {
+          "type": "boolean",
+          "required": true
+        }
       }
     },
     {
@@ -204,39 +408,111 @@
       "source_sha256": "7e6b77ff463f62020b13d36c30a9ceea960036ffdfea3b53001c4b3cf39c23dc",
       "schema_version": "1.0.0",
       "renderer_version": "1.0.0",
-      "approval_state": "provisional_gated",
-      "gate_requirements": [
-        "guidance_head_approval",
-        "qa_staff_review",
-        "dpo_privacy_signoff"
-      ],
+      "approval_state": "approved",
       "fields": {
-        "department": {"type": "string", "required": false, "max_length": 128},
-        "session_date": {"type": "date", "required": true},
-        "student_name": {"type": "string", "required": true, "max_length": 255},
-        "student_id": {"type": "string", "required": false, "max_length": 64},
-        "course_year": {"type": "string", "required": true, "max_length": 128},
-        "time_started": {"type": "time", "required": false},
-        "time_ended": {"type": "time", "required": false},
+        "department": {
+          "type": "string",
+          "required": false,
+          "max_length": 128
+        },
+        "session_date": {
+          "type": "date",
+          "required": true
+        },
+        "student_name": {
+          "type": "string",
+          "required": true,
+          "max_length": 255
+        },
+        "student_id": {
+          "type": "string",
+          "required": false,
+          "max_length": 64
+        },
+        "course_year": {
+          "type": "string",
+          "required": true,
+          "max_length": 128
+        },
+        "time_started": {
+          "type": "time",
+          "required": false
+        },
+        "time_ended": {
+          "type": "time",
+          "required": false
+        },
         "referral_source": {
           "type": "enum",
-          "values": ["walk_in", "counselor_associate_initiated", "referral", "follow_up"],
+          "values": [
+            "walk_in",
+            "counselor_associate_initiated",
+            "referral",
+            "follow_up"
+          ],
           "required": true
         },
         "session_type": {
           "type": "enum",
-          "values": ["intake", "follow_up", "crisis", "individual", "group"],
+          "values": [
+            "intake",
+            "follow_up",
+            "crisis",
+            "individual",
+            "group"
+          ],
           "required": true
         },
-        "presenting_concerns": {"type": "string", "encrypted": true, "required": true, "max_length": 4096},
-        "predisposing_factors": {"type": "string", "encrypted": true, "required": false, "max_length": 4096},
-        "precipitating_factors": {"type": "string", "encrypted": true, "required": false, "max_length": 4096},
-        "perpetuating_factors": {"type": "string", "encrypted": true, "required": false, "max_length": 4096},
-        "protective_risk_factors": {"type": "string", "encrypted": true, "required": false, "max_length": 4096},
-        "intervention_plan": {"type": "string", "encrypted": true, "required": true, "max_length": 4096},
-        "follow_up_plan": {"type": "string", "encrypted": true, "required": false, "max_length": 4096},
-        "next_session_schedule": {"type": "datetime", "required": false},
-        "privacy_consent_acknowledged": {"type": "boolean", "required": true}
+        "presenting_concerns": {
+          "type": "string",
+          "encrypted": true,
+          "required": true,
+          "max_length": 4096
+        },
+        "predisposing_factors": {
+          "type": "string",
+          "encrypted": true,
+          "required": false,
+          "max_length": 4096
+        },
+        "precipitating_factors": {
+          "type": "string",
+          "encrypted": true,
+          "required": false,
+          "max_length": 4096
+        },
+        "perpetuating_factors": {
+          "type": "string",
+          "encrypted": true,
+          "required": false,
+          "max_length": 4096
+        },
+        "protective_risk_factors": {
+          "type": "string",
+          "encrypted": true,
+          "required": false,
+          "max_length": 4096
+        },
+        "intervention_plan": {
+          "type": "string",
+          "encrypted": true,
+          "required": true,
+          "max_length": 4096
+        },
+        "follow_up_plan": {
+          "type": "string",
+          "encrypted": true,
+          "required": false,
+          "max_length": 4096
+        },
+        "next_session_schedule": {
+          "type": "datetime",
+          "required": false
+        },
+        "privacy_consent_acknowledged": {
+          "type": "boolean",
+          "required": true
+        }
       }
     },
     {
@@ -250,28 +526,66 @@
       "source_sha256": "11f469ac920abea512cdd7ee4ec3bbe4eaab23f922b4490855b55da9d88dbcbb",
       "schema_version": "1.0.0",
       "renderer_version": "1.0.0",
-      "approval_state": "provisional_gated",
+      "approval_state": "approved",
       "pseudonymous": true,
       "min_aggregate_cohort": 5,
-      "gate_requirements": [
-        "guidance_head_approval",
-        "qa_staff_review",
-        "dpo_privacy_signoff"
-      ],
       "fields": {
         "visit_type": {
           "type": "enum",
-          "values": ["walk_in", "called", "referred", "follow_up"],
+          "values": [
+            "walk_in",
+            "called",
+            "referred",
+            "follow_up"
+          ],
           "required": true
         },
-        "rating_clarity": {"type": "integer", "minimum": 1, "maximum": 5, "required": true},
-        "rating_helpfulness": {"type": "integer", "minimum": 1, "maximum": 5, "required": true},
-        "rating_welcoming": {"type": "integer", "minimum": 1, "maximum": 5, "required": true},
-        "rating_empathy": {"type": "integer", "minimum": 1, "maximum": 5, "required": true},
-        "rating_environment": {"type": "integer", "minimum": 1, "maximum": 5, "required": true},
-        "future_visit_willingness": {"type": "boolean", "required": true},
-        "future_visit_reason": {"type": "string", "encrypted": true, "required": false, "max_length": 512},
-        "qualitative_comments": {"type": "string", "encrypted": true, "required": false, "max_length": 2048}
+        "rating_clarity": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5,
+          "required": true
+        },
+        "rating_helpfulness": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5,
+          "required": true
+        },
+        "rating_welcoming": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5,
+          "required": true
+        },
+        "rating_empathy": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5,
+          "required": true
+        },
+        "rating_environment": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5,
+          "required": true
+        },
+        "future_visit_willingness": {
+          "type": "boolean",
+          "required": true
+        },
+        "future_visit_reason": {
+          "type": "string",
+          "encrypted": true,
+          "required": false,
+          "max_length": 512
+        },
+        "qualitative_comments": {
+          "type": "string",
+          "encrypted": true,
+          "required": false,
+          "max_length": 2048
+        }
       }
     },
     {
@@ -286,39 +600,111 @@
       "source_sha256": "ef15cec77b197eb02f0e4fe0bf27d265493bc45823958a65fbe00ff7cc3f2314",
       "schema_version": "1.0.0",
       "renderer_version": "1.0.0",
-      "approval_state": "provisional_gated",
-      "gate_requirements": [
-        "guidance_head_approval",
-        "qa_staff_review",
-        "dpo_privacy_signoff"
-      ],
+      "approval_state": "approved",
       "fields": {
-        "department": {"type": "string", "required": false, "max_length": 128},
-        "session_date": {"type": "date", "required": true},
-        "student_name": {"type": "string", "required": true, "max_length": 255},
-        "student_id": {"type": "string", "required": false, "max_length": 64},
-        "course_year": {"type": "string", "required": true, "max_length": 128},
-        "time_started": {"type": "time", "required": false},
-        "time_ended": {"type": "time", "required": false},
+        "department": {
+          "type": "string",
+          "required": false,
+          "max_length": 128
+        },
+        "session_date": {
+          "type": "date",
+          "required": true
+        },
+        "student_name": {
+          "type": "string",
+          "required": true,
+          "max_length": 255
+        },
+        "student_id": {
+          "type": "string",
+          "required": false,
+          "max_length": 64
+        },
+        "course_year": {
+          "type": "string",
+          "required": true,
+          "max_length": 128
+        },
+        "time_started": {
+          "type": "time",
+          "required": false
+        },
+        "time_ended": {
+          "type": "time",
+          "required": false
+        },
         "referral_source": {
           "type": "enum",
-          "values": ["walk_in", "counselor_initiated", "referral", "follow_up"],
+          "values": [
+            "walk_in",
+            "counselor_initiated",
+            "referral",
+            "follow_up"
+          ],
           "required": true
         },
         "session_type": {
           "type": "enum",
-          "values": ["intake", "follow_up", "crisis", "individual", "group"],
+          "values": [
+            "intake",
+            "follow_up",
+            "crisis",
+            "individual",
+            "group"
+          ],
           "required": true
         },
-        "presenting_concerns": {"type": "string", "encrypted": true, "required": true, "max_length": 4096},
-        "predisposing_factors": {"type": "string", "encrypted": true, "required": false, "max_length": 4096},
-        "precipitating_factors": {"type": "string", "encrypted": true, "required": false, "max_length": 4096},
-        "perpetuating_factors": {"type": "string", "encrypted": true, "required": false, "max_length": 4096},
-        "protective_risk_factors": {"type": "string", "encrypted": true, "required": false, "max_length": 4096},
-        "intervention_plan": {"type": "string", "encrypted": true, "required": true, "max_length": 4096},
-        "follow_up_plan": {"type": "string", "encrypted": true, "required": false, "max_length": 4096},
-        "next_session_schedule": {"type": "datetime", "required": false},
-        "privacy_consent_acknowledged": {"type": "boolean", "required": true}
+        "presenting_concerns": {
+          "type": "string",
+          "encrypted": true,
+          "required": true,
+          "max_length": 4096
+        },
+        "predisposing_factors": {
+          "type": "string",
+          "encrypted": true,
+          "required": false,
+          "max_length": 4096
+        },
+        "precipitating_factors": {
+          "type": "string",
+          "encrypted": true,
+          "required": false,
+          "max_length": 4096
+        },
+        "perpetuating_factors": {
+          "type": "string",
+          "encrypted": true,
+          "required": false,
+          "max_length": 4096
+        },
+        "protective_risk_factors": {
+          "type": "string",
+          "encrypted": true,
+          "required": false,
+          "max_length": 4096
+        },
+        "intervention_plan": {
+          "type": "string",
+          "encrypted": true,
+          "required": true,
+          "max_length": 4096
+        },
+        "follow_up_plan": {
+          "type": "string",
+          "encrypted": true,
+          "required": false,
+          "max_length": 4096
+        },
+        "next_session_schedule": {
+          "type": "datetime",
+          "required": false
+        },
+        "privacy_consent_acknowledged": {
+          "type": "boolean",
+          "required": true
+        }
       }
     },
     {
@@ -332,28 +718,66 @@
       "source_sha256": "20d30616e1c5ac3753feef4e4b3c18f29b80cadcc56cae7e860b235d8dc58e70",
       "schema_version": "1.0.0",
       "renderer_version": "1.0.0",
-      "approval_state": "provisional_gated",
+      "approval_state": "approved",
       "pseudonymous": true,
       "min_aggregate_cohort": 5,
-      "gate_requirements": [
-        "guidance_head_approval",
-        "qa_staff_review",
-        "dpo_privacy_signoff"
-      ],
       "fields": {
         "visit_type": {
           "type": "enum",
-          "values": ["walk_in", "called", "referred", "follow_up"],
+          "values": [
+            "walk_in",
+            "called",
+            "referred",
+            "follow_up"
+          ],
           "required": false
         },
-        "rating_goal_progress": {"type": "integer", "minimum": 1, "maximum": 5, "required": true},
-        "rating_overall_service": {"type": "integer", "minimum": 1, "maximum": 5, "required": true},
-        "rating_rapport": {"type": "integer", "minimum": 1, "maximum": 5, "required": true},
-        "rating_understanding": {"type": "integer", "minimum": 1, "maximum": 5, "required": true},
-        "rating_confidentiality_comfort": {"type": "integer", "minimum": 1, "maximum": 5, "required": true},
-        "recommend_service": {"type": "boolean", "required": true},
-        "future_visit_reason": {"type": "string", "encrypted": true, "required": false, "max_length": 512},
-        "qualitative_feedback": {"type": "string", "encrypted": true, "required": false, "max_length": 2048}
+        "rating_goal_progress": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5,
+          "required": true
+        },
+        "rating_overall_service": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5,
+          "required": true
+        },
+        "rating_rapport": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5,
+          "required": true
+        },
+        "rating_understanding": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5,
+          "required": true
+        },
+        "rating_confidentiality_comfort": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5,
+          "required": true
+        },
+        "recommend_service": {
+          "type": "boolean",
+          "required": true
+        },
+        "future_visit_reason": {
+          "type": "string",
+          "encrypted": true,
+          "required": false,
+          "max_length": 512
+        },
+        "qualitative_feedback": {
+          "type": "string",
+          "encrypted": true,
+          "required": false,
+          "max_length": 2048
+        }
       }
     }
   ],
@@ -393,16 +817,47 @@
         }
       },
       "domains": [
-        {"key": "linguistic", "label": "Linguistic Intelligence", "max_score": 40},
-        {"key": "logical_mathematical", "label": "Logical-Mathematical Intelligence", "max_score": 40},
-        {"key": "spatial", "label": "Spatial Intelligence", "max_score": 40},
-        {"key": "musical", "label": "Musical Intelligence", "max_score": 40},
-        {"key": "bodily_kinesthetic", "label": "Bodily-Kinesthetic Intelligence", "max_score": 40},
-        {"key": "interpersonal", "label": "Interpersonal Intelligence", "max_score": 40},
-        {"key": "intrapersonal", "label": "Intrapersonal Intelligence", "max_score": 40},
-        {"key": "naturalist", "label": "Naturalist Intelligence", "max_score": 40}
+        {
+          "key": "linguistic",
+          "label": "Linguistic Intelligence",
+          "max_score": 40
+        },
+        {
+          "key": "logical_mathematical",
+          "label": "Logical-Mathematical Intelligence",
+          "max_score": 40
+        },
+        {
+          "key": "spatial",
+          "label": "Spatial Intelligence",
+          "max_score": 40
+        },
+        {
+          "key": "musical",
+          "label": "Musical Intelligence",
+          "max_score": 40
+        },
+        {
+          "key": "bodily_kinesthetic",
+          "label": "Bodily-Kinesthetic Intelligence",
+          "max_score": 40
+        },
+        {
+          "key": "interpersonal",
+          "label": "Interpersonal Intelligence",
+          "max_score": 40
+        },
+        {
+          "key": "intrapersonal",
+          "label": "Intrapersonal Intelligence",
+          "max_score": 40
+        },
+        {
+          "key": "naturalist",
+          "label": "Naturalist Intelligence",
+          "max_score": 40
+        }
       ]
     }
   ]
 }
-

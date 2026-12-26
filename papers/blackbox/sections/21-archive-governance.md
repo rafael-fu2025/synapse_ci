@@ -53,7 +53,7 @@
 - **Module:** Archive Governance
 - **Use Cases:** `UC-GD-17`, `UC-AD-05`
 - **Surface:** Guidance inline archive controls and `/admin/archive`
-- **Route/API:** POST /guidance/cases/{id}/archive|restore; POST /guidance/episodes/{id}/archive|restore; POST /admin/archive/holds/place; POST /admin/archive/holds/{id}/lift
+- **Route/API:** POST /guidance/cases/{id}/archive|restore; POST /admin/archive/holds/place; POST /admin/archive/holds/{id}/lift
 - **Actor/grants:** Active `guidance_admin` with `archive.read`, `archive.manage`, and `archive.legal_hold.manage`
 - **Preconditions:** Disposable closed Guidance case, episode, survey, question bank item, and Guidance Team task plus a Clinic encounter sentinel.
 **Steps**

@@ -3,7 +3,7 @@
 
 Reads ``papers/blackbox/defense-sheet.json``, cross-checks 100% of all 70
 Use Cases (``use-cases.json``) and mapped technical case IDs against the
-validated 266-case specification, builds a concise plain-English DOCX matching
+validated 254-case specification, builds a concise plain-English DOCX matching
 ``sample-BlackBox-Testing.docx`` (US Letter, narrow 0.5" margins, 10.5/11 pt
 Times New Roman), and publishes hardened DOCX + PDF via LibreOffice.
 """

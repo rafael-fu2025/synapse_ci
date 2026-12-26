@@ -73,7 +73,7 @@
 - **Requirement:** `GUIDANCE.CASE.CONSULTATION_ACCESS`
 - **Role:** `counsellor`
 - **Module:** Guidance & Counseling
-- **Use Cases:** `UC-GD-06`
+- **Use Cases:** `UC-GD-05`
 - **Surface:** Guidance case workspace
 - **Route/API:** GET /guidance/cases/{id}; transfer consultation routes
 - **Actor/grants:** Owner counsellor, accepted consultant, unrelated counsellor

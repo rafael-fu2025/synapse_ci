@@ -72,7 +72,7 @@ The validator checks, among other invariants:
 - exact case heading, field order, required values (`Role`, `Module`, `Use Cases`), and at least two consecutively numbered steps;
 - bidirectional Use Case synchronization against `papers/blackbox/use-cases.json` (every declared `UC-*` covered by at least one case);
 - ID syntax/uniqueness and lifecycle/verdict enums;
-- exactly 266 current cases and any declared per-section counts;
+- exactly 254 current cases and any declared per-section counts;
 - exactly 119 unique legacy rows with 72 `RETAIN`, 42 `REWRITE`, and 5 `RETIRED` dispositions;
 - bidirectional mapping for surviving legacy IDs and absence of retired IDs from current cases;
 - case and authoritative traceability coverage for all 23 patch commits declared by `suite.json`/`TRACEABILITY.md` (`baseline` is accepted for unchanged cases);

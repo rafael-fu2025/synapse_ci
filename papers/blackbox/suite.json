@@ -33,7 +33,7 @@
     "papers/blackbox/sections/21-archive-governance.md",
     "papers/blackbox/sections/22-student-intern-governance.md"
   ],
-  "expected_case_count": 266,
+  "expected_case_count": 254,
   "legacy_counts": {
     "historical_total": 119,
     "RETAIN": 72,

@@ -6,22 +6,22 @@ All cases are conditional because native Guidance UI is not yet part of the mobi
 - Lifecycle: `CONDITIONAL`
 - Legacy IDs: None
 - Changed by: `b868a49`, `884b9f0`
-- Requirement: Authenticated identified student dashboard may return only own noncancelled Guidance appointments, noncancelled call slips, active MI assignments, and unexpired HMAC-eligible evaluation token metadata; it must exclude clinical notes, safety/triage, forms, and raw evaluation token.
+- Requirement: Authenticated identified student dashboard may return only own noncancelled Guidance appointments, noncancelled call slips, and unexpired HMAC-eligible evaluation token metadata; it must exclude clinical notes, safety/triage, forms, and raw evaluation token.
 - Role: `student`
 - Module: Personal Portal & Self-Service
 - Use Cases: `UC-PT-02`, `UC-PT-07`
 - Surface: Guidance Mobile API V1 (no native UI yet).
 - Route/API: `GET /api/v1/guidance/dashboard`.
-- Actor/grants: Active bearer identity linked to a person; student-only eligibility is unresolved under CD-006.
-- Preconditions: Disposable tenant with own/foreign appointments, slips, MI, evaluations, confidential notes, cancelled/expired variants.
+- Actor/grants: Active bearer student identity (`role === 'student'` and `university_users.kind === 'student'`, per decided CD-006).
+- Preconditions: Disposable tenant with own/foreign appointments, slips, evaluations, confidential notes, cancelled/expired variants.
 
 **Steps**
 1. Call dashboard as the fixture student and reconcile allowed arrays/fields with own source rows.
 2. Search JSON for confidential/cipher/internal-note/safety/triage/form/raw-token canaries.
-3. Call as another student, cross-tenant token, and with forged person/tenant selectors; separately record the current employee/staff behavior as an unresolved contract observation rather than assuming denial.
+3. Call as another student, employee/staff, cross-tenant token, and with forged person/tenant selectors.
 
-- Expected: Only the authenticated person’s eligible mobile-safe projection appears; identifiers/selectors cannot change subject. Cross-person and cross-tenant access denies. Employee/staff eligibility remains DRAFT under CD-006 until the API either enforces an active student identity or is approved as person-owned.
-- Negative/non-disclosure: Counselor clinical notes, safety assessments, internal triage/delivery data, form instances, eligibility HMAC/raw redemption token, and other people/tenants are absent; this case must not falsely certify a student-only role check that current code does not perform.
+- Expected: Only the authenticated student’s eligible mobile-safe projection appears; identifiers/selectors cannot change subject. Cross-person, employee/staff, and cross-tenant requests deny with 403/404.
+- Negative/non-disclosure: Counselor clinical notes, safety assessments, internal triage/delivery data, form instances, eligibility HMAC/raw redemption token, and other people/tenants are absent.
 - Cleanup: Revoke API token and retire DB.
 - Source: `app/Controllers/Api/V1/GuidanceMobileController.php:44-60`; `app/Services/Guidance/GuidanceMobileContractService.php:98-250`
 - Evidence: Redacted field/row reconciliation and identity/scope response matrix.
@@ -75,31 +75,6 @@ All cases are conditional because native Guidance UI is not yet part of the mobi
 - Cleanup: Revoke tokens and retire the disposable DB.
 - Source: `app/Config/Routes.php:94-101`; `app/Controllers/Api/V1/GuidanceMobileController.php`
 - Evidence: Route table/source assertion, role/status matrix, and unchanged table digests.
-- Verdict: `NOT_RUN`
-
-## GD-API-004 — MI draft, finalization, and results are own-assignment contracts
-- Lifecycle: `CONDITIONAL`
-- Legacy IDs: None
-- Changed by: `b868a49`, `884b9f0`
-- Requirement: Student may list only own assignments, save own item-score drafts, and—only when reproduction gate is enabled—finalize all 80 scores 0–4 with student capacity and explicit attestation; own results include immutable score/snapshot metadata without counselor-only data.
-- Role: `student`
-- Module: Personal Portal & Self-Service
-- Use Cases: `UC-PT-05`
-- Surface: Guidance Mobile API V1.
-- Route/API: `GET /api/v1/guidance/mi`; `POST /mi/{assignment}/draft`; `POST /mi/{assignment}/finalize`; `GET /mi/results/{submission}`.
-- Actor/grants: Active identified student owning assignment.
-- Preconditions: Approved MI reproduction campaign; gate-off/on variants; own/foreign assignments/submissions; 80-item catalog.
-
-**Steps**
-1. List assignments/catalog, save a partial draft, then confirm it through the next supported assignment index response (there is no dedicated GET-draft route) before finalizing all 80 valid responses with student attestation while the gate is enabled.
-2. Fetch results and reconcile scores, status, attested time, and snapshot hash.
-3. Test gate off, incomplete/out-of-range answers, nonstudent signer capacity, repeat finalize, and foreign assignment/submission IDs.
-
-- Expected: Draft/final/result remain owner-scoped; gate and complete validation enforced; finalization is immutable/idempotent per domain; foreign access denied.
-- Negative/non-disclosure: Client cannot attest as guardian/counselor, view other results, alter catalog/snapshot, or receive counselor notes/internal interpretation.
-- Cleanup: Retire MI fixture DB and disable reproduction gate.
-- Source: `app/Controllers/Api/V1/GuidanceMobileController.php:152-229`; `app/Controllers/Api/V1/GuidanceMobileController.php:231-308`
-- Evidence: Draft/final/result progression, 80-item validation, gate/identity matrix, and hash reconciliation.
 - Verdict: `NOT_RUN`
 
 ## GD-API-005 — Evaluation submission requires eligible one-time redemption token

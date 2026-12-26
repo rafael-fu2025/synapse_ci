@@ -5,7 +5,7 @@ This directory contains the current, source-traceable black-box specification al
 ## Authority model
 
 1. `sections/*.md` are the canonical current cases. Each case ID appears exactly once there and declares its primary `Role`, `Module`, and `Use Cases` (`UC-*`).
-2. `use-cases.json` defines the canonical 16 RBAC roles (plus Public, Shared Authenticated, Department Workstation Member, and Explicit Grant bands), 15 modules, and 72 Use Cases (`UC-*`) matching **Figure 5**.
+2. `use-cases.json` defines the canonical 16 RBAC roles (plus Public, Shared Authenticated, Department Workstation Member, and Explicit Grant bands), 15 modules, and 67 Use Cases (`UC-*`) matching **Figure 5**.
 3. `suite.json` fixes section order, expected counts, commits, and allowed states.
 4. `SYNAPSE-BlackBox-Testing.md` and `SYNAPSE-BlackBox-Testing.html` at this directory root are generated views organized under **Option A: User Role → Module → Functionality**, with an auto-generated **Use Case ↔ Black-Box Traceability Matrix**. Do not hand-edit generated outputs.
 5. `TRACEABILITY.md`, `CONTRACT-DECISIONS.md`, `RUNBOOK.md`, and `EVIDENCE.md` govern scope, unresolved policy, execution, and proof.
@@ -34,7 +34,7 @@ Do not copy raw historical personal, clinical, counseling, credential, cookie, t
 
 ## Expected suite
 
-The suite contains **266 current cases** across **22 ordered section source files**, compiled into **Role → Module → Functionality** chapters covering all **16 RBAC roles**, **72 Use Cases (`UC-*`)**, and **23 post-baseline patches**. `suite.json` and `use-cases.json` are the machine-readable authorities.
+The suite contains **254 current cases** across **22 ordered section source files**, compiled into **Role → Module → Functionality** chapters covering all **16 RBAC roles**, **67 Use Cases (`UC-*`)**, and **23 post-baseline patches**. `suite.json` and `use-cases.json` are the machine-readable authorities.
 
 ## Tooling
 

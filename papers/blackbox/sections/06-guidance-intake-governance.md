@@ -156,50 +156,6 @@
 - **Evidence:** Source/bridged IDs, person/link reconciliation, and duplicate/mismatch response.
 - **Verdict:** `NOT_RUN`
 
-## GD-GOV-001 — Activation gate remains disabled until every required authority signs
-- **Lifecycle:** `DRAFT`
-- **Legacy IDs:** None
-- **Changed by:** b868a49
-- **Requirement:** `GUIDANCE.GOVERNANCE.MULTI_AUTHORITY_GATE`
-- **Role:** `guidance_supervisor`
-- **Module:** Guidance & Counseling
-- **Use Cases:** `UC-GD-16`
-- **Surface:** Guidance governance gates
-- **Route/API:** GET /guidance/governance/gates; POST /guidance/governance/gates/{key}/signoff
-- **Actor/grants:** Distinct Guidance Head, QA Office, and DPO authority accounts
-- **Preconditions:** Policy decision required on whether institutional signoffs require independent accounts; isolated gate with required roles and three approved synthetic authorities.
-**Steps**
-1. Record one and then two distinct authority signoffs, checking gate state after each.
-2. Record the final required signoff and attempt an invalid authority role.
-- **Expected:** Once authority-account policy is approved, the gate stays disabled until all required roles are recorded, then enables with approved_at; invalid authority is rejected.
-- **Negative/non-disclosure:** A general administrator/counsellor label does not silently impersonate an institutional authority and signoff notes do not expose protected data.
-- **Cleanup:** Reset isolated gate/signoffs.
-- **Source:** app/Services/Guidance/GuidanceActivationGateService.php:17-96,159-257; app/Config/Routes.php:358-363
-- **Evidence:** Gate state/signoff matrix, actor identities/roles, approved timestamp, and invalid-role response.
-- **Verdict:** `NOT_RUN`
-
-## GD-GOV-002 — Unmet governance gates block gated production workflows
-- **Lifecycle:** `DRAFT`
-- **Legacy IDs:** None
-- **Changed by:** b868a49
-- **Requirement:** `GUIDANCE.GOVERNANCE.FAIL_CLOSED`
-- **Role:** `guidance_supervisor`
-- **Module:** Guidance & Counseling
-- **Use Cases:** `UC-GD-16`
-- **Surface:** Gated Guidance workflows
-- **Route/API:** Representative controlled-form/safety/MI/evaluation action
-- **Actor/grants:** Otherwise authorized Guidance practitioner/manager
-- **Preconditions:** Applicable gate explicitly disabled; corresponding workflow fixture prepared; institutional policy mapping unresolved.
-**Steps**
-1. Attempt the gated workflow while one required signoff is missing.
-2. Complete approved synthetic signoffs and repeat the same workflow.
-- **Expected:** After policy mapping is confirmed, the first attempt fails closed and the second becomes available without bypassing ordinary role/practitioner checks.
-- **Negative/non-disclosure:** Gate enablement does not itself grant permissions, professional standing, case ownership, or cross-tenant access.
-- **Cleanup:** Undo test signoffs/gate state and delete workflow fixture.
-- **Source:** app/Services/Guidance/GuidanceActivationGateService.php:145-157,159-257; app/Services/Guidance/GuidanceActivationGateService.php:65-96
-- **Evidence:** Disabled denial, gate state/signoffs, enabled control attempt, and unchanged grants.
-- **Verdict:** `NOT_RUN`
-
 ## GD-GOV-003 — Guardian digital attestation remains blocked in v1
 - **Lifecycle:** `READY`
 - **Legacy IDs:** None
@@ -218,7 +174,7 @@
 - **Expected:** Guardian/parent capacities are rejected while allowed account capacities follow normal authorization and attestation rules.
 - **Negative/non-disclosure:** No simulated guardian identity, external signature, or unverified authority is stored as a valid digital attestation.
 - **Cleanup:** Delete/reset synthetic drafts/revisions/attestations.
-- **Source:** app/Services/Guidance/GuidanceActivationGateService.php:34-63; app/Services/Guidance/FormAttestationService.php:37-154
+- **Source:** app/Services/Guidance/FormAttestationService.php:37-154
 - **Evidence:** Rejected capacities, successful allowed control, and attestation row comparison.
 - **Verdict:** `NOT_RUN`
 

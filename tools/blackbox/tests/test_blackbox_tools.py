@@ -136,13 +136,13 @@ def suite_manifest() -> dict[str, object]:
         },
         "target_commit": TARGET_COMMIT,
         "use_cases_path": "papers/blackbox/use-cases.json",
-        "expected_case_count": 266,
+        "expected_case_count": 254,
         "patch_commits": list(PATCH_COMMITS),
         "sections": [
             {
                 "file": "papers/blackbox/sections/01-fixture.md",
                 "title": "Fixture section",
-                "expected_count": 266,
+                "expected_count": 254,
             }
         ],
         "legacy": {
@@ -186,7 +186,7 @@ class FixtureRepository:
         )
         self.section.write_text(
             "# Fixture section\n\n"
-            + "\n".join(case_markdown(number) for number in range(1, 267)),
+            + "\n".join(case_markdown(number) for number in range(1, 255)),
             encoding="utf-8",
         )
         self.legacy.write_text(legacy_markdown(), encoding="utf-8")
@@ -445,7 +445,7 @@ class BlackBoxToolTests(unittest.TestCase):
         self.assertIsNotNone(suite)
         self.assertEqual([], report.errors)
         assert suite is not None
-        self.assertEqual(266, len(suite.cases))
+        self.assertEqual(254, len(suite.cases))
         self.assertEqual(119, len(suite.legacy_rows))
         self.assertEqual({"NOT_RUN"}, {case.effective_verdict for case in suite.cases})
 
@@ -508,12 +508,12 @@ class BlackBoxToolTests(unittest.TestCase):
 
     def test_case_count_drift_is_rejected(self) -> None:
         content = self.fixture.section.read_text(encoding="utf-8")
-        marker = "## TST-266 — Fixture case 266"
+        marker = "## TST-254 — Fixture case 254"
         self.assertIn(marker, content)
         self.fixture.section.write_text(content[: content.index(marker)].rstrip() + "\n", encoding="utf-8")
         _, report = self.fixture.validate()
         self.assert_error_contains(report, "section count drift")
-        self.assert_error_contains(report, "case count drift: expected 266, parsed 265")
+        self.assert_error_contains(report, "case count drift: expected 254, parsed 253")
 
     def test_missing_legacy_id_is_rejected(self) -> None:
         lines = self.fixture.legacy.read_text(encoding="utf-8").splitlines()
