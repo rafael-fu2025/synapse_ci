@@ -187,7 +187,8 @@
     "app/Services/WorkflowNotifications.php": [
       "workflow.notifications.deliver",
       "workflow.notifications.email_meta",
-      "workflow.notifications.dispatch_best_effort"
+      "workflow.notifications.dispatch_best_effort",
+      "workflow.notifications.inventory_best_effort"
     ],
     "app/Views/partials/intern_supervision_banner.php": ["portal.intern_supervision_banner.ends_at"]
   },

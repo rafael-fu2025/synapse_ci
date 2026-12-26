@@ -232,6 +232,21 @@ final class WorkflowNotifications
         }
     }
 
+    /** Best-effort post-commit inventory alert scan + dispatch so low-stock/expiry bells fire without cron. */
+    public static function scanAndDispatchInventoryBestEffort(?BaseConnection $db = null, int $limit = 20): void
+    {
+        $conn = $db ?? Database::connect();
+        if ($conn->transDepth !== 0 || !self::available($conn)) {
+            return;
+        }
+        try {
+            (new WorkflowNotificationScanner($conn))->scan();
+            (new self($conn))->dispatch($limit);
+        } catch (Throwable $e) {
+            SafeExceptionLogger::log($e, 'workflow.notifications.inventory_best_effort', [], 'warning');
+        }
+    }
+
     private function candidates(array $event, string $audience): array
     {
         $query = $this->db->table('user_accounts')->select('id,person_id')->where('branch_id', $event['branch_id'])
