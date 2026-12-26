@@ -95,14 +95,32 @@ final class PatientHistoryService
             ->join('user_accounts enc_u', 'enc_u.id = patient_charts.encoded_by_user_id AND enc_u.branch_id = patient_charts.branch_id', 'left')
             ->orderBy('COALESCE(patient_charts.visited_at, patient_charts.started_at)', 'DESC', false)
             ->orderBy('patient_charts.id', 'DESC'), $historyPages['visits'] ?? null);
-        $encounters = $encounterPage['rows'];
+        $encounters = array_map(
+            static fn (array $row): array => \App\Services\Crypto\EncryptionService::decryptRowFields(
+                $row,
+                'patient_charts',
+                \App\Models\ClinicEncounterModel::ENCRYPTED_COLUMNS,
+                'person_id',
+                $tenant
+            ),
+            $encounterPage['rows']
+        );
         $openVisit = null;
         if ($historyQuery !== null) {
             $historyPagination['visits'] = $encounterPage['pagination'];
             // An older unfinished encounter must never disappear behind a history page.
-            $openVisit = (clone $encounterQuery)->where('patient_charts.status', 'in_progress')
+            $rawOpenVisit = (clone $encounterQuery)->where('patient_charts.status', 'in_progress')
                 ->orderBy('COALESCE(patient_charts.visited_at, patient_charts.started_at)', 'DESC', false)
                 ->orderBy('patient_charts.id', 'DESC')->get(1)->getRowArray();
+            $openVisit = $rawOpenVisit !== null
+                ? \App\Services\Crypto\EncryptionService::decryptRowFields(
+                    $rawOpenVisit,
+                    'patient_charts',
+                    \App\Models\ClinicEncounterModel::ENCRYPTED_COLUMNS,
+                    'person_id',
+                    $tenant
+                )
+                : null;
         }
 
         // Recent vitals trend
@@ -168,6 +186,16 @@ final class PatientHistoryService
                 ->orderBy('e.id', 'DESC')
                 ->get()
                 ->getResultArray();
+            $treatments = array_map(
+                static fn (array $row): array => \App\Services\Crypto\EncryptionService::decryptRowFields(
+                    $row,
+                    'patient_charts',
+                    \App\Models\ClinicEncounterModel::ENCRYPTED_COLUMNS,
+                    'person_id',
+                    $tenant
+                ),
+                $treatments
+            );
         }
         $dispensations = $db->table('clinic_dispensations d')
             ->select('d.encounter_id, d.quantity, d.instructions, d.created_at')
@@ -227,14 +255,30 @@ final class PatientHistoryService
             $totalVisits = (int) ($summary['total_visits'] ?? 0);
             $syVisits = (int) ($summary['current_sy_visits'] ?? 0);
             $lastVisitAt = $summary['last_visit_at'] ?? null;
-            $complaint = 'TRIM(' . $db->protectIdentifiers('patient_charts.chief_complaint') . ')';
-            $complaints = (clone $encounterQuery)->select($complaint . ' AS label, COUNT(*) AS complaint_count', false)
-                ->where($complaint . " <> ''", null, false)->groupBy($complaint, false)
-                ->orderBy('complaint_count', 'DESC')->orderBy('MAX(' . $visitAt . ')', 'DESC', false)
-                ->orderBy('MAX(' . $db->protectIdentifiers('patient_charts.id') . ')', 'DESC', false)
-                ->get(5)->getResultArray();
-            foreach ($complaints as $row) {
-                $topComplaints[] = ['label' => $row['label'], 'count' => (int) $row['complaint_count']];
+            // chief_complaint is encrypted at rest; aggregate in PHP after decryption.
+            $complaintRows = (clone $encounterQuery)
+                ->select('patient_charts.person_id, patient_charts.chief_complaint')
+                ->where('patient_charts.chief_complaint IS NOT NULL', null, false)
+                ->orderBy($visitAt, 'DESC', false)
+                ->orderBy('patient_charts.id', 'DESC')
+                ->get()->getResultArray();
+            $complaintCounts = [];
+            foreach ($complaintRows as $row) {
+                $dec = \App\Services\Crypto\EncryptionService::decryptRowFields(
+                    $row,
+                    'patient_charts',
+                    ['chief_complaint'],
+                    'person_id',
+                    $tenant
+                );
+                $label = trim((string) ($dec['chief_complaint'] ?? ''));
+                if ($label !== '') {
+                    $complaintCounts[$label] = ($complaintCounts[$label] ?? 0) + 1;
+                }
+            }
+            arsort($complaintCounts);
+            foreach (array_slice($complaintCounts, 0, 5, true) as $label => $cnt) {
+                $topComplaints[] = ['label' => $label, 'count' => $cnt];
             }
         } else {
             $complaintCounts = [];
@@ -269,7 +313,16 @@ final class PatientHistoryService
                 ->where('l.branch_id', $tenant)->where('l.person_id', $personId)->where('l.deleted_at', null)
                 ->orderBy('COALESCE(l.submitted_at, l.created_at)', 'DESC', false)->orderBy('l.id', 'DESC'),
                 $historyPages['labs'] ?? null);
-            $labResults = $labPage['rows'];
+            $labResults = array_map(
+                static fn (array $row): array => \App\Services\Crypto\EncryptionService::decryptRowFields(
+                    $row,
+                    'clinic_lab_results',
+                    \App\Models\ClinicLabResultModel::ENCRYPTED_COLUMNS,
+                    'person_id',
+                    $tenant
+                ),
+                $labPage['rows']
+            );
             if ($historyQuery !== null) {
                 $historyPagination['labs'] = $labPage['pagination'];
             }

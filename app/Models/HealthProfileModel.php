@@ -31,6 +31,77 @@ final class HealthProfileModel extends BranchModel
     protected $updatedField = 'updated_at';
     protected $deletedField = 'deleted_at';
 
+    public const ENCRYPTED_COLUMNS = [
+        'allergies',
+        'chronic_conditions',
+        'medical_history_notes',
+        'surgical_history',
+        'immunization_notes',
+        'family_history',
+    ];
+
+    protected $beforeUpdate = ['applyBranchScope', 'encryptFields'];
+    protected $afterFind    = ['decryptFields'];
+
+    protected function encryptFields(array $eventData): array
+    {
+        if (! isset($eventData['data']) || ! is_array($eventData['data'])) {
+            return $eventData;
+        }
+        $data = $eventData['data'];
+        $tenantId = isset($data['branch_id']) ? (int) $data['branch_id'] : \App\Services\CurrentBranch::id();
+        $personId = ! empty($eventData['id'])
+            ? (is_array($eventData['id']) ? (int) ($eventData['id'][0] ?? 0) : (int) $eventData['id'])
+            : (isset($data['id']) ? (int) $data['id'] : 0);
+        if ($personId <= 0) {
+            return $eventData;
+        }
+        $data['branch_id'] = $tenantId;
+        $data['id'] = $personId;
+        $encrypted = \App\Services\Crypto\EncryptionService::encryptRowFields(
+            $data,
+            'university_users',
+            self::ENCRYPTED_COLUMNS,
+            'id',
+            $tenantId
+        );
+        foreach (self::ENCRYPTED_COLUMNS as $col) {
+            if (array_key_exists($col, $eventData['data'])) {
+                $eventData['data'][$col] = $encrypted[$col];
+            }
+        }
+
+        return $eventData;
+    }
+
+    protected function decryptFields(array $eventData): array
+    {
+        if (empty($eventData['data']) || ! is_array($eventData['data'])) {
+            return $eventData;
+        }
+        if (! empty($eventData['singleton'])) {
+            $eventData['data'] = \App\Services\Crypto\EncryptionService::decryptRowFields(
+                $eventData['data'],
+                'university_users',
+                self::ENCRYPTED_COLUMNS,
+                'id'
+            );
+        } else {
+            foreach ($eventData['data'] as $idx => $row) {
+                if (is_array($row)) {
+                    $eventData['data'][$idx] = \App\Services\Crypto\EncryptionService::decryptRowFields(
+                        $row,
+                        'university_users',
+                        self::ENCRYPTED_COLUMNS,
+                        'id'
+                    );
+                }
+            }
+        }
+
+        return $eventData;
+    }
+
     public function where($key, $value = null, ?bool $escape = null)
     {
         if (is_string($key)) {

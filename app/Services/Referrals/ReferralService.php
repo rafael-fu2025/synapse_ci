@@ -315,6 +315,13 @@ final class ReferralService
             $existing = $db->query("SELECT * FROM {$table} WHERE branch_id = ? AND issuer_user_id = ? AND request_key = ? FOR UPDATE",
                 [CurrentBranch::id(), $issuer, $key])->getRowArray();
             if ($existing !== null) {
+                $existing = \App\Services\Crypto\EncryptionService::decryptRowFields(
+                    $existing,
+                    'referrals',
+                    \App\Models\ReferralModel::ENCRYPTED_COLUMNS,
+                    'patient_person_id',
+                    CurrentBranch::id()
+                );
                 foreach ($payload as $field => $value) {
                     if (($value === null && $existing[$field] !== null)
                         || ($value !== null && (string) $value !== (string) $existing[$field])) {
@@ -605,6 +612,13 @@ final class ReferralService
     /** Clinical identifiers are capabilities, not part of the shared referral summary. */
     private function visibleReferral(array $ref, array $actor): array
     {
+        $ref = \App\Services\Crypto\EncryptionService::decryptRowFields(
+            $ref,
+            'referrals',
+            \App\Models\ReferralModel::ENCRYPTED_COLUMNS,
+            'patient_person_id',
+            isset($ref['branch_id']) ? (int) $ref['branch_id'] : CurrentBranch::id()
+        );
         $clinic = $ref['target_module'] === 'clinic';
         $targetField = $clinic ? 'target_encounter_id' : 'target_case_id';
         $targetId = $ref[$targetField] ?? null;
@@ -912,6 +926,15 @@ final class ReferralService
                 ? " AND referral_scope = 'cross_unit'"
                 : '';
             $ref = $db->query("SELECT * FROM {$table} WHERE branch_id = ? AND id = ?{$scopeClause} FOR UPDATE", [CurrentBranch::id(), $id])->getRowArray();
+            if ($ref !== null) {
+                $ref = \App\Services\Crypto\EncryptionService::decryptRowFields(
+                    $ref,
+                    'referrals',
+                    \App\Models\ReferralModel::ENCRYPTED_COLUMNS,
+                    'patient_person_id',
+                    CurrentBranch::id()
+                );
+            }
         } else {
             $ref = $this->referralModel->scoped()->find($id);
         }

@@ -444,6 +444,15 @@ final class EncounterService
         $queueHints = [];
         try {
             $encounter = $db->query('SELECT * FROM ' . $db->protectIdentifiers($db->prefixTable('patient_charts')) . ' WHERE branch_id=? AND id=? AND deleted_at IS NULL FOR UPDATE', [CurrentBranch::id(), $encounterId])->getRowArray();
+            if ($encounter !== null) {
+                $encounter = \App\Services\Crypto\EncryptionService::decryptRowFields(
+                    $encounter,
+                    'patient_charts',
+                    \App\Models\ClinicEncounterModel::ENCRYPTED_COLUMNS,
+                    'person_id',
+                    CurrentBranch::id()
+                );
+            }
             if ($encounter === null) {
                 throw new \InvalidArgumentException("Encounter ID {$encounterId} not found.");
             }
@@ -753,6 +762,15 @@ final class EncounterService
         $db = $this->db;
         $encounter = $db->query('SELECT * FROM ' . $db->protectIdentifiers($db->prefixTable('patient_charts'))
             . ' WHERE branch_id=? AND id=? AND deleted_at IS NULL FOR UPDATE', [CurrentBranch::id(), $id])->getRowArray();
+        if ($encounter !== null) {
+            $encounter = \App\Services\Crypto\EncryptionService::decryptRowFields(
+                $encounter,
+                'patient_charts',
+                \App\Models\ClinicEncounterModel::ENCRYPTED_COLUMNS,
+                'person_id',
+                CurrentBranch::id()
+            );
+        }
         if ($encounter === null) {
             throw new \InvalidArgumentException('Encounter not found.', 404);
         }
@@ -962,11 +980,20 @@ final class EncounterService
             }
             unset($aRow);
         }
-        $labResults = $this->db->table('clinic_lab_results l')
-            ->select('l.*, u.username AS recorded_by_name')
-            ->join('user_accounts u', 'u.id = l.recorded_by_user_id AND u.branch_id = l.branch_id', 'left')
-            ->where('l.branch_id', $tenant)->where('l.encounter_id', $encounterId)->where('l.deleted_at', null)
-            ->orderBy('l.id', 'DESC')->get()->getResultArray();
+        $labResults = array_map(
+            static fn (array $row): array => \App\Services\Crypto\EncryptionService::decryptRowFields(
+                $row,
+                'clinic_lab_results',
+                \App\Models\ClinicLabResultModel::ENCRYPTED_COLUMNS,
+                'person_id',
+                $tenant
+            ),
+            $this->db->table('clinic_lab_results l')
+                ->select('l.*, u.username AS recorded_by_name')
+                ->join('user_accounts u', 'u.id = l.recorded_by_user_id AND u.branch_id = l.branch_id', 'left')
+                ->where('l.branch_id', $tenant)->where('l.encounter_id', $encounterId)->where('l.deleted_at', null)
+                ->orderBy('l.id', 'DESC')->get()->getResultArray()
+        );
 
         $userIds = array_values(array_unique(array_filter([
             (int) ($encounter['attending_user_id'] ?? 0),

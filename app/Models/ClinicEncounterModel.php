@@ -56,6 +56,93 @@ final class ClinicEncounterModel extends BranchModel
     protected $updatedField = 'updated_at';
     protected $deletedField = 'deleted_at';
 
+    public const ENCRYPTED_COLUMNS = [
+        'chief_complaint',
+        'assessment_notes',
+        'disposition_notes',
+        'diagnosis',
+        'treatment_plan',
+        'services_rendered',
+    ];
+
+    protected $beforeInsert = ['injectBranchId', 'encryptFields'];
+    protected $beforeUpdate = ['applyBranchScope', 'encryptFields'];
+    protected $afterFind    = ['decryptFields'];
+
+    /**
+     * @param array<string, mixed> $eventData
+     * @return array<string, mixed>
+     */
+    protected function encryptFields(array $eventData): array
+    {
+        if (! isset($eventData['data']) || ! is_array($eventData['data'])) {
+            return $eventData;
+        }
+        $data = $eventData['data'];
+        $tenantId = isset($data['branch_id']) ? (int) $data['branch_id'] : \App\Services\CurrentBranch::id();
+        $personId = isset($data['person_id']) ? (int) $data['person_id'] : null;
+        if (($personId === null || $personId <= 0) && ! empty($eventData['id'])) {
+            $rowId = is_array($eventData['id']) ? (int) ($eventData['id'][0] ?? 0) : (int) $eventData['id'];
+            if ($rowId > 0) {
+                $existing = $this->db->table($this->table)->select('branch_id, person_id')
+                    ->where('branch_id', $tenantId)->where('id', $rowId)->get()->getRowArray();
+                if ($existing !== null) {
+                    $personId = (int) ($existing['person_id'] ?? 0) ?: null;
+                }
+            }
+        }
+        $data['branch_id'] = $tenantId;
+        if ($personId !== null) {
+            $data['person_id'] = $personId;
+        }
+        $encrypted = \App\Services\Crypto\EncryptionService::encryptRowFields(
+            $data,
+            'patient_charts',
+            self::ENCRYPTED_COLUMNS,
+            'person_id',
+            $tenantId
+        );
+        foreach (self::ENCRYPTED_COLUMNS as $col) {
+            if (array_key_exists($col, $eventData['data'])) {
+                $eventData['data'][$col] = $encrypted[$col];
+            }
+        }
+
+        return $eventData;
+    }
+
+    /**
+     * @param array<string, mixed> $eventData
+     * @return array<string, mixed>
+     */
+    protected function decryptFields(array $eventData): array
+    {
+        if (empty($eventData['data']) || ! is_array($eventData['data'])) {
+            return $eventData;
+        }
+        if (! empty($eventData['singleton'])) {
+            $eventData['data'] = \App\Services\Crypto\EncryptionService::decryptRowFields(
+                $eventData['data'],
+                'patient_charts',
+                self::ENCRYPTED_COLUMNS,
+                'person_id'
+            );
+        } else {
+            foreach ($eventData['data'] as $idx => $row) {
+                if (is_array($row)) {
+                    $eventData['data'][$idx] = \App\Services\Crypto\EncryptionService::decryptRowFields(
+                        $row,
+                        'patient_charts',
+                        self::ENCRYPTED_COLUMNS,
+                        'person_id'
+                    );
+                }
+            }
+        }
+
+        return $eventData;
+    }
+
     /**
      * @param array{q?: string, from?: string, to?: string, complaint?: string, disposition?: string} $filters
      * @param array<string, mixed>|null $actor
