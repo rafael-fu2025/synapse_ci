@@ -109,13 +109,22 @@ final class LocalTestAccounts
                     $password ??= bin2hex(random_bytes(16));
                     $now = date('Y-m-d H:i:s');
                     $timestamps = ['created_at' => $now, 'updated_at' => $now];
-                    $this->insert($db, 'people', $fixture['person'] + $timestamps);
+                    $this->insert($db, 'university_users', $fixture['person'] + $fixture['profile'] + $timestamps);
                     $personId = (int) $db->insertID();
-                    $this->insert($db, $fixture['table'], $fixture['profile'] + ['person_id' => $personId] + $timestamps);
-                    $this->insert($db, 'users', $fixture['user'] + [
+                    $userRow = $fixture['user'] + [
                         'person_id' => $personId,
                         'password_hash' => password_hash($password, PASSWORD_DEFAULT),
-                    ] + $timestamps);
+                    ] + $timestamps;
+                    if ($db->tableExists('roles') && $db->fieldExists('role_id', 'user_accounts')) {
+                        $roleRow = $db->table('roles')->select('id')
+                            ->where('role_name', $fixture['user']['role'])
+                            ->get()->getRowArray();
+                        if ($roleRow === null) {
+                            throw new DomainException('Missing role row for ' . $fixture['user']['role'] . '; run PermissionsAndRolesSeeder first.');
+                        }
+                        $userRow['role_id'] = (int) $roleRow['id'];
+                    }
+                    $this->insert($db, 'user_accounts', $userRow);
                     $accounts[$i]['user_id'] = (int) $db->insertID();
                     $accounts[$i]['person_id'] = $personId;
                     $accounts[$i]['status'] = 'created';
@@ -194,7 +203,7 @@ final class LocalTestAccounts
         if ($db->DBDriver !== 'MySQLi') {
             return;
         }
-        foreach (['people', 'student_profiles', 'employee_profiles', 'users'] as $table) {
+        foreach (['branches', 'university_users', 'user_accounts'] as $table) {
             $row = $db->table('information_schema.TABLES')->select('ENGINE')
                 ->where('TABLE_SCHEMA', $db->database)->where('TABLE_NAME', $db->prefixTable($table))
                 ->get()->getRowArray();
@@ -240,17 +249,11 @@ final class LocalTestAccounts
         $existing = $users[0];
         $linked = $people[0];
         if (!$this->matches($existing, $user + ['deleted_at' => null])
-            || !$this->matches($linked, $person + ['deleted_at' => null])
+            || !$this->matches($linked, $person + $fixture['profile'] + ['deleted_at' => null])
             || (int) $existing['person_id'] !== (int) $linked['id']
             || (int) ($existing['auth_version'] ?? 0) < 1
             || empty(password_get_info((string) ($existing['password_hash'] ?? ''))['algo'])
             || count($this->rows($db, $db->table('user_accounts')->where('person_id', $linked['id']), $lock)) !== 1) {
-            throw new DomainException($collision);
-        }
-        $profiles = $this->rows($db, $db->table($fixture['table'])->where('person_id', $linked['id']), $lock);
-        $other = $fixture['table'] === 'student_profiles' ? 'employee_profiles' : 'student_profiles';
-        if (count($profiles) !== 1 || !$this->matches($profiles[0], $fixture['profile'])
-            || count($this->rows($db, $db->table($other)->where('person_id', $linked['id']), $lock)) !== 0) {
             throw new DomainException($collision);
         }
         return $existing;

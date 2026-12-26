@@ -65,7 +65,7 @@ final class LocalTestAccountsTest extends TestCase
     private function snapshot(): array
     {
         $snapshot = [];
-        foreach (['branches', 'people', 'users', 'student_profiles', 'employee_profiles', 'permissions', 'role_permissions'] as $table) {
+        foreach (['branches', 'university_users', 'user_accounts', 'permissions', 'role_permissions'] as $table) {
             $snapshot[$table] = $this->db->table($table)->get()->getResultArray();
         }
         return $snapshot;
@@ -98,8 +98,8 @@ final class LocalTestAccountsTest extends TestCase
         self::assertGreaterThanOrEqual(20, strlen($result['password']));
         self::assertCount(15, $result['accounts']);
         self::assertSame(15, $this->db->table('university_users')->countAllResults());
-        self::assertSame(14, $this->db->table('employee_profiles')->countAllResults());
-        self::assertSame(1, $this->db->table('student_profiles')->countAllResults());
+        self::assertSame(14, $this->db->table('university_users')->where('kind', 'employee')->countAllResults());
+        self::assertSame(1, $this->db->table('university_users')->where('kind', 'student')->countAllResults());
         self::assertSame([
             'test.superadmin', 'test.clinic.admin', 'test.clinic.staff', 'test.clinic.staff2',
             'test.guidance.admin', 'test.guidance.supervisor', 'test.counsellor', 'test.counsellor2',
@@ -126,11 +126,8 @@ final class LocalTestAccountsTest extends TestCase
             self::assertSame(1, (int) $person['branch_id']);
             self::assertNotEmpty($user['created_at']);
             self::assertNotEmpty($person['updated_at']);
-            $table = $account['kind'] === 'student' ? 'student_profiles' : 'employee_profiles';
-            $profile = $this->db->table($table)->where('person_id', $person['id'])->get()->getRowArray();
-            self::assertSame(1, (int) $profile['branch_id']);
             if ($account['kind'] === 'student') {
-                self::assertSame(['BSIT', 3, 'TEST', 'CCS'], [$profile['program'], (int) $profile['year_level'], $profile['section'], $profile['department']]);
+                self::assertSame(['BSIT', 3, 'TEST', 'CCS'], [$person['program'], (int) $person['year_level'], $person['section'], $person['department']]);
             } else {
                 $department = match (true) {
                     str_starts_with($account['username'], 'test.clinic.') => 'Health Services',
@@ -139,7 +136,7 @@ final class LocalTestAccountsTest extends TestCase
                     $account['role'] === 'employee' => 'Test Employee',
                     default => 'Test Administration',
                 };
-                self::assertSame($department, $profile['department']);
+                self::assertSame($department, $person['department']);
             }
         }
         self::assertSame(0, $this->db->table('role_permissions')->countAllResults());
@@ -147,19 +144,19 @@ final class LocalTestAccountsTest extends TestCase
 
     public function testExactDepartmentsMatchAppointmentRosterAndStaffAssignmentWithoutAutomaticEnrollment(): void
     {
-        $this->db->query('CREATE TABLE department_staff (id INTEGER PRIMARY KEY AUTOINCREMENT,
+        $this->db->query('CREATE TABLE unit_staff (id INTEGER PRIMARY KEY AUTOINCREMENT,
             branch_id INTEGER NOT NULL REFERENCES branches(id), person_id INTEGER NOT NULL REFERENCES university_users(id),
-            unit TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)');
+            staff_kind TEXT NOT NULL DEFAULT "staff", unit TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)');
         $result = $this->service->run(true);
-        self::assertSame(0, $this->db->table('department_staff')->countAllResults());
+        self::assertSame(0, $this->db->table('unit_staff')->countAllResults());
         $accounts = array_column($result['accounts'], null, 'username');
-        $actor = ['id' => $accounts['test.superadmin']['user_id'], 'role' => 'superadmin', 'branch_id' => 1];
         $appointments = new \App\Services\Scheduling\AppointmentService();
         $expected = [
-            'clinic' => ['Health Services', ['test.clinic.admin', 'test.clinic.staff', 'test.clinic.staff2']],
-            'guidance' => ['Guidance', ['test.guidance.admin', 'test.guidance.supervisor', 'test.counsellor', 'test.counsellor2']],
+            'clinic' => ['Health Services', ['test.clinic.admin', 'test.clinic.staff', 'test.clinic.staff2'], 'test.clinic.admin'],
+            'guidance' => ['Guidance', ['test.guidance.admin', 'test.guidance.supervisor', 'test.counsellor', 'test.counsellor2'], 'test.guidance.admin'],
         ];
-        foreach ($expected as $unit => [$department, $usernames]) {
+        foreach ($expected as $unit => [$department, $usernames, $adminUsername]) {
+            $actor = ['id' => $accounts[$adminUsername]['user_id'], 'role' => $accounts[$adminUsername]['role'], 'branch_id' => 1];
             $roster = $appointments->departmentStaff($unit, $actor);
             self::assertCount(count($usernames), $roster);
             $byPerson = array_column($roster, null, 'person_id');
@@ -174,14 +171,14 @@ final class LocalTestAccountsTest extends TestCase
                 self::assertNull($byPerson[$personId]['staff_assignment_id']);
             }
         }
-        self::assertSame(0, $this->db->table('department_staff')->countAllResults());
+        self::assertSame(0, $this->db->table('unit_staff')->countAllResults());
 
         // Enrollment is explicit test setup, never performed by LocalTestAccounts.
-        foreach ($expected as $unit => [$department, $usernames]) {
+        foreach ($expected as $unit => [$department, $usernames, $_admin]) {
             foreach ($usernames as $username) {
                 $personId = $accounts[$username]['person_id'];
-                $this->db->table('department_staff')->insert(['branch_id' => 1, 'person_id' => $personId,
-                    'unit' => $unit, 'status' => 'active', 'created_at' => '2020-01-01', 'updated_at' => '2020-01-01']);
+                $this->db->table('unit_staff')->insert(['branch_id' => 1, 'person_id' => $personId,
+                    'staff_kind' => 'staff', 'unit' => $unit, 'status' => 'active', 'created_at' => '2020-01-01', 'updated_at' => '2020-01-01']);
                 $assignment = $appointments->staffAssignment($unit, (int) $this->db->insertID());
                 self::assertSame($personId, (int) $assignment['person_id']);
                 self::assertSame($unit, $assignment['unit']);
@@ -232,22 +229,22 @@ final class LocalTestAccountsTest extends TestCase
             self::assertSame(['password_reset'], array_values(array_unique(array_column($result['accounts'], 'status'))));
             self::assertNotContains(true, array_column($result['accounts'], 'newly_created'));
             $after = $this->snapshot();
-            self::assertSame($before['users'][0], $after['users'][0]);
-            foreach (array_slice($after['users'], 1) as $i => $user) {
+            self::assertSame($before['user_accounts'][0], $after['user_accounts'][0]);
+            foreach (array_slice($after['user_accounts'], 1) as $i => $user) {
                 self::assertTrue(password_verify('password123', $user['password_hash']));
                 self::assertSame($version, (int) $user['auth_version']);
                 foreach (['password_hash', 'auth_version', 'updated_at'] as $field) {
                     unset($user[$field]);
                 }
-                $original = $before['users'][$i + 1];
+                $original = $before['user_accounts'][$i + 1];
                 foreach (['password_hash', 'auth_version', 'updated_at'] as $field) {
                     unset($original[$field]);
                 }
                 self::assertSame($original, $user);
             }
-            unset($after['users']);
+            unset($after['user_accounts']);
             $unchanged = $before;
-            unset($unchanged['users']);
+            unset($unchanged['user_accounts']);
             self::assertSame($unchanged, $after);
         }
     }
@@ -257,12 +254,11 @@ final class LocalTestAccountsTest extends TestCase
         $this->assertRefused(fn () => $this->service->run(false, 1, 'password123'), 'all 15 exact fixtures');
         $created = $this->service->run(true);
         $last = $created['accounts'][14];
-        $this->db->query("CREATE TRIGGER reject_reset BEFORE UPDATE ON users WHEN NEW.username = 'test.employee'
+        $this->db->query("CREATE TRIGGER reject_reset BEFORE UPDATE ON user_accounts WHEN NEW.username = 'test.employee'
             BEGIN SELECT RAISE(ABORT, 'sensitive driver details'); END");
         $this->assertRefused(fn () => $this->service->run(false, 1, 'password123'), 'no accounts were committed');
         $this->db->query('DROP TRIGGER reject_reset');
         $this->db->table('user_accounts')->where('id', $last['user_id'])->delete();
-        $this->db->table('employee_profiles')->where('person_id', $last['person_id'])->delete();
         $this->db->table('university_users')->where('id', $last['person_id'])->delete();
         $this->assertRefused(fn () => $this->service->run(false, 1, 'password123'), 'missing test.employee');
     }
@@ -298,18 +294,18 @@ final class LocalTestAccountsTest extends TestCase
 
     public static function collisions(): iterable
     {
-        yield 'deleted username' => ['users', ['username' => 'test.employee', 'deleted_at' => '2020-01-01']];
-        yield 'suspended email' => ['users', ['username' => 'other', 'email' => 'test.employee@synapse.invalid', 'status' => 'suspended']];
-        yield 'case-insensitive username' => ['users', ['username' => 'TEST.EMPLOYEE']];
-        yield 'MIS ID even wrong kind' => ['people', ['mis_id' => 'SYNAPSE-TEST-EMPLOYEE', 'kind' => 'student']];
-        yield 'deleted person email' => ['people', ['mis_id' => 'OTHER', 'email' => 'test.employee@synapse.invalid', 'deleted_at' => '2020-01-01']];
-        yield 'cross-field identifier' => ['users', ['username' => 'test.employee@synapse.invalid']];
+        yield 'deleted username' => ['user_accounts', ['username' => 'test.employee', 'deleted_at' => '2020-01-01']];
+        yield 'suspended email' => ['user_accounts', ['username' => 'other', 'email' => 'test.employee@synapse.invalid', 'status' => 'suspended']];
+        yield 'case-insensitive username' => ['user_accounts', ['username' => 'TEST.EMPLOYEE']];
+        yield 'MIS ID even wrong kind' => ['university_users', ['mis_id' => 'SYNAPSE-TEST-EMPLOYEE', 'kind' => 'student']];
+        yield 'deleted person email' => ['university_users', ['mis_id' => 'OTHER', 'email' => 'test.employee@synapse.invalid', 'deleted_at' => '2020-01-01']];
+        yield 'cross-field identifier' => ['user_accounts', ['username' => 'test.employee@synapse.invalid']];
     }
 
     #[DataProvider('collisions')]
     public function testCollisionPreflightsEntireSetBeforeAnyInsert(string $table, array $values): void
     {
-        $defaults = $table === 'users' ? ['role' => 'employee'] : ['kind' => 'employee', 'first_name' => 'Test', 'last_name' => 'Collision'];
+        $defaults = $table === 'user_accounts' ? ['role' => 'employee'] : ['kind' => 'employee', 'first_name' => 'Test', 'last_name' => 'Collision'];
         $this->db->table($table)->insert($values + $defaults + ['branch_id' => 1, 'created_at' => '2020-01-01', 'updated_at' => '2020-01-01']);
         foreach ([false, true] as $create) {
             $this->assertRefused(fn () => $this->service->run($create), 'collision for test.employee');
@@ -318,14 +314,14 @@ final class LocalTestAccountsTest extends TestCase
 
     public static function changedFixtures(): iterable
     {
-        yield ['users', ['role' => 'superadmin']];
-        yield ['users', ['status' => 'locked']];
-        yield ['users', ['deleted_at' => '2020-01-01']];
-        yield ['users', ['person_id' => null]];
-        yield ['users', ['password_hash' => null]];
-        yield ['people', ['first_name' => 'Not Test']];
-        yield ['people', ['deleted_at' => '2020-01-01']];
-        yield ['employee_profiles', ['department' => 'Other']];
+        yield ['user_accounts', ['role' => 'superadmin']];
+        yield ['user_accounts', ['status' => 'locked']];
+        yield ['user_accounts', ['deleted_at' => '2020-01-01']];
+        yield ['user_accounts', ['person_id' => null]];
+        yield ['user_accounts', ['password_hash' => null]];
+        yield ['university_users', ['first_name' => 'Not Test']];
+        yield ['university_users', ['deleted_at' => '2020-01-01']];
+        yield ['university_users', ['department' => 'Other']];
     }
 
     #[DataProvider('changedFixtures')]
@@ -333,9 +329,8 @@ final class LocalTestAccountsTest extends TestCase
     {
         $result = $this->service->run(true);
         $account = $result['accounts'][14];
-        $key = $table === 'employee_profiles' ? 'person_id' : 'id';
-        $id = $table === 'users' ? $account['user_id'] : $account['person_id'];
-        $this->db->table($table)->where($key, $id)->update($changes);
+        $id = $table === 'user_accounts' ? $account['user_id'] : $account['person_id'];
+        $this->db->table($table)->where('id', $id)->update($changes);
         $this->assertRefused(fn () => $this->service->run(true), 'collision for test.employee');
         $this->assertRefused(fn () => $this->service->run(false, 1, 'password123'), 'collision for test.employee');
     }
@@ -344,18 +339,15 @@ final class LocalTestAccountsTest extends TestCase
     {
         $result = $this->service->run(true);
         $personId = $result['accounts'][14]['person_id'];
-        $profile = $this->db->table('employee_profiles')->where('person_id', $personId)->get()->getRowArray();
-        $this->db->table('employee_profiles')->where('person_id', $personId)->delete();
+        $this->db->table('university_users')->where('id', $personId)->update(['department' => null]);
         $this->assertRefused(fn () => $this->service->run(true), 'collision for test.employee');
-        $this->db->table('employee_profiles')->insert($profile);
-        $this->db->table('student_profiles')->insert(['branch_id' => 1, 'person_id' => $personId,
-            'created_at' => '2020-01-01', 'updated_at' => '2020-01-01']);
+        $this->db->table('university_users')->where('id', $personId)->update(['department' => 'Test Employee', 'kind' => 'student']);
         $this->assertRefused(fn () => $this->service->run(true), 'collision for test.employee');
     }
 
     public function testInsertionFailureRollsBackPeopleProfilesAndUsers(): void
     {
-        $this->db->query("CREATE TRIGGER reject_last BEFORE INSERT ON users WHEN NEW.username = 'test.employee'
+        $this->db->query("CREATE TRIGGER reject_last BEFORE INSERT ON user_accounts WHEN NEW.username = 'test.employee'
             BEGIN SELECT RAISE(ABORT, 'sensitive SQL driver details'); END");
         $this->assertRefused(fn () => $this->service->run(true), 'no accounts were committed');
         self::assertSame(0, $this->db->table('university_users')->countAllResults());
@@ -366,14 +358,13 @@ final class LocalTestAccountsTest extends TestCase
         $first = $this->service->run(true);
         $last = $first['accounts'][14];
         $this->db->table('user_accounts')->where('id', $last['user_id'])->delete();
-        $this->db->table('employee_profiles')->where('person_id', $last['person_id'])->delete();
         $this->db->table('university_users')->where('id', $last['person_id'])->delete();
         $before = $this->snapshot();
         $next = $this->service->run(true);
         self::assertNotSame($first['password'], $next['password']);
         self::assertSame(1, count(array_filter($next['accounts'], static fn (array $row): bool => $row['newly_created'])));
-        self::assertSame($before['users'], array_slice($this->snapshot()['users'], 0, 14));
-        self::assertTrue(password_verify($next['password'], $this->snapshot()['users'][14]['password_hash']));
+        self::assertSame($before['user_accounts'], array_slice($this->snapshot()['user_accounts'], 0, 14));
+        self::assertTrue(password_verify($next['password'], $this->snapshot()['user_accounts'][14]['password_hash']));
     }
 
     public function testEnvironmentGatesAndTrustedInjection(): void
@@ -404,7 +395,7 @@ final class LocalTestAccountsTest extends TestCase
         CurrentBranch::set(2);
         self::assertSame(2, $this->service->run()['branch_id']);
         $this->service->run(true, 2);
-        foreach ($this->snapshot()['users'] as $user) {
+        foreach ($this->snapshot()['user_accounts'] as $user) {
             self::assertSame(2, (int) $user['branch_id']);
         }
         $this->assertRefused(fn () => $this->service->run(true, 1), 'collision');
