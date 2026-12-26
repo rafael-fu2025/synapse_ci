@@ -211,8 +211,10 @@ final class GuidanceAppointmentModel extends BranchModel
             }
             $startsAt = $date . ' ' . $padded;
             $row['starts_at'] = $startsAt;
-            $ts = strtotime($startsAt);
-            $row['ends_at'] ??= gmdate('Y-m-d H:i:s', ($ts !== false ? $ts : time()) + 1800);
+            if (! isset($row['ends_at'])) {
+                $dt = \DateTimeImmutable::createFromFormat('Y-m-d H:i:s', $startsAt) ?: new \DateTimeImmutable($startsAt);
+                $row['ends_at'] = $dt->modify('+30 minutes')->format('Y-m-d H:i:s');
+            }
         }
 
         if (array_key_exists('purpose', $row) && $row['purpose'] !== null && $row['purpose'] !== '') {

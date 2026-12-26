@@ -189,6 +189,9 @@ final class GuidanceAppointmentService
         $episodeId = isset($data['episode_id']) && (int) $data['episode_id'] > 0 ? (int) $data['episode_id'] : null;
         $queueTicketId = isset($data['queue_ticket_id']) && (int) $data['queue_ticket_id'] > 0 ? (int) $data['queue_ticket_id'] : null;
 
+        // 5b. Prevent overlapping counselor bookings on the same slot
+        $this->assertNoConflict($tid, $counselorUserId, $scheduledDate, $scheduledTime);
+
         // Notes encryption
         $notes = isset($data['notes']) ? trim((string) $data['notes']) : null;
         $notesCipher = null;
@@ -292,6 +295,48 @@ final class GuidanceAppointmentService
         );
 
         return $this->getAppointment($appointmentId, $tid, $authority);
+    }
+
+    /**
+     * Reject overlapping active Guidance bookings for the same counselor and slot.
+     *
+     * @throws DomainException with code 409 when a conflicting booking already exists
+     */
+    public function assertNoConflict(
+        int $tenantId,
+        int $counselorUserId,
+        string $scheduledDate,
+        string $scheduledTime,
+        ?int $ignoreAppointmentId = null
+    ): void {
+        if ($counselorUserId <= 0) {
+            return;
+        }
+        $padded = strlen($scheduledTime) <= 5 ? $scheduledTime . ':00' : $scheduledTime;
+        $startsAt = $scheduledDate . ' ' . $padded;
+        $dt = \DateTimeImmutable::createFromFormat('Y-m-d H:i:s', $startsAt) ?: new \DateTimeImmutable($startsAt);
+        $endsAt = $dt->modify('+30 minutes')->format('Y-m-d H:i:s');
+
+        $builder = $this->db->table('appointments')
+            ->where('branch_id', $tenantId)
+            ->where('unit', 'guidance')
+            ->where('deleted_at', null)
+            ->where('provider_user_id', $counselorUserId)
+            ->whereNotIn('status', ['cancelled', 'no_show'])
+            ->where('starts_at <', $endsAt)
+            ->where('ends_at >', $startsAt);
+
+        if ($ignoreAppointmentId !== null && $ignoreAppointmentId > 0) {
+            $builder->where('id !=', $ignoreAppointmentId);
+        }
+
+        $conflict = $builder->get(1)->getRowArray();
+        if ($conflict !== null) {
+            throw new DomainException(
+                'The selected counselor already has an overlapping appointment at that date and time.',
+                409
+            );
+        }
     }
 
     /**
