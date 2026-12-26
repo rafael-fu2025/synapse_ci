@@ -24,6 +24,8 @@ use CodeIgniter\Database\BaseConnection;
 final class PatientHistoryService
 {
     private const PORTAL_ACTIVE_STATUSES = ['requested', 'scheduled', 'confirmed', 'checked_in'];
+    public const VALID_BLOOD_TYPES = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
+    public const MAX_HEALTH_TEXT_LENGTH = 2000;
 
     private PersonModel $personModel;
     private StudentProfileModel $studentModel;
@@ -549,17 +551,40 @@ final class PatientHistoryService
         $existing = $this->healthModel->findByPersonId($personId);
         $clean = static fn (mixed $v): ?string => is_string($v) && trim($v) !== '' ? trim($v) : null;
         $pick = static fn (string $k) => array_key_exists($k, $data) ? $clean($data[$k]) : ($existing[$k] ?? null);
-        $payload = [
-            'branch_id'                      => CurrentBranch::id(),
-            'person_id'                      => $personId,
-            'blood_type'                     => $clean($data['blood_type'] ?? null),
-            'allergies'                      => $clean($data['allergies'] ?? null),
-            'chronic_conditions'             => $clean($data['chronic_conditions'] ?? null),
-            'medical_history_notes'          => $pick('medical_history_notes'),
-            'surgical_history'               => $pick('surgical_history'),
-            'immunization_notes'             => $pick('immunization_notes'),
-            'family_history'                 => $pick('family_history'),
+
+        $bloodType = $clean($data['blood_type'] ?? null);
+        if ($bloodType !== null) {
+            $bloodType = strtoupper($bloodType);
+            if (!in_array($bloodType, self::VALID_BLOOD_TYPES, true)) {
+                throw new \InvalidArgumentException(
+                    'Invalid blood type. Allowed values: ' . implode(', ', self::VALID_BLOOD_TYPES) . '.',
+                    422
+                );
+            }
+        }
+
+        $textFields = [
+            'allergies'             => $clean($data['allergies'] ?? null),
+            'chronic_conditions'    => $clean($data['chronic_conditions'] ?? null),
+            'medical_history_notes' => $pick('medical_history_notes'),
+            'surgical_history'      => $pick('surgical_history'),
+            'immunization_notes'    => $pick('immunization_notes'),
+            'family_history'        => $pick('family_history'),
         ];
+        foreach ($textFields as $field => $val) {
+            if (is_string($val) && mb_strlen($val) > self::MAX_HEALTH_TEXT_LENGTH) {
+                throw new \InvalidArgumentException(
+                    "Health profile field '{$field}' must not exceed " . self::MAX_HEALTH_TEXT_LENGTH . ' characters.',
+                    422
+                );
+            }
+        }
+
+        $payload = [
+            'branch_id'  => CurrentBranch::id(),
+            'person_id'  => $personId,
+            'blood_type' => $bloodType,
+        ] + $textFields;
 
         if ($existing !== null) {
             $this->healthModel->update($existing['id'], $payload);
