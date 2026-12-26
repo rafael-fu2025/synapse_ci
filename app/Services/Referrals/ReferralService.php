@@ -84,7 +84,6 @@ final class ReferralService
         return match ($actor['role'] ?? null) {
             'clinic_admin', 'clinic_physician', 'clinic_staff', 'clinic_intern' => 'clinic',
             'guidance_admin', 'guidance_supervisor', 'counsellor', 'guidance_intern' => 'guidance',
-            'superadmin' => null,
             default => throw new RuntimeException('Referral staff role required.', 403),
         };
     }
@@ -102,12 +101,6 @@ final class ReferralService
             throw new RuntimeException('Active referral staff identity required.', 403);
         }
         $own = self::ownModule($fresh);
-        if ($fresh['role'] === 'superadmin') {
-            if ($permission !== 'referrals.read') {
-                throw new RuntimeException('Superadmin access to interdepartmental referrals is read-only.', 403);
-            }
-            return $fresh;
-        }
         if (!in_array($permission, $fresh['permissions'], true) || ($module !== null && $own !== $module)) {
             throw new RuntimeException('Referral permission or department forbidden.', 403);
         }
@@ -629,15 +622,14 @@ final class ReferralService
 
     private function canReadClinicalId(array $ref, int $id, string $module, array $actor): bool
     {
-        $superadmin = $actor['role'] === 'superadmin';
-        if (!$superadmin && (self::ownModule($actor) !== $module
-            || !in_array($module === 'clinic' ? 'clinic.encounters.read' : 'guidance.cases.read', $actor['permissions'], true))) {
+        if (self::ownModule($actor) !== $module
+            || !in_array($module === 'clinic' ? 'clinic.encounters.read' : 'guidance.cases.read', $actor['permissions'], true)) {
             return false;
         }
         $builder = $this->db->table($module === 'clinic' ? 'patient_charts' : 'counselling_cases')
             ->select('id')->where('branch_id', CurrentBranch::id())->where('person_id', $ref['patient_person_id'])
             ->where('id', $id)->where('deleted_at', null);
-        if ($module === 'guidance' && !$superadmin && !in_array('guidance.cases.read_any', $actor['permissions'], true)) {
+        if ($module === 'guidance' && !in_array('guidance.cases.read_any', $actor['permissions'], true)) {
             $builder->where('counsellor_user_id', $actor['id']);
         }
         return $builder->get()->getRowArray() !== null;

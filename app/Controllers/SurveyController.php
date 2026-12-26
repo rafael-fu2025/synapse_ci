@@ -38,7 +38,7 @@ final class SurveyController extends BaseController
     {
         try {
             $actor = EngagementAccess::actor('guidance.surveys.manage', 'guidance');
-            if (!in_array($actor['role'], ['superadmin', 'guidance_admin', 'guidance_supervisor'], true)) {
+            if (!in_array($actor['role'], ['guidance_admin', 'guidance_supervisor'], true)) {
                 throw new RuntimeException('Guidance survey administrator access required.', 403);
             }
             return $this->editor(null);

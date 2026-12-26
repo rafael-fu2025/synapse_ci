@@ -206,7 +206,7 @@ final class WebAccessFilter implements FilterInterface
 
     private function permit(string $permission): void
     {
-        if ($this->actor['role'] !== 'superadmin' && !in_array($permission, $this->actor['permissions'], true)) {
+        if (!in_array($permission, $this->actor['permissions'], true)) {
             throw new RuntimeException('Permission required: ' . $permission, 403);
         }
     }

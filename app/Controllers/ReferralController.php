@@ -65,7 +65,7 @@ final class ReferralController extends BaseController
             $canProcessIntake = false;
             $pendingIntakeCount = 0;
             if ($unit === 'guidance') {
-                $canProcessIntake = ($actor['role'] ?? '') === 'superadmin' || in_array('guidance.intake.process', $actor['permissions'] ?? [], true);
+                $canProcessIntake = in_array('guidance.intake.process', $actor['permissions'] ?? [], true);
                 if ($canProcessIntake && SchemaCapabilities::tableExists($this->referralModel->db, 'referrals')) {
                     $intakeCountBuilder = $this->referralModel->db->table('referrals')
                         ->where('branch_id', (int) $actor['branch_id'])
@@ -131,9 +131,6 @@ final class ReferralController extends BaseController
     {
         try {
             $actor = $this->actor('referrals.create');
-            if ($unit === null && $actor['role'] === 'superadmin') {
-                $unit = $this->text('workstation');
-            }
             $unit = $this->context($actor, $unit);
             $key = $this->text('request_key');
             if (!preg_match('/^[a-fA-F0-9]{64}$/D', $key)) { throw new RuntimeException('Reload the referral form before submitting.', 422); }

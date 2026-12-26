@@ -112,9 +112,11 @@ final class DashboardAuditAccessTest extends CIUnitTestCase
         $this->assertSame(1, substr_count($html, site_url('/admin/carousel')));
         $this->assertSame(1, substr_count($html, site_url('/reports/export')));
         $this->assertSame(1, substr_count($html, site_url('/admin/mis-sync')));
-        foreach (['Workstation Consoles', 'University Clinic Console', 'Guidance Center Console', 'Facilities & BMG Drum Console'] as $label) {
+        foreach (['Workstation Consoles', 'Facilities & BMG Drum Console'] as $label) {
             $this->assertStringContainsString($label, $html);
         }
+        $this->assertStringNotContainsString('University Clinic Console', $html);
+        $this->assertStringNotContainsString('Guidance Center Console', $html);
         $hub = substr($html, strpos($html, '>Workstation Consoles<'));
         $this->assertStringNotContainsString('/admin/audit', $hub);
         $this->assertStringNotContainsString('/admin/carousel', $hub);

@@ -200,12 +200,9 @@ final class SlotsAuthorizationTest extends CIUnitTestCase
         $this->signIn('superadmin');
         $this->fixture->table('role_permissions')->where('role', 'superadmin')->delete();
         foreach (['clinic' => 11, 'guidance' => 12] as $unit => $assignment) {
-            $this->assertAllowed($unit, $assignment);
-            foreach ([$assignment + 10, $assignment === 11 ? 12 : 11] as $invalid) {
-                [$status, $body] = $this->slots($unit, $invalid);
-                self::assertSame(422, $status);
-                self::assertSame([], $body['slots']);
-            }
+            [$status, $body] = $this->slots($unit, $assignment);
+            self::assertSame(403, $status, "superadmin must be denied {$unit} slots");
+            self::assertSame([], $body['slots']);
         }
     }
 

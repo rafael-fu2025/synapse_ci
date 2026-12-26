@@ -357,7 +357,7 @@ final class WorkflowNotifications
         if ($actor === null) return $query->where('1=0', null, false);
         $user = (int) $actor['id'];
         $person = (int) ($actor['person_id'] ?? 0);
-        $grant = static fn (string $permission): bool => $actor['role'] === 'superadmin' || in_array($permission, $actor['permissions'], true);
+        $grant = static fn (string $permission): bool => in_array($permission, $actor['permissions'], true);
         $member = static fn (string $unit): bool => in_array($actor['role'], PortalContext::allowedRoles($unit === 'facilities' ? 'bmg' : $unit), true);
         $query->groupStart()->where('1=0', null, false);
         foreach (self::EVENTS as $kind => [$table, $audience]) {
@@ -462,7 +462,7 @@ final class WorkflowNotifications
                         $source->whereNotIn('ws.status', ['draft', 'withdrawn']);
                     }
                 } elseif ($audience === 'guidance_supervisors') {
-                    $allowed = in_array($actor['role'], ['guidance_supervisor', 'guidance_admin', 'superadmin'], true)
+                    $allowed = in_array($actor['role'], ['guidance_supervisor', 'guidance_admin'], true)
                         && $grant('guidance.intake.process');
                     $source->where('ws.priority', 'crisis')->whereNotIn('ws.status', ['draft', 'withdrawn']);
                 } else {
@@ -477,7 +477,7 @@ final class WorkflowNotifications
                     }
                 }
             } elseif ($table === 'guidance_safety_escalations') {
-                $allowed = in_array($actor['role'], ['guidance_supervisor', 'guidance_admin', 'superadmin'], true)
+                $allowed = in_array($actor['role'], ['guidance_supervisor', 'guidance_admin'], true)
                     && $grant('guidance.safety.triage');
                 if ($kind === 'guidance_safety_escalation_overdue') {
                     $source->where('ws.escalated_at IS NOT NULL', null, false)->where('ws.escalation_acknowledged_at', null);
@@ -513,7 +513,7 @@ final class WorkflowNotifications
                     if ($notificationTable !== null) $source->where("{$notificationTable}.recipient_person_id", $person)->where("{$notificationTable}.recipient_user_id", null);
                 } else {
                     $allowed = $member('clinic')
-                        && in_array($actor['role'], ['clinic_admin', 'clinic_physician', 'superadmin'], true)
+                        && in_array($actor['role'], ['clinic_admin', 'clinic_physician'], true)
                         && $grant('clinic.isolation.read');
                 }
             } elseif ($audience === 'clinic_sealers') {

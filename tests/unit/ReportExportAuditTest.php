@@ -30,10 +30,10 @@ final class ReportExportAuditTest extends CIUnitTestCase
                 foreach ([[], ['reports.export'], ['reports.read'], ['guidance.responses.read'],
                     ['reports.read', 'guidance.responses.read', 'reports.export']] as $permissions) {
                     $roles = $identified ? ['guidance_admin', 'guidance_supervisor']
-                                            : ['report_viewer', 'audit_reader', 'clinic_admin', 'guidance_admin', 'bmg_admin'];
-                    $expected = $role === 'superadmin' || (in_array($role, $roles, true)
+                        : ['superadmin', 'report_viewer', 'audit_reader', 'clinic_admin', 'guidance_admin', 'bmg_admin'];
+                    $expected = in_array($role, $roles, true)
                         && in_array('reports.export', $permissions, true)
-                        && in_array($identified ? 'guidance.responses.read' : 'reports.read', $permissions, true));
+                        && in_array($identified ? 'guidance.responses.read' : 'reports.read', $permissions, true);
                     try {
                         ExportAccess::assertAllowed(['role' => $role, 'permissions' => $permissions], $identified);
                         $this->assertTrue($expected, $role);

@@ -202,7 +202,7 @@ final class AppointmentService
     {
         $this->assertStaff($unit, $actor);
         $user = $this->actor($actor);
-        $roles = $unit === 'clinic' ? ['superadmin', 'clinic_admin'] : ['superadmin', 'guidance_admin', 'guidance_supervisor'];
+        $roles = $unit === 'clinic' ? ['clinic_admin'] : ['guidance_admin', 'guidance_supervisor'];
         if (!in_array($user['role'], $roles, true)) {
             throw new \DomainException('Department administrator access is required to manage availability.', 403);
         }
@@ -910,7 +910,7 @@ final class AppointmentService
         $permission = $queue ? $unit . '.queue.manage' : ($unit === 'clinic'
                     ? 'clinic.appointments.' . ($write ? 'write' : 'read')
                     : 'guidance.schedule.' . ($write ? 'manage' : 'read'));
-        if ($user === null || ($user['role'] !== 'superadmin' && !in_array($permission, $user['permissions'], true))) {
+        if ($user === null || !in_array($permission, $user['permissions'], true)) {
             throw new \DomainException('Permission required: ' . $permission, 403);
         }
     }

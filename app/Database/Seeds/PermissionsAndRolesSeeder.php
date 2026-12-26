@@ -120,11 +120,15 @@ final class PermissionsAndRolesSeeder extends Seeder
 
         // Role permissions catalog
         $rolePermissions = [
-            // Hardware access requires deliberate commissioning, even for the platform owner.
-                        'superadmin' => array_values(array_filter(
-                                        array_diff(array_keys($permMap), ['facilities.hardware.manage']),
-                                        static fn (string $code): bool => !str_starts_with($code, 'ai.')
-                                    )),
+            // Hardware access requires deliberate commissioning, and clinical/counseling/referral
+            // records are restricted from IT superadmin under RA 10173, RA 9258, and CHED CMO 9 s. 2013.
+            'superadmin' => array_values(array_filter(
+                array_diff(array_keys($permMap), ['facilities.hardware.manage']),
+                static fn (string $code): bool => !str_starts_with($code, 'ai.')
+                    && !str_starts_with($code, 'clinic.')
+                    && !str_starts_with($code, 'guidance.')
+                    && !str_starts_with($code, 'referrals.')
+            )),
 
             'clinic_admin' => [
                 'clinic.announcements.manage',

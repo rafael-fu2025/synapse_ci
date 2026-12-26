@@ -47,14 +47,13 @@ final class GuidanceController extends BaseController
         }
         $tenantId = (int) $user['branch_id'];
         $actorId = (int) ($user['id'] ?? 0);
-        $isSuper = ($user['role'] ?? '') === 'superadmin';
         $perms = is_array($user['permissions'] ?? null) ? $user['permissions'] : [];
-        $hasOversight = $isSuper || in_array('guidance.cases.read_any', $perms, true);
-        $canReadCases = $isSuper || in_array('guidance.cases.read', $perms, true);
-        $canReadQueue = $isSuper || in_array('guidance.queue.read', $perms, true);
-        $canReadReferrals = $isSuper || in_array('referrals.read', $perms, true);
-        $canReadIntakes = $isSuper || in_array('guidance.intake.process', $perms, true) || $canReadCases;
-        $canReadSchedule = $isSuper || in_array('guidance.schedule.read', $perms, true) || $canReadCases;
+        $hasOversight = in_array('guidance.cases.read_any', $perms, true);
+        $canReadCases = in_array('guidance.cases.read', $perms, true);
+        $canReadQueue = in_array('guidance.queue.read', $perms, true);
+        $canReadReferrals = in_array('referrals.read', $perms, true);
+        $canReadIntakes = in_array('guidance.intake.process', $perms, true) || $canReadCases;
+        $canReadSchedule = in_array('guidance.schedule.read', $perms, true) || $canReadCases;
         $permMask = ($canReadCases ? '1' : '0')
             . ($canReadQueue ? '1' : '0')
             . ($canReadReferrals ? '1' : '0')
@@ -320,8 +319,7 @@ final class GuidanceController extends BaseController
         try {
             $tenantId = (int) $user['branch_id'];
             $actorId = (int) ($user['id'] ?? 0);
-            $hasOversight = ($user['role'] ?? '') === 'superadmin'
-                || in_array('guidance.cases.read_any', $user['permissions'] ?? [], true);
+            $hasOversight = in_array('guidance.cases.read_any', $user['permissions'] ?? [], true);
 
             $db = \Config\Database::connect();
             $cacheKey = 'guidance.dashboard.series.' . ($hasOversight ? '0' : (string) $actorId) . '.' . $rangeKey;
@@ -471,7 +469,7 @@ final class GuidanceController extends BaseController
             $practitionerDirectory = [];
         }
 
-        if (($actor['role'] ?? '') !== 'superadmin' && !in_array('guidance.cases.read_any', $actor['permissions'] ?? [], true)) {
+        if (!in_array('guidance.cases.read_any', $actor['permissions'] ?? [], true)) {
             $consultCaseIds = [];
             if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'guidance_case_transfers')) {
                 $consultCaseIds = array_column(
@@ -532,11 +530,11 @@ final class GuidanceController extends BaseController
 
         $actorRole = (string) ($actor['role'] ?? '');
         $actorPerms = is_array($actor['permissions'] ?? null) ? $actor['permissions'] : [];
-        $canCoSign = in_array($actorRole, ['superadmin', 'guidance_admin', 'guidance_supervisor'], true)
-            && ($actorRole === 'superadmin' || in_array('guidance.clinical.cosign', $actorPerms, true));
+        $canCoSign = in_array($actorRole, ['guidance_admin', 'guidance_supervisor'], true)
+            && in_array('guidance.clinical.cosign', $actorPerms, true);
         $pendingCosigns = 0;
         if ($canCoSign && \App\Services\Database\SchemaCapabilities::tableExists($db, 'guidance_form_instances')) {
-            $hasOversight = $actorRole === 'superadmin' || in_array('guidance.cases.read_any', $actorPerms, true);
+            $hasOversight = in_array('guidance.cases.read_any', $actorPerms, true);
             $cosignQuery = $db->table('guidance_form_instances')
                 ->where('branch_id', $tenantId)
                 ->where('status', 'pending_cosign');

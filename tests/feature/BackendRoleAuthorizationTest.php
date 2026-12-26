@@ -238,10 +238,14 @@ final class BackendRoleAuthorizationTest extends CIUnitTestCase
                 $this->assertArrayNotHasKey('password', session('user'));
             }
         }
-        // Superadmin has no forbidden department; explicitly preserve its bypass.
+        // Superadmin retains facilities/BMG access, never clinic or guidance workstations.
         if ($role === 'superadmin') {
-            foreach (['clinic/queue', 'guidance/queue', 'facilities'] as $path) {
-                foreach (['GET', 'POST'] as $method) $this->assertNull($this->boundary($role, $method, $path));
+            foreach (['GET', 'POST'] as $method) {
+                $this->assertNull($this->boundary($role, $method, 'facilities'));
+            }
+            foreach (['clinic/queue', 'guidance/queue'] as $path) {
+                $this->assertSame(403, $this->boundary($role, 'GET', $path)->getStatusCode());
+                $this->assertSame(403, $this->boundary($role, 'POST', $path . '/call-next')->getStatusCode());
             }
         }
     }
@@ -470,22 +474,22 @@ final class BackendRoleAuthorizationTest extends CIUnitTestCase
                 $result->assertStatus(403);
                 $this->assertStringContainsString('another counselor', $result->getBody());
                 if ($method === 'GET') {
-                    foreach (['superadmin', 'guidance_admin', 'guidance_supervisor'] as $role) {
+                    foreach (['guidance_admin', 'guidance_supervisor'] as $role) {
                         $this->assertNull($this->boundary($role, $method, $path));
                     }
+                    $this->assertSame(403, $this->boundary('superadmin', $method, $path)->getStatusCode());
                 } else {
                     // Case mutations stay scoped to the assigned owner ($owner = guidance_admin).
                     $this->assertNull($this->boundary('guidance_admin', $method, $path));
-                    foreach (['superadmin', 'guidance_supervisor'] as $role) {
-                        $denied = $this->requestAs($role, $method, $path);
-                        $denied->assertStatus(403);
-                        $this->assertStringContainsString('another counselor', $denied->getBody());
-                    }
+                    $this->requestAs('superadmin', $method, $path)->assertStatus(403);
+                    $denied = $this->requestAs('guidance_supervisor', $method, $path);
+                    $denied->assertStatus(403);
+                    $this->assertStringContainsString('another counselor', $denied->getBody());
                 }
             }
         }
         $this->db->table('counselling_cases')->where('id', 1)->update(['branch_id' => 2]);
-        $this->requestAs('superadmin', 'GET', 'guidance/cases/1')->assertStatus(404);
+        $this->requestAs('guidance_supervisor', 'GET', 'guidance/cases/1')->assertStatus(404);
     }
 
     public function testChangedRoleSuspensionAndAuthVersionIgnoreStaleSessionPrivileges(): void

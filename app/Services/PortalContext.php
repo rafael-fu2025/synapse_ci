@@ -145,14 +145,12 @@ final class PortalContext
     {
         return match ($portal) {
             self::PORTAL_CLINIC => [
-                'superadmin',
                 'clinic_admin',
                 'clinic_physician',
                 'clinic_staff',
                 'clinic_intern',
             ],
             self::PORTAL_GUIDANCE => [
-                'superadmin',
                 'guidance_admin',
                 'guidance_supervisor',
                 'counsellor',

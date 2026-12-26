@@ -530,12 +530,11 @@ final class ClinicController extends BaseController
         $availableMedicines = $canDispense ? $this->medicineModel->getDispenseCatalogList() : [];
         $sessionUser = session()->get('user') ?? [];
         $perms = is_array($sessionUser['permissions'] ?? null) ? $sessionUser['permissions'] : [];
-        $isSuperadmin = ($sessionUser['role'] ?? '') === 'superadmin';
-        $canSeal = $isSuperadmin || in_array('clinic.encounters.seal', $perms, true);
-        $canAddendum = $isSuperadmin || in_array('clinic.encounters.addendum', $perms, true);
-        $canCreateReferral = $isSuperadmin || in_array('referrals.create', $perms, true);
-        $canWriteIsolation = $isSuperadmin || in_array('clinic.isolation.write', $perms, true);
-        $canWriteHealth = $isSuperadmin || in_array('clinic.patients.write', $perms, true);
+        $canSeal = in_array('clinic.encounters.seal', $perms, true);
+        $canAddendum = in_array('clinic.encounters.addendum', $perms, true);
+        $canCreateReferral = in_array('referrals.create', $perms, true);
+        $canWriteIsolation = in_array('clinic.isolation.write', $perms, true);
+        $canWriteHealth = in_array('clinic.patients.write', $perms, true);
 
         $referralService = new ReferralService();
         $guidanceReferralReasons = $referralService->reasonOptions('guidance');
@@ -1228,9 +1227,6 @@ final class ClinicController extends BaseController
             ->where('deleted_at', null)->get()->getRowArray();
         if ($actor === null || $actor['status'] !== 'active') {
             throw new \RuntimeException('Active clinic account required.', 403);
-        }
-        if ($actor['role'] === 'superadmin') {
-            return $actorId;
         }
         if ($actor['role'] === 'clinic_intern') {
             $effective = InternCapabilities::effectivePermissionsForUser($db, $actorId, 'clinic_intern', CurrentBranch::id());
