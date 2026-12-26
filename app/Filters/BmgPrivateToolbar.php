@@ -12,6 +12,10 @@ class BmgPrivateToolbar extends DebugToolbar
 {
     public function after(RequestInterface $request, ResponseInterface $response, $arguments = null)
     {
+        if (in_array($response->getStatusCode(), [204, 304], true)) {
+            return null;
+        }
+
         $path = $request->getUri()->getPath();
 
         // Cover rejected and alternate-ID spellings too: their request bodies can still contain secrets.

@@ -170,7 +170,14 @@ final class ReferralController extends BaseController
 
     public function close(int $id, ?string $unit = null)
     {
-        return $this->transition($id, $unit, 'close', 'referrals.close', 'Referral closed.');
+        $decline = $this->request->getPost('action') === 'decline';
+        return $this->transition(
+            $id,
+            $unit,
+            $decline ? 'decline' : 'close',
+            'referrals.close',
+            $decline ? 'Referral declined.' : 'Referral closed.'
+        );
     }
 
     private function transition(int $id, ?string $unit, string $action, string $permission, string $message)
@@ -179,8 +186,9 @@ final class ReferralController extends BaseController
             $actor = $this->actor($permission);
             $unit = $this->actionContext($id, $actor, $unit);
             if ($action === 'close') { $this->referralService->close($id, $actor); }
+            elseif ($action === 'decline') { $this->referralService->close($id, $actor, true); }
             else { $this->referralService->$action($id, (int) $actor['id'], $actor); }
-            $redirect = '/' . $unit . '/referrals?tab=' . ($action === 'close' ? 'history' : 'incoming');
+            $redirect = '/' . $unit . '/referrals?tab=' . (in_array($action, ['close', 'decline'], true) ? 'history' : 'incoming');
             return $this->success($message, $redirect, $this->folderRefresh($unit));
         } catch (Throwable $e) { return $this->failure($e); }
     }

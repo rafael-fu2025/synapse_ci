@@ -200,7 +200,6 @@ $routes->group('', ['filter' => ['auth', 'web_csrf', 'portal_host', 'web_access'
     $routes->get('portal/settings/photo', 'ProfileSettingsController::photo');
     $routes->post('portal/settings/photo', 'ProfileSettingsController::upload');
     $routes->post('portal/settings/photo/remove', 'ProfileSettingsController::remove');
-    $routes->post('portal/settings/contact-info', 'ProfileSettingsController::updateContactInfo');
 
     // Operational Teams tasks use department membership, not clinical record grants.
     foreach (['clinic', 'guidance', 'facilities'] as $unit) {
@@ -492,6 +491,7 @@ $routes->group('', ['filter' => ['auth', 'web_csrf', 'portal_host', 'web_access'
     $routes->post('portal/referrals/store', 'GuidanceIntakeController::portalStore');
     $routes->post('portal/referrals/(:num)/withdraw', 'GuidanceIntakeController::withdraw/$1');
     $routes->get('portal/call-slips', 'PortalController::callSlips');
+    $routes->post('portal/call-slips/(:num)/acknowledge', 'GuidanceCallSlipController::portalAcknowledgeCallSlip/$1');
     $routes->post('portal/guidance/call-slips/(:num)/acknowledge', 'GuidanceCallSlipController::portalAcknowledgeCallSlip/$1');
 
 

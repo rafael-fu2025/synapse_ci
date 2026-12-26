@@ -155,7 +155,19 @@ $tabs = [
                   </span>
                 </div>
 
-                <?php if (!empty($cs['acknowledged_at']) && $csStatus !== 'pending'): ?>
+                <?php if ($csStatus === 'pending' && $csId > 0): ?>
+                  <div class="pa-cs-actions mt-2">
+                    <form method="POST"
+                          action="<?= esc(site_url('/portal/call-slips/' . $csId . '/acknowledge'), 'attr') ?>"
+                          class="d-inline"
+                          data-confirm="Acknowledge this Guidance call slip notice?">
+                      <?= csrf_field() ?>
+                      <button type="submit" class="btn btn-primary btn-sm pa-btn">
+                        <i class="bi bi-check2-circle" aria-hidden="true"></i> Acknowledge
+                      </button>
+                    </form>
+                  </div>
+                <?php elseif (!empty($cs['acknowledged_at']) && $csStatus !== 'pending'): ?>
                   <div class="pa-cs-ack-note">
                     <i class="bi bi-check2" aria-hidden="true"></i>
                     <span>Acknowledged on <?= esc(\App\Services\Scheduling\SchedulingClock::formatManilaSafe((string) $cs['acknowledged_at'], 'M j, Y · g:i A')) ?></span>

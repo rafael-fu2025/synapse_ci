@@ -533,11 +533,12 @@ final class ReferralService
     }
 
     /** Target identity is mandatory; nullable signature preserves existing call compatibility. */
-    public function close(int $referralId, ?array $actor = null): array
+    public function close(int $referralId, ?array $actor = null, bool $decline = false): array
     {
+        $status = $decline ? 'declined' : 'closed';
         return $this->mutate($referralId, $actor !== null ? self::positiveId($actor['id'] ?? null) : null,
             $actor, 'referrals.close', ['acknowledged', 'under_review', 'converted_to_case'], [
-                'status' => 'closed', 'closed_at' => date('Y-m-d H:i:s'),
+                'status' => $status, 'closed_at' => date('Y-m-d H:i:s'),
             ]);
     }
 

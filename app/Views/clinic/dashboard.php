@@ -53,9 +53,9 @@ $peakValue = $seriesVals !== [] ? max($seriesVals) : 0;
 $peakIdx = $seriesVals !== [] ? array_search($peakValue, $seriesVals, true) : false;
 $peakLabel = ($peakIdx !== false && isset($seriesLabels[$peakIdx])) ? (string) $seriesLabels[$peakIdx] : '—';
 $rangeSubtitle = match ($curRange) {
-    '30d' => '30-day clinical intake trajectory · Manila business days',
+    '30d' => '30-day clinical intake trajectory · Manila days',
     'sy' => ($schoolYear !== '' ? 'SY ' . $schoolYear : 'School Year') . ' monthly clinical intake',
-    default => '7-day clinical intake trajectory · Manila business days',
+    default => '7-day clinical intake trajectory · Manila days',
 };
 $avgUnit = $curRange === 'sy' ? '/ month' : '/ day';
 
@@ -169,7 +169,7 @@ $shiftNow = method_exists(\App\Services\Scheduling\SchedulingClock::class, 'now'
         <?php else: ?>
           <span class="cdc-deck-foot-info up">
             <i class="bi bi-check2-circle" aria-hidden="true"></i>
-            <span>All charts sealed</span>
+            <span>No open charts</span>
           </span>
           <a href="<?= site_url('/clinic/encounters') ?>" class="cdc-micro-link">Logs <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
         <?php endif; ?>
