@@ -365,11 +365,24 @@ final class WebAccessFilter implements FilterInterface
         }
         if (preg_match('~^clinic/clearances/(\d+)/certificate$~', $path, $m)) {
             $clearance = $this->record('clinic_cases', (int) $m[1], true);
+            if (array_key_exists('case_type', $clearance) && ($clearance['case_type'] ?? '') !== 'enrollment_clearance') {
+                throw new RuntimeException('Record not found.', 404);
+            }
             $this->record('university_users', (int) $clearance['person_id'], true);
             $this->assertNotInternSelfRecord((int) $clearance['person_id']);
         }
-        if (preg_match('~^clinic/isolation/(\d+)(?:/|$)~', $path, $m)) {
+        if (preg_match('~^clinic/isolation/(\d+)/(archive|restore)$~', $path, $m)) {
+            $isolation = $this->record('clinic_cases', (int) $m[1], false);
+            if (array_key_exists('case_type', $isolation) && ($isolation['case_type'] ?? '') !== 'isolation') {
+                throw new RuntimeException('Record not found.', 404);
+            }
+            $this->record('university_users', (int) $isolation['person_id'], false);
+            $this->assertNotInternSelfRecord((int) $isolation['person_id']);
+        } elseif (preg_match('~^clinic/isolation/(\d+)(?:/|$)~', $path, $m)) {
             $isolation = $this->record('clinic_cases', (int) $m[1], true);
+            if (array_key_exists('case_type', $isolation) && ($isolation['case_type'] ?? '') !== 'isolation') {
+                throw new RuntimeException('Record not found.', 404);
+            }
             $this->record('university_users', (int) $isolation['person_id'], true);
             $this->assertNotInternSelfRecord((int) $isolation['person_id']);
         }

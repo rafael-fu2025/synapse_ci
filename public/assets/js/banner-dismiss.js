@@ -84,6 +84,63 @@
     }
   }
 
+  function syncAdvisoryGroup(group, requestedIndex) {
+    if (!group) return;
+    const slides = Array.from(group.querySelectorAll('[data-advisory-slide]'));
+    if (slides.length === 0) {
+      removeAlertAndCleanWrapper(group);
+      return;
+    }
+    const rawIndex = typeof requestedIndex === 'number'
+      ? requestedIndex
+      : parseInt(group.getAttribute('data-advisory-index') || '0', 10);
+    const safeIndex = Number.isFinite(rawIndex)
+      ? ((rawIndex % slides.length) + slides.length) % slides.length
+      : 0;
+    group.setAttribute('data-advisory-index', String(safeIndex));
+    slides.forEach((slide, idx) => {
+      slide.hidden = idx !== safeIndex;
+    });
+    const pager = group.querySelector('[data-advisory-pager]');
+    if (pager) {
+      pager.hidden = slides.length <= 1;
+    }
+    const counter = group.querySelector('[data-advisory-counter]');
+    if (counter) {
+      counter.textContent = `${safeIndex + 1}/${slides.length}`;
+    }
+  }
+
+  function stepAdvisoryGroup(group, delta) {
+    if (!group) return;
+    const current = parseInt(group.getAttribute('data-advisory-index') || '0', 10) || 0;
+    syncAdvisoryGroup(group, current + delta);
+  }
+
+  function removeAdvisoryItem(node) {
+    const group = node.closest('[data-advisory-group]');
+    if (group && node.hasAttribute('data-advisory-slide')) {
+      const slidesBefore = Array.from(group.querySelectorAll('[data-advisory-slide]'));
+      const removedIndex = slidesBefore.indexOf(node);
+      const currentIndex = parseInt(group.getAttribute('data-advisory-index') || '0', 10) || 0;
+      node.remove();
+      const remaining = group.querySelectorAll('[data-advisory-slide]').length;
+      if (remaining === 0) {
+        removeAlertAndCleanWrapper(group);
+        return;
+      }
+      let nextIndex = currentIndex;
+      if (removedIndex !== -1 && removedIndex < currentIndex) {
+        nextIndex = currentIndex - 1;
+      } else if (nextIndex >= remaining) {
+        nextIndex = 0;
+      }
+      syncAdvisoryGroup(group, nextIndex);
+      return;
+    }
+    removeAlertAndCleanWrapper(node);
+  }
+
   function arm(alert) {
     const key = bannerKey(alert);
     if (loadStore()[key]) {
@@ -112,12 +169,35 @@
   function dismissAdvisoryById(key) {
     if (!key) return;
     remember(key);
-    document.querySelectorAll(`[data-pinned-advisories] [data-banner-id="${CSS.escape(key)}"]`).forEach(alert => {
-      removeAlertAndCleanWrapper(alert);
+    document.querySelectorAll(`[data-pinned-advisories] [data-banner-id="${CSS.escape(key)}"]`).forEach(node => {
+      removeAdvisoryItem(node);
     });
   }
 
   function dismissForElement(el) {
+    const prevBtn = el?.closest?.('[data-advisory-prev]');
+    if (prevBtn) {
+      stepAdvisoryGroup(prevBtn.closest('[data-advisory-group]'), -1);
+      return;
+    }
+    const nextBtn = el?.closest?.('[data-advisory-next]');
+    if (nextBtn) {
+      stepAdvisoryGroup(nextBtn.closest('[data-advisory-group]'), 1);
+      return;
+    }
+    const dismissActiveBtn = el?.closest?.('[data-advisory-dismiss-active]');
+    if (dismissActiveBtn) {
+      const group = dismissActiveBtn.closest('[data-advisory-group]');
+      const activeSlide = group?.querySelector('[data-advisory-slide]:not([hidden])')
+        || group?.querySelector('[data-advisory-slide]');
+      const activeKey = activeSlide?.getAttribute('data-banner-id') || '';
+      if (activeKey) {
+        dismissAdvisoryById(activeKey);
+      } else if (group) {
+        removeAlertAndCleanWrapper(group);
+      }
+      return;
+    }
     const closeBtn = el?.closest?.('[data-advisory-dismiss]');
     if (closeBtn) {
       dismissAdvisoryById(closeBtn.getAttribute('data-advisory-dismiss') || '');
@@ -134,15 +214,19 @@
   function prunePinnedAdvisories(scope) {
     const dismissed = loadStore();
     const root = scope || document;
-    const banners = root.matches?.('[data-pinned-advisories] [data-banner-id]')
+    const items = root.matches?.('[data-pinned-advisories] [data-banner-id]')
       ? [root]
       : Array.from(root.querySelectorAll('[data-pinned-advisories] [data-banner-id]'));
-    banners.forEach(alert => {
-      const key = alert.getAttribute('data-banner-id');
+    items.forEach(node => {
+      const key = node.getAttribute('data-banner-id');
       if (key && dismissed[key]) {
-        removeAlertAndCleanWrapper(alert);
+        removeAdvisoryItem(node);
       }
     });
+    const groups = root.matches?.('[data-pinned-advisories] [data-advisory-group]')
+      ? [root]
+      : Array.from(root.querySelectorAll('[data-pinned-advisories] [data-advisory-group]'));
+    groups.forEach(group => syncAdvisoryGroup(group));
   }
 
   function init(root) {

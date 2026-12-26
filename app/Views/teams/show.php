@@ -39,6 +39,8 @@ $checkDone = $checkTotal > 0 ? count(array_filter($task['checklist'], static fn(
 $checkPct = $checkTotal > 0 ? (int) round(($checkDone / $checkTotal) * 100) : 0;
 $commentsPagination = $task['commentsPagination'] ?? ['page' => 1, 'per_page' => $task['comments_limit'], 'total' => $task['comments_total']];
 $activityPagination = $task['activityPagination'] ?? ['page' => 1, 'per_page' => $task['activity_limit'], 'total' => $task['activity_total']];
+$commentsPages = max(1, (int) ($commentsPagination['pages'] ?? ceil(max(0, (int) ($commentsPagination['total'] ?? 0)) / max(1, (int) ($commentsPagination['per_page'] ?? 20)))));
+$activityPages = max(1, (int) ($activityPagination['pages'] ?? ceil(max(0, (int) ($activityPagination['total'] ?? 0)) / max(1, (int) ($activityPagination['per_page'] ?? 20)))));
 $historyQuery = [
     'comments_page' => $commentsPagination['page'], 'comments_per_page' => $commentsPagination['per_page'],
     'activity_page' => $activityPagination['page'], 'activity_per_page' => $activityPagination['per_page'],
@@ -186,12 +188,14 @@ $detailUrl = $baseUrl . '/' . (int) $task['id'];
           <?php endforeach; ?>
           <?php if ($task['comments'] === []): ?><p class="tws-field-note mb-0">No comments yet.</p><?php endif; ?>
         </div>
-        <?= view('partials/table_pagination', [
-            'pagination' => $commentsPagination, 'filters' => [], 'baseUrl' => $detailUrl,
-            'paginationPageParam' => 'comments_page', 'paginationPerPageParam' => 'comments_per_page',
-            'paginationExtraQuery' => $historyQuery, 'paginationLabel' => 'Task discussion pages',
-            'paginationModalPages' => true,
-        ], ['saveData' => false]) ?>
+        <?php if ($commentsPages > 1 || (int) ($commentsPagination['page'] ?? 1) > 1): ?>
+          <?= view('partials/table_pagination', [
+              'pagination' => $commentsPagination, 'filters' => [], 'baseUrl' => $detailUrl,
+              'paginationPageParam' => 'comments_page', 'paginationPerPageParam' => 'comments_per_page',
+              'paginationExtraQuery' => $historyQuery, 'paginationLabel' => 'Task discussion pages',
+              'paginationModalPages' => true,
+          ], ['saveData' => false]) ?>
+        <?php endif; ?>
       </section>
 
       <details class="tws-activity"<?= (int) $activityPagination['page'] > 1 ? ' open' : '' ?>>
@@ -208,12 +212,14 @@ $detailUrl = $baseUrl . '/' . (int) $task['id'];
             <?php endforeach; ?>
           </ol>
           <?php if ($task['activity'] === []): ?><p class="tws-field-note mb-0">No activity yet.</p><?php endif; ?>
-          <?= view('partials/table_pagination', [
-              'pagination' => $activityPagination, 'filters' => [], 'baseUrl' => $detailUrl,
-              'paginationPageParam' => 'activity_page', 'paginationPerPageParam' => 'activity_per_page',
-              'paginationExtraQuery' => $historyQuery, 'paginationLabel' => 'Task activity pages',
-              'paginationModalPages' => true,
-          ], ['saveData' => false]) ?>
+          <?php if ($activityPages > 1 || (int) ($activityPagination['page'] ?? 1) > 1): ?>
+            <?= view('partials/table_pagination', [
+                'pagination' => $activityPagination, 'filters' => [], 'baseUrl' => $detailUrl,
+                'paginationPageParam' => 'activity_page', 'paginationPerPageParam' => 'activity_per_page',
+                'paginationExtraQuery' => $historyQuery, 'paginationLabel' => 'Task activity pages',
+                'paginationModalPages' => true,
+            ], ['saveData' => false]) ?>
+          <?php endif; ?>
         </div>
       </details>
     </div>

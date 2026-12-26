@@ -119,15 +119,17 @@ final class ClinicCertificateService
      */
     public function buildClearanceCertificateData(int $clearanceId, string $signerName): array
     {
-        $clearance = $this->db->table('clinic_cases c')
+        $clrBuilder = $this->db->table('clinic_cases c')
             ->select('c.*, u.username AS cleared_by_name, p_staff.first_name AS cleared_first, p_staff.last_name AS cleared_last')
             ->join('user_accounts u', 'u.id = c.cleared_by_user_id AND u.branch_id = c.branch_id', 'left')
             ->join('university_users p_staff', 'p_staff.id = u.person_id AND p_staff.branch_id = u.branch_id AND p_staff.deleted_at IS NULL', 'left')
             ->where('c.branch_id', CurrentBranch::id())
             ->where('c.id', $clearanceId)
-            ->where('c.deleted_at', null)
-            ->get()
-            ->getRowArray();
+            ->where('c.deleted_at', null);
+        if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'case_type', 'clinic_cases')) {
+            $clrBuilder->where('c.case_type', 'enrollment_clearance');
+        }
+        $clearance = $clrBuilder->get()->getRowArray();
         if ($clearance === null) {
             throw new InvalidArgumentException('Clearance record not found.', 404);
         }
@@ -174,5 +176,91 @@ final class ClinicCertificateService
         $pdf = LatexReportCompiler::compile($tex);
 
         return ['pdf' => $pdf, 'filename' => 'clinic-clearance-' . $clearanceId . '.pdf'];
+    }
+
+    /**
+     * Validated return-to-class isolation clearance certificate data (RA 10173: omits raw diagnosis).
+     *
+     * @return array<string, mixed>
+     */
+    public function buildIsolationClearanceCertificateData(int $caseId, string $signerName): array
+    {
+        $tenantId = CurrentBranch::id();
+        $isoBuilder = $this->db->table('clinic_cases c')
+            ->select('c.*, u.username AS cleared_by_name, p_staff.first_name AS cleared_first, p_staff.last_name AS cleared_last')
+            ->join('user_accounts u', 'u.id = c.cleared_by_user_id AND u.branch_id = c.branch_id', 'left')
+            ->join('university_users p_staff', 'p_staff.id = u.person_id AND p_staff.branch_id = u.branch_id AND p_staff.deleted_at IS NULL', 'left')
+            ->where('c.branch_id', $tenantId)
+            ->where('c.id', $caseId)
+            ->where('c.deleted_at', null);
+        if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'case_type', 'clinic_cases')) {
+            $isoBuilder->where('c.case_type', 'isolation');
+        }
+        $rawCase = $isoBuilder->get()->getRowArray();
+        if ($rawCase === null) {
+            throw new InvalidArgumentException('Isolation case not found.', 404);
+        }
+        if ((string) ($rawCase['clearance_status'] ?? '') !== 'cleared') {
+            throw new \RuntimeException('Return-to-campus clearance slips can only be issued after the case is marked Cleared.', 409);
+        }
+        $case = IsolationTrackingService::decryptRow($rawCase, $tenantId);
+
+        $person = $this->personModel->scoped()->find((int) $case['person_id']);
+        if ($person === null) {
+            throw new InvalidArgumentException('Patient not found.', 404);
+        }
+
+        $fmtDate = static function (?string $iso): string {
+            $raw = trim((string) $iso);
+            if ($raw === '') {
+                return '--';
+            }
+            try {
+                return (new \DateTimeImmutable($raw, new \DateTimeZone('Asia/Manila')))->format('M j, Y');
+            } catch (\Throwable) {
+                return $raw;
+            }
+        };
+
+        $fullName = trim(((string) ($person['last_name'] ?? '')) . ', ' . ((string) ($person['first_name'] ?? '')) . ' ' . ((string) ($person['middle_name'] ?? '')));
+        $staffFull = trim(((string) ($case['cleared_first'] ?? '')) . ' ' . ((string) ($case['cleared_last'] ?? '')));
+        $resolvedSigner = $staffFull !== '' ? $staffFull : ((string) ($case['cleared_by_name'] ?? '') !== '' ? (string) $case['cleared_by_name'] : $signerName);
+        $case['cleared_by_display_name'] = $resolvedSigner;
+        $days = max(1, (int) ($case['isolation_days'] ?? 1));
+        $windowLabel = $fmtDate((string) ($case['isolation_start_date'] ?? '')) . ' to ' . $fmtDate((string) ($case['isolation_end_date'] ?? '')) . ' (' . $days . ($days === 1 ? ' day' : ' days') . ')';
+        $notes = trim((string) ($case['notes'] ?? ''));
+
+        return [
+            'person'           => $person,
+            'case'             => $case,
+            'title'            => 'Return-to-Campus Clearance · CLINIC-ISO-' . $caseId,
+            'heading'          => 'Return-to-Class / Work Medical Clearance',
+            'referenceCode'    => 'CLINIC-ISO-' . $caseId,
+            'fullName'         => $fullName,
+            'misId'            => (string) ($person['mis_id'] ?? '--'),
+            'introHtml'        => 'This is to certify that <strong>' . esc($fullName) . '</strong> (University ID: <strong>' . esc((string) ($person['mis_id'] ?? '--')) . '</strong>) has completed the required University Clinic monitoring period and is <strong>CLEARED TO RETURN TO CLASS / WORK</strong>.',
+            'rows'             => [
+                'Clearance Ref.'           => 'CLINIC-ISO-' . $caseId,
+                'Monitoring Window'        => $windowLabel,
+                'Clearance Status'         => 'CLEARED TO RETURN TO CLASS / WORK',
+                'Cleared Date / Time'      => ClinicMedicalCertificateLatex::formatManilaTimestamp((string) ($case['cleared_at'] ?? '')),
+                'Clinical Clearance Notes' => $notes !== '' ? $notes : 'Isolation period completed and clinically cleared to resume campus activities.',
+            ],
+            'signerName'       => $resolvedSigner,
+            'signerTitle'      => 'University Clinic Health Officer / Attending Clinician',
+            'verificationNote' => 'Issued for academic/work return-to-campus clearance verification. Specific diagnosis details are omitted to safeguard patient privacy under RA 10173.',
+        ];
+    }
+
+    /**
+     * @return array{pdf: string, filename: string}
+     */
+    public function compileIsolationClearanceCertificate(int $caseId, string $signerName): array
+    {
+        $data = $this->buildIsolationClearanceCertificateData($caseId, $signerName);
+        $tex = ClinicMedicalCertificateLatex::forIsolationClearance($data['person'], $data['case'], $data['signerName']);
+        $pdf = LatexReportCompiler::compile($tex);
+
+        return ['pdf' => $pdf, 'filename' => 'clinic-isolation-clearance-' . $caseId . '.pdf'];
     }
 }

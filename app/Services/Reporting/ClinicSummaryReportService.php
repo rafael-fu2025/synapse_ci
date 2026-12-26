@@ -120,6 +120,7 @@ final class ClinicSummaryReportService
         $inProgressCount = 0;
         $patientKindCounts = ['student' => 0, 'employee' => 0, 'guest' => 0];
         $monthlyCounts = [];
+        $dailyCounts = [];
         $complaintCounts = [];
         $dispositionCounts = [];
 
@@ -135,8 +136,11 @@ final class ClinicSummaryReportService
 
             $dt = DateTimeImmutable::createFromFormat('Y-m-d H:i:s', (string) $row['effective_at'], $utc);
             if ($dt !== false) {
-                $mKey = $dt->setTimezone($manila)->format('Y-m');
+                $localDt = $dt->setTimezone($manila);
+                $mKey = $localDt->format('Y-m');
+                $dKey = $localDt->format('Y-m-d');
                 $monthlyCounts[$mKey] = ($monthlyCounts[$mKey] ?? 0) + 1;
+                $dailyCounts[$dKey] = ($dailyCounts[$dKey] ?? 0) + 1;
             }
 
             $cat = strtolower(trim((string) ($row['complaint_category'] ?? '')));
@@ -170,6 +174,43 @@ final class ClinicSummaryReportService
             ];
         }
 
+        // Build adaptive gap-free trend series (daily for <= 45d, monthly otherwise)
+        $periodStart = DateTimeImmutable::createFromFormat('!Y-m-d', $period['from'], $manila);
+        $periodEnd = DateTimeImmutable::createFromFormat('!Y-m-d', $period['to'], $manila);
+        $spanDays = ($periodStart && $periodEnd) ? ((int) $periodStart->diff($periodEnd)->days + 1) : 1;
+        $granularity = $spanDays <= 45 ? 'day' : 'month';
+        $trendPoints = [];
+        if ($periodStart && $periodEnd) {
+            if ($granularity === 'day') {
+                for ($cur = $periodStart; $cur <= $periodEnd; $cur = $cur->modify('+1 day')) {
+                    $dKey = $cur->format('Y-m-d');
+                    $trendPoints[] = [
+                        'key'         => $dKey,
+                        'label'       => $cur->format('M j, Y'),
+                        'short_label' => $cur->format('M j'),
+                        'count'       => (int) ($dailyCounts[$dKey] ?? 0),
+                    ];
+                }
+            } else {
+                $mStart = new DateTimeImmutable($periodStart->format('Y-m-01'), $manila);
+                $mEnd = new DateTimeImmutable($periodEnd->format('Y-m-01'), $manila);
+                for ($cur = $mStart; $cur <= $mEnd; $cur = $cur->modify('+1 month')) {
+                    $mKey = $cur->format('Y-m');
+                    $trendPoints[] = [
+                        'key'         => $mKey,
+                        'label'       => $cur->format('M Y'),
+                        'short_label' => $cur->format('M'),
+                        'count'       => (int) ($monthlyCounts[$mKey] ?? 0),
+                    ];
+                }
+            }
+        }
+        $trendSeries = [
+            'granularity' => $granularity,
+            'span_days'   => $spanDays,
+            'points'      => $trendPoints,
+        ];
+
         $topMedicines = [];
         $dispensedUnits = 0;
         if ((new InventoryService($this->db))->isInstalled()) {
@@ -189,9 +230,15 @@ final class ClinicSummaryReportService
             foreach ($medRows as $mr) {
                 $qty = (int) $mr['total_qty'];
                 $dispensedUnits += $qty;
+                $medName = trim((string) ($mr['name'] ?? ''));
+                $medStrength = trim((string) ($mr['strength'] ?? ''));
+                $displayMedName = ($medStrength !== '' && stripos($medName, $medStrength) === false)
+                    ? ($medName . ' ' . $medStrength)
+                    : $medName;
                 $topMedicines[] = [
-                    'name'            => trim($mr['name'] . ' ' . ($mr['strength'] ?? '')),
-                    'unit'            => $mr['unit_of_measure'],
+                    'name'            => $displayMedName,
+                    'dosage_form'     => trim((string) ($mr['dosage_form'] ?? '')),
+                    'unit'            => (string) ($mr['unit_of_measure'] ?? 'unit'),
                     'total_qty'       => $qty,
                     'encounter_count' => (int) $mr['encounter_count'],
                 ];
@@ -202,12 +249,16 @@ final class ClinicSummaryReportService
         $isolationTotal = 0;
         if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'clinic_cases')) {
             $hasHmac = \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'condition_code_hmac', 'clinic_cases');
+            $hasCaseType = \App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'case_type', 'clinic_cases');
             $isoBuilder = $this->db->table('clinic_cases')
                 ->select($hasHmac ? 'condition_code, condition_code_hmac, COUNT(*) AS cnt' : 'condition_code, COUNT(*) AS cnt')
                 ->where('branch_id', $tenantId)->where('deleted_at', null)
                 ->where('isolation_start_date >=', $period['from'])
-                ->where('isolation_start_date <=', $period['to'])
-                ->groupBy($hasHmac ? ['condition_code', 'condition_code_hmac'] : 'condition_code');
+                ->where('isolation_start_date <=', $period['to']);
+            if ($hasCaseType) {
+                $isoBuilder->where('case_type', 'isolation');
+            }
+            $isoBuilder->groupBy($hasHmac ? ['condition_code', 'condition_code_hmac'] : 'condition_code');
 
             $mergedCounts = [];
             foreach ($isoBuilder->get()->getResultArray() as $ir) {
@@ -229,11 +280,14 @@ final class ClinicSummaryReportService
         $clearanceSummary = ['pending' => 0, 'cleared' => 0, 'hold_followup' => 0];
         $currentSy = PatientHistoryService::currentSchoolYear();
         if (\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'clinic_cases')) {
-            foreach ($this->db->table('clinic_cases')
+            $clrBuilder = $this->db->table('clinic_cases')
                 ->select('clearance_status, COUNT(*) AS cnt')
                 ->where('branch_id', $tenantId)->where('deleted_at', null)
-                ->where('school_year', $currentSy)
-                ->groupBy('clearance_status')->get()->getResultArray() as $cr) {
+                ->where('school_year', $currentSy);
+            if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'case_type', 'clinic_cases')) {
+                $clrBuilder->where('case_type', 'enrollment_clearance');
+            }
+            foreach ($clrBuilder->groupBy('clearance_status')->get()->getResultArray() as $cr) {
                 if (isset($clearanceSummary[$cr['clearance_status']])) {
                     $clearanceSummary[$cr['clearance_status']] = (int) $cr['cnt'];
                 }
@@ -250,10 +304,12 @@ final class ClinicSummaryReportService
                 'in_progress'   => $inProgressCount,
                 'student'       => $patientKindCounts['student'],
                 'employee'      => $patientKindCounts['employee'],
+                'guest'         => $patientKindCounts['guest'],
                 'dispensed'     => $dispensedUnits,
                 'isolation'     => $isolationTotal,
             ],
             'monthly_series'    => $monthlySeries,
+            'trend_series'      => $trendSeries,
             'complaints'        => $complaintCounts,
             'dispositions'      => $dispositionCounts,
             'top_medicines'     => $topMedicines,

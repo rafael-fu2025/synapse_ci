@@ -68,8 +68,9 @@
     searchInput.id = id + '-search';
     searchInput.type = 'search';
     searchInput.className = 'form-control form-control-sm bd-select-search';
-    searchInput.placeholder = 'Filter options...';
-    searchInput.setAttribute('aria-label', 'Filter options');
+    const searchPlaceholder = select.getAttribute('data-search-placeholder') || 'Filter options...';
+    searchInput.placeholder = searchPlaceholder;
+    searchInput.setAttribute('aria-label', searchPlaceholder.replace(/\u2026|\.{3}$/, '').trim() || 'Filter options');
     searchInput.autocomplete = 'off';
     const searchClear = document.createElement('button');
     searchClear.type = 'button';
@@ -125,13 +126,17 @@
       return select.hasAttribute('data-searchable') || items.length >= 10;
     }
 
+    const badgeTones = new Set(['ok', 'warn', 'danger', 'muted']);
+    const metaTones = new Set(['warn', 'danger', 'muted']);
+
     function applyFilter(queryText) {
       const normalized = (queryText || '').trim().toLowerCase();
       searchClear.hidden = normalized === '';
       let visibleCount = 0;
       items.forEach((item) => {
         const optionHidden = Boolean(item.option.hidden || (item.option.parentElement && item.option.parentElement.hidden));
-        const matches = !optionHidden && (!normalized || item.option.label.toLowerCase().includes(normalized));
+        const haystack = ((item.option.dataset.bdSearch || '') + ' ' + item.option.label).toLowerCase();
+        const matches = !optionHidden && (!normalized || haystack.includes(normalized));
         item.el.hidden = !matches;
         if (matches) visibleCount += 1;
       });
@@ -155,7 +160,52 @@
         item.tabIndex = -1;
         item.className = 'dropdown-item' + (groupEl ? ' bd-item-grouped' : '');
         item.setAttribute('role', 'option');
-        item.textContent = option.label;
+        if (option.dataset.bdTitle) {
+          item.classList.add('bd-rich-item');
+          const main = document.createElement('span');
+          main.className = 'bd-rich-main';
+          const titleRow = document.createElement('span');
+          titleRow.className = 'bd-rich-title-row';
+          const titleEl = document.createElement('span');
+          titleEl.className = 'bd-rich-title';
+          titleEl.textContent = option.dataset.bdTitle;
+          titleRow.appendChild(titleEl);
+          if (option.dataset.bdForm) {
+            const formEl = document.createElement('span');
+            formEl.className = 'bd-rich-form';
+            formEl.textContent = option.dataset.bdForm;
+            titleRow.appendChild(formEl);
+          }
+          main.appendChild(titleRow);
+          if (option.dataset.bdSub) {
+            const subEl = document.createElement('span');
+            subEl.className = 'bd-rich-sub';
+            subEl.textContent = option.dataset.bdSub;
+            main.appendChild(subEl);
+          }
+          item.appendChild(main);
+          if (option.dataset.bdBadge || option.dataset.bdMeta) {
+            const aside = document.createElement('span');
+            aside.className = 'bd-rich-aside';
+            if (option.dataset.bdBadge) {
+              const badgeEl = document.createElement('span');
+              const tone = badgeTones.has(option.dataset.bdBadgeTone) ? option.dataset.bdBadgeTone : '';
+              badgeEl.className = 'bd-rich-badge' + (tone ? ' bd-rich-badge--' + tone : '');
+              badgeEl.textContent = option.dataset.bdBadge;
+              aside.appendChild(badgeEl);
+            }
+            if (option.dataset.bdMeta) {
+              const metaEl = document.createElement('span');
+              const mTone = metaTones.has(option.dataset.bdMetaTone) ? option.dataset.bdMetaTone : '';
+              metaEl.className = 'bd-rich-meta' + (mTone ? ' bd-rich-meta--' + mTone : '');
+              metaEl.textContent = option.dataset.bdMeta;
+              aside.appendChild(metaEl);
+            }
+            item.appendChild(aside);
+          }
+        } else {
+          item.textContent = option.label;
+        }
         item.disabled = optionDisabled(option);
         item.classList.toggle('disabled', item.disabled);
 
@@ -219,6 +269,10 @@
       });
       if (!wrap.style.width) wrap.style.width = '100%';
       button.style.width = '100%';
+      menu.classList.toggle('bd-select-menu--rich', select.hasAttribute('data-bd-rich-menu'));
+      const placeholderText = select.getAttribute('data-search-placeholder') || 'Filter options...';
+      searchInput.placeholder = placeholderText;
+      searchInput.setAttribute('aria-label', placeholderText.replace(/\u2026|\.{3}$/, '').trim() || 'Filter options');
       button.disabled = select.matches(':disabled');
       if (button.disabled && dropdown) dropdown.hide();
       if (original.tabindex !== null) button.setAttribute('tabindex', original.tabindex);
@@ -244,8 +298,26 @@
       syncLayout();
       const option = select.options[select.selectedIndex];
       const text = option ? option.label.trim() : '';
-      label.textContent = text;
-      label.classList.toggle('bd-placeholder', !option || isPlaceholder(option));
+      if (option && !isPlaceholder(option) && option.dataset.bdTitle) {
+        label.classList.add('bd-select-label--rich');
+        label.classList.remove('bd-placeholder');
+        const titleEl = document.createElement('span');
+        titleEl.className = 'bd-trigger-title';
+        titleEl.textContent = option.dataset.bdTitle;
+        const nodes = [titleEl];
+        if (option.dataset.bdBadge) {
+          const badgeEl = document.createElement('span');
+          const tone = badgeTones.has(option.dataset.bdBadgeTone) ? option.dataset.bdBadgeTone : '';
+          badgeEl.className = 'bd-trigger-badge' + (tone ? ' bd-rich-badge--' + tone : '');
+          badgeEl.textContent = option.dataset.bdBadge;
+          nodes.push(badgeEl);
+        }
+        label.replaceChildren(...nodes);
+      } else {
+        label.classList.remove('bd-select-label--rich');
+        label.textContent = text;
+        label.classList.toggle('bd-placeholder', !option || isPlaceholder(option));
+      }
       const name = fieldLabel(select);
       button.setAttribute('aria-label', text ? name + ': ' + text : name);
       menu.setAttribute('aria-label', name);
@@ -300,9 +372,17 @@
         return;
       }
       const width = button.getBoundingClientRect().width;
-      const menuWidth = Math.max(width, 92);
-      menu.style.minWidth = menuWidth + 'px';
-      menu.style.width = wrap.closest('.dp-popup') ? 'max-content' : menuWidth + 'px';
+      const isRich = select.hasAttribute('data-bd-rich-menu');
+      if (isRich) {
+        menu.style.minWidth = Math.max(width, 360) + 'px';
+        menu.style.maxWidth = 'min(480px, calc(100vw - 1.5rem))';
+        menu.style.width = width < 360 ? 'auto' : width + 'px';
+      } else {
+        const menuWidth = Math.max(width, 92);
+        menu.style.minWidth = menuWidth + 'px';
+        menu.style.maxWidth = '';
+        menu.style.width = wrap.closest('.dp-popup') ? 'max-content' : menuWidth + 'px';
+      }
     }
     function onShown() {
       const active = menu.querySelector('.dropdown-item.active:not([hidden])');

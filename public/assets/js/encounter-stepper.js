@@ -15,6 +15,7 @@
       tempC: num(initial.tempC),
       weight: num(initial.weight),
       height: num(initial.height),
+      prevBmi: initial.prevBmi !== null && initial.prevBmi !== undefined && initial.prevBmi !== '' ? String(initial.prevBmi) : null,
       calcBmi() {
         if (this.weight && this.height && this.height > 0) {
           const hMeter = this.height / 100;
@@ -85,7 +86,122 @@
       }
     }
 
-    let saved = (syncGuidanceReferralPanel(), snapshot()), busy = false, leaving = false, allowedTab = null, dispensed = false;
+    function syncIsolationHandoffPanel() {
+      const dispEl = root.querySelector('#disposition');
+      const isoPanel = root.querySelector('[data-isolation-handoff-panel]');
+      const isoFieldsWrap = root.querySelector('[data-isolation-handoff-fields]');
+      if (!isoPanel) return;
+      const isIso = dispEl?.value === 'sent_home_isolation';
+      isoPanel.hidden = !isIso;
+      if (isoFieldsWrap) {
+        const condEl = isoFieldsWrap.querySelector('[data-iso-handoff-condition]');
+        const otherWrap = isoFieldsWrap.querySelector('[data-iso-handoff-other-wrap]');
+        const otherInput = otherWrap?.querySelector('input');
+        const isOther = Boolean(isIso && condEl?.value === 'other');
+        if (otherWrap) otherWrap.hidden = !isOther;
+        isoFieldsWrap.querySelectorAll('input, select, textarea').forEach(control => {
+          if (control === otherInput) {
+            control.disabled = !isOther;
+            control.required = isOther;
+          } else {
+            control.disabled = !isIso;
+          }
+          if (control.tagName === 'SELECT') {
+            control.dispatchEvent(new Event('bd-select:sync'));
+          }
+        });
+      }
+    }
+
+    function dispenseEls() {
+      if (!medicine) return {};
+      return {
+        feedback: medicine.querySelector('[data-dispense-feedback]'),
+        feedbackText: medicine.querySelector('[data-dispense-feedback-text]'),
+        selectedBar: medicine.querySelector('[data-dispense-selected-bar]'),
+        selectedStock: medicine.querySelector('[data-dispense-selected-stock]'),
+        selectedExp: medicine.querySelector('[data-dispense-selected-exp]'),
+        qtyHint: medicine.querySelector('[data-dispense-qty-hint]'),
+        qtyError: medicine.querySelector('[data-dispense-qty-error]'),
+        submitBtn: medicine.querySelector('[data-dispense-submit]'),
+        selectEl: medicine.elements.namedItem('medicine_id'),
+        qtyEl: medicine.elements.namedItem('quantity'),
+      };
+    }
+
+    function clearDispenseFeedback() {
+      const { feedback, feedbackText, qtyEl, qtyError } = dispenseEls();
+      if (feedback) {
+        feedback.hidden = true;
+        delete feedback.dataset.tone;
+      }
+      if (feedbackText) feedbackText.textContent = '';
+      if (qtyEl) qtyEl.classList.remove('is-invalid');
+      if (qtyError) qtyError.textContent = '';
+    }
+
+    function showDispenseFeedback(message, { type = 'error', focusQty = false, toast = true } = {}) {
+      const { feedback, feedbackText, qtyEl, qtyError } = dispenseEls();
+      if (!feedback || !feedbackText) return false;
+      feedbackText.textContent = message;
+      feedback.dataset.tone = type;
+      feedback.hidden = false;
+      const shouldFocusQty = focusQty || /stock|usable|quantity|exceed|available/i.test(message);
+      if (shouldFocusQty && qtyEl) {
+        qtyEl.classList.add('is-invalid');
+        if (qtyError) qtyError.textContent = message;
+        qtyEl.focus({ preventScroll: false });
+        qtyEl.select?.();
+      }
+      if (toast) {
+        window.SynapseToast?.show(message, { type: type === 'warning' ? 'warning' : 'error', key: 'clinic-dispense' });
+      }
+      announce(dirty() ? 'Unsaved changes' : 'Saved', false, false);
+      return true;
+    }
+
+    function syncSelectedMedicineUi() {
+      const { selectedBar, selectedStock, selectedExp, qtyHint, qtyError, selectEl, qtyEl } = dispenseEls();
+      if (!selectEl) return;
+      const opt = selectEl.options?.[selectEl.selectedIndex];
+      if (!opt || !opt.value || opt.dataset.usable === undefined) {
+        if (selectedBar) selectedBar.hidden = true;
+        if (qtyHint) qtyHint.hidden = true;
+        if (qtyEl) qtyEl.classList.remove('is-invalid');
+        if (qtyError) qtyError.textContent = '';
+        return;
+      }
+      const usable = Number(opt.dataset.usable);
+      const unitDisplay = opt.dataset.unitDisplay || opt.dataset.unit || 'unit';
+      const expiry = opt.dataset.expiry || '';
+      const expiringSoon = opt.dataset.expiringSoon === '1';
+      if (selectedBar && selectedStock && selectedExp) {
+        selectedStock.textContent = `${usable} ${unitDisplay} usable`;
+        selectedStock.classList.toggle('is-low', opt.dataset.bdBadgeTone === 'warn');
+        selectedExp.textContent = expiry
+          ? (expiringSoon ? `Expiring ${expiry}` : `Earliest batch exp. ${expiry}`)
+          : 'FEFO batch allocation';
+        selectedExp.classList.toggle('is-warn', expiringSoon);
+        selectedBar.hidden = false;
+      }
+      if (qtyHint) {
+        qtyHint.textContent = `Max: ${usable} ${unitDisplay}`;
+        qtyHint.hidden = false;
+      }
+      if (qtyEl) {
+        const qtyRaw = qtyEl.value.trim();
+        const qty = qtyRaw === '' ? NaN : Number(qtyRaw);
+        if (Number.isInteger(qty) && Number.isFinite(usable) && usable >= 0 && qty > usable) {
+          qtyEl.classList.add('is-invalid');
+          if (qtyError) qtyError.textContent = `Only ${usable} ${unitDisplay} usable in stock (${qty} entered).`;
+        } else {
+          qtyEl.classList.remove('is-invalid');
+          if (qtyError) qtyError.textContent = '';
+        }
+      }
+    }
+
+    let saved = (syncGuidanceReferralPanel(), syncIsolationHandoffPanel(), snapshot()), busy = false, leaving = false, allowedTab = null, dispensed = false;
     let autosaveTimer = null;
     let lastAttemptComplete = false;
     let lastAttemptRequestReview = false;
@@ -144,12 +260,14 @@
         bp_systolic: 'bpSys', bp_diastolic: 'bpDia', temp_c: 'tempC', weight_kg: 'weight', height_cm: 'height'
       })) {
         const field = forms.flatMap(form => Array.from(form.elements)).find(control => control.name === name);
-        if (field && field.value !== '') alpineData[property] = Number(field.value);
+        if (field) alpineData[property] = field.value === '' ? null : Number(field.value);
       }
     };
     syncAlpineVitals();
     syncQualifierOptions(true);
     syncGuidanceReferralPanel();
+    syncIsolationHandoffPanel();
+    syncSelectedMedicineUi();
 
     function snapshot() {
       return Object.fromEntries(fields.filter(field => !field.disabled).map(field => [field.name, field.value]));
@@ -178,7 +296,10 @@
     function medicineReady() {
       if (!pendingMedicine()) return true;
       showStep('#step-dispense');
-      announce('Medicine has not been dispensed. Dispense it explicitly or discard the unfinished entry before continuing.', true, false);
+      const msg = 'Medicine has not been dispensed. Dispense it explicitly or discard the unfinished entry before continuing.';
+      if (!showDispenseFeedback(msg, { type: 'warning', focusQty: false, toast: true })) {
+        announce(msg, true, false);
+      }
       return false;
     }
     function validateAll() {
@@ -246,6 +367,13 @@
       lastAttemptComplete = complete;
       lastAttemptRequestReview = requestReview;
       clearTimeout(autosaveTimer);
+      const originalManualBtnNodes = requestReview && saveDraftManualBtn ? Array.from(saveDraftManualBtn.childNodes) : null;
+      if (originalManualBtnNodes && saveDraftManualBtn) {
+        const spin = document.createElement('span');
+        spin.className = 'spinner-border spinner-border-sm me-2';
+        spin.setAttribute('aria-hidden', 'true');
+        saveDraftManualBtn.replaceChildren(spin, document.createTextNode('Saving & notifying attending…'));
+      }
       busy = true;
       root.inert = true;
       root.setAttribute('aria-busy', 'true');
@@ -267,6 +395,12 @@
           reviewRequestedBanner.hidden = false;
         }
         announce(result.review_requested ? 'Draft saved & flagged for attending review' : 'Saved');
+        if (requestReview || result.review_requested) {
+          window.SynapseToast?.show(
+            result.message || 'Clinical draft saved and flagged for attending review.',
+            { type: 'success', key: 'clinic-attending-review' }
+          );
+        }
         if (complete) {
           leaving = true;
           window.location.assign(result.redirect);
@@ -277,14 +411,26 @@
         if (error.csrfRefreshed) {
           if (retry) retry.textContent = complete ? 'Retry completing encounter' : (requestReview ? 'Retry attending handoff' : 'Retry saving draft');
           announce('Your security token expired and has been refreshed. Your entries are still here—click Retry to continue.', true, true);
+          if (requestReview) {
+            window.SynapseToast?.show(
+              'Your security token expired and has been refreshed. Click again to notify attending staff.',
+              { type: 'warning', key: 'clinic-attending-review' }
+            );
+          }
           if (review) review.hidden = true;
           return false;
         }
         announce(complete ? 'Completion could not be confirmed. Check the saved encounter in a new tab before retrying. ' + message : message, true);
+        if (requestReview) {
+          window.SynapseToast?.show(message, { type: 'error', key: 'clinic-attending-review' });
+        }
         if (complete && review) review.hidden = false;
         if (complete) retry.hidden = true;
         return false;
       } finally {
+        if (originalManualBtnNodes && saveDraftManualBtn && saveDraftManualBtn.isConnected) {
+          saveDraftManualBtn.replaceChildren(...originalManualBtnNodes);
+        }
         busy = false;
         root.inert = false;
         root.removeAttribute('inert');
@@ -313,6 +459,18 @@
     on(root, 'change', event => {
       if (event.target.id === 'disposition') {
         syncGuidanceReferralPanel();
+        syncIsolationHandoffPanel();
+      } else if (event.target.matches?.('[data-iso-handoff-condition]')) {
+        const wrap = root.querySelector('[data-isolation-handoff-fields]');
+        if (wrap) {
+          let map = {};
+          try { map = JSON.parse(wrap.dataset.defaultDays || '{}'); } catch { map = {}; }
+          const daysEl = wrap.querySelector('[data-iso-handoff-days]');
+          if (daysEl && map[event.target.value]) {
+            daysEl.value = String(map[event.target.value]);
+          }
+        }
+        syncIsolationHandoffPanel();
       } else if (event.target.matches?.('[data-complaint-category]')) {
         syncQualifierOptions(false);
       } else if (event.target.matches?.('[data-complaint-qualifier]')) {
@@ -323,9 +481,59 @@
           chiefEl.value = event.target.value ? `${meta.label} (${event.target.value})` : meta.label;
           chiefEl.dataset.autoComposed = '1';
         }
+      } else if (event.target.id === 'vital_blood_type') {
+        const headerBt = document.querySelector('[data-header-blood-type]');
+        if (headerBt) headerBt.textContent = event.target.value || 'Unknown';
+      } else if (event.target.id === 'vital_allergies') {
+        syncHeaderAllergies(event.target.value);
       }
       scheduleAutosave();
     });
+    const syncHeaderAllergies = (rawValue) => {
+      const value = (rawValue || '').trim();
+      const cell = document.querySelector('[data-header-allergies-cell]');
+      const label = document.querySelector('[data-header-allergies]');
+      if (!cell || !label) return;
+      cell.classList.toggle('ce-flag-cell--allergy', value !== '');
+      label.classList.toggle('text-muted', value === '');
+      label.classList.toggle('fw-normal', value === '');
+      label.textContent = value !== '' ? value : 'None recorded';
+      const icon = cell.querySelector('.ce-flag-label i');
+      if (icon) {
+        icon.classList.toggle('bi-exclamation-triangle-fill', value !== '');
+        icon.classList.toggle('bi-exclamation-triangle', value === '');
+      }
+    };
+    const prevVitalsBar = root.querySelector('[data-prev-vitals]');
+    if (prevVitalsBar) {
+      let prevVitals = {};
+      try { prevVitals = JSON.parse(prevVitalsBar.dataset.prevVitals || '{}'); } catch { prevVitals = {}; }
+      prevVitalsBar.querySelectorAll('[data-fill-prev-vitals]').forEach(btn => {
+        on(btn, 'click', () => {
+          const mode = btn.dataset.fillPrevVitals;
+          const keys = mode === 'anthropometrics'
+            ? ['weight_kg', 'height_cm']
+            : ['bp_systolic', 'bp_diastolic', 'pulse_bpm', 'temp_c', 'spo2_pct', 'weight_kg', 'height_cm'];
+          let changed = false;
+          for (const key of keys) {
+            if (!Object.hasOwn(prevVitals, key) || prevVitals[key] === '') continue;
+            const input = forms.flatMap(form => Array.from(form.elements)).find(control => control.name === key);
+            if (!input || input.disabled) continue;
+            input.value = String(prevVitals[key]);
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            changed = true;
+          }
+          if (changed) {
+            syncAlpineVitals();
+            scheduleAutosave();
+          }
+        });
+      });
+    }
+    const allergyInput = root.querySelector('#vital_allergies');
+    if (allergyInput) {
+      on(allergyInput, 'input', () => syncHeaderAllergies(allergyInput.value));
+    }
     if (discardBackupBtn && backupBanner) {
       on(discardBackupBtn, 'click', () => { backupBanner.hidden = true; });
     }
@@ -387,6 +595,18 @@
         if (ok && form.dataset.nextStep) showStep(form.dataset.nextStep);
       });
     });
+    on(root, 'change', event => {
+      if (medicine && event.target === medicine.elements.namedItem('medicine_id')) {
+        clearDispenseFeedback();
+        syncSelectedMedicineUi();
+      }
+    });
+    on(root, 'input', event => {
+      if (medicine && event.target === medicine.elements.namedItem('quantity')) {
+        clearDispenseFeedback();
+        syncSelectedMedicineUi();
+      }
+    });
     // Runs after the shared confirmation controller has granted dispensing consent.
     on(root, 'submit', event => {
       if (!medicine || event.target !== medicine) return;
@@ -395,10 +615,24 @@
       void save().then(async ok => {
         if (!ok || busy || dispensed) return;
         const mutations = window.SynapseMutations;
+        const els = dispenseEls();
+        const hasInlineDispenseFeedback = Boolean(els.feedback);
+        const submitBtn = els.submitBtn;
+        const originalBtnNodes = submitBtn ? Array.from(submitBtn.childNodes) : null;
 
+        clearDispenseFeedback();
         busy = true;
         root.inert = true;
-        announce('Dispensing medicine…');
+        if (hasInlineDispenseFeedback) {
+          if (submitBtn) {
+            const spin = document.createElement('span');
+            spin.className = 'spinner-border spinner-border-sm me-2';
+            spin.setAttribute('aria-hidden', 'true');
+            submitBtn.replaceChildren(spin, document.createTextNode('Dispensing…'));
+          }
+        } else {
+          announce('Dispensing medicine…');
+        }
         try {
           const values = Object.fromEntries(new FormData(medicine));
           const result = await post(medicine.action, values, Boolean(mutations));
@@ -409,7 +643,7 @@
             root.inert = false;
             root.removeAttribute('inert');
             medicine.inert = true;
-            announce('Medicine dispensed');
+            announce(hasInlineDispenseFeedback ? (dirty() ? 'Unsaved changes' : 'Saved') : 'Medicine dispensed', false, false);
             await mutations.refresh(location.href, result.message, { form: medicine, descriptor: result.refresh });
           } else {
             leaving = true;
@@ -417,9 +651,20 @@
           }
         } catch (error) {
           // Inventory feedback is not a clinical draft-save failure and must not offer its retry.
-          announce(dispensed ? 'Medicine was dispensed, but refreshing failed. Do not dispense again; reload to review.' : error.message, !dispensed, false);
+          const msg = dispensed
+            ? 'Medicine was dispensed, but refreshing failed. Do not dispense again; reload to review.'
+            : error.message;
+          if (!showDispenseFeedback(msg, { type: dispensed ? 'warning' : 'error', focusQty: !dispensed, toast: true })) {
+            announce(msg, !dispensed, false);
+          }
+        } finally {
+          if (submitBtn && originalBtnNodes && submitBtn.isConnected) {
+            submitBtn.replaceChildren(...originalBtnNodes);
+          }
+          busy = false;
+          root.inert = false;
+          root.removeAttribute('inert');
         }
-        finally { busy = false; root.inert = false; root.removeAttribute('inert'); }
       });
     });
     on(retry, 'click', () => { void save(lastAttemptComplete, lastAttemptRequestReview); });
@@ -444,6 +689,8 @@
         field.dispatchEvent(new Event('change', { bubbles: true }));
         if (field.tagName === 'SELECT') field.dispatchEvent(new Event('bd-select:sync'));
       });
+      clearDispenseFeedback();
+      syncSelectedMedicineUi();
       announce(dirty() ? 'Unsaved changes' : 'Saved');
     });
     async function leave(url) {
@@ -461,7 +708,9 @@
       medicineFields = medicine ? ['medicine_id', 'quantity', 'instructions'].map(name => medicine.elements.namedItem(name)) : [];
       medicineDefaults = medicineFields.map(field => field.value);
       dispensed = false;
-      announce('Medicine dispensed');
+      clearDispenseFeedback();
+      syncSelectedMedicineUi();
+      announce(dispenseEls().feedback ? (dirty() ? 'Unsaved changes' : 'Saved') : 'Medicine dispensed', false, false);
     });
     on(document, 'synapse:before-swap', event => {
       if (!root.isConnected || !event.detail.root.contains(root) || event.detail.url !== location.href) return;

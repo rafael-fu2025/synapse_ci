@@ -90,6 +90,20 @@ $avatarUri = \App\Services\ProfileAvatar::dataUri($person);
               <dd class="text-break"><?= esc($department !== '' ? $department : 'Not recorded') ?></dd>
             </div>
           <?php endif; ?>
+          <div class="ps-ledger-row">
+            <dt>Blood type</dt>
+            <dd><?= !empty($health['blood_type']) ? esc($health['blood_type']) : 'Not recorded' ?></dd>
+          </div>
+          <div class="ps-ledger-row">
+            <dt>Allergies</dt>
+            <dd class="text-break<?= !empty($health['allergies']) ? ' text-warning fw-semibold' : '' ?>">
+              <?php if (!empty($health['allergies'])): ?>
+                <i class="bi bi-exclamation-triangle-fill me-1" aria-hidden="true"></i><?= esc($health['allergies']) ?>
+              <?php else: ?>
+                None recorded
+              <?php endif; ?>
+            </dd>
+          </div>
         </dl>
       </div>
     </section>

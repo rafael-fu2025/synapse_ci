@@ -104,9 +104,13 @@ final class ClinicController extends BaseController
             $activeIsolationCount = 0;
             $isolationAlerts = [];
             if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'clinic_cases')) {
-                $activeIsolationCount = (int) $db->table('clinic_cases')
+                $isoCountBuilder = $db->table('clinic_cases')
                     ->where('branch_id', $tenantId)->where('deleted_at', null)
-                    ->where('clearance_status', 'active_isolation')->countAllResults();
+                    ->where('clearance_status', 'active_isolation');
+                if (\App\Services\Database\SchemaCapabilities::fieldExists($db, 'case_type', 'clinic_cases')) {
+                    $isoCountBuilder->where('case_type', 'isolation');
+                }
+                $activeIsolationCount = (int) $isoCountBuilder->countAllResults();
                 $isolationAlerts = (new IsolationTrackingService($db))->anonymizedThresholdAlerts();
             }
 
@@ -530,10 +534,14 @@ final class ClinicController extends BaseController
         $canSeal = $isSuperadmin || in_array('clinic.encounters.seal', $perms, true);
         $canAddendum = $isSuperadmin || in_array('clinic.encounters.addendum', $perms, true);
         $canCreateReferral = $isSuperadmin || in_array('referrals.create', $perms, true);
+        $canWriteIsolation = $isSuperadmin || in_array('clinic.isolation.write', $perms, true);
+        $canWriteHealth = $isSuperadmin || in_array('clinic.patients.write', $perms, true);
 
         $referralService = new ReferralService();
         $guidanceReferralReasons = $referralService->reasonOptions('guidance');
         $linkedGuidanceReferral = null;
+        $activeIsolation = null;
+        $linkedIsolationCase = null;
         $db = Database::connect();
         if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'referrals')) {
             $linkedGuidanceReferral = $db->table('referrals')
@@ -545,27 +553,52 @@ final class ClinicController extends BaseController
                 ->get()
                 ->getRowArray() ?: null;
         }
+        if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'clinic_cases')) {
+            $isoService = new IsolationTrackingService($db);
+            $activeIsolation = $isoService->activeCasesForPersons([$patientId])[$patientId] ?? null;
+            $linkedIsoBuilder = $db->table('clinic_cases')
+                ->where('branch_id', CurrentBranch::id())
+                ->where('encounter_id', $id)
+                ->where('deleted_at', null);
+            if (\App\Services\Database\SchemaCapabilities::fieldExists($db, 'case_type', 'clinic_cases')) {
+                $linkedIsoBuilder->where('case_type', 'isolation');
+            }
+            $linkedIsoRaw = $linkedIsoBuilder->orderBy('id', 'DESC')->get(1)->getRowArray();
+            if (is_array($linkedIsoRaw)) {
+                $linkedIsolationCase = IsolationTrackingService::decryptRow($linkedIsoRaw, CurrentBranch::id());
+            }
+        }
 
         $isOpenVisit = ($encounterPackage['encounter']['status'] ?? '') === 'in_progress';
+        $previousVitals = $isOpenVisit
+            ? (new \App\Models\ClinicVitalsModel())->findLatestForPersonExcluding($patientId, $id)
+            : null;
         return view('clinic/encounters/stepper', [
-            'title'              => 'Visit: ' . $encounterPackage['patient']['last_name'],
-            'pageTitle'          => $isOpenVisit ? 'Clinical Consultation' : 'Visit Record',
-            'encounter'          => $encounterPackage,
-            'healthProfile'      => $healthProfile,
-            'studentProfile'     => $studentProfile,
-            'employeeProfile'    => $employeeProfile,
-            'availableMedicines' => $availableMedicines,
-            'complaintCatalog'   => EncounterService::COMPLAINT_CATALOG,
-            'schoolYear'         => PatientHistoryService::currentSchoolYear(),
-            'dispenseKey'        => $dispenseKey,
-            'canDispense'        => $canDispense,
-            'inventoryInstalled' => $inventoryInstalled,
-            'canSeal'            => $canSeal,
-            'canAddendum'        => $canAddendum,
-            'canCreateReferral'  => $canCreateReferral,
+            'title'                   => 'Visit: ' . $encounterPackage['patient']['last_name'],
+            'pageTitle'               => $isOpenVisit ? 'Clinical Consultation' : 'Visit Record',
+            'encounter'               => $encounterPackage,
+            'healthProfile'           => $healthProfile,
+            'previousVitals'          => $previousVitals,
+            'studentProfile'          => $studentProfile,
+            'employeeProfile'         => $employeeProfile,
+            'availableMedicines'      => $availableMedicines,
+            'complaintCatalog'        => EncounterService::COMPLAINT_CATALOG,
+            'schoolYear'              => PatientHistoryService::currentSchoolYear(),
+            'dispenseKey'             => $dispenseKey,
+            'canDispense'             => $canDispense,
+            'inventoryInstalled'      => $inventoryInstalled,
+            'canSeal'                 => $canSeal,
+            'canAddendum'             => $canAddendum,
+            'canCreateReferral'       => $canCreateReferral,
+            'canWriteIsolation'       => $canWriteIsolation,
+            'canWriteHealth'          => $canWriteHealth,
+            'activeIsolation'         => $activeIsolation,
+            'linkedIsolationCase'     => $linkedIsolationCase,
+            'isolationConditions'     => IsolationTrackingService::CONDITIONS,
+            'isolationDefaultDays'    => IsolationTrackingService::DEFAULT_ISOLATION_DAYS,
             'guidanceReferralReasons' => $guidanceReferralReasons,
             'linkedGuidanceReferral'  => $linkedGuidanceReferral,
-            'breadcrumbs'        => [
+            'breadcrumbs'             => [
                 ['label' => 'Clinic', 'url' => site_url('/clinic/encounters')],
                 ['label' => 'Encounter #' . $id, 'url' => ''],
             ],
@@ -590,6 +623,10 @@ final class ClinicController extends BaseController
         try {
             $userId = $this->authorizeEncounter(true);
             $this->encounterService->recordVitals($id, $vitalsData, $userId);
+            $healthPatch = array_intersect_key($this->encounterDraftFields(), array_flip(['blood_type', 'allergies']));
+            if ($healthPatch !== []) {
+                $this->encounterService->saveDraft($id, $healthPatch, $userId);
+            }
         } catch (\Throwable $e) {
             return $this->inventoryFailure($e, '/clinic/encounters/' . $id);
         }
@@ -728,7 +765,59 @@ final class ClinicController extends BaseController
                 }
             }
 
+            $pendingIsolation = null;
+            $isolationActorRole = null;
+            if (
+                $disposition === 'sent_home_isolation'
+                && \App\Services\Database\SchemaCapabilities::tableExists($db, 'clinic_cases')
+            ) {
+                $existingIsoBuilder = $db->table('clinic_cases')
+                    ->select('id')
+                    ->where('branch_id', CurrentBranch::id())
+                    ->where('encounter_id', $id)
+                    ->where('deleted_at', null);
+                if (\App\Services\Database\SchemaCapabilities::fieldExists($db, 'case_type', 'clinic_cases')) {
+                    $existingIsoBuilder->where('case_type', 'isolation');
+                }
+                if ($existingIsoBuilder->get(1)->getRowArray() === null) {
+                    $currentUser = (new AuthenticatedUser())->current() ?? [];
+                    $isoRole = (string) ($currentUser['role'] ?? '');
+                    $isoPerms = is_array($currentUser['permissions'] ?? null) ? $currentUser['permissions'] : [];
+                    $canLogIso = $isoRole === 'superadmin' || in_array('clinic.isolation.write', $isoPerms, true);
+                    $condCode = trim($this->inventoryPostString('isolation_condition_code'));
+                    if ($canLogIso && $condCode !== '') {
+                        if (! isset(IsolationTrackingService::CONDITIONS[$condCode])) {
+                            throw new \InvalidArgumentException('Select a valid communicable disease category.', 422);
+                        }
+                        $condOther = trim($this->inventoryPostString('isolation_condition_other'));
+                        if ($condCode === 'other' && $condOther === '') {
+                            throw new \InvalidArgumentException('Please specify the illness when selecting Other.', 422);
+                        }
+                        $startDate = trim($this->inventoryPostString('isolation_start_date'));
+                        if ($startDate === '') {
+                            $startDate = \App\Services\Scheduling\SchedulingClock::today();
+                        }
+                        $daysRaw = trim($this->inventoryPostString('isolation_days'));
+                        $days = $daysRaw !== '' ? $daysRaw : (IsolationTrackingService::DEFAULT_ISOLATION_DAYS[$condCode] ?? 7);
+                        $isoStatus = trim($this->inventoryPostString('isolation_status'));
+                        if (! in_array($isoStatus, ['active_isolation', 'hospitalized'], true)) {
+                            $isoStatus = 'active_isolation';
+                        }
+                        $pendingIsolation = [
+                            'condition_code'       => $condCode,
+                            'condition_other'      => $condOther,
+                            'isolation_start_date' => $startDate,
+                            'isolation_days'       => $days,
+                            'clearance_status'     => $isoStatus,
+                            'notes'                => trim($this->inventoryPostString('isolation_notes')),
+                        ];
+                        $isolationActorRole = $isoRole !== '' ? $isoRole : 'clinic_staff';
+                    }
+                }
+            }
+
             $createdReferral = null;
+            $createdIsolation = null;
             $referralNotifications = [];
             $referralPendingEmails = [];
 
@@ -737,26 +826,46 @@ final class ClinicController extends BaseController
                 $disposition,
                 pendingDraft: $this->encounterDraftFields(),
                 recordedByUserId: $actorId,
-                withinTransaction: ($pendingReferral !== null && $referralService !== null && $referralActor !== null)
+                withinTransaction: (
+                    ($pendingReferral !== null && $referralService !== null && $referralActor !== null)
+                    || $pendingIsolation !== null
+                )
                     ? static function (array $lockedEncounter) use (
+                        $db,
+                        $actorId,
                         $pendingReferral,
                         $referralService,
                         $referralActor,
+                        $pendingIsolation,
+                        $isolationActorRole,
                         $id,
                         &$createdReferral,
+                        &$createdIsolation,
                         &$referralNotifications,
                         &$referralPendingEmails
                     ): void {
-                        $createdReferral = $referralService->createReferralWithinTransaction(
-                            $pendingReferral + [
-                                'patient_person_id'   => (int) $lockedEncounter['person_id'],
-                                'source_encounter_id' => $id,
-                                'request_key'         => hash('sha256', 'clinic-encounter-referral:' . CurrentBranch::id() . ':' . $id),
-                            ],
-                            $referralActor,
-                            $referralNotifications,
-                            $referralPendingEmails
-                        );
+                        if ($pendingReferral !== null && $referralService !== null && $referralActor !== null) {
+                            $createdReferral = $referralService->createReferralWithinTransaction(
+                                $pendingReferral + [
+                                    'patient_person_id'   => (int) $lockedEncounter['person_id'],
+                                    'source_encounter_id' => $id,
+                                    'request_key'         => hash('sha256', 'clinic-encounter-referral:' . CurrentBranch::id() . ':' . $id),
+                                ],
+                                $referralActor,
+                                $referralNotifications,
+                                $referralPendingEmails
+                            );
+                        }
+                        if ($pendingIsolation !== null) {
+                            $createdIsolation = (new IsolationTrackingService($db))->logCase(
+                                $pendingIsolation + [
+                                    'person_id'    => (int) $lockedEncounter['person_id'],
+                                    'encounter_id' => $id,
+                                ],
+                                $actorId,
+                                $isolationActorRole
+                            );
+                        }
                     }
                     : null
             );
@@ -777,11 +886,15 @@ final class ClinicController extends BaseController
                 }
                 $referralService->flushPendingEmailsList($referralPendingEmails);
                 $message = 'Visit completed and Guidance referral ' . $createdReferral['referral_code'] . ' submitted.';
+            } elseif ($createdIsolation !== null) {
+                \App\Services\WorkflowNotifications::dispatchBestEffort(20, $db);
+                $message = 'Visit completed and communicable isolation case logged.';
             }
 
             $this->logClinicAudit('clinic.encounter.completed', 'clinic_encounters', $id, 'complete', [
-                'disposition' => $disposition,
-                'referral_code' => $createdReferral['referral_code'] ?? null,
+                'disposition'       => $disposition,
+                'referral_code'     => $createdReferral['referral_code'] ?? null,
+                'isolation_case_id' => isset($createdIsolation['id']) ? (int) $createdIsolation['id'] : null,
             ], $actorId);
 
             return $this->inventoryFormResponse(true, $message, '/clinic/encounters', 200, [],
@@ -875,7 +988,14 @@ final class ClinicController extends BaseController
 
     private function encounterDraftFields(): array
     {
-        return array_intersect_key($this->request->getPost(), array_flip(EncounterService::DRAFT_FIELDS));
+        $fields = array_intersect_key($this->request->getPost(), array_flip(EncounterService::DRAFT_FIELDS));
+        $sessionUser = session()->get('user') ?? [];
+        $perms = is_array($sessionUser['permissions'] ?? null) ? $sessionUser['permissions'] : [];
+        $canWriteHealth = ($sessionUser['role'] ?? '') === 'superadmin' || in_array('clinic.patients.write', $perms, true);
+        if (!$canWriteHealth) {
+            unset($fields['blood_type'], $fields['allergies']);
+        }
+        return $fields;
     }
 
     /**

@@ -90,24 +90,41 @@ final class AnnouncementService
         return $result;
     }
 
-    /** Active pinned advisories (e.g. Clinic physician schedule / medical exam notices) for the portal top banner. */
-    public function pinnedAdvisories(int $limit = 3): array
+    /**
+     * Active unread pinned advisories for the portal top banner.
+     *
+     * Queries each department independently up to $perUnitLimit so one department
+     * can never starve the other, while preserving the flat ordered list shape
+     * (Clinic newest-first, then Guidance newest-first).
+     */
+    public function pinnedAdvisories(int $perUnitLimit = 5): array
     {
         $actor = EngagementAccess::actor();
         if (!\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'is_pinned_advisory', 'announcements')) {
             return [];
         }
-        $builder = $this->visible($actor)
-            ->select('a.id, a.unit, a.title, a.body, a.published_at, r.read_at')
-            ->where('a.is_pinned_advisory', 1);
-        $this->withRead($builder, $actor);
-        // Once a student or employee marks the announcement as read, never show its pinned advisory banner again.
-        $builder->where('r.read_at IS NULL', null, false);
-        return $builder->orderBy("CASE WHEN a.unit = 'clinic' THEN 0 ELSE 1 END", '', false)
-            ->orderBy('a.published_at', 'DESC')
-            ->orderBy('a.id', 'DESC')
-            ->limit(max(1, min($limit, 5)))
-            ->get()->getResultArray();
+        $cap = max(1, min($perUnitLimit, 10));
+        $combined = [];
+        foreach (['clinic', 'guidance'] as $unit) {
+            $builder = $this->visible($actor)
+                ->select('a.id, a.unit, a.title, a.body, a.published_at, r.read_at')
+                ->where('a.unit', $unit)
+                ->where('a.is_pinned_advisory', 1);
+            $this->withRead($builder, $actor);
+            // Once a student or employee marks the announcement as read, never show its pinned advisory banner again.
+            $builder->where('r.read_at IS NULL', null, false);
+            $rows = $builder
+                ->orderBy('a.published_at', 'DESC')
+                ->orderBy('a.id', 'DESC')
+                ->limit($cap)
+                ->get()
+                ->getResultArray();
+            foreach ($rows as $row) {
+                $combined[] = $row;
+            }
+        }
+
+        return $combined;
     }
 
     public function reads(int $id, string $unit, mixed $page = 1): array

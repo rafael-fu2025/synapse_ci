@@ -19,7 +19,8 @@ final class TeamWorkspaceInvalidation
     private const EVENTS = [self::TASKS, self::CALENDAR];
     private const BUDGET_SECONDS = 1.0;
     private const PUBLISH_TIMEOUT = 0.25;
-    private const MAX_ATTEMPTS = 4;
+    private const MAX_ATTEMPTS = 64;
+    private const MAX_CANDIDATES = 128;
 
     private readonly Closure $candidates;
     private readonly Closure $identity;
@@ -37,7 +38,11 @@ final class TeamWorkspaceInvalidation
         $this->enabled = $enabled ?? config(Realtime::class)->enabled;
         $this->candidates = Closure::fromCallable($candidates ?? static fn (int $tenant, array $roles): array => Database::connect()
             ->table('user_accounts')->select('id')->where('branch_id', $tenant)->where('status', 'active')
-            ->where('deleted_at', null)->whereIn('role', $roles)->get()->getResultArray());
+            ->where('deleted_at', null)->whereIn('role', $roles)
+            ->orderBy("CASE WHEN role = 'superadmin' THEN 1 ELSE 0 END", 'ASC', false)
+            ->orderBy('id', 'ASC')
+            ->limit(self::MAX_CANDIDATES)
+            ->get()->getResultArray());
         $this->identity = Closure::fromCallable($identity ?? [new AuthenticatedUser(), 'forIdentity']);
         if ($send === null) {
             $config = clone config(Realtime::class);
@@ -57,9 +62,10 @@ final class TeamWorkspaceInvalidation
         try {
             $deadline = ($this->clock)() + self::BUDGET_SECONDS;
             $attempts = 0;
+            $checked = 0;
             $seen = [];
             foreach (($this->candidates)($tenant, TeamAccess::rolesFor($unit)) as $candidate) {
-                if ($attempts >= self::MAX_ATTEMPTS || ($this->clock)() >= $deadline) {
+                if (++$checked > self::MAX_CANDIDATES || $attempts >= self::MAX_ATTEMPTS || ($this->clock)() >= $deadline) {
                     break;
                 }
                 $id = (int) ($candidate['id'] ?? 0);

@@ -1409,3 +1409,257 @@ html body .portal-staff-console-btn:focus-visible {
 :is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .syn-person-lookup-select {
   color: #f87171;
 }
+
+/* =========================================================
+   Opt-in Rich BalaySelect Option & Trigger Layout
+   ========================================================= */
+.bd-select-label.bd-select-label--rich {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.bd-trigger-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.bd-trigger-badge {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 0.72rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.bd-select-menu.bd-select-menu--rich {
+  max-height: 360px;
+  padding: 0.35rem;
+}
+
+.bd-select-menu.bd-select-menu--rich.bd-select-searchable {
+  padding-top: 0;
+}
+
+.bd-select-menu.bd-select-menu--rich .dropdown-header {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 0.55rem 0.7rem 0.25rem;
+  margin-top: 0.25rem;
+  border-top: 1px solid var(--border-color, #e5e7eb);
+  color: var(--muted-color, #5c6573);
+}
+
+.bd-select-menu.bd-select-menu--rich .bd-select-search-wrap + [role="group"] > .dropdown-header,
+.bd-select-menu.bd-select-menu--rich > [role="group"]:first-of-type > .dropdown-header {
+  border-top: 0;
+  margin-top: 0;
+}
+
+.bd-select-menu .dropdown-item.bd-rich-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.55rem 0.72rem;
+  border-radius: 6px;
+  border-left: 3px solid transparent;
+}
+
+.bd-select-menu .dropdown-item.bd-rich-item.active,
+.bd-select-menu .dropdown-item.bd-rich-item:active {
+  background: #f8efef;
+  color: var(--heading-color, #111827);
+  border-left-color: var(--fu-brand, #800000);
+  font-weight: 400;
+}
+
+.bd-select-menu .dropdown-item.bd-rich-item.active::after {
+  display: none;
+}
+
+.bd-select-menu .dropdown-item.bd-rich-item.disabled,
+.bd-select-menu .dropdown-item.bd-rich-item[aria-disabled="true"] {
+  opacity: 0.62;
+}
+
+.bd-rich-main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.14rem;
+  min-width: 0;
+}
+
+.bd-rich-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.38rem;
+  min-width: 0;
+}
+
+.bd-rich-title {
+  font-size: 0.855rem;
+  font-weight: 600;
+  color: var(--heading-color, #111827);
+  line-height: 1.25;
+}
+
+.bd-rich-form {
+  font-size: 0.66rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 0.06rem 0.36rem;
+  border-radius: 4px;
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid #e2e8f0;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.bd-rich-sub {
+  font-size: 0.755rem;
+  font-weight: 400;
+  color: var(--muted-color, #64748b);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.bd-rich-aside {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.18rem;
+  flex-shrink: 0;
+  text-align: right;
+}
+
+.bd-rich-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.12rem 0.48rem;
+  border-radius: 999px;
+  font-size: 0.73rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  line-height: 1.25;
+  border: 1px solid transparent;
+}
+
+.bd-rich-badge--ok {
+  background: #ecfdf5;
+  color: #047857;
+  border-color: #a7f3d0;
+}
+
+.bd-rich-badge--warn {
+  background: #fffbeb;
+  color: #b45309;
+  border-color: #fde68a;
+}
+
+.bd-rich-badge--danger {
+  background: #fef2f2;
+  color: #b91c1c;
+  border-color: #fecaca;
+}
+
+.bd-rich-badge--muted {
+  background: #f1f5f9;
+  color: #475569;
+  border-color: #e2e8f0;
+}
+
+.bd-rich-meta {
+  font-size: 0.71rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--muted-color, #64748b);
+}
+
+.bd-rich-meta--warn {
+  color: #b45309;
+  font-weight: 600;
+}
+
+.bd-rich-meta--danger {
+  color: #b91c1c;
+  font-weight: 600;
+}
+
+:is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .bd-select-menu.bd-select-menu--rich .dropdown-header {
+  border-top-color: #2e323c;
+  color: #a1a1aa;
+}
+
+:is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .bd-select-menu .dropdown-item.bd-rich-item.active,
+:is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .bd-select-menu .dropdown-item.bd-rich-item:active {
+  background: #2a191b;
+  color: #f4f4f5;
+  border-left-color: #dc2626;
+}
+
+:is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .bd-rich-title {
+  color: #f4f4f5;
+}
+
+:is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .bd-rich-form {
+  background: #262930;
+  color: #cbd5e1;
+  border-color: #3a3f4b;
+}
+
+:is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .bd-rich-sub,
+:is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .bd-rich-meta {
+  color: #9ca3af;
+}
+
+:is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .bd-rich-badge--ok {
+  background: #064e3b;
+  color: #6ee7b7;
+  border-color: #065f46;
+}
+
+:is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .bd-rich-badge--warn {
+  background: #451a03;
+  color: #fcd34d;
+  border-color: #78350f;
+}
+
+:is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .bd-rich-badge--danger {
+  background: #450a0a;
+  color: #fca5a5;
+  border-color: #7f1d1d;
+}
+
+:is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .bd-rich-badge--muted {
+  background: #262930;
+  color: #cbd5e1;
+  border-color: #3a3f4b;
+}
+
+:is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .bd-rich-meta--warn {
+  color: #fbbf24;
+}
+
+:is(html[data-theme="dark"], html:not([data-theme="light"]) body.dark-mode) .bd-rich-meta--danger {
+  color: #fca5a5;
+}

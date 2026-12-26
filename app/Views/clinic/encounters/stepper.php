@@ -24,9 +24,16 @@ $vitals = $encounter['vitals'] ?? [];
 $treatment = $encounter['treatment'] ?? [];
 $dispensations = $encounter['dispensations'] ?? [];
 $health = $healthProfile ?? [];
+$previousVitals = $previousVitals ?? null;
 $canSeal = $canSeal ?? true;
 $canAddendum = $canAddendum ?? false;
 $canCreateReferral = $canCreateReferral ?? false;
+$canWriteIsolation = $canWriteIsolation ?? false;
+$canWriteHealth = $canWriteHealth ?? false;
+$activeIsolation = $activeIsolation ?? null;
+$linkedIsolationCase = $linkedIsolationCase ?? null;
+$isolationConditions = $isolationConditions ?? \App\Services\Clinic\IsolationTrackingService::CONDITIONS;
+$isolationDefaultDays = $isolationDefaultDays ?? \App\Services\Clinic\IsolationTrackingService::DEFAULT_ISOLATION_DAYS;
 $linkedGuidanceReferral = $linkedGuidanceReferral ?? null;
 $complaintCatalog = $complaintCatalog ?? \App\Services\Clinic\EncounterService::COMPLAINT_CATALOG;
 $visitCount = (int) ($encounter['patient_visit_count'] ?? 1);
@@ -55,12 +62,42 @@ $dispenseOldValue = static function (string $field, string $default = ''): strin
     $value = old($field, $default, false);
     return is_string($value) || is_int($value) ? (string) $value : $default;
 };
+$formatPrevVital = static function (string $key) use ($previousVitals): string {
+    if (!is_array($previousVitals) || !isset($previousVitals[$key]) || $previousVitals[$key] === null || $previousVitals[$key] === '') {
+        return '';
+    }
+    if (in_array($key, ['temp_c', 'weight_kg', 'height_cm'], true) && is_numeric($previousVitals[$key])) {
+        return rtrim(rtrim(number_format((float) $previousVitals[$key], 2, '.', ''), '0'), '.');
+    }
+    return (string) $previousVitals[$key];
+};
+$prevVitalsPayload = [];
+$prevVitalsDateLabel = '';
+if (is_array($previousVitals)) {
+    foreach (['bp_systolic', 'bp_diastolic', 'pulse_bpm', 'temp_c', 'spo2_pct', 'weight_kg', 'height_cm'] as $vk) {
+        $formatted = $formatPrevVital($vk);
+        if ($formatted !== '') {
+            $prevVitalsPayload[$vk] = $formatted;
+        }
+    }
+    $prevRecordedRaw = (string) ($previousVitals['recorded_at'] ?? '');
+    if ($prevRecordedRaw !== '') {
+        try {
+            $prevVitalsDateLabel = (new \DateTimeImmutable($prevRecordedRaw, new \DateTimeZone('UTC')))
+                ->setTimezone(new \DateTimeZone('Asia/Manila'))
+                ->format('M j, Y · g:i A');
+        } catch (\Throwable) {
+            $prevVitalsDateLabel = $prevRecordedRaw;
+        }
+    }
+}
 $initialVitalsJson = (string) json_encode([
     'bpSys' => $vitals['bp_systolic'] ?? null,
     'bpDia' => $vitals['bp_diastolic'] ?? null,
     'tempC' => $vitals['temp_c'] ?? null,
     'weight' => $vitals['weight_kg'] ?? null,
     'height' => $vitals['height_cm'] ?? null,
+    'prevBmi' => $previousVitals['bmi'] ?? null,
 ], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
 ?>
 
@@ -113,12 +150,30 @@ $initialVitalsJson = (string) json_encode([
       </div>
       <div class="ce-flag-cell">
         <span class="ce-flag-label"><i class="bi bi-droplet" aria-hidden="true"></i> Blood Type</span>
-        <span class="ce-flag-value ce-mono"><?= esc($health['blood_type'] ?? 'Unknown') ?></span>
+        <span class="ce-flag-value ce-mono" data-header-blood-type><?= esc(!empty($health['blood_type']) ? $health['blood_type'] : 'Unknown') ?></span>
       </div>
-      <?php if (!empty($health['allergies'])): ?>
-        <div class="ce-flag-cell ce-flag-cell--wide ce-flag-cell--allergy" title="Known allergies">
-          <span class="ce-flag-label"><i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i> Allergies</span>
-          <span class="ce-flag-value"><?= esc($health['allergies']) ?></span>
+      <div class="ce-flag-cell ce-flag-cell--wide<?= !empty($health['allergies']) ? ' ce-flag-cell--allergy' : '' ?>" title="Known allergies" data-header-allergies-cell>
+        <span class="ce-flag-label"><i class="bi bi-exclamation-triangle<?= !empty($health['allergies']) ? '-fill' : '' ?>" aria-hidden="true"></i> Allergies</span>
+        <span class="ce-flag-value<?= empty($health['allergies']) ? ' text-muted fw-normal' : '' ?>" data-header-allergies><?= esc(!empty($health['allergies']) ? $health['allergies'] : 'None recorded') ?></span>
+      </div>
+      <?php if (!empty($activeIsolation)):
+        $aiStatus = ($activeIsolation['clearance_status'] ?? '') === 'hospitalized' ? 'Hospitalized' : 'Active Isolation';
+        $aiEnd = '';
+        if (!empty($activeIsolation['isolation_end_date'])) {
+            try {
+                $aiEnd = (new \DateTimeImmutable((string) $activeIsolation['isolation_end_date'], new \DateTimeZone('Asia/Manila')))->format('M j, Y');
+            } catch (\Throwable) {
+                $aiEnd = (string) $activeIsolation['isolation_end_date'];
+            }
+        }
+      ?>
+        <div class="ce-flag-cell ce-flag-cell--wide ce-flag-cell--allergy" title="Patient currently has an open isolation case">
+          <span class="ce-flag-label"><i class="bi bi-shield-exclamation" aria-hidden="true"></i> <?= esc($aiStatus) ?></span>
+          <span class="ce-flag-value">
+            <a href="<?= esc(site_url('/clinic/isolation?status=active_isolation'), 'attr') ?>" class="text-reset text-decoration-underline">
+              <?= esc((string) ($activeIsolation['condition_label'] ?? 'Communicable illness')) ?><?= $aiEnd !== '' ? ' · until ' . esc($aiEnd) : '' ?>
+            </a>
+          </span>
         </div>
       <?php endif; ?>
       <?php if (!empty($health['chronic_conditions'])): ?>
@@ -131,7 +186,7 @@ $initialVitalsJson = (string) json_encode([
   </div>
 
   <?php if ($enc['status'] !== 'in_progress'): ?>
-    <?= view('clinic/encounters/_closed', compact('enc', 'vitals', 'treatment', 'dispensations', 'encounter', 'canAddendum', 'linkedGuidanceReferral', 'canCreateReferral'), ['saveData' => false]) ?>
+    <?= view('clinic/encounters/_closed', compact('enc', 'vitals', 'treatment', 'dispensations', 'encounter', 'canAddendum', 'linkedGuidanceReferral', 'canCreateReferral', 'linkedIsolationCase', 'canWriteIsolation'), ['saveData' => false]) ?>
   <?php else: ?>
     <!-- 2. The 4-Step Consultation Stepper -->
     <div class="ce-card"
@@ -268,6 +323,21 @@ $initialVitalsJson = (string) json_encode([
               </div>
             </div>
 
+            <?php if ($prevVitalsPayload !== []): ?>
+              <div class="ce-prev-vitals-bar" data-prev-vitals="<?= esc((string) json_encode($prevVitalsPayload, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), 'attr') ?>">
+                <div class="ce-prev-vitals-copy">
+                  <i class="bi bi-clock-history" aria-hidden="true"></i>
+                  <span>Last recorded vitals<?= $prevVitalsDateLabel !== '' ? ' (' . esc($prevVitalsDateLabel) . ')' : '' ?> shown in grey — type any updated reading, or reuse below.</span>
+                </div>
+                <div class="ce-prev-vitals-actions">
+                  <?php if (isset($prevVitalsPayload['weight_kg']) || isset($prevVitalsPayload['height_cm'])): ?>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-fill-prev-vitals="anthropometrics">Reuse Height &amp; Weight</button>
+                  <?php endif; ?>
+                  <button type="button" class="btn btn-outline-secondary btn-sm" data-fill-prev-vitals="all">Copy All from Last Visit</button>
+                </div>
+              </div>
+            <?php endif; ?>
+
             <div class="ce-vitals-input-grid">
               <div class="ce-vital-field">
                 <label for="vital_bp_systolic" class="form-label">Systolic BP (mmHg)</label>
@@ -275,7 +345,7 @@ $initialVitalsJson = (string) json_encode([
                        id="vital_bp_systolic"
                        name="bp_systolic" min="30" max="300" step="1"
                        class="form-control"
-                       placeholder="120"
+                       placeholder="<?= esc($formatPrevVital('bp_systolic'), 'attr') ?>"
                        x-model.number="bpSys"
                        value="<?= esc($vitals['bp_systolic'] ?? '') ?>">
                 <span x-show="bpSys >= 140" class="ce-vital-flag ce-vital-flag--crimson">High BP Warning</span>
@@ -287,7 +357,7 @@ $initialVitalsJson = (string) json_encode([
                        id="vital_bp_diastolic"
                        name="bp_diastolic" min="10" max="200" step="1"
                        class="form-control"
-                       placeholder="80"
+                       placeholder="<?= esc($formatPrevVital('bp_diastolic'), 'attr') ?>"
                        x-model.number="bpDia"
                        value="<?= esc($vitals['bp_diastolic'] ?? '') ?>">
               </div>
@@ -298,7 +368,7 @@ $initialVitalsJson = (string) json_encode([
                        id="vital_pulse_bpm"
                        name="pulse_bpm" min="20" max="300" step="1"
                        class="form-control"
-                       placeholder="72"
+                       placeholder="<?= esc($formatPrevVital('pulse_bpm'), 'attr') ?>"
                        value="<?= esc($vitals['pulse_bpm'] ?? '') ?>">
               </div>
 
@@ -309,7 +379,7 @@ $initialVitalsJson = (string) json_encode([
                        step="0.1"
                        name="temp_c" min="25" max="45"
                        class="form-control"
-                       placeholder="36.5"
+                       placeholder="<?= esc($formatPrevVital('temp_c'), 'attr') ?>"
                        x-model.number="tempC"
                        value="<?= esc($vitals['temp_c'] ?? '') ?>">
                 <span x-show="tempC >= 37.8" class="ce-vital-flag ce-vital-flag--amber">Fever</span>
@@ -321,7 +391,7 @@ $initialVitalsJson = (string) json_encode([
                        id="vital_spo2_pct"
                        name="spo2_pct" min="0" max="100" step="1"
                        class="form-control"
-                       placeholder="98"
+                       placeholder="<?= esc($formatPrevVital('spo2_pct'), 'attr') ?>"
                        value="<?= esc($vitals['spo2_pct'] ?? '') ?>">
               </div>
 
@@ -332,7 +402,7 @@ $initialVitalsJson = (string) json_encode([
                        step="0.1"
                        name="weight_kg" min="0.1" max="500"
                        class="form-control"
-                       placeholder="65.0"
+                       placeholder="<?= esc($formatPrevVital('weight_kg'), 'attr') ?>"
                        x-model.number="weight"
                        value="<?= esc($vitals['weight_kg'] ?? '') ?>">
               </div>
@@ -344,7 +414,7 @@ $initialVitalsJson = (string) json_encode([
                        step="0.1"
                        name="height_cm" min="10" max="300"
                        class="form-control"
-                       placeholder="168.0"
+                       placeholder="<?= esc($formatPrevVital('height_cm'), 'attr') ?>"
                        x-model.number="height"
                        value="<?= esc($vitals['height_cm'] ?? '') ?>">
               </div>
@@ -352,9 +422,39 @@ $initialVitalsJson = (string) json_encode([
               <div>
                 <div class="form-label">Body Mass Index (BMI)</div>
                 <div class="ce-bmi-box">
-                  <span class="ce-bmi-val" x-text="calcBmi() || '<?= esc($vitals['bmi'] ?? '—') ?>'"></span>
-                  <span class="badge ce-bmi-tag" :class="bmiBadgeClass()" x-text="bmiCategory()"></span>
+                  <span class="ce-bmi-val" :class="(!calcBmi() && <?= !empty($vitals['bmi']) ? 'false' : 'true' ?> && prevBmi) ? 'ce-bmi-val--muted' : ''" x-text="calcBmi() || '<?= esc($vitals['bmi'] ?? '', 'js') ?>' || prevBmi || '—'"></span>
+                  <span class="badge ce-bmi-tag" :class="bmiBadgeClass()" x-show="calcBmi()" x-text="bmiCategory()"></span>
+                  <span class="badge ce-bmi-tag" x-show="!calcBmi() && <?= !empty($vitals['bmi']) ? 'false' : 'true' ?> && prevBmi">Last visit</span>
                 </div>
+              </div>
+            </div>
+
+            <div class="ce-baseline-health-band">
+              <div>
+                <label for="vital_blood_type" class="form-label">Blood Type</label>
+                <select id="vital_blood_type" name="blood_type" class="form-select"<?= empty($canWriteHealth) ? ' disabled' : '' ?>>
+                  <option value="">Unknown</option>
+                  <?php foreach (\App\Services\Clinic\EncounterService::VALID_BLOOD_TYPES as $bt): ?>
+                    <option value="<?= esc($bt, 'attr') ?>" <?= (($health['blood_type'] ?? '') === $bt) ? 'selected' : '' ?>><?= esc($bt) ?></option>
+                  <?php endforeach; ?>
+                </select>
+              </div>
+              <div>
+                <label for="vital_allergies" class="form-label">Drug &amp; Food Allergies</label>
+                <input type="text"
+                       id="vital_allergies"
+                       name="allergies"
+                       maxlength="1000"
+                       class="form-control"
+                       placeholder=""
+                       value="<?= esc($health['allergies'] ?? '') ?>"<?= empty($canWriteHealth) ? ' disabled' : '' ?>>
+              </div>
+              <div class="form-text m-0 ce-baseline-health-note">
+                <?php if (!empty($canWriteHealth)): ?>
+                  Synced with the patient's chart and Student / Employee profile card.
+                <?php else: ?>
+                  Baseline profile is read-only in intern mode; attending clinic staff can update Blood Type and Allergies.
+                <?php endif; ?>
               </div>
             </div>
           </form>
@@ -532,44 +632,144 @@ $initialVitalsJson = (string) json_encode([
                     <?= csrf_field() ?>
                     <input type="hidden" name="idempotency_key" value="<?= esc($dispenseKey) ?>">
 
-                    <div class="mb-3">
-                      <label for="medicine_id" class="form-label">Select Medicine</label>
-                      <select name="medicine_id" id="medicine_id" class="form-select" required>
-                        <option value="">-- Choose Medicine --</option>
-                        <?php foreach ($availableMedicines as $med): ?>
-                          <?php
-                            $usable = (int) ($med['usable_stock'] ?? 0);
-                            $expiredStock = (int) ($med['expired_stock'] ?? 0);
-                            $quarantinedStock = (int) ($med['quarantined_stock'] ?? 0);
-                            $rawExpiry = (string) ($med['next_expiration_date'] ?? $med['next_expiry'] ?? '');
-                            $nextExp = $rawExpiry !== '' ? date('M j, Y', strtotime($rawExpiry)) : null;
-                            $todayManila = \App\Services\Scheduling\SchedulingClock::today();
-                            $expDays = $rawExpiry !== '' ? (int) ((strtotime($rawExpiry) - strtotime($todayManila)) / 86400) : null;
-                            if ($usable <= 0) {
-                                $blockedParts = [];
-                                if ($expiredStock > 0) {
-                                    $blockedParts[] = $expiredStock . ' expired';
-                                }
-                                if ($quarantinedStock > 0) {
-                                    $blockedParts[] = $quarantinedStock . ' quarantined';
-                                }
-                                $stockText = 'OUT OF STOCK' . ($blockedParts !== [] ? ' (' . implode(', ', $blockedParts) . ')' : '');
-                            } else {
-                                $stockText = 'Usable: ' . $usable . ' ' . $med['unit_of_measure'];
-                            }
-                            $expText = $usable > 0 && $nextExp !== null ? ($expDays !== null && $expDays <= 90 ? ' · Expiring ' . $nextExp : ' · Exp ' . $nextExp) : '';
+                    <?php
+                      $todayManila = \App\Services\Scheduling\SchedulingClock::today();
+                      $inStockGroups = [];
+                      $outOfStockMeds = [];
+                      foreach ($availableMedicines as $med) {
+                          $usable = (int) ($med['usable_stock'] ?? 0);
+                          if ($usable <= 0) {
+                              $outOfStockMeds[] = $med;
+                              continue;
+                          }
+                          $cat = trim((string) ($med['category'] ?? ''));
+                          $catKey = $cat !== '' ? $cat : 'General';
+                          $inStockGroups[$catKey][] = $med;
+                      }
+                      if (count($inStockGroups) > 1) {
+                          ksort($inStockGroups, SORT_NATURAL | SORT_FLAG_CASE);
+                      }
+                      $renderMedOption = static function (array $med, string $catLabel) use ($dispenseOldValue, $todayManila): void {
+                          $usable = (int) ($med['usable_stock'] ?? 0);
+                          $expiredStock = (int) ($med['expired_stock'] ?? 0);
+                          $quarantinedStock = (int) ($med['quarantined_stock'] ?? 0);
+                          $rawExpiry = (string) ($med['next_expiration_date'] ?? $med['next_expiry'] ?? '');
+                          $nextExp = $rawExpiry !== '' ? date('M j, Y', strtotime($rawExpiry)) : null;
+                          $expDays = $rawExpiry !== '' ? (int) ((strtotime($rawExpiry) - strtotime($todayManila)) / 86400) : null;
+                          $blockedParts = [];
+                          if ($usable <= 0) {
+                              if ($expiredStock > 0) {
+                                  $blockedParts[] = $expiredStock . ' expired';
+                              }
+                              if ($quarantinedStock > 0) {
+                                  $blockedParts[] = $quarantinedStock . ' quarantined';
+                              }
+                              $stockText = 'OUT OF STOCK' . ($blockedParts !== [] ? ' (' . implode(', ', $blockedParts) . ')' : '');
+                          } else {
+                              $stockText = 'Usable: ' . $usable . ' ' . $med['unit_of_measure'];
+                          }
+                          $expiringSoon = $usable > 0 && $nextExp !== null && $expDays !== null && $expDays <= 90;
+                          $expText = $usable > 0 && $nextExp !== null ? ($expiringSoon ? ' · Expiring ' . $nextExp : ' · Exp ' . $nextExp) : '';
+
+                          $name = trim((string) ($med['name'] ?? ''));
+                          $genericName = trim((string) ($med['generic_name'] ?? ''));
+                          $strength = trim((string) ($med['strength'] ?? ''));
+                          $dosageForm = trim((string) ($med['dosage_form'] ?? ''));
+                          $dosageFormLabel = $dosageForm !== '' ? ucfirst(strtolower($dosageForm)) : '';
+                          $displayTitle = ($strength !== '' && stripos($name, $strength) === false) ? ($name . ' ' . $strength) : $name;
+                          $displaySub = '';
+                          if ($genericName !== '' && strcasecmp($genericName, $name) !== 0) {
+                              $displaySub = $genericName;
+                              if ($strength !== '' && stripos($genericName, $strength) === false && stripos($displayTitle, $strength) === false) {
+                                  $displaySub .= ' ' . $strength;
+                              }
+                          }
+                          $unit = trim((string) ($med['unit_of_measure'] ?? 'unit'));
+                          $unitDisplay = ($usable === 1 || str_ends_with(strtolower($unit), 's')) ? $unit : $unit . 's';
+                          $minStock = max(5, (int) ($med['minimum_stock_level'] ?? 0));
+                          if ($usable <= 0) {
+                              $badgeText = 'Out of stock';
+                              $badgeTone = 'danger';
+                          } elseif ($usable <= $minStock) {
+                              $badgeText = $usable . ' ' . $unitDisplay;
+                              $badgeTone = 'warn';
+                          } else {
+                              $badgeText = $usable . ' ' . $unitDisplay;
+                              $badgeTone = 'ok';
+                          }
+                          $metaText = '';
+                          $metaTone = 'muted';
+                          if ($usable > 0 && $nextExp !== null) {
+                              $metaText = $expiringSoon ? 'Expiring ' . $nextExp : 'Exp ' . $nextExp;
+                              $metaTone = $expiringSoon ? 'warn' : 'muted';
+                          } elseif ($usable <= 0 && $blockedParts !== []) {
+                              $metaText = implode(' · ', $blockedParts);
+                              $metaTone = 'danger';
+                          }
+                          $searchText = trim($name . ' ' . $genericName . ' ' . $strength . ' ' . $dosageForm . ' ' . $catLabel);
                           ?>
-                          <option value="<?= (int) $med['id'] ?>" <?= $usable <= 0 ? 'disabled' : '' ?> <?= $dispenseOldValue('medicine_id') === (string) $med['id'] ? 'selected' : '' ?>>
+                          <option value="<?= (int) $med['id'] ?>"
+                                  <?= $usable <= 0 ? 'disabled' : '' ?>
+                                  <?= $dispenseOldValue('medicine_id') === (string) $med['id'] ? 'selected' : '' ?>
+                                  data-bd-title="<?= esc($displayTitle) ?>"
+                                  data-bd-form="<?= esc($dosageFormLabel) ?>"
+                                  data-bd-sub="<?= esc($displaySub) ?>"
+                                  data-bd-badge="<?= esc($badgeText) ?>"
+                                  data-bd-badge-tone="<?= esc($badgeTone) ?>"
+                                  data-bd-meta="<?= esc($metaText) ?>"
+                                  data-bd-meta-tone="<?= esc($metaTone) ?>"
+                                  data-bd-search="<?= esc($searchText) ?>"
+                                  data-usable="<?= $usable ?>"
+                                  data-unit="<?= esc($unit) ?>"
+                                  data-unit-display="<?= esc($unitDisplay) ?>"
+                                  data-expiry="<?= esc((string) ($nextExp ?? '')) ?>"
+                                  data-expiring-soon="<?= $expiringSoon ? '1' : '0' ?>"
+                                  data-category="<?= esc($catLabel) ?>">
                             <?= esc($med['name']) ?> (<?= esc($med['generic_name']) ?> <?= esc($med['strength']) ?>) — <?= esc($stockText . $expText) ?>
                           </option>
+                          <?php
+                      };
+                    ?>
+
+                    <div class="mb-3">
+                      <label for="medicine_id" class="form-label">Select Medicine</label>
+                      <select name="medicine_id"
+                              id="medicine_id"
+                              class="form-select"
+                              data-searchable="true"
+                              data-search-placeholder="Search brand, generic, or category…"
+                              data-bd-rich-menu
+                              required>
+                        <option value="">-- Choose Medicine --</option>
+                        <?php foreach ($inStockGroups as $catLabel => $groupMeds): ?>
+                          <optgroup label="<?= esc($catLabel) ?>">
+                            <?php foreach ($groupMeds as $med): ?>
+                              <?php $renderMedOption($med, $catLabel); ?>
+                            <?php endforeach; ?>
+                          </optgroup>
                         <?php endforeach; ?>
+                        <?php if ($outOfStockMeds !== []): ?>
+                          <optgroup label="Out of Stock / Unavailable">
+                            <?php foreach ($outOfStockMeds as $med): ?>
+                              <?php $renderMedOption($med, 'Out of Stock / Unavailable'); ?>
+                            <?php endforeach; ?>
+                          </optgroup>
+                        <?php endif; ?>
                       </select>
+                      <div class="ce-dispense-selected-bar" data-dispense-selected-bar hidden>
+                        <div class="ce-dispense-selected-stock" data-dispense-selected-stock></div>
+                        <div class="ce-dispense-selected-exp" data-dispense-selected-exp></div>
+                      </div>
                       <div class="form-text">Only usable stock is shown. Whole stock units are allocated from active, unexpired batches in earliest-expiry order. No fractional dosing or pack conversion is performed.</div>
                     </div>
 
                     <div class="mb-3">
-                      <label for="quantity" class="form-label">Quantity to Dispense</label>
+                      <div class="ce-qty-label-row">
+                        <label for="quantity" class="form-label mb-0">Quantity to Dispense</label>
+                        <span class="ce-qty-stock-hint" data-dispense-qty-hint hidden></span>
+                      </div>
                       <input type="number" name="quantity" id="quantity" class="form-control ce-mono" min="1" max="1000000" step="1" value="<?= esc($dispenseOldValue('quantity', '1')) ?>" required>
+                      <div class="invalid-feedback" data-dispense-qty-error role="alert"></div>
                     </div>
 
                     <div class="mb-3">
@@ -583,7 +783,12 @@ $initialVitalsJson = (string) json_encode([
                              placeholder="Enter the clinician’s usage instructions">
                     </div>
 
-                    <button type="submit" class="btn btn-primary w-100">
+                    <div class="ce-dispense-feedback" data-dispense-feedback role="alert" aria-live="assertive" hidden>
+                      <i class="bi bi-exclamation-triangle-fill ce-dispense-feedback-icon" aria-hidden="true"></i>
+                      <span class="ce-dispense-feedback-text" data-dispense-feedback-text></span>
+                    </div>
+
+                    <button type="submit" class="btn btn-primary w-100" data-dispense-submit>
                       <i class="bi bi-box-seam" aria-hidden="true"></i> Dispense &amp; Deduct Inventory
                     </button>
                   </form>
@@ -630,6 +835,7 @@ $initialVitalsJson = (string) json_encode([
                 <select name="disposition" id="disposition" class="form-select" required>
                   <option value="discharged" <?= ($enc['disposition'] === 'discharged') ? 'selected' : '' ?>>Discharged (Back to Class / Work)</option>
                   <option value="sent_home" <?= ($enc['disposition'] === 'sent_home') ? 'selected' : '' ?>>Sent Home (Rest Advised)</option>
+                  <option value="sent_home_isolation" <?= ($enc['disposition'] === 'sent_home_isolation') ? 'selected' : '' ?>>Sent Home / Isolation (Communicable)</option>
                   <option value="referred_to_guidance" <?= ($enc['disposition'] === 'referred_to_guidance') ? 'selected' : '' ?>>Refer to Guidance &amp; Counseling</option>
                   <option value="admitted" <?= ($enc['disposition'] === 'admitted') ? 'selected' : '' ?>>Admitted to Clinic Bed</option>
                   <option value="referred_to_hospital" <?= ($enc['disposition'] === 'referred_to_hospital') ? 'selected' : '' ?>>Hospital Transfer</option>
@@ -657,6 +863,81 @@ $initialVitalsJson = (string) json_encode([
                           class="form-control"
                           placeholder="Notes on student condition upon discharge or guidance referral context..."><?= esc($enc['disposition_notes'] ?? '') ?></textarea>
               </div>
+            </div>
+
+            <?php
+            $isIsolationDisposition = ($enc['disposition'] ?? '') === 'sent_home_isolation';
+            $todayIsoManila = \App\Services\Scheduling\SchedulingClock::today();
+            $qualLower = strtolower($selectedQualifier);
+            $suggestedCondition = 'influenza';
+            if (str_contains($qualLower, 'chickenpox') || str_contains($qualLower, 'varicella')) {
+                $suggestedCondition = 'chickenpox';
+            } elseif (str_contains($qualLower, 'measles')) {
+                $suggestedCondition = 'measles';
+            } elseif (str_contains($qualLower, 'dengue')) {
+                $suggestedCondition = 'dengue';
+            } elseif (str_contains($qualLower, 'covid')) {
+                $suggestedCondition = 'covid19';
+            } elseif (str_contains($qualLower, 'ptb') || str_contains($qualLower, 'tuberculosis')) {
+                $suggestedCondition = 'ptb';
+            } elseif (str_contains($qualLower, 'mumps')) {
+                $suggestedCondition = 'mumps';
+            }
+            $suggestedDays = (int) ($isolationDefaultDays[$suggestedCondition] ?? 5);
+            ?>
+            <div class="mb-4" data-isolation-handoff-panel<?= $isIsolationDisposition ? '' : ' hidden' ?>>
+              <?php if (!empty($linkedIsolationCase)): ?>
+                <div class="ce-notice ce-notice-sky">
+                  <div class="ce-notice-body">
+                    <i class="bi bi-shield-check ce-notice-icon" aria-hidden="true"></i>
+                    <div>
+                      An isolation case (<strong><?= esc((string) ($isolationConditions[$linkedIsolationCase['condition_code'] ?? ''] ?? 'Communicable Illness')) ?></strong>) is already linked to this encounter. Sealing will not create a duplicate.
+                    </div>
+                  </div>
+                </div>
+              <?php elseif (!empty($canWriteIsolation)): ?>
+                <div class="p-3 border rounded bg-body-tertiary"
+                     data-isolation-handoff-fields
+                     data-default-days="<?= esc((string) json_encode($isolationDefaultDays, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), 'attr') ?>">
+                  <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                    <h3 class="h6 mb-0"><i class="bi bi-shield-exclamation me-1 text-danger" aria-hidden="true"></i> Isolation &amp; Outbreak Case Handoff</h3>
+                  </div>
+                  <p class="small text-muted mb-3">Completing this encounter logs a linked communicable isolation case directly on the Isolation &amp; Outbreaks calendar.</p>
+                  <div class="row g-3">
+                    <div class="col-md-6">
+                      <label for="isolation_condition_code" class="form-label">Communicable Condition</label>
+                      <select name="isolation_condition_code" id="isolation_condition_code" class="form-select" required<?= $isIsolationDisposition ? '' : ' disabled' ?> data-iso-handoff-condition>
+                        <?php foreach ($isolationConditions as $iCode => $iLabel): ?>
+                          <option value="<?= esc($iCode, 'attr') ?>" <?= $suggestedCondition === $iCode ? 'selected' : '' ?>><?= esc($iLabel) ?></option>
+                        <?php endforeach; ?>
+                      </select>
+                    </div>
+                    <div class="col-md-6" data-iso-handoff-other-wrap hidden>
+                      <label for="isolation_condition_other" class="form-label">Specify Illness</label>
+                      <input type="text" name="isolation_condition_other" id="isolation_condition_other" class="form-control" maxlength="100" placeholder="Enter illness name" disabled>
+                    </div>
+                    <div class="col-sm-4">
+                      <label for="isolation_start_date_iso_enc" class="form-label">Start Date</label>
+                      <input type="date" name="isolation_start_date" id="isolation_start_date_iso_enc" class="form-control ce-mono" value="<?= esc($todayIsoManila, 'attr') ?>" required<?= $isIsolationDisposition ? '' : ' disabled' ?>>
+                    </div>
+                    <div class="col-sm-4">
+                      <label for="isolation_days_enc" class="form-label">Duration (Days)</label>
+                      <input type="number" name="isolation_days" id="isolation_days_enc" class="form-control ce-mono" min="1" max="90" value="<?= $suggestedDays ?>" required<?= $isIsolationDisposition ? '' : ' disabled' ?> data-iso-handoff-days>
+                    </div>
+                    <div class="col-sm-4">
+                      <label for="isolation_status_enc" class="form-label">Initial Status</label>
+                      <select name="isolation_status" id="isolation_status_enc" class="form-select"<?= $isIsolationDisposition ? '' : ' disabled' ?>>
+                        <option value="active_isolation">Active Isolation</option>
+                        <option value="hospitalized">Hospitalized</option>
+                      </select>
+                    </div>
+                    <div class="col-12">
+                      <label for="isolation_notes_enc" class="form-label">Isolation &amp; Tracing Notes (Optional)</label>
+                      <textarea name="isolation_notes" id="isolation_notes_enc" rows="2" class="form-control" maxlength="2000"<?= $isIsolationDisposition ? '' : ' disabled' ?> placeholder="Symptom onset, quarantine advisory issued, close contacts notified..."></textarea>
+                    </div>
+                  </div>
+                </div>
+              <?php endif; ?>
             </div>
 
             <?php

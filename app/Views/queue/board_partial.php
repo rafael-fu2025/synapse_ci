@@ -89,6 +89,15 @@ $skipOnlyCard = ($unit === 'clinic' ? !$canOpenClinicChart : !$canOpenGuidanceSe
               <div class="q-ticket-patient text-truncate">
                 <?= esc($item['last_name'] . ', ' . $item['first_name']) ?>
               </div>
+              <?php if ($unit === 'clinic' && !empty($item['active_isolation'])):
+                  $qIso = $item['active_isolation'];
+                  $qIsoLabel = ($qIso['clearance_status'] ?? '') === 'hospitalized' ? 'Hospitalized' : 'Active Isolation';
+              ?>
+                <div class="q-iso-alert text-danger small fw-semibold d-flex align-items-center gap-1 mt-1" role="status">
+                  <i class="bi bi-shield-exclamation" aria-hidden="true"></i>
+                  <span class="text-truncate"><?= esc($qIsoLabel . ' · ' . ($qIso['condition_label'] ?? 'Communicable')) ?></span>
+                </div>
+              <?php endif; ?>
               <div class="q-ticket-meta">
                 <span class="q-mono">ID: <?= esc($item['mis_id']) ?></span>
                 <?php if (!empty($item['program'])): ?>
@@ -139,6 +148,15 @@ $skipOnlyCard = ($unit === 'clinic' ? !$canOpenClinicChart : !$canOpenGuidanceSe
               <div class="q-ticket-patient text-truncate">
                 <?= esc($item['last_name'] . ', ' . $item['first_name']) ?>
               </div>
+              <?php if ($unit === 'clinic' && !empty($item['active_isolation'])):
+                  $qIso = $item['active_isolation'];
+                  $qIsoLabel = ($qIso['clearance_status'] ?? '') === 'hospitalized' ? 'Hospitalized' : 'Active Isolation';
+              ?>
+                <div class="q-iso-alert text-danger small fw-semibold d-flex align-items-center gap-1 mt-1" role="status">
+                  <i class="bi bi-shield-exclamation" aria-hidden="true"></i>
+                  <span class="text-truncate"><?= esc($qIsoLabel . ' · ' . ($qIso['condition_label'] ?? 'Communicable')) ?></span>
+                </div>
+              <?php endif; ?>
               <div class="q-ticket-meta q-mono">
                 ID: <?= esc($item['mis_id']) ?>
               </div>
@@ -214,6 +232,15 @@ $skipOnlyCard = ($unit === 'clinic' ? !$canOpenClinicChart : !$canOpenGuidanceSe
                 <div class="q-ticket-patient text-truncate mb-2">
                   <?= esc($item['last_name'] . ', ' . $item['first_name']) ?>
                 </div>
+                <?php if ($unit === 'clinic' && !empty($item['active_isolation'])):
+                    $qIso = $item['active_isolation'];
+                    $qIsoLabel = ($qIso['clearance_status'] ?? '') === 'hospitalized' ? 'Hospitalized' : 'Active Isolation';
+                ?>
+                  <div class="q-iso-alert text-danger small fw-semibold d-flex align-items-center gap-1 mb-2" role="status">
+                    <i class="bi bi-shield-exclamation" aria-hidden="true"></i>
+                    <span class="text-truncate"><?= esc($qIsoLabel . ' · ' . ($qIso['condition_label'] ?? 'Communicable')) ?></span>
+                  </div>
+                <?php endif; ?>
                 <div class="queue-card-actions">
                   <button type="button"
                           class="btn btn-outline-primary btn-sm flex-grow-1 queue-card-action-btn"

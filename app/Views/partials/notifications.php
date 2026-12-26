@@ -18,6 +18,7 @@
      data-guidance-referral-sent-url="<?= esc($notificationDestinations['guidanceReferralSent'] ?? '', 'attr') ?>"
      data-guidance-cases-url="<?= esc($notificationDestinations['guidanceCases'] ?? '', 'attr') ?>"
      data-clinic-awaiting-seal-url="<?= esc($notificationDestinations['clinicAwaitingSeal'] ?? '', 'attr') ?>"
+     data-clinic-isolation-url="<?= esc($notificationDestinations['clinicIsolation'] ?? '', 'attr') ?>"
      data-clinic-inventory-url="<?= esc($notificationDestinations['clinicInventory'] ?? '', 'attr') ?>"
      data-facilities-operations-url="<?= esc($notificationDestinations['facilitiesOperations'] ?? '', 'attr') ?>"
      data-announcements-url="<?= esc($notificationDestinations['announcements'], 'attr') ?>"

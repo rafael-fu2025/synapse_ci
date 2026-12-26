@@ -5,6 +5,7 @@ $recentAnnouncements = is_array($recentAnnouncements ?? null) ? $recentAnnouncem
 $activeMiAssignments = is_array($activeMiAssignments ?? null) ? $activeMiAssignments : [];
 $pendingEvaluations = is_array($pendingEvaluations ?? null) ? $pendingEvaluations : [];
 $activeReferrals = is_array($activeReferrals ?? null) ? $activeReferrals : [];
+$portalIsolationNotices = is_array($portalIsolationNotices ?? null) ? $portalIsolationNotices : [];
 $callSlipsList = is_array($callSlipsList ?? null) ? $callSlipsList : [];
 $pendingOnlySlips = array_values(array_filter(
     $callSlipsList,
@@ -123,6 +124,60 @@ $previewAnnouncements = array_slice($recentAnnouncements, 0, 3);
             </div>
           <?php endforeach; ?>
         </div>
+      </div>
+    </section>
+  <?php endif; ?>
+
+  <!-- Neutral Clinic Clearance Status (Zero diagnosis or clinical notes under RA 10173) -->
+  <?php if (!empty($portalIsolationNotices)): ?>
+    <section class="pa-sheet mb-3" data-portal-clearance-card aria-label="Clinic clearance status">
+      <div class="pd-section-head">
+        <div>
+          <h3 class="pd-section-title">Clinic Clearance Status</h3>
+          <p class="pd-section-desc">Current return-to-campus medical monitoring status from the University Clinic. Diagnosis details are omitted here for privacy.</p>
+        </div>
+      </div>
+      <div class="pd-list">
+        <?php foreach ($portalIsolationNotices as $isoNotice):
+            $nStatus = (string) ($isoNotice['clearance_status'] ?? 'active_isolation');
+            $nLabel = match ($nStatus) {
+                'cleared'      => 'Cleared to Return to Class / Work',
+                'hospitalized' => 'Referred / Hospitalized — clearance pending',
+                default        => 'Active Monitoring — clearance pending',
+            };
+            $nTone = match ($nStatus) {
+                'cleared'      => 'is-confirmed',
+                'hospitalized' => 'is-requested',
+                default        => 'is-queue',
+            };
+            $fmtIsoDate = static function (string $d): string {
+                if ($d === '') {
+                    return '—';
+                }
+                try {
+                    return (new \DateTimeImmutable($d, new \DateTimeZone('Asia/Manila')))->format('M j, Y');
+                } catch (\Throwable) {
+                    return $d;
+                }
+            };
+            $nWindow = $fmtIsoDate((string) ($isoNotice['isolation_start_date'] ?? ''))
+                . ' – '
+                . $fmtIsoDate((string) ($isoNotice['isolation_end_date'] ?? ''));
+        ?>
+          <div class="pd-list-row">
+            <div class="pd-list-main">
+              <div class="pd-list-title">
+                <i class="bi bi-shield-check me-1" aria-hidden="true"></i>
+                <span>University Clinic Monitoring Window</span>
+              </div>
+              <div class="pd-list-sub">
+                <span><?= esc($nWindow) ?></span>
+                <span aria-hidden="true">·</span>
+                <span class="pa-status <?= esc($nTone) ?>"><?= esc($nLabel) ?></span>
+              </div>
+            </div>
+          </div>
+        <?php endforeach; ?>
       </div>
     </section>
   <?php endif; ?>

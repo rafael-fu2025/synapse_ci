@@ -55,6 +55,7 @@ final class NotificationService
             'guidanceReferralSent' => PortalContext::urlFor(PortalContext::PORTAL_GUIDANCE, 'guidance/referrals?tab=sent'),
             'guidanceCases' => PortalContext::urlFor(PortalContext::PORTAL_GUIDANCE, 'guidance/cases'),
             'clinicAwaitingSeal' => PortalContext::urlFor(PortalContext::PORTAL_CLINIC, 'clinic/encounters?status=awaiting_seal'),
+            'clinicIsolation' => PortalContext::urlFor(PortalContext::PORTAL_CLINIC, 'clinic/isolation'),
             'clinicInventory' => PortalContext::urlFor(PortalContext::PORTAL_CLINIC, 'clinic/inventory'),
             'facilitiesOperations' => PortalContext::urlFor(PortalContext::PORTAL_BMG, 'facilities'),
         ];

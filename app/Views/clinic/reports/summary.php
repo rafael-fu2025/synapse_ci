@@ -9,11 +9,11 @@
     <input type="hidden" name="from" value="<?= esc($period['from'], 'attr') ?>" data-cr-pdf-from>
     <input type="hidden" name="to" value="<?= esc($period['to'], 'attr') ?>" data-cr-pdf-to>
     <button type="submit" name="format" value="pdf" class="btn btn-primary btn-sm cr-action-pdf" data-cr-pdf-submit>
-      <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> Export LaTeX PDF
+      <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> Export PDF Report
     </button>
   </form>
   <button type="button" class="btn btn-outline-secondary btn-sm cr-action-print" data-print-page>
-    <i class="bi bi-printer" aria-hidden="true"></i> Print
+    <i class="bi bi-printer" aria-hidden="true"></i> Print Summary
   </button>
 </div>
 <?= $this->endSection() ?>
@@ -21,37 +21,61 @@
 <?= $this->section('content') ?>
 <?php
 $shortPresetLabels = [
-    'weekly'      => 'Weekly',
-    'monthly'     => 'Month',
+    'weekly'      => '7 Days',
+    'monthly'     => 'This Month',
     'semester'    => 'Semester',
     'school_year' => 'School Year · CHED',
     'custom'      => 'Custom',
 ];
+
+$formatRangeDisplay = static function (string $fromIso, string $toIso): string {
+    $fromTs = strtotime($fromIso);
+    $toTs = strtotime($toIso);
+    if ($fromTs === false || $toTs === false) {
+        return $fromIso . ' – ' . $toIso;
+    }
+    if ($fromIso === $toIso) {
+        return date('M j, Y', $fromTs);
+    }
+    if (date('Y', $fromTs) === date('Y', $toTs)) {
+        return date('M j', $fromTs) . ' – ' . date('M j, Y', $toTs);
+    }
+    return date('M j, Y', $fromTs) . ' – ' . date('M j, Y', $toTs);
+};
+
+$coverageDisplay = $formatRangeDisplay((string) $period['from'], (string) $period['to']);
+$schoolYearDisplay = str_replace('-', '–', (string) ($summary['school_year'] ?? ''));
 ?>
 <section class="cr-workspace" data-cr-workspace data-endpoint="<?= esc(site_url('/clinic/reports'), 'attr') ?>">
-  <!-- Instant-Switch Reporting Horizon Strip -->
-  <div class="cr-horizon-shell d-print-none">
-    <div class="cr-horizon-row">
-      <div class="cr-horizon-tabs-wrap">
-        <span class="cr-horizon-label">Reporting horizon</span>
-        <nav class="cr-preset-tabs" aria-label="Reporting horizon presets">
-          <?php foreach ($presets as $pKey => $pLabel):
-              $isCurrent = $period['preset'] === $pKey;
-              $tabUrl = site_url('/clinic/reports?' . http_build_query(['preset' => $pKey]));
-          ?>
-            <a
-              href="<?= esc($tabUrl, 'attr') ?>"
-              class="cr-preset-tab<?= $isCurrent ? ' is-active' : '' ?>"
-              data-cr-preset="<?= esc($pKey, 'attr') ?>"
-              data-navigation="false"
-              <?= $isCurrent ? 'aria-current="page"' : '' ?>
-              title="<?= esc($pLabel, 'attr') ?>"
-            ><?= esc($shortPresetLabels[$pKey] ?? $pLabel) ?></a>
-          <?php endforeach; ?>
-        </nav>
-      </div>
+  <!-- Unified Report Command Bar -->
+  <div class="cr-command-bar d-print-none">
+    <div class="cr-command-top">
+      <nav class="cr-preset-tabs" aria-label="Reporting horizon presets">
+        <?php foreach ($presets as $pKey => $pLabel):
+            $isCurrent = $period['preset'] === $pKey;
+            $tabUrl = site_url('/clinic/reports?' . http_build_query(['preset' => $pKey]));
+        ?>
+          <a
+            href="<?= esc($tabUrl, 'attr') ?>"
+            class="cr-preset-tab<?= $isCurrent ? ' is-active' : '' ?>"
+            data-cr-preset="<?= esc($pKey, 'attr') ?>"
+            data-navigation="false"
+            <?= $isCurrent ? 'aria-current="page"' : '' ?>
+            title="<?= esc($pLabel, 'attr') ?>"
+          ><?= esc($shortPresetLabels[$pKey] ?? $pLabel) ?></a>
+        <?php endforeach; ?>
+      </nav>
 
-      <span class="cr-live-status" data-cr-status role="status" aria-live="polite"></span>
+      <div class="cr-command-meta">
+        <span class="cr-live-status" data-cr-status role="status" aria-live="polite"></span>
+        <div class="cr-coverage-pill" data-cr-coverage-pill>
+          <i class="bi bi-calendar3" aria-hidden="true"></i>
+          <span class="cr-coverage-range" data-cr-range-label><?= esc($coverageDisplay) ?></span>
+          <span class="cr-coverage-divider" aria-hidden="true"></span>
+          <span class="cr-sy-chip" data-cr-sy-label>SY <?= esc($schoolYearDisplay) ?></span>
+          <span class="cr-tz-chip" title="Philippine Standard Time (Asia/Manila)">PHT</span>
+        </div>
+      </div>
     </div>
 
     <form
@@ -73,7 +97,12 @@ $shortPresetLabels = [
         <input type="hidden" name="to" id="reportToIso" value="<?= esc($period['to'], 'attr') ?>">
       </div>
       <div class="cr-date-submit">
-        <button type="submit" class="btn btn-primary btn-sm"><i class="bi bi-funnel" aria-hidden="true"></i> Apply range</button>
+        <button type="submit" class="btn btn-primary btn-sm">
+          <i class="bi bi-funnel" aria-hidden="true"></i> Apply Range
+        </button>
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-cr-cancel-custom>
+          Cancel
+        </button>
       </div>
     </form>
 

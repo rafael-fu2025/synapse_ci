@@ -21,6 +21,7 @@ final class ClinicReportInsights
     public const DISPOSITIONS = [
         'discharged' => 'Discharged', 'admitted' => 'Admitted',
         'referred_to_guidance' => 'Referred to Guidance', 'sent_home' => 'Sent Home',
+        'sent_home_isolation' => 'Sent Home / Isolation',
         'referred_to_hospital' => 'Referred to Hospital',
     ];
 

@@ -585,6 +585,8 @@ $routes->group('', ['filter' => ['auth', 'web_csrf', 'portal_host', 'web_access'
         $routes->get('clinic/isolation', 'ClinicIsolationController::index');
         $routes->post('clinic/isolation/store', 'ClinicIsolationController::store');
         $routes->post('clinic/isolation/(:num)/clear', 'ClinicIsolationController::clear/$1');
+        $routes->post('clinic/isolation/(:num)/extend', 'ClinicIsolationController::extend/$1');
+        $routes->get('clinic/isolation/(:num)/certificate', 'ClinicIsolationController::certificate/$1', ['filter' => 'heavy_throttle:pdf,12,60']);
         $routes->post('clinic/isolation/(:num)/archive', 'ClinicIsolationController::archive/$1');
         $routes->post('clinic/isolation/(:num)/restore', 'ClinicIsolationController::restore/$1');
 

@@ -188,4 +188,106 @@ TEX;
 
         return strtr($template, $replacements);
     }
+
+    public static function forIsolationClearance(array $person, array $case, string $issuedBy): string
+    {
+        $e = static fn (string $v): string => LatexReportCompiler::escapeLatex($v);
+        $fmtDate = static function (?string $iso): string {
+            $raw = trim((string) $iso);
+            if ($raw === '') {
+                return '--';
+            }
+            try {
+                return (new \DateTimeImmutable($raw, new \DateTimeZone('Asia/Manila')))->format('M j, Y');
+            } catch (\Throwable) {
+                return $raw;
+            }
+        };
+
+        $startLabel = $fmtDate((string) ($case['isolation_start_date'] ?? ''));
+        $endLabel = $fmtDate((string) ($case['isolation_end_date'] ?? ''));
+        $clearedAtLabel = self::formatManilaTimestamp((string) ($case['cleared_at'] ?? ''));
+        $notes = trim((string) ($case['notes'] ?? ''));
+        $days = max(1, (int) ($case['isolation_days'] ?? 1));
+
+        $replacements = [
+            '__CASE_ID__'   => (string) (int) ($case['id'] ?? 0),
+            '__FULL_NAME__' => $e(trim(($person['last_name'] ?? '') . ', ' . ($person['first_name'] ?? '') . ' ' . ($person['middle_name'] ?? ''))),
+            '__MIS_ID__'    => $e((string) ($person['mis_id'] ?? '--')),
+            '__WINDOW__'    => $e($startLabel . ' to ' . $endLabel . ' (' . $days . ($days === 1 ? ' day' : ' days') . ')'),
+            '__CLEARED_AT__' => $e($clearedAtLabel),
+            '__NOTES__'     => $e($notes !== '' ? $notes : 'Isolation period completed and clinically cleared to resume campus activities.'),
+            '__SIGNER__'    => $e((string) ($case['cleared_by_display_name'] ?? $case['cleared_by_name'] ?? $issuedBy)),
+        ];
+
+        $colors = DocumentHeaderLatex::colorDefinitions();
+        $fancy = DocumentHeaderLatex::fancyHeaderFooter(
+            'University Health Clinic',
+            '\\textbf{Clearance Ref:} CLINIC-ISO-__CASE_ID__',
+            '\\textbf{Issued via SYNAPSE} \\quad \\textit{Foundation University Health Clinic}',
+            'Page \\thepage'
+        );
+        $header = DocumentHeaderLatex::headerContainer(
+            'clinic',
+            'UNIVERSITY HEALTH CLINIC',
+            'Return-to-Class / Work Medical Clearance',
+            '\\textbf{Reference:} CLINIC-ISO-__CASE_ID__ \\quad \\textbf{Issued via:} SYNAPSE'
+        );
+
+        $template = <<<TEX
+\\documentclass[10pt,a4paper]{article}
+\\pdfminorversion=4
+\\usepackage[margin=18mm,top=20mm,bottom=22mm,headheight=14pt,headsep=6mm]{geometry}
+\\usepackage[T1]{fontenc}
+\\IfFileExists{t1ptm.fd}{\\renewcommand{\\rmdefault}{ptm}}{\\renewcommand{\\rmdefault}{utm}}
+\\DeclareSymbolFont{operators}{T1}{\\rmdefault}{m}{n}
+\\SetSymbolFont{operators}{bold}{T1}{\\rmdefault}{b}{n}
+\\usepackage{graphicx,xcolor,tabularx,fancyhdr}
+\\definecolor{Maroon}{HTML}{800000}
+\\definecolor{Ink}{HTML}{293241}
+\\definecolor{Muted}{HTML}{606975}
+{$colors}
+\\color{Ink}
+\\setlength{\\parindent}{0pt}
+\\setlength{\\parskip}{6pt}
+\\renewcommand{\\arraystretch}{1.25}
+\\pdfinfo{/Title (Clinic Return-to-Campus Medical Clearance) /Author (Foundation University)}
+{$fancy}
+\\begin{document}
+{$header}
+
+To Whom It May Concern:
+\\par
+This is to certify that \\textbf{__FULL_NAME__} (University ID: \\textbf{__MIS_ID__}) has completed the required University Clinic monitoring period and is \\textbf{CLEARED TO RETURN TO CLASS / WORK}.
+
+\\vspace{2mm}
+\\noindent\\begin{tabularx}{\\textwidth}{|l|X|}
+\\hline
+\\textbf{Clearance Ref:} & CLINIC-ISO-__CASE_ID__ \\\\ \\hline
+\\textbf{Monitoring Window:} & __WINDOW__ \\\\ \\hline
+\\textbf{Clearance Status:} & \\textbf{CLEARED TO RETURN TO CLASS / WORK} \\\\ \\hline
+\\textbf{Cleared Date/Time:} & __CLEARED_AT__ \\\\ \\hline
+\\textbf{Clinical Clearance Notes:} & __NOTES__ \\\\ \\hline
+\\end{tabularx}
+
+\\vspace{12mm}
+\\noindent\\begin{minipage}[t]{0.55\\textwidth}
+\\rule{60mm}{0.5pt}\\\\
+{\\bfseries __SIGNER__}\\\\
+{\\small University Clinic Health Officer / Attending Clinician}
+\\end{minipage}
+\\hfill
+\\begin{minipage}[t]{0.38\\textwidth}
+{\\small\\color{Muted}Issued for academic/work return-to-campus clearance verification. Specific diagnosis details are omitted to safeguard patient privacy under RA 10173.}
+\\end{minipage}
+
+\\vfill
+\\begin{center}
+\\footnotesize\\textit{CONFIDENTIALITY NOTICE: This clearance slip is protected under RA 10173 (Data Privacy Act of 2012). Unauthorized disclosure or reproduction is strictly prohibited.}
+\\end{center}
+\\end{document}
+TEX;
+
+        return strtr($template, $replacements);
+    }
 }

@@ -857,6 +857,16 @@ final class QueueService
             ));
         }
 
+        if ($unit === 'clinic' && $all !== [] && \App\Services\Database\SchemaCapabilities::tableExists($this->db, 'clinic_cases')) {
+            $personIds = array_map(static fn (array $r): int => (int) ($r['person_id'] ?? 0), $all);
+            $isoMap = (new \App\Services\Clinic\IsolationTrackingService($this->db))->activeCasesForPersons($personIds);
+            foreach ($all as &$item) {
+                $pid = (int) ($item['person_id'] ?? 0);
+                $item['active_isolation'] = $isoMap[$pid] ?? null;
+            }
+            unset($item);
+        }
+
         $buckets = [
             'waiting'         => [],
             'called'          => [],
