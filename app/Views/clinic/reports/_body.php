@@ -161,7 +161,7 @@ $isolationMax = $isolationSummary !== [] ? max(1, max(array_map(static fn (array
   <section class="cr-advisory" aria-label="Communicable cluster advisories">
     <div class="cr-advisory-head">
       <div class="cr-advisory-head-left">
-        <span class="cr-advisory-icon" aria-hidden="true"><i class="bi bi-exclamation-triangle-fill"></i></span>
+        <span class="cr-advisory-icon" aria-hidden="true"><i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i></span>
         <span class="cr-advisory-title">Communicable Cluster Advisories</span>
         <span class="cr-advisory-window">14-day rolling window</span>
       </div>
@@ -193,7 +193,7 @@ $isolationMax = $isolationSummary !== [] ? max(1, max(array_map(static fn (array
     <article class="cr-kpi-card cr-kpi-card--brand">
       <div class="cr-kpi-head">
         <span class="cr-kpi-label">Total Encounters</span>
-        <span class="cr-kpi-icon-box" aria-hidden="true"><i class="bi bi-clipboard2-pulse"></i></span>
+        <span class="cr-kpi-icon-box" aria-hidden="true"><i class="bi bi-clipboard2-pulse" aria-hidden="true"></i></span>
       </div>
       <div class="cr-kpi-value-row">
         <span class="cr-kpi-value"><?= number_format($totalEncounters) ?></span>
@@ -217,7 +217,7 @@ $isolationMax = $isolationSummary !== [] ? max(1, max(array_map(static fn (array
     <article class="cr-kpi-card cr-kpi-card--emerald">
       <div class="cr-kpi-head">
         <span class="cr-kpi-label">Clinical Resolution</span>
-        <span class="cr-kpi-icon-box" aria-hidden="true"><i class="bi bi-check2-circle"></i></span>
+        <span class="cr-kpi-icon-box" aria-hidden="true"><i class="bi bi-check2-circle" aria-hidden="true"></i></span>
       </div>
       <div class="cr-kpi-value-row">
         <span class="cr-kpi-value"><?= number_format($resolvedCount) ?></span>
@@ -246,7 +246,7 @@ $isolationMax = $isolationSummary !== [] ? max(1, max(array_map(static fn (array
     <article class="cr-kpi-card cr-kpi-card--indigo">
       <div class="cr-kpi-head">
         <span class="cr-kpi-label">Medicines Dispensed</span>
-        <span class="cr-kpi-icon-box" aria-hidden="true"><i class="bi bi-capsule"></i></span>
+        <span class="cr-kpi-icon-box" aria-hidden="true"><i class="bi bi-capsule" aria-hidden="true"></i></span>
       </div>
       <div class="cr-kpi-value-row">
         <span class="cr-kpi-value"><?= number_format($dispensedCount) ?></span>
@@ -265,7 +265,7 @@ $isolationMax = $isolationSummary !== [] ? max(1, max(array_map(static fn (array
     <article class="cr-kpi-card <?= $isolationCount > 0 ? 'cr-kpi-card--rose' : 'cr-kpi-card--emerald' ?>">
       <div class="cr-kpi-head">
         <span class="cr-kpi-label">Surveillance &amp; Clearances</span>
-        <span class="cr-kpi-icon-box" aria-hidden="true"><i class="bi bi-shield-check"></i></span>
+        <span class="cr-kpi-icon-box" aria-hidden="true"><i class="bi bi-shield-check" aria-hidden="true"></i></span>
       </div>
       <div class="cr-kpi-value-row">
         <span class="cr-kpi-value"><?= number_format($isolationCount) ?></span>
