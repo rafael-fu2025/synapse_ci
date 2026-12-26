@@ -360,7 +360,8 @@ final class GuidanceCaseService
         if ($note === null) {
             return null;
         }
-        $plaintext = $this->encryptionService->decrypt($note['notes_cipher'], $note['notes_nonce'], $note['notes_tag'], (int) $note['notes_key_version']);
+        $noteAad = EncryptionService::contextAad(CurrentBranch::id(), 'counselling_notes', 'notes', $sessionId);
+        $plaintext = $this->encryptionService->decryptWithLegacyFallback($note['notes_cipher'], $note['notes_nonce'], $note['notes_tag'], (int) $note['notes_key_version'], $noteAad);
         // Never release plaintext unless the same-connection audit append succeeds.
         $this->audit('session', $sessionId, 'note_read', $actor);
         return [
@@ -501,12 +502,13 @@ final class GuidanceCaseService
         $session = $this->getSession($sessionId);
         [, $actor] = $this->authorizedCase((int) $session['case_id'], 'guidance.cases.read');
         $history = [];
+        $noteAad = EncryptionService::contextAad(CurrentBranch::id(), 'counselling_notes', 'notes', $sessionId);
         foreach ($this->noteModel->getVersionHistory($sessionId) as $note) {
             $history[] = [
                 'id' => (int) $note['id'],
                 'version' => (int) $note['version'], 'is_draft' => false,
                 'created_at' => $note['created_at'], 'author_name' => $note['author_name'],
-                'text' => $this->encryptionService->decrypt($note['notes_cipher'], $note['notes_nonce'], $note['notes_tag'], (int) $note['notes_key_version']),
+                'text' => $this->encryptionService->decryptWithLegacyFallback($note['notes_cipher'], $note['notes_nonce'], $note['notes_tag'], (int) $note['notes_key_version'], $noteAad),
             ];
         }
         // Fail closed if the metadata-only audit append cannot be persisted.
@@ -516,7 +518,7 @@ final class GuidanceCaseService
         return $history;
     }
 
-    /** Edit an individual encrypted note entry while the counseling session is still open. */
+    /** Append a superseding encrypted note version for the latest finalized entry while open. */
     public function updateSessionNote(
         int $sessionId,
         int $noteId,
@@ -537,27 +539,39 @@ final class GuidanceCaseService
                 throw new InvalidArgumentException('Session note not found.', 404);
             }
 
-            $payload = $this->notePayload($sessionId, $plaintext, (int) $authority['id']);
-            unset($payload['branch_id'], $payload['session_id'], $payload['created_at']);
-            $this->must($this->db->table('counselling_notes')
-                ->where('branch_id', CurrentBranch::id())
-                ->where('session_id', $sessionId)
-                ->where('id', $noteId)
-                ->update($payload));
-            $this->audit('session', $sessionId, 'note_updated', $authority);
+            $latest = $this->db->query(
+                'SELECT * FROM ' . $this->table('counselling_notes') . ' WHERE branch_id = ? AND session_id = ? AND is_draft = 0 ORDER BY version DESC, id DESC LIMIT 1 FOR UPDATE',
+                [CurrentBranch::id(), $sessionId]
+            )->getRowArray();
+            if ($latest === null || (int) $existing['id'] !== (int) $latest['id']) {
+                throw new RuntimeException('Only the latest finalized note version can be superseded.', 409);
+            }
 
-            return $this->noteModel->scoped()->find($noteId) ?? [];
+            $nextVersion = (int) $latest['version'] + 1;
+            if ($nextVersion > 4294967295) {
+                throw new RuntimeException('Note version numbering is exhausted.', 409);
+            }
+
+            $newId = $this->noteModel->insert($this->notePayload($sessionId, $plaintext, (int) $authority['id']) + [
+                'version'            => $nextVersion,
+                'is_draft'           => 0,
+                'supersedes_note_id' => (int) $existing['id'],
+            ]);
+            $this->must($newId !== false);
+            $this->audit('session', $sessionId, 'note_superseded', $authority);
+
+            return $this->noteModel->scoped()->find((int) $newId) ?? [];
         });
     }
 
-    /** Remove an individual encrypted note entry while the counseling session is still open. */
+    /** Remove only an unfinalized draft note; finalized counseling notes are immutable (409). */
     public function deleteSessionNote(
         int $sessionId,
         int $noteId,
         int $userId,
         ?array $actor = null
     ): void {
-        $this->transaction(function () use ($sessionId, $noteId, $userId, $actor): void {
+        $this->transaction(function () use ($sessionId, $noteId, $userId, $actor): array {
             $authority = $this->mutationActor($actor, 'guidance.cases.write', $userId);
             $candidate = $this->sessionRow($sessionId);
             $case = $this->caseRow((int) $candidate['case_id'], true);
@@ -565,24 +579,23 @@ final class GuidanceCaseService
             $session = $this->lockedSession($sessionId, $candidate);
             $this->assertSessionOpenForNotes($session);
 
-            $existing = $this->current('counselling_notes', 'id = ? AND session_id = ? AND is_draft = 0', [$noteId, $sessionId]);
+            $existing = $this->current('counselling_notes', 'id = ? AND session_id = ?', [$noteId, $sessionId]);
             if ($existing === null) {
                 throw new InvalidArgumentException('Session note not found.', 404);
             }
-
-            // Detach any supersedes_note_id FK reference before deleting the row.
-            $this->db->table('counselling_notes')
-                ->where('branch_id', CurrentBranch::id())
-                ->where('session_id', $sessionId)
-                ->where('supersedes_note_id', $noteId)
-                ->update(['supersedes_note_id' => $existing['supersedes_note_id'] ?? null]);
+            if ((int) ($existing['is_draft'] ?? 0) === 0) {
+                throw new RuntimeException('Finalized counseling notes are immutable and cannot be deleted.', 409);
+            }
 
             $this->must($this->db->table('counselling_notes')
                 ->where('branch_id', CurrentBranch::id())
                 ->where('session_id', $sessionId)
                 ->where('id', $noteId)
+                ->where('is_draft', 1)
                 ->delete());
-            $this->audit('session', $sessionId, 'note_deleted', $authority);
+            $this->audit('session', $sessionId, 'note_draft_deleted', $authority);
+
+            return [];
         });
     }
 
@@ -626,7 +639,8 @@ final class GuidanceCaseService
         if (in_array(null, $values, true) || !is_numeric($version) || (int) $version < 1) {
             throw new RuntimeException('Guidance outcome ciphertext is incomplete.', 503);
         }
-        return $this->encryptionService->decrypt((string) $cipher, (string) $nonce, (string) $tag, (int) $version);
+        $aad = EncryptionService::contextAad((int) ($row['branch_id'] ?? CurrentBranch::id()), 'counselling_outcomes', $prefix);
+        return $this->encryptionService->decryptWithLegacyFallback((string) $cipher, (string) $nonce, (string) $tag, (int) $version, $aad);
     }
 
     /** Build nullable encrypted outcome columns; null notes leave legacy behavior unchanged. */
@@ -639,7 +653,8 @@ final class GuidanceCaseService
         if ($plaintext === '' || mb_strlen($plaintext) > 2000) {
             throw new InvalidArgumentException('Outcome notes must be between 1 and 2000 characters.', 422);
         }
-        $encrypted = $this->encryptionService->encrypt($plaintext);
+        $aad = EncryptionService::contextAad(CurrentBranch::id(), 'counselling_outcomes', $prefix);
+        $encrypted = $this->encryptionService->encrypt($plaintext, null, $aad);
         return [
             $prefix . '_cipher' => $encrypted['cipher'],
             $prefix . '_nonce' => $encrypted['nonce'],
@@ -971,7 +986,8 @@ final class GuidanceCaseService
         if (strlen($plaintext) > 8192) {
             throw new GuidanceNoteTooLongException('Session notes must not exceed 8192 bytes.', 422);
         }
-        $encrypted = $this->encryptionService->encrypt($plaintext);
+        $aad = EncryptionService::contextAad(CurrentBranch::id(), 'counselling_notes', 'notes', $sessionId);
+        $encrypted = $this->encryptionService->encrypt($plaintext, null, $aad);
         return [
             'branch_id' => CurrentBranch::id(), 'session_id' => $sessionId,
             'notes_cipher' => $encrypted['cipher'], 'notes_nonce' => $encrypted['nonce'],

@@ -244,6 +244,20 @@ final class IsolationTrackingService
             }
         }
 
+        // Fail-closed metadata-only read audit for isolation roster access (RA 10173).
+        $auditActor = $actor ?? (new \App\Services\AuthenticatedUser())->current();
+        if ($auditActor !== null) {
+            (new \App\Services\Audit\AuditService(null, $this->db))->log(
+                'clinic.isolation.list_read',
+                'clinic_case',
+                'list',
+                'read',
+                ['result_count' => count($rosterCases), 'status_filter' => $status],
+                $auditActor['id'] ?? null,
+                isset($auditActor['role']) ? (string) $auditActor['role'] : null
+            );
+        }
+
         return [
             'month'                     => $month,
             'monthLabel'                => $monthStart->format('F Y'),

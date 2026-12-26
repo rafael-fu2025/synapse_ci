@@ -200,7 +200,6 @@ $routes->group('', ['filter' => ['auth', 'web_csrf', 'portal_host', 'web_access'
     $routes->get('portal/settings/photo', 'ProfileSettingsController::photo');
     $routes->post('portal/settings/photo', 'ProfileSettingsController::upload');
     $routes->post('portal/settings/photo/remove', 'ProfileSettingsController::remove');
-    $routes->post('portal/settings/contact-info', 'ProfileSettingsController::updateContactInfo');
 
     // Operational Teams tasks use department membership, not clinical record grants.
     foreach (['clinic', 'guidance', 'facilities'] as $unit) {
@@ -369,6 +368,7 @@ $routes->group('', ['filter' => ['auth', 'web_csrf', 'portal_host', 'web_access'
 
     // APIs
     $routes->get('api/patients/search', 'PatientLookupController::search');
+    $routes->get('api/guidance/clients/search', 'PatientLookupController::searchGuidanceClients');
     $routes->get('api/appointments/slots', 'AppointmentController::slots');
 
     // Guidance Console - Gated to Guidance Staff & Counselors
@@ -453,15 +453,7 @@ $routes->group('', ['filter' => ['auth', 'web_csrf', 'portal_host', 'web_access'
         $routes->post('guidance/safety/escalate', 'GuidanceIntakeController::recordEscalation');
         $routes->post('guidance/safety/escalations/(:num)/ack', 'GuidanceIntakeController::acknowledgeEscalation/$1');
 
-        // Guidance Episodes & Call Slips
-        $routes->get('guidance/episodes', 'GuidanceEpisodeController::index');
-        $routes->post('guidance/episodes/open', 'GuidanceEpisodeController::open');
-        $routes->get('guidance/episodes/(:num)', 'GuidanceEpisodeController::show/$1');
-        $routes->post('guidance/episodes/(:num)/close', 'GuidanceEpisodeController::close/$1');
-        $routes->post('guidance/episodes/(:num)/transfer', 'GuidanceEpisodeController::transfer/$1');
-        $routes->post('guidance/episodes/(:num)/archive', 'GuidanceEpisodeController::archive/$1');
-        $routes->post('guidance/episodes/(:num)/restore', 'GuidanceEpisodeController::restore/$1');
-
+        // Guidance Call Slips
         $routes->get('guidance/call-slips', 'GuidanceCallSlipController::index');
         $routes->post('guidance/call-slips/issue', 'GuidanceCallSlipController::issue');
         $routes->post('guidance/call-slips/(:num)/status', 'GuidanceCallSlipController::updateStatus/$1');
@@ -499,6 +491,7 @@ $routes->group('', ['filter' => ['auth', 'web_csrf', 'portal_host', 'web_access'
     $routes->post('portal/referrals/store', 'GuidanceIntakeController::portalStore');
     $routes->post('portal/referrals/(:num)/withdraw', 'GuidanceIntakeController::withdraw/$1');
     $routes->get('portal/call-slips', 'PortalController::callSlips');
+    $routes->post('portal/call-slips/(:num)/acknowledge', 'GuidanceCallSlipController::portalAcknowledgeCallSlip/$1');
     $routes->post('portal/guidance/call-slips/(:num)/acknowledge', 'GuidanceCallSlipController::portalAcknowledgeCallSlip/$1');
 
 

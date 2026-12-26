@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Services\CurrentBranch;
+
 final class CounsellingSessionModel extends BranchModel
 {
     protected $table = 'patient_charts';
@@ -52,6 +54,7 @@ final class CounsellingSessionModel extends BranchModel
             $row['chart_type'] ??= ($entry === 'followup' ? 'guidance_followup' : 'counselling_session');
             if (! isset($row['person_id']) && ! empty($row['case_id'])) {
                 $case = $this->db->table('counselling_cases')->select('person_id')
+                    ->where('branch_id', CurrentBranch::id())
                     ->where('id', (int) $row['case_id'])->get()->getRowArray();
                 if ($case !== null) {
                     $row['person_id'] = (int) $case['person_id'];

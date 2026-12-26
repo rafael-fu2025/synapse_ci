@@ -130,7 +130,7 @@ final class StudentInternPolicyTest extends CIUnitTestCase
         $clinic = $models->getPermissionsForRole('clinic_intern');
         $this->assertContains('clinic.encounters.read', $clinic);
         $this->assertContains('portal.records.read', $clinic);
-        $this->assertContains('guidance.assessments.take', $clinic);
+        $this->assertNotContains('guidance.assessments.take', $clinic);
         $this->assertContains('guidance.evaluations.submit', $clinic);
         $this->assertNotContains('clinic.encounters.seal', $clinic);
         $this->assertNotContains('clinic.inventory.write', $clinic);
@@ -146,6 +146,7 @@ final class StudentInternPolicyTest extends CIUnitTestCase
         $this->assertNotContains('guidance.cases.create', $guidance);
         $this->assertNotContains('guidance.clinical.cosign', $guidance);
         $this->assertNotContains('guidance.surveys.manage', $guidance);
+        $this->assertNotContains('guidance.assessments.take', $guidance);
         $this->assertNotContains('guidance.assessments.view', $guidance);
 
         $bmg = $models->getPermissionsForRole('bmg_intern');

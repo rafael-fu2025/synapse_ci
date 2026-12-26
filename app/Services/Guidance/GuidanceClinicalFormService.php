@@ -175,6 +175,20 @@ class GuidanceClinicalFormService
         if (isset(self::FORM_CODES_TO_KEYS[$trimmed])) {
             return self::FORM_CODES_TO_KEYS[$trimmed];
         }
+        $upper = strtoupper($trimmed);
+        $shortAliases = [
+            'PIF-008' => 'psychosocial_support_interview',
+            'PCF-008' => 'psychosocial_support_contact',
+            'CCF-009' => 'counseling_contact_sheet',
+        ];
+        if (isset($shortAliases[$upper])) {
+            return $shortAliases[$upper];
+        }
+        foreach (self::FORM_CODES_TO_KEYS as $code => $key) {
+            if (strtoupper($code) === $upper) {
+                return $key;
+            }
+        }
 
         throw new InvalidArgumentException("Invalid clinical form key: {$formKey}", 422);
     }

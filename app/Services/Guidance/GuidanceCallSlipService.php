@@ -273,10 +273,33 @@ final class GuidanceCallSlipService
                         $purposeDisplay = $purpose === 'others' && $purposeOther !== null
                             ? $purposeOther
                             : ucwords(str_replace('_', ' ', $purpose));
+                        $dateStr = date('Ymd', strtotime($callDate));
+                        $apptPrefix = "APT-{$dateStr}-";
+                        $apptTableSql = $this->db->protectIdentifiers($this->db->prefixTable('appointments'));
+                        $lastAppt = $this->db->query(
+                            "SELECT appointment_number FROM {$apptTableSql} WHERE branch_id = ? AND appointment_number LIKE ? ORDER BY id DESC LIMIT 1",
+                            [$tid, $apptPrefix . '%']
+                        )->getRowArray();
+                        $nextApptSeq = 1;
+                        if ($lastAppt !== null && !empty($lastAppt['appointment_number'])) {
+                            $nextApptSeq = ((int) substr((string) $lastAppt['appointment_number'], strlen($apptPrefix))) + 1;
+                        }
+                        $apptNumber = sprintf('%s%04d', $apptPrefix, $nextApptSeq);
+                        while ($this->db->table('appointments')
+                            ->where('branch_id', $tid)
+                            ->where('appointment_number', $apptNumber)
+                            ->countAllResults() > 0) {
+                            $nextApptSeq++;
+                            $apptNumber = sprintf('%s%04d', $apptPrefix, $nextApptSeq);
+                        }
                         $this->db->table('appointments')->insert([
                             'branch_id'            => $tid,
                             'unit'                 => 'guidance',
                             'person_id'            => $personId,
+                            'episode_id'           => $episodeId,
+                            'appointment_number'   => $apptNumber,
+                            'purpose'              => \App\Models\GuidanceAppointmentModel::mapPurposeToEnum($purpose),
+                            'purpose_other'        => $purposeOther,
                             'provider_user_id'     => $apptProviderId,
                             'staff_assignment_id'  => $staffAssignmentId,
                             'starts_at'            => $startsAt,
@@ -873,9 +896,8 @@ final class GuidanceCallSlipService
                 (string) ($actor['role'] ?? 'system')
             );
         } catch (Throwable $e) {
-            // A failed audit write must never roll back a committed clinical transaction, but it must
-            // not be silent either: log the class and origin without the message or trace.
             \App\Services\Logging\SafeExceptionLogger::log($e, 'guidance.audit.call_slip', [], 'warning');
+            throw new RuntimeException('Audit log failure.', 503, $e);
         }
     }
 }

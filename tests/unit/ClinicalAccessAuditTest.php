@@ -264,7 +264,10 @@ final class ClinicalAccessAuditTest extends CIUnitTestCase
         $request = $this->request('api/patients/search', get: ['q' => 'Synthetic']);
         $controller = new PatientLookupController();
         $controller->initController($request, service('response'), new \Psr\Log\NullLogger());
-        $response = $controller->search();
+        self::assertSame(403, $controller->search()->getStatusCode());
+        $guidanceReq = $this->request('api/guidance/clients/search', get: ['q' => 'Synthetic']);
+        $controller->initController($guidanceReq, service('response'), new \Psr\Log\NullLogger());
+        $response = $controller->searchGuidanceClients();
         self::assertSame(200, $response->getStatusCode());
         self::assertSame([1], array_map('intval', array_column(json_decode($response->getBody(), true)['results'], 'id')));
     }

@@ -118,7 +118,7 @@ $canMisNavigation = $canMain && in_array($role, ['superadmin', 'clinic_admin', '
               ['portal' => 'clinic', 'path' => 'clinic/reports', 'label' => 'Periodic & CHED Reports', 'icon' => 'bi bi-file-earmark-bar-graph', 'permissions' => ['clinic.reports.export', 'reports.read']],
           ]) ?>
           <?= $sidebarGroup('Team & Insights', 'bi bi-people', [
-              ['portal' => 'clinic', 'path' => 'clinic/teams', 'label' => 'Clinic Teams', 'icon' => 'bi bi-people', 'visible' => $role !== 'clinic_intern' || \App\Services\Access\InternCapabilities::has($currentUser, \App\Services\Access\InternCapabilities::CLINIC_TEAMS)],
+              ['portal' => 'clinic', 'path' => 'clinic/teams', 'label' => 'Clinic Teams', 'icon' => 'bi bi-people', 'visible' => config(\Config\TeamWorkspace::class)->enabled && ($role !== 'clinic_intern' || \App\Services\Access\InternCapabilities::has($currentUser, \App\Services\Access\InternCapabilities::CLINIC_TEAMS))],
               ['portal' => 'clinic', 'path' => 'clinic/announcements', 'label' => 'Clinic Announcements', 'icon' => 'bi bi-megaphone', 'permissions' => ['clinic.announcements.manage'], 'visible' => in_array($role, ['clinic_admin', 'superadmin'], true)],
               ['portal' => 'clinic', 'path' => 'clinic/insights', 'label' => 'Insights & Program Planning', 'icon' => 'bi bi-lightbulb', 'visible' => $canAiInsights('clinic')],
           ]) ?>
@@ -145,7 +145,7 @@ $canMisNavigation = $canMain && in_array($role, ['superadmin', 'clinic_admin', '
               ['portal' => 'guidance', 'path' => 'guidance/question-bank', 'label' => 'Question Bank', 'icon' => 'bi bi-collection', 'permissions' => ['guidance.surveys.manage'], 'visible' => in_array($role, ['guidance_admin', 'guidance_supervisor', 'superadmin'], true)],
           ]) ?>
           <?= $sidebarGroup('Team & Insights', 'bi bi-people', [
-              ['portal' => 'guidance', 'path' => 'guidance/teams', 'label' => 'Guidance Teams', 'icon' => 'bi bi-people', 'visible' => $role !== 'guidance_intern' || \App\Services\Access\InternCapabilities::has($currentUser, \App\Services\Access\InternCapabilities::GUIDANCE_TEAMS)],
+              ['portal' => 'guidance', 'path' => 'guidance/teams', 'label' => 'Guidance Teams', 'icon' => 'bi bi-people', 'visible' => config(\Config\TeamWorkspace::class)->enabled && ($role !== 'guidance_intern' || \App\Services\Access\InternCapabilities::has($currentUser, \App\Services\Access\InternCapabilities::GUIDANCE_TEAMS))],
               ['portal' => 'guidance', 'path' => 'guidance/announcements', 'label' => 'Guidance Announcements', 'icon' => 'bi bi-megaphone', 'permissions' => ['guidance.announcements.manage'], 'visible' => in_array($role, ['guidance_admin', 'guidance_supervisor', 'superadmin'], true)],
               ['portal' => 'guidance', 'path' => 'guidance/insights', 'label' => 'Insights & Program Planning', 'icon' => 'bi bi-lightbulb', 'visible' => $canAiInsights('guidance')],
           ]) ?>

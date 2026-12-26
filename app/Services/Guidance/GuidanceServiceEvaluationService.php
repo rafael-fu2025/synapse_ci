@@ -286,6 +286,10 @@ class GuidanceServiceEvaluationService
         if ($providerUserId <= 0) {
             throw new InvalidArgumentException('Valid provider user ID is required to issue an evaluation token.', 422);
         }
+        $effectiveActor = $actor ?? $this->defaultActor;
+        if ($effectiveActor !== null && (int) ($effectiveActor['id'] ?? 0) === $providerUserId) {
+            throw new RuntimeException('Providers cannot issue evaluation tokens for their own sessions.', 403);
+        }
 
         $canonicalType = $this->resolveEvaluationType($evaluationType);
         $formCode = self::FORM_CODES[$canonicalType];
@@ -339,13 +343,11 @@ class GuidanceServiceEvaluationService
             try {
                 $insertData['encrypted_token'] = $this->encryptComment($rawToken);
             } catch (Throwable $error) {
-                // Degrading to a null ciphertext stores the raw token in plaintext, so this is a
-                // security-relevant fallback and must be loud (CWE-390).
                 \App\Services\Logging\SafeExceptionLogger::log($error, 'guidance.service_evaluation.token.encrypt', [
                     'appointment_id' => $appointmentId,
                     'person_id'      => $personId,
                 ]);
-                $insertData['encrypted_token'] = null;
+                throw new RuntimeException('Unable to protect evaluation token.', 503, $error);
             }
         }
 
@@ -817,6 +819,14 @@ class GuidanceServiceEvaluationService
 
         $booleanRate = round($trueCount / $count, 4);
 
+        if (is_array($visitDistribution)) {
+            foreach ($visitDistribution as $vtKey => $vtCount) {
+                if ((int) $vtCount > 0 && (int) $vtCount < self::MIN_COHORT_SIZE) {
+                    $visitDistribution[$vtKey] = null;
+                }
+            }
+        }
+
         return [
             'cohort_met'                   => true,
             'total_responses'              => $count,
@@ -985,7 +995,8 @@ class GuidanceServiceEvaluationService
     private function encryptComment(string $plaintext): string
     {
         try {
-            $encrypted = $this->encryptionService->encrypt($plaintext);
+            $aad = EncryptionService::contextAad(CurrentBranch::id(), 'guidance_service_evaluations', 'comment');
+            $encrypted = $this->encryptionService->encrypt($plaintext, null, $aad);
             return json_encode([
                 'c' => base64_encode($encrypted['cipher']),
                 'n' => base64_encode($encrypted['nonce']),
@@ -1008,11 +1019,13 @@ class GuidanceServiceEvaluationService
                 return null;
             }
 
-            return $this->encryptionService->decrypt(
+            $aad = EncryptionService::contextAad(CurrentBranch::id(), 'guidance_service_evaluations', 'comment');
+            return $this->encryptionService->decryptWithLegacyFallback(
                 base64_decode((string) $decoded['c'], true) ?: '',
                 base64_decode((string) $decoded['n'], true) ?: '',
                 base64_decode((string) $decoded['t'], true) ?: '',
-                (int) $decoded['v']
+                (int) $decoded['v'],
+                $aad
             );
         } catch (Throwable $error) {
             \App\Services\Logging\SafeExceptionLogger::log($error, 'guidance.service_evaluation.token.decrypt', [], 'warning');

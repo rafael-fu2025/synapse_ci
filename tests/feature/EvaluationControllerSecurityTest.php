@@ -87,6 +87,7 @@ final class EvaluationControllerSecurityTest extends CIUnitTestCase
         ]);
         $this->db->table('user_accounts')->insertBatch([
             ['id' => 10, 'branch_id' => 1, 'person_id' => 1, 'username' => 'counselor.carl', 'email' => 'carl@example.test', 'role' => 'counsellor', 'status' => 'active', 'auth_version' => 1],
+            ['id' => 11, 'branch_id' => 1, 'person_id' => 1, 'username' => 'supervisor.sue', 'email' => 'sue@example.test', 'role' => 'guidance_supervisor', 'status' => 'active', 'auth_version' => 1],
             ['id' => 20, 'branch_id' => 1, 'person_id' => 2, 'username' => 'student.alice', 'email' => 'alice@example.test', 'role' => 'student', 'status' => 'active', 'auth_version' => 1],
             ['id' => 30, 'branch_id' => 1, 'person_id' => 3, 'username' => 'student.bob', 'email' => 'bob@example.test', 'role' => 'student', 'status' => 'active', 'auth_version' => 1],
         ]);
@@ -188,9 +189,11 @@ final class EvaluationControllerSecurityTest extends CIUnitTestCase
 
     public function testIssueTokenNeverDisclosesRawTokenOrRedeemUrlToProvider(): void
     {
-        $res = $this->requestAs(10, 'POST', 'guidance/evaluations/issue', [
-            'person_id'       => 2,
-            'evaluation_type' => GuidanceServiceEvaluationService::TYPE_PSYCHOSOCIAL,
+        // Supervisor (11) issues on behalf of provider (10); self-issuance by 10 is forbidden (P1-5).
+        $res = $this->requestAs(11, 'POST', 'guidance/evaluations/issue', [
+            'person_id'        => 2,
+            'provider_user_id' => 10,
+            'evaluation_type'  => GuidanceServiceEvaluationService::TYPE_PSYCHOSOCIAL,
         ], true);
 
         $res->assertStatus(201);

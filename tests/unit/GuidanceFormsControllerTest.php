@@ -174,8 +174,8 @@ final class GuidanceFormsControllerTest extends CIUnitTestCase
                 'verification_code' => 'SYN-DOC-TEST1234',
                 'status' => 'active',
                 'issued_at' => '2026-11-13 10:00:00',
+                'voided_at' => null,
                 'pdf_sha256' => 'synthetic-pdf-hash',
-                'void_reason' => null,
             ]);
 
         // Controller does not require auth for verification
@@ -186,6 +186,7 @@ final class GuidanceFormsControllerTest extends CIUnitTestCase
         $body = json_decode((string) $result->getBody(), true);
         $this->assertSame('success', $body['status']);
         $this->assertSame('SYN-DOC-TEST1234', $body['verification']['verification_code']);
+        $this->assertArrayNotHasKey('void_reason', $body['verification']);
         $this->assertArrayNotHasKey('person_id', $body['verification']);
         $this->assertArrayNotHasKey('student_name', $body['verification']);
     }

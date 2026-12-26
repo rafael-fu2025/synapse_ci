@@ -52,7 +52,7 @@
   <a class="skip-link" href="#document">Skip to document</a>
   <aside class="status-banner status-warning" aria-label="Document execution status">
     <strong>Execution document is not acceptance-ready</strong>
-    <p>PASS=0, FAIL=0, BLOCKED=0, NOT_RUN=266, NOT_IN_RUN=0. Suite status is DRAFT. Any NOT_IN_RUN case is excluded scope, not accepted evidence; failures or blocked/unrun cases prevent acceptance readiness.</p>
+    <p>PASS=0, FAIL=0, BLOCKED=0, NOT_RUN=254, NOT_IN_RUN=0. Suite status is DRAFT. Any NOT_IN_RUN case is excluded scope, not accepted evidence; failures or blocked/unrun cases prevent acceptance readiness.</p>
   </aside>
   <main id="document" tabindex="-1">
     <article aria-label="SYNAPSE Black-Box Testing">
@@ -60,7 +60,7 @@
 <h2 id="document-status">Document status</h2>
 <blockquote>
 <p><strong>Document status: DRAFT.</strong> This file is generated from ordered section sources and grouped by <strong>User Role -&gt; Module -&gt; Functionality</strong> to match the capstone Use Case model (Figure 5). Do not edit generated output by hand.</p>
-<p><strong>Execution state:</strong> NOT_RUN=266, PASS=0, FAIL=0, BLOCKED=0, NOT_IN_RUN=0. A non-NOT_RUN value is accepted only through a supplied sanitized results file whose artifacts are internally hash-consistent; hashes alone are not trusted execution attestation.</p>
+<p><strong>Execution state:</strong> NOT_RUN=254, PASS=0, FAIL=0, BLOCKED=0, NOT_IN_RUN=0. A non-NOT_RUN value is accepted only through a supplied sanitized results file whose artifacts are internally hash-consistent; hashes alone are not trusted execution attestation.</p>
 </blockquote>
 <h2 id="metadata">Metadata</h2>
 <div class="table-scroll" role="region" aria-label="Scrollable table" tabindex="0"><table>
@@ -92,7 +92,7 @@
 </tr>
 <tr>
 <td>Expected cases</td>
-<td>266</td>
+<td>254</td>
 </tr>
 <tr>
 <td>Result overlay</td>
@@ -104,15 +104,15 @@
 </tr>
 <tr>
 <td>Use-case catalog</td>
-<td>70 use cases across 21 actor groups (<code>papers/blackbox/use-cases.json</code>)</td>
+<td>67 use cases across 21 actor groups (<code>papers/blackbox/use-cases.json</code>)</td>
 </tr>
 </tbody></table></div>
 <h2 id="warnings">Warnings</h2>
 <ul>
 <li>Suite metadata status is <strong>DRAFT</strong>, not READY.</li>
-<li><strong>28</strong> cases have DRAFT lifecycle.</li>
-<li><strong>13</strong> cases are CONDITIONAL and require their stated preconditions.</li>
-<li><strong>266</strong> cases are NOT_RUN; expectations are specifications, not observed outcomes.</li>
+<li><strong>20</strong> cases have DRAFT lifecycle.</li>
+<li><strong>12</strong> cases are CONDITIONAL and require their stated preconditions.</li>
+<li><strong>254</strong> cases are NOT_RUN; expectations are specifications, not observed outcomes.</li>
 </ul>
 <h2 id="computed-summary">Computed summary</h2>
 <h3 id="lifecycle">Lifecycle</h3>
@@ -125,19 +125,19 @@
 </thead>
 <tbody><tr>
 <td>READY</td>
-<td align="right">225</td>
+<td align="right">222</td>
 </tr>
 <tr>
 <td>DRAFT</td>
-<td align="right">28</td>
+<td align="right">20</td>
 </tr>
 <tr>
 <td>CONDITIONAL</td>
-<td align="right">13</td>
+<td align="right">12</td>
 </tr>
 <tr>
 <td><strong>Total</strong></td>
-<td align="right"><strong>266</strong></td>
+<td align="right"><strong>254</strong></td>
 </tr>
 </tbody></table></div>
 <h3 id="verdict">Verdict</h3>
@@ -150,7 +150,7 @@
 </thead>
 <tbody><tr>
 <td>NOT_RUN</td>
-<td align="right">266</td>
+<td align="right">254</td>
 </tr>
 <tr>
 <td>PASS</td>
@@ -170,7 +170,7 @@
 </tr>
 <tr>
 <td><strong>Total</strong></td>
-<td align="right"><strong>266</strong></td>
+<td align="right"><strong>254</strong></td>
 </tr>
 </tbody></table></div>
 <h3 id="legacy-reconciliation">Legacy reconciliation</h3>
@@ -252,11 +252,11 @@
 <td>Student</td>
 <td>rbac</td>
 <td>All Authenticated Roles (Shared)</td>
-<td align="right">45</td>
+<td align="right">39</td>
 <td align="right">27</td>
-<td align="right">13</td>
-<td align="right">5</td>
-<td align="right">45</td>
+<td align="right">8</td>
+<td align="right">4</td>
+<td align="right">39</td>
 <td align="right">0</td>
 <td align="right">0</td>
 <td align="right">0</td>
@@ -372,11 +372,11 @@
 <td>Counsellor</td>
 <td>rbac</td>
 <td>Guidance Intern</td>
-<td align="right">34</td>
-<td align="right">31</td>
-<td align="right">3</td>
+<td align="right">30</td>
+<td align="right">28</td>
+<td align="right">2</td>
 <td align="right">0</td>
-<td align="right">34</td>
+<td align="right">30</td>
 <td align="right">0</td>
 <td align="right">0</td>
 <td align="right">0</td>
@@ -387,11 +387,11 @@
 <td>Guidance Supervisor</td>
 <td>rbac</td>
 <td>Counsellor</td>
-<td align="right">16</td>
+<td align="right">14</td>
 <td align="right">12</td>
-<td align="right">4</td>
+<td align="right">2</td>
 <td align="right">0</td>
-<td align="right">16</td>
+<td align="right">14</td>
 <td align="right">0</td>
 <td align="right">0</td>
 <td align="right">0</td>
@@ -625,11 +625,11 @@
 <td align="right">6</td>
 <td>Guidance intake, governance, and practitioner controls</td>
 <td><code>papers/blackbox/sections/06-guidance-intake-governance.md</code></td>
-<td align="right">14</td>
 <td align="right">12</td>
-<td align="right">2</td>
+<td align="right">12</td>
 <td align="right">0</td>
-<td align="right">14</td>
+<td align="right">0</td>
+<td align="right">12</td>
 <td align="right">0</td>
 <td align="right">0</td>
 <td align="right">0</td>
@@ -639,11 +639,11 @@
 <td align="right">7</td>
 <td>Guidance records, forms, episodes, call slips, and clinical workflow</td>
 <td><code>papers/blackbox/sections/07-guidance-forms-episodes.md</code></td>
-<td align="right">24</td>
-<td align="right">22</td>
+<td align="right">21</td>
+<td align="right">19</td>
 <td align="right">2</td>
 <td align="right">0</td>
-<td align="right">24</td>
+<td align="right">21</td>
 <td align="right">0</td>
 <td align="right">0</td>
 <td align="right">0</td>
@@ -653,11 +653,11 @@
 <td align="right">8</td>
 <td>Guidance assessments and service evaluations</td>
 <td><code>papers/blackbox/sections/08-guidance-assessments-evaluations.md</code></td>
-<td align="right">12</td>
+<td align="right">6</td>
 <td align="right">1</td>
-<td align="right">11</td>
+<td align="right">5</td>
 <td align="right">0</td>
-<td align="right">12</td>
+<td align="right">6</td>
 <td align="right">0</td>
 <td align="right">0</td>
 <td align="right">0</td>
@@ -821,11 +821,11 @@
 <td align="right">20</td>
 <td>Guidance mobile API conditional annex</td>
 <td><code>papers/blackbox/sections/20-guidance-mobile-api.md</code></td>
-<td align="right">6</td>
+<td align="right">5</td>
 <td align="right">1</td>
 <td align="right">0</td>
+<td align="right">4</td>
 <td align="right">5</td>
-<td align="right">6</td>
 <td align="right">0</td>
 <td align="right">0</td>
 <td align="right">0</td>
@@ -981,7 +981,7 @@
 <td>Figure 5b</td>
 <td>Clinic Staff</td>
 <td>Clinic Operations &amp; Extensions</td>
-<td>Schedule Clinic appointments and manage provider availability</td>
+<td>Confirm, reschedule and check in Clinic appointments</td>
 <td><a href="#case-pt-003">PT-003</a>, <a href="#case-pt-sch-001">PT-SCH-001</a>, <a href="#case-cl-013">CL-013</a>, <a href="#case-ux-web-005">UX-WEB-005</a></td>
 </tr>
 <tr>
@@ -1029,7 +1029,7 @@
 <td>Figure 5b</td>
 <td>Clinic Administrator</td>
 <td>Clinic Operations &amp; Extensions</td>
-<td>Publish and manage Clinic announcements</td>
+<td>Publish Clinic notices and manage provider availability</td>
 <td><a href="#case-cl-ann-001">CL-ANN-001</a></td>
 </tr>
 <tr>
@@ -1070,15 +1070,7 @@
 <td>Counsellor</td>
 <td>Guidance &amp; Counseling</td>
 <td>Open counselling cases, record encrypted sessions and follow-ups</td>
-<td><a href="#case-gd-002">GD-002</a>, <a href="#case-gd-003">GD-003</a>, <a href="#case-gd-006">GD-006</a>, <a href="#case-gd-007">GD-007</a>, <a href="#case-gd-008">GD-008</a>, <a href="#case-gd-int-005">GD-INT-005</a>, <a href="#case-gd-int-006">GD-INT-006</a>, <a href="#case-gd-rec-002">GD-REC-002</a>, <a href="#case-ux-web-004">UX-WEB-004</a></td>
-</tr>
-<tr>
-<td><code>UC-GD-06</code></td>
-<td>Figure 5c</td>
-<td>Counsellor</td>
-<td>Guidance &amp; Counseling</td>
-<td>Manage care episodes, consultations and case transfers</td>
-<td><a href="#case-gd-004">GD-004</a>, <a href="#case-gd-rec-003">GD-REC-003</a>, <a href="#case-gd-epi-001">GD-EPI-001</a>, <a href="#case-gd-epi-002">GD-EPI-002</a>, <a href="#case-gd-epi-003">GD-EPI-003</a>, <a href="#case-gd-cln-003">GD-CLN-003</a></td>
+<td><a href="#case-gd-002">GD-002</a>, <a href="#case-gd-003">GD-003</a>, <a href="#case-gd-004">GD-004</a>, <a href="#case-gd-006">GD-006</a>, <a href="#case-gd-007">GD-007</a>, <a href="#case-gd-008">GD-008</a>, <a href="#case-gd-int-005">GD-INT-005</a>, <a href="#case-gd-int-006">GD-INT-006</a>, <a href="#case-gd-rec-002">GD-REC-002</a>, <a href="#case-ux-web-004">UX-WEB-004</a></td>
 </tr>
 <tr>
 <td><code>UC-GD-07</code></td>
@@ -1097,14 +1089,6 @@
 <td><a href="#case-gd-call-001">GD-CALL-001</a>, <a href="#case-gd-ogc-003">GD-OGC-003</a></td>
 </tr>
 <tr>
-<td><code>UC-GD-09</code></td>
-<td>Figure 5c</td>
-<td>Counsellor</td>
-<td>Guidance &amp; Counseling</td>
-<td>Assign and interpret Multiple Intelligences assessments</td>
-<td><a href="#case-gd-mi-001">GD-MI-001</a>, <a href="#case-gd-mi-004">GD-MI-004</a>, <a href="#case-gd-mi-005">GD-MI-005</a></td>
-</tr>
-<tr>
 <td><code>UC-GD-10</code></td>
 <td>Figure 5c</td>
 <td>Counsellor</td>
@@ -1117,7 +1101,7 @@
 <td>Figure 5c</td>
 <td>Counsellor</td>
 <td>Guidance &amp; Counseling</td>
-<td>Schedule Guidance appointments and manage availability</td>
+<td>Confirm, book and manage Guidance appointments</td>
 <td><a href="#case-pt-003">PT-003</a>, <a href="#case-pt-sch-001">PT-SCH-001</a>, <a href="#case-gd-ogc-003">GD-OGC-003</a>, <a href="#case-ux-web-005">UX-WEB-005</a></td>
 </tr>
 <tr>
@@ -1157,8 +1141,8 @@
 <td>Figure 5c</td>
 <td>Guidance Supervisor</td>
 <td>Guidance &amp; Counseling</td>
-<td>Govern form definitions, practitioner profiles and activation gates</td>
-<td><a href="#case-gd-gov-001">GD-GOV-001</a>, <a href="#case-gd-gov-002">GD-GOV-002</a>, <a href="#case-gd-gov-003">GD-GOV-003</a>, <a href="#case-gd-prc-001">GD-PRC-001</a>, <a href="#case-gd-prc-002">GD-PRC-002</a>, <a href="#case-gd-frm-001">GD-FRM-001</a></td>
+<td>Govern form definitions, practitioner profiles, activation gates and availability</td>
+<td><a href="#case-gd-gov-003">GD-GOV-003</a>, <a href="#case-gd-prc-001">GD-PRC-001</a>, <a href="#case-gd-prc-002">GD-PRC-002</a>, <a href="#case-gd-frm-001">GD-FRM-001</a></td>
 </tr>
 <tr>
 <td><code>UC-GD-17</code></td>
@@ -1369,14 +1353,6 @@
 <td><a href="#case-gd-call-002">GD-CALL-002</a>, <a href="#case-gd-api-002">GD-API-002</a></td>
 </tr>
 <tr>
-<td><code>UC-PT-05</code></td>
-<td>Figure 5f</td>
-<td>Student</td>
-<td>Personal Portal &amp; Self-Service</td>
-<td>Complete Multiple Intelligences assessment and download PDF</td>
-<td><a href="#case-gd-mi-002">GD-MI-002</a>, <a href="#case-gd-mi-003">GD-MI-003</a>, <a href="#case-gd-mi-004">GD-MI-004</a>, <a href="#case-gd-mi-005">GD-MI-005</a>, <a href="#case-gd-mi-006">GD-MI-006</a>, <a href="#case-gd-api-004">GD-API-004</a></td>
-</tr>
-<tr>
 <td><code>UC-PT-06</code></td>
 <td>Figure 5f</td>
 <td>Student</td>
@@ -1494,13 +1470,13 @@
 </li>
 </ul>
 </li>
-<li><a href="#3-student">Student (45)</a><ul>
+<li><a href="#3-student">Student (39)</a><ul>
 <li><a href="#authentication-session-privacy-2-cases">Authentication, Session &amp; Privacy (2 cases)</a><ul>
 <li><a href="#case-au-001">AU-001 — Student signs in to the personal portal</a></li>
 <li><a href="#case-au-010">AU-010 — MIS outage fails closed without local fallback</a></li>
 </ul>
 </li>
-<li><a href="#personal-portal-self-service-20-cases">Personal Portal &amp; Self-Service (20 cases)</a><ul>
+<li><a href="#personal-portal-self-service-14-cases">Personal Portal &amp; Self-Service (14 cases)</a><ul>
 <li><a href="#case-pt-001">PT-001 — Personal portal home presents owned summaries</a></li>
 <li><a href="#case-pt-002">PT-002 — Personal appointment submission creates a request, not a reservation</a></li>
 <li><a href="#case-pt-004">PT-004 — Requester cancels an eligible own appointment with a reason</a></li>
@@ -1510,16 +1486,10 @@
 <li><a href="#case-pt-010">PT-010 — Published survey accepts one owned response</a></li>
 <li><a href="#case-pt-012">PT-012 — Personal portal identifiers cannot select another person&#39;s records</a></li>
 <li><a href="#case-gd-call-002">GD-CALL-002 — Target student can acknowledge only their own call slip</a></li>
-<li><a href="#case-gd-mi-002">GD-MI-002 — Assigned person saves an encrypted partial draft</a></li>
-<li><a href="#case-gd-mi-003">GD-MI-003 — Finalization requires all 80 answers and account attestation</a></li>
-<li><a href="#case-gd-mi-004">GD-MI-004 — Results show all eight domains without diagnosis or top-three truncation</a></li>
-<li><a href="#case-gd-mi-005">GD-MI-005 — MI PDF matches authorized result data</a></li>
-<li><a href="#case-gd-mi-006">GD-MI-006 — Assessment ownership and tenant boundaries fail closed</a></li>
 <li><a href="#case-gd-evl-002">GD-EVL-002 — One-time token submits an unlinkable pseudonymous evaluation</a></li>
 <li><a href="#case-gd-evl-003">GD-EVL-003 — Invalid, expired, and malformed evaluation submissions fail unchanged</a></li>
 <li><a href="#case-gd-api-001">GD-API-001 — Student dashboard is own-scope and clinically redacted</a></li>
 <li><a href="#case-gd-api-002">GD-API-002 — Call-slip acknowledgement is owner-bound and transition-safe</a></li>
-<li><a href="#case-gd-api-004">GD-API-004 — MI draft, finalization, and results are own-assignment contracts</a></li>
 <li><a href="#case-gd-api-005">GD-API-005 — Evaluation submission requires eligible one-time redemption token</a></li>
 </ul>
 </li>
@@ -1706,10 +1676,10 @@
 </li>
 </ul>
 <ol start="11">
-<li><a href="#11-counsellor">Counsellor (34)</a></li>
+<li><a href="#11-counsellor">Counsellor (30)</a></li>
 </ol>
 <ul>
-<li><a href="#guidance-counseling-31-cases">Guidance &amp; Counseling (31 cases)</a><ul>
+<li><a href="#guidance-counseling-27-cases">Guidance &amp; Counseling (27 cases)</a><ul>
 <li><a href="#case-gd-002">GD-002 — New counselling case is owned by the assigned counsellor</a></li>
 <li><a href="#case-gd-003">GD-003 — Session draft finalizes to an encrypted immutable note</a></li>
 <li><a href="#case-gd-004">GD-004 — Case access distinguishes owner, accepted consultant, and unrelated counsellor</a></li>
@@ -1728,16 +1698,12 @@
 <li><a href="#case-gd-frm-004">GD-FRM-004 — Finalization freezes an immutable revision and attestation</a></li>
 <li><a href="#case-gd-frm-006">GD-FRM-006 — Issued controlled document has authorized preview and print boundary</a></li>
 <li><a href="#case-gd-frm-008">GD-FRM-008 — Form read audit contains metadata but no plaintext</a></li>
-<li><a href="#case-gd-epi-001">GD-EPI-001 — Episode opens with explicit matching links and qualified primary counsellor</a></li>
-<li><a href="#case-gd-epi-002">GD-EPI-002 — Episode detail exposes only authorized exact-linked records</a></li>
-<li><a href="#case-gd-epi-003">GD-EPI-003 — Episode closure encrypts notes and blocks later transfer</a></li>
 <li><a href="#case-gd-call-001">GD-CALL-001 — Qualified practitioner issues a numbered controlled call slip</a></li>
 <li><a href="#case-gd-cln-001">GD-CLN-001 — Clinical form authoring validates practitioner, permission, and context</a></li>
 <li><a href="#case-gd-ogc-001">GD-OGC-001 — PIF-008, PCF-008, and CCF-009 conform verbatim to official OGC clinical schemas</a></li>
 <li><a href="#case-gd-ogc-002">GD-OGC-002 — General Referral GGR-005 matches all 21 official referral reasons and OGC actions</a></li>
 <li><a href="#case-gd-ogc-003">GD-OGC-003 — Appointment GAP-006 and Call Slip CSP-007 match official schedules, 6 purposes, and layout</a></li>
 <li><a href="#case-gd-ogc-004">GD-OGC-004 — Evaluation forms PEF-008 and CEF-009 match verbatim 1–5 items, visit types, and future-visit reason</a></li>
-<li><a href="#case-gd-mi-001">GD-MI-001 — Counsellor assigns one active Multiple Intelligence assessment</a></li>
 <li><a href="#case-gd-evl-001">GD-EVL-001 — Qualified Guidance practitioner issues a one-time evaluation token through production workflow</a></li>
 <li><a href="#case-gd-evl-005">GD-EVL-005 — Aggregate reporting enforces cohort threshold and provider scope</a></li>
 <li><a href="#case-gd-evl-006">GD-EVL-006 — Aggregate PDF preserves threshold-safe output</a></li>
@@ -1754,17 +1720,15 @@
 </li>
 </ul>
 <ol start="12">
-<li><a href="#12-guidance-supervisor">Guidance Supervisor (16)</a></li>
+<li><a href="#12-guidance-supervisor">Guidance Supervisor (14)</a></li>
 </ol>
 <ul>
-<li><a href="#guidance-counseling-16-cases">Guidance &amp; Counseling (16 cases)</a><ul>
+<li><a href="#guidance-counseling-14-cases">Guidance &amp; Counseling (14 cases)</a><ul>
 <li><a href="#case-gd-005">GD-005 — Read-any oversight is audited and does not grant ownership</a></li>
 <li><a href="#case-gd-009">GD-009 — Question bank revision can be previewed and archived</a></li>
 <li><a href="#case-gd-010">GD-010 — Survey copies bank revisions and publishes to its audience</a></li>
 <li><a href="#case-gd-011">GD-011 — Survey response review and export remain bounded</a></li>
 <li><a href="#case-gd-012">GD-012 — Guidance announcement publishing reaches only its audience</a></li>
-<li><a href="#case-gd-gov-001">GD-GOV-001 — Activation gate remains disabled until every required authority signs</a></li>
-<li><a href="#case-gd-gov-002">GD-GOV-002 — Unmet governance gates block gated production workflows</a></li>
 <li><a href="#case-gd-gov-003">GD-GOV-003 — Guardian digital attestation remains blocked in v1</a></li>
 <li><a href="#case-gd-prc-001">GD-PRC-001 — Practitioner profile records tier, scope, and standing</a></li>
 <li><a href="#case-gd-prc-002">GD-PRC-002 — Associate supervision is current and self-supervision is forbidden</a></li>
@@ -1928,7 +1892,7 @@
 <h2 id="provenance">Provenance</h2>
 <ul>
 <li>The ordered section list, use-case catalog, case-count contract, target commit, legacy map, archive path, and output paths come from <code>papers/blackbox/suite.json</code> and <code>papers/blackbox/use-cases.json</code>.</li>
-<li>Validation requires traceability across all 23 declared patch commits and 100% bidirectional coverage across all 70 Use Cases (<code>UC-*</code>).</li>
+<li>Validation requires traceability across all 23 declared patch commits and 100% bidirectional coverage across all 67 Use Cases (<code>UC-*</code>).</li>
 <li>Each test case appears exactly once under its primary <strong>User Role -&gt; Module -&gt; Functionality</strong> heading; UML role-inheritance notes explain inherited capabilities without duplicating cases.</li>
 <li>Generated by <code>tools/blackbox/build.py</code> after <code>tools/blackbox/validate.py</code> completed successfully.</li>
 <li>No wall-clock timestamp is emitted; identical validated inputs produce identical UTF-8 bytes.</li>
@@ -2915,7 +2879,7 @@
 </ul>
 <h2 id="3-student">3. Student</h2>
 <blockquote>
-<p><strong>Role ID:</strong> <code>student</code> · <strong>Classification:</strong> <code>rbac</code> · <strong>Cases:</strong> <strong>45</strong><br>UML Inheritance: extends <strong>All Authenticated Roles (Shared)</strong> (inherits all prerequisite test cases from parent actor bands).<br><strong>Scope:</strong> Enrolled student using web self-service portal and mobile personal app (appointments, queue, visit history, announcements, surveys, call slips, MI assessments, service evaluations).</p>
+<p><strong>Role ID:</strong> <code>student</code> · <strong>Classification:</strong> <code>rbac</code> · <strong>Cases:</strong> <strong>39</strong><br>UML Inheritance: extends <strong>All Authenticated Roles (Shared)</strong> (inherits all prerequisite test cases from parent actor bands).<br><strong>Scope:</strong> Enrolled student using web self-service portal and mobile personal app (appointments, queue, visit history, announcements, surveys, call slips, MI assessments, service evaluations).</p>
 </blockquote>
 <h3 id="authentication-session-privacy-2-cases">Authentication, Session &amp; Privacy (2 cases)</h3>
 <h4 id="case-au-001">AU-001 — Student signs in to the personal portal</h4>
@@ -2972,7 +2936,7 @@
 <li><strong>Evidence:</strong> Unavailable-state UI, sanitized network error classification, and protected-route denial.</li>
 <li><strong>Verdict:</strong> <code>NOT_RUN</code></li>
 </ul>
-<h3 id="personal-portal-self-service-20-cases">Personal Portal &amp; Self-Service (20 cases)</h3>
+<h3 id="personal-portal-self-service-14-cases">Personal Portal &amp; Self-Service (14 cases)</h3>
 <h4 id="case-pt-001">PT-001 — Personal portal home presents owned summaries</h4>
 <ul>
 <li><strong>Lifecycle:</strong> <code>READY</code></li>
@@ -3216,141 +3180,6 @@
 <li><strong>Evidence:</strong> Portal list/acknowledgement, foreign denial, and issuer attended state/timestamps.</li>
 <li><strong>Verdict:</strong> <code>NOT_RUN</code></li>
 </ul>
-<h4 id="case-gd-mi-002">GD-MI-002 — Assigned person saves an encrypted partial draft</h4>
-<ul>
-<li><strong>Lifecycle:</strong> <code>DRAFT</code></li>
-<li><strong>Legacy IDs:</strong> None</li>
-<li><strong>Changed by:</strong> b868a49</li>
-<li><strong>Requirement:</strong> <code>GUIDANCE.MI.DRAFT</code></li>
-<li><strong>Role:</strong> <code>student</code></li>
-<li><strong>Module:</strong> Personal Portal &amp; Self-Service</li>
-<li><strong>Use Cases:</strong> <code>UC-PT-05</code></li>
-<li><strong>Surface:</strong> Portal MI assessment</li>
-<li><strong>Route/API:</strong> POST /portal/assessments/mi/{id}/draft</li>
-<li><strong>Actor/grants:</strong> Assigned person with guidance.assessments.take</li>
-<li><strong>Preconditions:</strong> MI policy unresolved; synthetic assignment to person A; person B control; partial valid 0–4 responses; encryption configured.
-<strong>Steps</strong></li>
-</ul>
-<ol>
-<li>As A, save a partial response set, leave, and reopen the assessment.</li>
-<li>As B, try to save to A&#39;s assignment; inspect stored draft for plaintext.</li>
-</ol>
-<ul>
-<li><strong>Expected:</strong> After policy approval, A&#39;s partial answers resume from encrypted draft and assignment becomes in_progress; B is denied.</li>
-<li><strong>Negative/non-disclosure:</strong> Plain responses do not appear in database/log/audit output and no result is computed before finalization.</li>
-<li><strong>Cleanup:</strong> Delete/reset draft and assignment.</li>
-<li><strong>Source:</strong> app/Services/Guidance/GuidanceMultipleIntelligenceService.php:359-438,644-690; app/Config/Routes.php:428-433</li>
-<li><strong>Evidence:</strong> Draft resume, ownership denial, and cipher-vs-response check.</li>
-<li><strong>Verdict:</strong> <code>NOT_RUN</code></li>
-</ul>
-<h4 id="case-gd-mi-003">GD-MI-003 — Finalization requires all 80 answers and account attestation</h4>
-<ul>
-<li><strong>Lifecycle:</strong> <code>DRAFT</code></li>
-<li><strong>Legacy IDs:</strong> None</li>
-<li><strong>Changed by:</strong> b868a49</li>
-<li><strong>Requirement:</strong> <code>GUIDANCE.MI.FINALIZE</code></li>
-<li><strong>Role:</strong> <code>student</code></li>
-<li><strong>Module:</strong> Personal Portal &amp; Self-Service</li>
-<li><strong>Use Cases:</strong> <code>UC-PT-05</code></li>
-<li><strong>Surface:</strong> Portal MI assessment</li>
-<li><strong>Route/API:</strong> POST /portal/assessments/mi/{id}/finalize</li>
-<li><strong>Actor/grants:</strong> Assigned person with guidance.assessments.take</li>
-<li><strong>Preconditions:</strong> MI policy unresolved; in-progress synthetic assignment; complete reviewed 80-response set; required attestation statement.
-<strong>Steps</strong></li>
-</ul>
-<ol>
-<li>Attempt finalization with one missing/invalid item or absent attestation.</li>
-<li>Submit all 80 valid responses with the required account attestation and reload assignment.</li>
-</ol>
-<ul>
-<li><strong>Expected:</strong> After policy approval, incomplete attempts fail unchanged; complete submission becomes finalized/completed with bound attestation and no draft.</li>
-<li><strong>Negative/non-disclosure:</strong> No client-selected person, partial scoring, or guardian signer capacity is accepted.</li>
-<li><strong>Cleanup:</strong> Delete/reset submission/assignment/attestation.</li>
-<li><strong>Source:</strong> app/Services/Guidance/GuidanceMultipleIntelligenceService.php:440-560; app/Config/Routes.php:428-433</li>
-<li><strong>Evidence:</strong> Validation failures, finalized state, 80-item completeness, attestation/hash, and removed draft.</li>
-<li><strong>Verdict:</strong> <code>NOT_RUN</code></li>
-</ul>
-<h4 id="case-gd-mi-004">GD-MI-004 — Results show all eight domains without diagnosis or top-three truncation</h4>
-<ul>
-<li><strong>Lifecycle:</strong> <code>DRAFT</code></li>
-<li><strong>Legacy IDs:</strong> None</li>
-<li><strong>Changed by:</strong> b868a49</li>
-<li><strong>Requirement:</strong> <code>GUIDANCE.MI.RESULTS</code></li>
-<li><strong>Role:</strong> <code>student</code></li>
-<li><strong>Module:</strong> Personal Portal &amp; Self-Service</li>
-<li><strong>Use Cases:</strong> <code>UC-PT-05</code>, <code>UC-GD-09</code></li>
-<li><strong>Surface:</strong> Portal/counsellor MI results</li>
-<li><strong>Route/API:</strong> GET /portal/assessments/mi/results/{id}; GET /guidance/assessments/mi/results/{id}</li>
-<li><strong>Actor/grants:</strong> Owning person and authorized Guidance interpreter/viewer</li>
-<li><strong>Preconditions:</strong> MI interpretation/release policy unresolved; finalized synthetic submission with known scores in all eight domains.
-<strong>Steps</strong></li>
-</ul>
-<ol>
-<li>Open results as the owning person and record all domains/descriptions/suggestions.</li>
-<li>Open as authorized Guidance actor and as unrelated person; compare output/access.</li>
-</ol>
-<ul>
-<li><strong>Expected:</strong> After policy approval, owner/authorized actor see all eight 0–40 domain scores and educational suggestions; unrelated person is denied.</li>
-<li><strong>Negative/non-disclosure:</strong> Results contain no diagnostic label, hidden top-three-only representation, or another person&#39;s identity/results.</li>
-<li><strong>Cleanup:</strong> Delete/reset finalized submission.</li>
-<li><strong>Source:</strong> app/Services/Guidance/GuidanceMultipleIntelligenceService.php:564-642,694-790; app/Config/Routes.php:407-433</li>
-<li><strong>Evidence:</strong> Owner/counsellor result screens, eight-domain reconciliation, and unrelated-person denial.</li>
-<li><strong>Verdict:</strong> <code>NOT_RUN</code></li>
-</ul>
-<h4 id="case-gd-mi-005">GD-MI-005 — MI PDF matches authorized result data</h4>
-<ul>
-<li><strong>Lifecycle:</strong> <code>DRAFT</code></li>
-<li><strong>Legacy IDs:</strong> None</li>
-<li><strong>Changed by:</strong> b868a49</li>
-<li><strong>Requirement:</strong> <code>GUIDANCE.MI.PDF</code></li>
-<li><strong>Role:</strong> <code>student</code></li>
-<li><strong>Module:</strong> Personal Portal &amp; Self-Service</li>
-<li><strong>Use Cases:</strong> <code>UC-PT-05</code>, <code>UC-GD-09</code></li>
-<li><strong>Surface:</strong> MI result PDF</li>
-<li><strong>Route/API:</strong> GET /portal/assessments/mi/results/{id}/pdf; GET /guidance/assessments/mi/results/{id}/pdf</li>
-<li><strong>Actor/grants:</strong> Owning person or authorized Guidance result viewer</li>
-<li><strong>Preconditions:</strong> MI release policy unresolved; finalized synthetic result; PDF compiler available.
-<strong>Steps</strong></li>
-</ul>
-<ol>
-<li>Download the PDF as the owner and compare all eight scores and identifying header to the web result.</li>
-<li>Attempt the PDF as an unrelated actor or with a foreign submission ID.</li>
-</ol>
-<ul>
-<li><strong>Expected:</strong> After policy approval, a readable PDF matches the authorized web result and unauthorized download fails.</li>
-<li><strong>Negative/non-disclosure:</strong> PDF includes no draft/cipher/key, diagnosis, unrelated person, or server path/error detail.</li>
-<li><strong>Cleanup:</strong> Securely delete download and reset synthetic result.</li>
-<li><strong>Source:</strong> app/Config/Routes.php:407-433; app/Controllers/GuidanceMultipleIntelligenceController.php:317-429; app/Services/Reporting/GuidanceMultipleIntelligenceLatex.php:630-638</li>
-<li><strong>Evidence:</strong> Download headers/hash, rendered pages, eight-score comparison, and denied request.</li>
-<li><strong>Verdict:</strong> <code>NOT_RUN</code></li>
-</ul>
-<h4 id="case-gd-mi-006">GD-MI-006 — Assessment ownership and tenant boundaries fail closed</h4>
-<ul>
-<li><strong>Lifecycle:</strong> <code>DRAFT</code></li>
-<li><strong>Legacy IDs:</strong> None</li>
-<li><strong>Changed by:</strong> b868a49</li>
-<li><strong>Requirement:</strong> <code>GUIDANCE.MI.ISOLATION</code></li>
-<li><strong>Role:</strong> <code>student</code></li>
-<li><strong>Module:</strong> Personal Portal &amp; Self-Service</li>
-<li><strong>Use Cases:</strong> <code>UC-PT-05</code></li>
-<li><strong>Surface:</strong> MI portal and console</li>
-<li><strong>Route/API:</strong> MI draft/final/results routes</li>
-<li><strong>Actor/grants:</strong> Assigned person, authorized counsellor, foreign/unrelated actors</li>
-<li><strong>Preconditions:</strong> MI policy unresolved; same-tenant A/B and foreign-tenant assignments/results with unique sentinels.
-<strong>Steps</strong></li>
-</ul>
-<ol>
-<li>As A, use A&#39;s draft/final/result routes, then substitute B/foreign IDs.</li>
-<li>As counsellor without required result permission or case scope, attempt the same direct IDs.</li>
-</ol>
-<ul>
-<li><strong>Expected:</strong> After policy approval, only self-taking and explicitly authorized result access succeeds; foreign/unrelated identifiers return no data.</li>
-<li><strong>Negative/non-disclosure:</strong> Error shape does not disclose result existence, responses, domain scores, or tenant/person linkage.</li>
-<li><strong>Cleanup:</strong> Delete/reset all synthetic MI records.</li>
-<li><strong>Source:</strong> app/Services/Guidance/GuidanceMultipleIntelligenceService.php:694-790; app/Services/Guidance/GuidanceAccessPolicy.php:73-140</li>
-<li><strong>Evidence:</strong> Actor/ID access matrix and negative sentinel search in denied responses.</li>
-<li><strong>Verdict:</strong> <code>NOT_RUN</code></li>
-</ul>
 <h4 id="case-gd-evl-002">GD-EVL-002 — One-time token submits an unlinkable pseudonymous evaluation</h4>
 <ul>
 <li><strong>Lifecycle:</strong> <code>DRAFT</code></li>
@@ -3410,24 +3239,24 @@
 <li>Lifecycle: <code>CONDITIONAL</code></li>
 <li>Legacy IDs: None</li>
 <li>Changed by: <code>b868a49</code>, <code>884b9f0</code></li>
-<li>Requirement: Authenticated identified student dashboard may return only own noncancelled Guidance appointments, noncancelled call slips, active MI assignments, and unexpired HMAC-eligible evaluation token metadata; it must exclude clinical notes, safety/triage, forms, and raw evaluation token.</li>
+<li>Requirement: Authenticated identified student dashboard may return only own noncancelled Guidance appointments, noncancelled call slips, and unexpired HMAC-eligible evaluation token metadata; it must exclude clinical notes, safety/triage, forms, and raw evaluation token.</li>
 <li>Role: <code>student</code></li>
 <li>Module: Personal Portal &amp; Self-Service</li>
 <li>Use Cases: <code>UC-PT-02</code>, <code>UC-PT-07</code></li>
 <li>Surface: Guidance Mobile API V1 (no native UI yet).</li>
 <li>Route/API: <code>GET /api/v1/guidance/dashboard</code>.</li>
-<li>Actor/grants: Active bearer identity linked to a person; student-only eligibility is unresolved under CD-006.</li>
-<li>Preconditions: Disposable tenant with own/foreign appointments, slips, MI, evaluations, confidential notes, cancelled/expired variants.</li>
+<li>Actor/grants: Active bearer student identity (<code>role === &#39;student&#39;</code> and <code>university_users.kind === &#39;student&#39;</code>, per decided CD-006).</li>
+<li>Preconditions: Disposable tenant with own/foreign appointments, slips, evaluations, confidential notes, cancelled/expired variants.</li>
 </ul>
 <p><strong>Steps</strong></p>
 <ol>
 <li>Call dashboard as the fixture student and reconcile allowed arrays/fields with own source rows.</li>
 <li>Search JSON for confidential/cipher/internal-note/safety/triage/form/raw-token canaries.</li>
-<li>Call as another student, cross-tenant token, and with forged person/tenant selectors; separately record the current employee/staff behavior as an unresolved contract observation rather than assuming denial.</li>
+<li>Call as another student, employee/staff, cross-tenant token, and with forged person/tenant selectors.</li>
 </ol>
 <ul>
-<li>Expected: Only the authenticated person’s eligible mobile-safe projection appears; identifiers/selectors cannot change subject. Cross-person and cross-tenant access denies. Employee/staff eligibility remains DRAFT under CD-006 until the API either enforces an active student identity or is approved as person-owned.</li>
-<li>Negative/non-disclosure: Counselor clinical notes, safety assessments, internal triage/delivery data, form instances, eligibility HMAC/raw redemption token, and other people/tenants are absent; this case must not falsely certify a student-only role check that current code does not perform.</li>
+<li>Expected: Only the authenticated student’s eligible mobile-safe projection appears; identifiers/selectors cannot change subject. Cross-person, employee/staff, and cross-tenant requests deny with 403/404.</li>
+<li>Negative/non-disclosure: Counselor clinical notes, safety assessments, internal triage/delivery data, form instances, eligibility HMAC/raw redemption token, and other people/tenants are absent.</li>
 <li>Cleanup: Revoke API token and retire DB.</li>
 <li>Source: <code>app/Controllers/Api/V1/GuidanceMobileController.php:44-60</code>; <code>app/Services/Guidance/GuidanceMobileContractService.php:98-250</code></li>
 <li>Evidence: Redacted field/row reconciliation and identity/scope response matrix.</li>
@@ -3459,34 +3288,6 @@
 <li>Cleanup: Retire slip fixture DB and revoke token.</li>
 <li>Source: <code>app/Controllers/Api/V1/GuidanceMobileController.php:63-80</code>; <code>app/Services/Guidance/GuidanceMobileContractService.php:253-322</code></li>
 <li>Evidence: Before/after slip/audit state and negative response matrix.</li>
-<li>Verdict: <code>NOT_RUN</code></li>
-</ul>
-<h4 id="case-gd-api-004">GD-API-004 — MI draft, finalization, and results are own-assignment contracts</h4>
-<ul>
-<li>Lifecycle: <code>CONDITIONAL</code></li>
-<li>Legacy IDs: None</li>
-<li>Changed by: <code>b868a49</code>, <code>884b9f0</code></li>
-<li>Requirement: Student may list only own assignments, save own item-score drafts, and—only when reproduction gate is enabled—finalize all 80 scores 0–4 with student capacity and explicit attestation; own results include immutable score/snapshot metadata without counselor-only data.</li>
-<li>Role: <code>student</code></li>
-<li>Module: Personal Portal &amp; Self-Service</li>
-<li>Use Cases: <code>UC-PT-05</code></li>
-<li>Surface: Guidance Mobile API V1.</li>
-<li>Route/API: <code>GET /api/v1/guidance/mi</code>; <code>POST /mi/{assignment}/draft</code>; <code>POST /mi/{assignment}/finalize</code>; <code>GET /mi/results/{submission}</code>.</li>
-<li>Actor/grants: Active identified student owning assignment.</li>
-<li>Preconditions: Approved MI reproduction campaign; gate-off/on variants; own/foreign assignments/submissions; 80-item catalog.</li>
-</ul>
-<p><strong>Steps</strong></p>
-<ol>
-<li>List assignments/catalog, save a partial draft, then confirm it through the next supported assignment index response (there is no dedicated GET-draft route) before finalizing all 80 valid responses with student attestation while the gate is enabled.</li>
-<li>Fetch results and reconcile scores, status, attested time, and snapshot hash.</li>
-<li>Test gate off, incomplete/out-of-range answers, nonstudent signer capacity, repeat finalize, and foreign assignment/submission IDs.</li>
-</ol>
-<ul>
-<li>Expected: Draft/final/result remain owner-scoped; gate and complete validation enforced; finalization is immutable/idempotent per domain; foreign access denied.</li>
-<li>Negative/non-disclosure: Client cannot attest as guardian/counselor, view other results, alter catalog/snapshot, or receive counselor notes/internal interpretation.</li>
-<li>Cleanup: Retire MI fixture DB and disable reproduction gate.</li>
-<li>Source: <code>app/Controllers/Api/V1/GuidanceMobileController.php:152-229</code>; <code>app/Controllers/Api/V1/GuidanceMobileController.php:231-308</code></li>
-<li>Evidence: Draft/final/result progression, 80-item validation, gate/identity matrix, and hash reconciliation.</li>
 <li>Verdict: <code>NOT_RUN</code></li>
 </ul>
 <h4 id="case-gd-api-005">GD-API-005 — Evaluation submission requires eligible one-time redemption token</h4>
@@ -6420,9 +6221,9 @@
 </ul>
 <h2 id="11-counsellor">11. Counsellor</h2>
 <blockquote>
-<p><strong>Role ID:</strong> <code>counsellor</code> · <strong>Classification:</strong> <code>rbac</code> · <strong>Cases:</strong> <strong>34</strong><br>UML Inheritance: extends <strong>Guidance Intern</strong> (inherits all prerequisite test cases from parent actor bands).<br><strong>Scope:</strong> Counsellor (<code>counsellor</code>): full owned caseload management, encrypted sessions &amp; follow-ups, safety triage, episodes, case transfers, official OGC forms (PIF/PCF/CCF/GGR/GAP/CSP/PEF/CEF), call slips, MI assessments, and evaluation token issuance.</p>
+<p><strong>Role ID:</strong> <code>counsellor</code> · <strong>Classification:</strong> <code>rbac</code> · <strong>Cases:</strong> <strong>30</strong><br>UML Inheritance: extends <strong>Guidance Intern</strong> (inherits all prerequisite test cases from parent actor bands).<br><strong>Scope:</strong> Counsellor (<code>counsellor</code>): full owned caseload management, encrypted sessions &amp; follow-ups, safety triage, episodes, case transfers, official OGC forms (PIF/PCF/CCF/GGR/GAP/CSP/PEF/CEF), call slips, MI assessments, and evaluation token issuance.</p>
 </blockquote>
-<h3 id="guidance-counseling-31-cases">Guidance &amp; Counseling (31 cases)</h3>
+<h3 id="guidance-counseling-27-cases">Guidance &amp; Counseling (27 cases)</h3>
 <h4 id="case-gd-002">GD-002 — New counselling case is owned by the assigned counsellor</h4>
 <ul>
 <li><strong>Lifecycle:</strong> <code>READY</code></li>
@@ -6485,7 +6286,7 @@
 <li><strong>Requirement:</strong> <code>GUIDANCE.CASE.CONSULTATION_ACCESS</code></li>
 <li><strong>Role:</strong> <code>counsellor</code></li>
 <li><strong>Module:</strong> Guidance &amp; Counseling</li>
-<li><strong>Use Cases:</strong> <code>UC-GD-06</code></li>
+<li><strong>Use Cases:</strong> <code>UC-GD-05</code></li>
 <li><strong>Surface:</strong> Guidance case workspace</li>
 <li><strong>Route/API:</strong> GET /guidance/cases/{id}; transfer consultation routes</li>
 <li><strong>Actor/grants:</strong> Owner counsellor, accepted consultant, unrelated counsellor</li>
@@ -6728,7 +6529,7 @@
 <li><strong>Requirement:</strong> <code>GUIDANCE.RECORDS.AUTHORIZATION</code></li>
 <li><strong>Role:</strong> <code>counsellor</code></li>
 <li><strong>Module:</strong> Guidance &amp; Counseling</li>
-<li><strong>Use Cases:</strong> <code>UC-GD-03</code>, <code>UC-GD-06</code></li>
+<li><strong>Use Cases:</strong> <code>UC-GD-03</code></li>
 <li><strong>Surface:</strong> Guidance client record</li>
 <li><strong>Route/API:</strong> GET /guidance/clients/{personId}</li>
 <li><strong>Actor/grants:</strong> Owner, accepted consultant, read_any supervisor, base-read-only counsellor</li>
@@ -6909,87 +6710,6 @@
 <li><strong>Evidence:</strong> Read responses, audit rows, and negative sentinel search across audit/log output.</li>
 <li><strong>Verdict:</strong> <code>NOT_RUN</code></li>
 </ul>
-<h4 id="case-gd-epi-001">GD-EPI-001 — Episode opens with explicit matching links and qualified primary counsellor</h4>
-<ul>
-<li><strong>Lifecycle:</strong> <code>READY</code></li>
-<li><strong>Legacy IDs:</strong> None</li>
-<li><strong>Changed by:</strong> b868a49</li>
-<li><strong>Requirement:</strong> <code>GUIDANCE.EPISODE.OPEN</code></li>
-<li><strong>Role:</strong> <code>counsellor</code></li>
-<li><strong>Module:</strong> Guidance &amp; Counseling</li>
-<li><strong>Use Cases:</strong> <code>UC-GD-06</code></li>
-<li><strong>Surface:</strong> Guidance episodes</li>
-<li><strong>Route/API:</strong> POST /guidance/episodes/open</li>
-<li><strong>Actor/grants:</strong> Guidance actor with cases.create or intake.manage/process</li>
-<li><strong>Preconditions:</strong> Synthetic person, optional matching intake/case, active qualified primary counsellor; mismatched link controls.
-<strong>Steps</strong></li>
-</ul>
-<ol>
-<li>Open an episode with explicit person/intake/case/counsellor links and inspect detail.</li>
-<li>Attempt mismatched subject links, unqualified counsellor, and foreign-tenant record.</li>
-</ol>
-<ul>
-<li><strong>Expected:</strong> One open episode stores exact matching links and qualified primary counsellor; invalid combinations fail.</li>
-<li><strong>Negative/non-disclosure:</strong> No unrelated latest case/intake is inferred and role alone does not substitute for practitioner qualification.</li>
-<li><strong>Cleanup:</strong> Close/delete the synthetic episode and links.</li>
-<li><strong>Source:</strong> app/Services/Guidance/GuidanceEpisodeService.php:118-215; app/Config/Routes.php:380-385</li>
-<li><strong>Evidence:</strong> Episode detail/IDs and invalid link/qualification responses.</li>
-<li><strong>Verdict:</strong> <code>NOT_RUN</code></li>
-</ul>
-<h4 id="case-gd-epi-002">GD-EPI-002 — Episode detail exposes only authorized exact-linked records</h4>
-<ul>
-<li><strong>Lifecycle:</strong> <code>READY</code></li>
-<li><strong>Legacy IDs:</strong> None</li>
-<li><strong>Changed by:</strong> 884b9f0</li>
-<li><strong>Requirement:</strong> <code>GUIDANCE.EPISODE.AUTHORIZED_DETAIL</code></li>
-<li><strong>Role:</strong> <code>counsellor</code></li>
-<li><strong>Module:</strong> Guidance &amp; Counseling</li>
-<li><strong>Use Cases:</strong> <code>UC-GD-06</code></li>
-<li><strong>Surface:</strong> Guidance episode detail</li>
-<li><strong>Route/API:</strong> GET /guidance/episodes/{id}</li>
-<li><strong>Actor/grants:</strong> Primary counsellor, consultant/read_any actor, unauthorized counsellor</li>
-<li><strong>Preconditions:</strong> Synthetic episode with explicit intake/case/sessions/forms/appointments/call slips; unrelated same-person records with sentinels.
-<strong>Steps</strong></li>
-</ul>
-<ol>
-<li>Open detail as each authorized/unauthorized actor and inspect linked sections.</li>
-<li>Search response/DOM for unrelated same-person sentinels and inspect the read audit.</li>
-</ol>
-<ul>
-<li><strong>Expected:</strong> Authorized actors see only exact linked records allowed by section grants/context; unauthorized actor is denied; read is audited before closure content release.</li>
-<li><strong>Negative/non-disclosure:</strong> No latest-unrelated record, hidden section, anonymous evaluation identity, or closure plaintext enters an unauthorized response.</li>
-<li><strong>Cleanup:</strong> Delete/reset episode graph and audit fixtures.</li>
-<li><strong>Source:</strong> app/Services/Guidance/GuidanceEpisodeService.php:298-435; docs/GUIDANCE.md:31-41</li>
-<li><strong>Evidence:</strong> Actor visibility matrix, exact link IDs, negative sentinel search, and metadata-only audit.</li>
-<li><strong>Verdict:</strong> <code>NOT_RUN</code></li>
-</ul>
-<h4 id="case-gd-epi-003">GD-EPI-003 — Episode closure encrypts notes and blocks later transfer</h4>
-<ul>
-<li><strong>Lifecycle:</strong> <code>READY</code></li>
-<li><strong>Legacy IDs:</strong> None</li>
-<li><strong>Changed by:</strong> b868a49</li>
-<li><strong>Requirement:</strong> <code>GUIDANCE.EPISODE.CLOSE_TRANSFER</code></li>
-<li><strong>Role:</strong> <code>counsellor</code></li>
-<li><strong>Module:</strong> Guidance &amp; Counseling</li>
-<li><strong>Use Cases:</strong> <code>UC-GD-06</code></li>
-<li><strong>Surface:</strong> Guidance episode</li>
-<li><strong>Route/API:</strong> POST /guidance/episodes/{id}/close|transfer</li>
-<li><strong>Actor/grants:</strong> Assigned primary counsellor or authorized supervisor</li>
-<li><strong>Preconditions:</strong> Open synthetic episode; valid closure reason and unique closure-note sentinel; second counsellor; encryption configured.
-<strong>Steps</strong></li>
-</ul>
-<ol>
-<li>Close the episode with reason and notes, then read its authorized detail.</li>
-<li>Attempt to transfer the closed episode and inspect storage/audit for the note sentinel.</li>
-</ol>
-<ul>
-<li><strong>Expected:</strong> Episode becomes closed with encrypted notes readable only through authorized audited detail; transfer of closed episode fails.</li>
-<li><strong>Negative/non-disclosure:</strong> Closure note is absent from audit payload/ordinary metadata and unauthorized users; duplicate closure does not rewrite it.</li>
-<li><strong>Cleanup:</strong> Delete/reset episode and encrypted notes.</li>
-<li><strong>Source:</strong> app/Services/Guidance/GuidanceEpisodeService.php:469-633; app/Config/Routes.php:381-385</li>
-<li><strong>Evidence:</strong> Closed detail, cipher-vs-sentinel check, audit row, and rejected transfer/reclose.</li>
-<li><strong>Verdict:</strong> <code>NOT_RUN</code></li>
-</ul>
 <h4 id="case-gd-call-001">GD-CALL-001 — Qualified practitioner issues a numbered controlled call slip</h4>
 <ul>
 <li><strong>Lifecycle:</strong> <code>READY</code></li>
@@ -7150,33 +6870,6 @@
 <li><strong>Cleanup:</strong> Reset disposable tokens, evaluations, and PDFs.</li>
 <li><strong>Source:</strong> app/Controllers/GuidanceEvaluationController.php:21-65; app/Services/Guidance/GuidanceServiceEvaluationService.php:20-76; app/Views/portal/evaluations/submit.php:1-120; docs/guidance/forms/manifest.json:1-200</li>
 <li><strong>Evidence:</strong> <code>PEF-008</code>/<code>CEF-009</code> form screenshots, aggregate PDF inspection, and <code>GuidanceServiceEvaluationPdfTest</code> corroboration.</li>
-<li><strong>Verdict:</strong> <code>NOT_RUN</code></li>
-</ul>
-<h4 id="case-gd-mi-001">GD-MI-001 — Counsellor assigns one active Multiple Intelligence assessment</h4>
-<ul>
-<li><strong>Lifecycle:</strong> <code>DRAFT</code></li>
-<li><strong>Legacy IDs:</strong> None</li>
-<li><strong>Changed by:</strong> b868a49</li>
-<li><strong>Requirement:</strong> <code>GUIDANCE.MI.ASSIGN</code></li>
-<li><strong>Role:</strong> <code>counsellor</code></li>
-<li><strong>Module:</strong> Guidance &amp; Counseling</li>
-<li><strong>Use Cases:</strong> <code>UC-GD-09</code></li>
-<li><strong>Surface:</strong> MI assessment console</li>
-<li><strong>Route/API:</strong> POST /guidance/assessments/mi/assign</li>
-<li><strong>Actor/grants:</strong> Qualified Guidance actor with guidance.assessments.assign</li>
-<li><strong>Preconditions:</strong> MI reproduction/signoff policy unresolved; synthetic person; active reviewed 80-item catalog; no active assignment.
-<strong>Steps</strong></li>
-</ul>
-<ol>
-<li>Assign the MI assessment and inspect the counsellor list and target portal list.</li>
-<li>Attempt a second active assignment for the same person and assignment by an actor without the grant.</li>
-</ol>
-<ul>
-<li><strong>Expected:</strong> After policy approval, one assigned item appears for the target and duplicate active assignment/grantless action fails.</li>
-<li><strong>Negative/non-disclosure:</strong> Assignment does not disclose answers/results to the assigner prematurely or create a diagnostic label.</li>
-<li><strong>Cleanup:</strong> Cancel/delete the synthetic assignment/draft.</li>
-<li><strong>Source:</strong> app/Services/Guidance/GuidanceMultipleIntelligenceService.php:265-355; app/Config/Routes.php:407-411</li>
-<li><strong>Evidence:</strong> Counsellor/portal assignment state, duplicate and grant denial, and catalog revision evidence.</li>
 <li><strong>Verdict:</strong> <code>NOT_RUN</code></li>
 </ul>
 <h4 id="case-gd-evl-001">GD-EVL-001 — Qualified Guidance practitioner issues a one-time evaluation token through production workflow</h4>
@@ -7346,9 +7039,9 @@
 </ul>
 <h2 id="12-guidance-supervisor">12. Guidance Supervisor</h2>
 <blockquote>
-<p><strong>Role ID:</strong> <code>guidance_supervisor</code> · <strong>Classification:</strong> <code>rbac</code> · <strong>Cases:</strong> <strong>16</strong><br>UML Inheritance: extends <strong>Counsellor</strong> (inherits all prerequisite test cases from parent actor bands).<br><strong>Scope:</strong> Guidance Supervisor (<code>guidance_supervisor</code>): extends Counsellor with cross-case oversight (<code>read_any</code>), caseload reassignment, associate/intern co-signing, announcements, question bank, surveys, evaluation moderation, activation gates, and Guidance Archive &amp; Restore.</p>
+<p><strong>Role ID:</strong> <code>guidance_supervisor</code> · <strong>Classification:</strong> <code>rbac</code> · <strong>Cases:</strong> <strong>14</strong><br>UML Inheritance: extends <strong>Counsellor</strong> (inherits all prerequisite test cases from parent actor bands).<br><strong>Scope:</strong> Guidance Supervisor (<code>guidance_supervisor</code>): extends Counsellor with cross-case oversight (<code>read_any</code>), caseload reassignment, associate/intern co-signing, announcements, question bank, surveys, evaluation moderation, activation gates, and Guidance Archive &amp; Restore.</p>
 </blockquote>
-<h3 id="guidance-counseling-16-cases">Guidance &amp; Counseling (16 cases)</h3>
+<h3 id="guidance-counseling-14-cases">Guidance &amp; Counseling (14 cases)</h3>
 <h4 id="case-gd-005">GD-005 — Read-any oversight is audited and does not grant ownership</h4>
 <ul>
 <li><strong>Lifecycle:</strong> <code>READY</code></li>
@@ -7484,60 +7177,6 @@
 <li><strong>Evidence:</strong> Publisher lifecycle, two audience feeds, and target read-state evidence.</li>
 <li><strong>Verdict:</strong> <code>NOT_RUN</code></li>
 </ul>
-<h4 id="case-gd-gov-001">GD-GOV-001 — Activation gate remains disabled until every required authority signs</h4>
-<ul>
-<li><strong>Lifecycle:</strong> <code>DRAFT</code></li>
-<li><strong>Legacy IDs:</strong> None</li>
-<li><strong>Changed by:</strong> b868a49</li>
-<li><strong>Requirement:</strong> <code>GUIDANCE.GOVERNANCE.MULTI_AUTHORITY_GATE</code></li>
-<li><strong>Role:</strong> <code>guidance_supervisor</code></li>
-<li><strong>Module:</strong> Guidance &amp; Counseling</li>
-<li><strong>Use Cases:</strong> <code>UC-GD-16</code></li>
-<li><strong>Surface:</strong> Guidance governance gates</li>
-<li><strong>Route/API:</strong> GET /guidance/governance/gates; POST /guidance/governance/gates/{key}/signoff</li>
-<li><strong>Actor/grants:</strong> Distinct Guidance Head, QA Office, and DPO authority accounts</li>
-<li><strong>Preconditions:</strong> Policy decision required on whether institutional signoffs require independent accounts; isolated gate with required roles and three approved synthetic authorities.
-<strong>Steps</strong></li>
-</ul>
-<ol>
-<li>Record one and then two distinct authority signoffs, checking gate state after each.</li>
-<li>Record the final required signoff and attempt an invalid authority role.</li>
-</ol>
-<ul>
-<li><strong>Expected:</strong> Once authority-account policy is approved, the gate stays disabled until all required roles are recorded, then enables with approved_at; invalid authority is rejected.</li>
-<li><strong>Negative/non-disclosure:</strong> A general administrator/counsellor label does not silently impersonate an institutional authority and signoff notes do not expose protected data.</li>
-<li><strong>Cleanup:</strong> Reset isolated gate/signoffs.</li>
-<li><strong>Source:</strong> app/Services/Guidance/GuidanceActivationGateService.php:17-96,159-257; app/Config/Routes.php:358-363</li>
-<li><strong>Evidence:</strong> Gate state/signoff matrix, actor identities/roles, approved timestamp, and invalid-role response.</li>
-<li><strong>Verdict:</strong> <code>NOT_RUN</code></li>
-</ul>
-<h4 id="case-gd-gov-002">GD-GOV-002 — Unmet governance gates block gated production workflows</h4>
-<ul>
-<li><strong>Lifecycle:</strong> <code>DRAFT</code></li>
-<li><strong>Legacy IDs:</strong> None</li>
-<li><strong>Changed by:</strong> b868a49</li>
-<li><strong>Requirement:</strong> <code>GUIDANCE.GOVERNANCE.FAIL_CLOSED</code></li>
-<li><strong>Role:</strong> <code>guidance_supervisor</code></li>
-<li><strong>Module:</strong> Guidance &amp; Counseling</li>
-<li><strong>Use Cases:</strong> <code>UC-GD-16</code></li>
-<li><strong>Surface:</strong> Gated Guidance workflows</li>
-<li><strong>Route/API:</strong> Representative controlled-form/safety/MI/evaluation action</li>
-<li><strong>Actor/grants:</strong> Otherwise authorized Guidance practitioner/manager</li>
-<li><strong>Preconditions:</strong> Applicable gate explicitly disabled; corresponding workflow fixture prepared; institutional policy mapping unresolved.
-<strong>Steps</strong></li>
-</ul>
-<ol>
-<li>Attempt the gated workflow while one required signoff is missing.</li>
-<li>Complete approved synthetic signoffs and repeat the same workflow.</li>
-</ol>
-<ul>
-<li><strong>Expected:</strong> After policy mapping is confirmed, the first attempt fails closed and the second becomes available without bypassing ordinary role/practitioner checks.</li>
-<li><strong>Negative/non-disclosure:</strong> Gate enablement does not itself grant permissions, professional standing, case ownership, or cross-tenant access.</li>
-<li><strong>Cleanup:</strong> Undo test signoffs/gate state and delete workflow fixture.</li>
-<li><strong>Source:</strong> app/Services/Guidance/GuidanceActivationGateService.php:145-157,159-257; app/Services/Guidance/GuidanceActivationGateService.php:65-96</li>
-<li><strong>Evidence:</strong> Disabled denial, gate state/signoffs, enabled control attempt, and unchanged grants.</li>
-<li><strong>Verdict:</strong> <code>NOT_RUN</code></li>
-</ul>
 <h4 id="case-gd-gov-003">GD-GOV-003 — Guardian digital attestation remains blocked in v1</h4>
 <ul>
 <li><strong>Lifecycle:</strong> <code>READY</code></li>
@@ -7561,7 +7200,7 @@
 <li><strong>Expected:</strong> Guardian/parent capacities are rejected while allowed account capacities follow normal authorization and attestation rules.</li>
 <li><strong>Negative/non-disclosure:</strong> No simulated guardian identity, external signature, or unverified authority is stored as a valid digital attestation.</li>
 <li><strong>Cleanup:</strong> Delete/reset synthetic drafts/revisions/attestations.</li>
-<li><strong>Source:</strong> app/Services/Guidance/GuidanceActivationGateService.php:34-63; app/Services/Guidance/FormAttestationService.php:37-154</li>
+<li><strong>Source:</strong> app/Services/Guidance/FormAttestationService.php:37-154</li>
 <li><strong>Evidence:</strong> Rejected capacities, successful allowed control, and attestation row comparison.</li>
 <li><strong>Verdict:</strong> <code>NOT_RUN</code></li>
 </ul>
@@ -7735,7 +7374,7 @@
 <li><strong>Requirement:</strong> <code>GUIDANCE.CLINICAL.TRANSFER_MODES</code></li>
 <li><strong>Role:</strong> <code>guidance_supervisor</code></li>
 <li><strong>Module:</strong> Guidance &amp; Counseling</li>
-<li><strong>Use Cases:</strong> <code>UC-GD-12</code>, <code>UC-GD-06</code></li>
+<li><strong>Use Cases:</strong> <code>UC-GD-12</code></li>
 <li><strong>Surface:</strong> Guidance case transfer</li>
 <li><strong>Route/API:</strong> POST /guidance/clinical/cases/{id}/transfer/request; POST .../transfers/{id}/respond; POST .../cases/{id}/reassign</li>
 <li><strong>Actor/grants:</strong> Current owner, designated receiver, and actor with guidance.cases.reassign</li>
@@ -7796,7 +7435,7 @@
 <li><strong>Module:</strong> Archive Governance</li>
 <li><strong>Use Cases:</strong> <code>UC-GD-17</code>, <code>UC-AD-05</code></li>
 <li><strong>Surface:</strong> Guidance inline archive controls and <code>/admin/archive</code></li>
-<li><strong>Route/API:</strong> POST /guidance/cases/{id}/archive|restore; POST /guidance/episodes/{id}/archive|restore; POST /admin/archive/holds/place; POST /admin/archive/holds/{id}/lift</li>
+<li><strong>Route/API:</strong> POST /guidance/cases/{id}/archive|restore; POST /admin/archive/holds/place; POST /admin/archive/holds/{id}/lift</li>
 <li><strong>Actor/grants:</strong> Active <code>guidance_admin</code> with <code>archive.read</code>, <code>archive.manage</code>, and <code>archive.legal_hold.manage</code></li>
 <li><strong>Preconditions:</strong> Disposable closed Guidance case, episode, survey, question bank item, and Guidance Team task plus a Clinic encounter sentinel.
 <strong>Steps</strong></li>
@@ -9368,7 +9007,7 @@
     <dl>
       <dt>Suite version</dt><dd>2026.11-draft.2</dd>
       <dt>Target commit</dt><dd><code>e7d5572fd117c7f556393894798ec408204cd4ca</code></dd>
-      <dt>Markdown SHA-256</dt><dd><code>a0de8dc67720d768a6cd484948a375efabd566c8944d83af089462260c3d4ed7</code> (internal file consistency, not independent execution attestation)</dd>
+      <dt>Markdown SHA-256</dt><dd><code>5ea917045d6b0e46da91a4e7c2f0d150b709acbefca56a2382e3420822a61c4f</code> (internal file consistency, not independent execution attestation)</dd>
       <dt>Renderer</dt><dd><code>tools/blackbox/render-html.mjs</code> with locally pinned <code>marked@18.2.1</code></dd>
       <dt>Reproducibility</dt><dd>No wall-clock timestamp or external asset is included.</dd>
     </dl>

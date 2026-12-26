@@ -530,12 +530,11 @@ final class ClinicController extends BaseController
         $availableMedicines = $canDispense ? $this->medicineModel->getDispenseCatalogList() : [];
         $sessionUser = session()->get('user') ?? [];
         $perms = is_array($sessionUser['permissions'] ?? null) ? $sessionUser['permissions'] : [];
-        $isSuperadmin = ($sessionUser['role'] ?? '') === 'superadmin';
-        $canSeal = $isSuperadmin || in_array('clinic.encounters.seal', $perms, true);
-        $canAddendum = $isSuperadmin || in_array('clinic.encounters.addendum', $perms, true);
-        $canCreateReferral = $isSuperadmin || in_array('referrals.create', $perms, true);
-        $canWriteIsolation = $isSuperadmin || in_array('clinic.isolation.write', $perms, true);
-        $canWriteHealth = $isSuperadmin || in_array('clinic.patients.write', $perms, true);
+        $canSeal = in_array('clinic.encounters.seal', $perms, true);
+        $canAddendum = in_array('clinic.encounters.addendum', $perms, true);
+        $canCreateReferral = in_array('referrals.create', $perms, true);
+        $canWriteIsolation = in_array('clinic.isolation.write', $perms, true);
+        $canWriteHealth = in_array('clinic.patients.write', $perms, true);
 
         $referralService = new ReferralService();
         $guidanceReferralReasons = $referralService->reasonOptions('guidance');
@@ -573,6 +572,25 @@ final class ClinicController extends BaseController
         $previousVitals = $isOpenVisit
             ? (new \App\Models\ClinicVitalsModel())->findLatestForPersonExcluding($patientId, $id)
             : null;
+        try {
+            $actorRole = isset($sessionUser['role']) ? (string) $sessionUser['role'] : null;
+            (new \App\Services\Audit\AuditService(null, $db))->log(
+                'clinic.encounter.read',
+                'patient_chart',
+                (string) $id,
+                'read',
+                [
+                    'encounter_id' => $id,
+                    'person_id'    => $patientId,
+                    'status'       => (string) ($encounterPackage['encounter']['status'] ?? ''),
+                ],
+                $actorId,
+                $actorRole
+            );
+        } catch (\Throwable $e) {
+            \App\Services\Logging\SafeExceptionLogger::log($e, 'clinic.encounter.read_audit', ['encounter_id' => $id]);
+            return $this->response->setStatusCode(503)->setBody('Audit log failure.');
+        }
         return view('clinic/encounters/stepper', [
             'title'                   => 'Visit: ' . $encounterPackage['patient']['last_name'],
             'pageTitle'               => $isOpenVisit ? 'Clinical Consultation' : 'Visit Record',
@@ -1142,7 +1160,24 @@ final class ClinicController extends BaseController
 
         $mime = (string) ($lab['attachment_mime'] ?? 'application/octet-stream');
         $downloadName = str_replace(['"', "\r", "\n"], ['', '', ''], (string) ($lab['attachment_original_name'] ?? ('lab_' . $labId)));
-        $disposition = $this->request->getGet('download') === '1' ? 'attachment' : 'inline';
+        $disposition = 'attachment';
+
+        try {
+            $actorId = $this->authorizeEncounter();
+            $actorRole = isset($sessionUser['role']) ? (string) $sessionUser['role'] : null;
+            (new \App\Services\Audit\AuditService())->log(
+                'clinic.lab_attachment.read',
+                'clinic_lab_result',
+                (string) $labId,
+                'read',
+                ['lab_result_id' => $labId, 'person_id' => $personId, 'has_attachment' => true],
+                $actorId,
+                $actorRole
+            );
+        } catch (\Throwable $e) {
+            \App\Services\Logging\SafeExceptionLogger::log($e, 'clinic.lab_attachment.read_audit', ['lab_result_id' => $labId]);
+            return $this->response->setStatusCode(503)->setBody('Audit log failure.');
+        }
 
         return $this->response
             ->setHeader('Content-Type', $mime)
@@ -1228,9 +1263,6 @@ final class ClinicController extends BaseController
             ->where('deleted_at', null)->get()->getRowArray();
         if ($actor === null || $actor['status'] !== 'active') {
             throw new \RuntimeException('Active clinic account required.', 403);
-        }
-        if ($actor['role'] === 'superadmin') {
-            return $actorId;
         }
         if ($actor['role'] === 'clinic_intern') {
             $effective = InternCapabilities::effectivePermissionsForUser($db, $actorId, 'clinic_intern', CurrentBranch::id());
@@ -1535,6 +1567,7 @@ final class ClinicController extends BaseController
                 'event_type' => $eventType,
                 'entity_id'  => $entityId,
             ], 'warning');
+            throw new \RuntimeException('Audit log failure.', 503, $e);
         }
     }
 }

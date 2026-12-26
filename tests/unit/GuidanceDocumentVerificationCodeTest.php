@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Tests\Unit;
 
 use App\Services\Guidance\GuidanceDocumentService;
-use App\Services\Reporting\GuidanceMultipleIntelligenceLatex;
 use CodeIgniter\Test\CIUnitTestCase;
 
 /**
@@ -39,25 +38,5 @@ final class GuidanceDocumentVerificationCodeTest extends CIUnitTestCase
         }
 
         self::assertCount(200, $codes, 'Verification codes must not collide.');
-    }
-
-    public function testMultipleIntelligenceFallbackCodeAlsoCarries128Bits(): void
-    {
-        // GuidanceMultipleIntelligenceLatex had its own random_bytes(4) fallback, missed by the audit.
-        // It is only used when no registered issuance code is supplied, but a weak code must never be
-        // rendered onto a document.
-        $source = file_get_contents(APPPATH . 'Services/Reporting/GuidanceMultipleIntelligenceLatex.php');
-        self::assertIsString($source);
-
-        self::assertStringContainsString(
-            "random_bytes(16)",
-            $source,
-            'The MI fallback must use 16 random bytes, not 4.'
-        );
-        self::assertStringNotContainsString(
-            "random_bytes(4)",
-            $source,
-            'The weak 4-byte fallback must be gone.'
-        );
     }
 }

@@ -246,7 +246,7 @@ final class GuidanceReadAuthorizationTest extends CIUnitTestCase
     #[\PHPUnit\Framework\Attributes\DataProvider('clientReadPaths')]
     public function testWebFilterClientReadsRequireFreshReadIncludingSuperadmin(string $path): void
     {
-        foreach (['counsellor', 'guidance_supervisor', 'superadmin'] as $role) {
+        foreach (['counsellor', 'guidance_supervisor'] as $role) {
             $this->signIn($role);
             self::assertNull($this->filter($path));
             self::assertContains('guidance.cases.read', session('user')['permissions']);
@@ -260,6 +260,8 @@ final class GuidanceReadAuthorizationTest extends CIUnitTestCase
             self::assertSame($role, session('user')['role']);
             self::assertNotContains('guidance.cases.read', session('user')['permissions']);
         }
+        $this->signIn('superadmin');
+        self::assertSame(403, $this->filter($path)?->getStatusCode());
         self::assertSame(0, $this->fixture->table('audit_logs')->countAllResults());
     }
 
@@ -397,11 +399,15 @@ final class GuidanceReadAuthorizationTest extends CIUnitTestCase
     {
         // Even a synthetic accepted share cannot turn a foreign-tenant ID into a local record.
         $this->consultation(['case_id' => 13]);
-        foreach (['counsellor', 'guidance_supervisor', 'superadmin'] as $role) {
+        foreach (['counsellor', 'guidance_supervisor'] as $role) {
             $this->signIn($role);
             foreach (array_merge(self::personReadPaths(3), self::personReadPaths(999), self::workspaceReadPaths(13)) as $path) {
                 self::assertSame(404, $this->filter($path)?->getStatusCode());
             }
+        }
+        $this->signIn('superadmin');
+        foreach (array_merge(self::personReadPaths(2), self::workspaceReadPaths(12)) as $path) {
+            self::assertSame(403, $this->filter($path)?->getStatusCode());
         }
         $this->signIn('guidance_supervisor');
         $this->fixture->table('counselling_cases')->where('id', 12)->update(['person_id' => 3]);
@@ -441,7 +447,7 @@ final class GuidanceReadAuthorizationTest extends CIUnitTestCase
 
     public function testWebFilterClinicSharingAndEncounterMutationGuardsAreUnchanged(): void
     {
-        foreach (['clinic_staff', 'clinic_admin', 'superadmin'] as $role) {
+        foreach (['clinic_staff', 'clinic_admin'] as $role) {
             $this->signIn($role);
             self::assertNull($this->filter('clinic/patients/2'));
             self::assertNull($this->filter('clinic/encounters/12'));
@@ -449,10 +455,16 @@ final class GuidanceReadAuthorizationTest extends CIUnitTestCase
             self::assertSame(404, $this->filter('clinic/patients/3')?->getStatusCode());
             self::assertSame(404, $this->filter('clinic/encounters/13')?->getStatusCode());
         }
+        $this->signIn('superadmin');
+        self::assertSame(403, $this->filter('clinic/patients/2')?->getStatusCode());
+        self::assertSame(403, $this->filter('clinic/encounters/12')?->getStatusCode());
         $this->signIn('clinic_staff');
         $this->fixture->table('patient_charts')->where('id', 12)->update(['status' => 'completed']);
         self::assertSame(409, $this->filter('clinic/encounters/12/assessment', 'POST')?->getStatusCode());
+        self::assertSame(403, $this->filter('clinic/encounters/12/addendum', 'POST')?->getStatusCode());
+        $this->signIn('clinic_physician');
         self::assertNull($this->filter('clinic/encounters/12/addendum', 'POST'));
+        $this->signIn('clinic_staff');
         $this->revoke('clinic_staff', 'clinic.encounters.read');
         self::assertSame(403, $this->filter('clinic/encounters/12')?->getStatusCode());
         $this->revoke('clinic_staff', 'clinic.patients.read');
@@ -614,7 +626,7 @@ final class GuidanceReadAuthorizationTest extends CIUnitTestCase
     {
         $this->service->getCaseDetails(11);
         self::assertSame(0, $this->fixture->table('audit_logs')->countAllResults());
-        foreach (['guidance_admin', 'guidance_supervisor', 'superadmin'] as $role) {
+        foreach (['guidance_admin', 'guidance_supervisor'] as $role) {
             $this->signIn($role);
             $this->service->getCaseDetails(14);
             $event = $this->fixture->table('audit_logs')->orderBy('id', 'DESC')->get()->getRowArray();
@@ -625,7 +637,9 @@ final class GuidanceReadAuthorizationTest extends CIUnitTestCase
             self::assertSame($role, $event['actor_role']);
             self::assertNull($event['payload_json']);
         }
-        self::assertSame(3, $this->fixture->table('audit_logs')->countAllResults());
+        $this->signIn('superadmin');
+        $this->assertDenied('getCaseDetails', 14, 403);
+        self::assertSame(2, $this->fixture->table('audit_logs')->countAllResults());
     }
 
     public static function auditFailures(): iterable
@@ -740,13 +754,17 @@ final class GuidanceReadAuthorizationTest extends CIUnitTestCase
 
     public function testOversightAndSuperadminRemainTenantBound(): void
     {
-        foreach (['guidance_admin', 'guidance_supervisor', 'superadmin'] as $role) {
+        foreach (['guidance_admin', 'guidance_supervisor'] as $role) {
             $this->signIn($role);
             self::assertSame(12, (int) $this->service->getCaseDetails(12)['case']['id']);
             self::assertSame('Synthetic draft', $this->service->getDecryptedSessionNote(12)['text']);
             foreach (['getCaseDetails', 'getDecryptedSessionNote', 'getDecryptedSessionNoteHistory'] as $method) {
                 $this->assertDenied($method, 13, 404);
             }
+        }
+        $this->signIn('superadmin');
+        foreach (['getCaseDetails', 'getDecryptedSessionNote', 'getDecryptedSessionNoteHistory'] as $method) {
+            $this->assertDenied($method, 12, 403);
         }
     }
 

@@ -47,18 +47,15 @@ final class ExportAccess
 
     public static function assertAllowed(array $actor, bool $identified = false): void
     {
-        $roles = $identified ? ['superadmin', 'guidance_admin', 'guidance_supervisor']
+        $roles = $identified ? ['guidance_admin', 'guidance_supervisor']
             : ['superadmin', 'audit_reader', 'report_viewer', 'clinic_admin', 'guidance_admin', 'bmg_admin'];
         $read = $identified ? 'guidance.responses.read' : 'reports.read';
         if (!in_array($actor['role'] ?? null, $roles, true)) {
             throw new RuntimeException('Export access forbidden.', 403);
         }
-        // Preserve the existing explicit superadmin bypass, never a cached session grant.
-        if ($actor['role'] !== 'superadmin') {
-            foreach ([$read, 'reports.export'] as $permission) {
-                if (!in_array($permission, $actor['permissions'] ?? [], true)) {
-                    throw new RuntimeException('Export access forbidden.', 403);
-                }
+        foreach ([$read, 'reports.export'] as $permission) {
+            if (!in_array($permission, $actor['permissions'] ?? [], true)) {
+                throw new RuntimeException('Export access forbidden.', 403);
             }
         }
     }

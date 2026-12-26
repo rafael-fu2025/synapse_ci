@@ -79,6 +79,10 @@ final class ArchiveService
                 throw new RuntimeException(ArchiveEntityRegistry::label($entityType) . ' not found.', 404);
             }
 
+            [$module, $unit] = ArchiveEntityRegistry::resolveModuleAndUnit($entityType, $row);
+            $this->policy->assertModuleUnitAllowed($actor, $module, $unit);
+            $this->holds->assertNotHeld($tenantId, $entityType, $entityId);
+
             if (ArchiveEntityRegistry::isNativelyArchived($entityType, $row)) {
                 throw new RuntimeException('This record is already archived.', 409);
             }

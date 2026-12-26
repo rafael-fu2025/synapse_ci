@@ -103,24 +103,32 @@ final class ClinicReportInsights
     private static function complaintBuckets(BaseBuilder $cohort, BaseConnection $db): array
     {
         $hasCategory = \App\Services\Database\SchemaCapabilities::fieldExists($db, 'complaint_category', 'patient_charts');
-        $rawChief = 'LOWER(TRIM(e.chief_complaint))';
-        $catExpr = $hasCategory ? "NULLIF(LOWER(TRIM(e.complaint_category)), '')" : 'NULL';
-        $case = 'CASE WHEN (e.chief_complaint IS NULL OR ' . $rawChief . " = '') AND " . ($hasCategory ? $catExpr . ' IS NULL' : '1=1') . " THEN 'Not recorded'";
-        foreach (self::COMPLAINTS as $key => $label) {
-            $eqKey = $db->escape($key);
-            if ($hasCategory) {
-                $case .= ' WHEN LOWER(TRIM(e.complaint_category)) = ' . $eqKey . ' OR ' . $rawChief . ' = ' . $eqKey . ' THEN ' . $db->escape($label);
-            } else {
-                $case .= ' WHEN ' . $rawChief . ' = ' . $eqKey . ' THEN ' . $db->escape($label);
-            }
-        }
-        $case .= " ELSE 'Other recorded' END";
-        $rows = $cohort->select($case . ' AS label, COUNT(*) AS count', false)
-            ->groupBy($case, false)->get()->getResultArray();
+        $select = $hasCategory
+            ? 'e.branch_id, e.person_id, e.complaint_category, e.chief_complaint'
+            : 'e.branch_id, e.person_id, e.chief_complaint';
+        $rows = $cohort->select($select)->get()->getResultArray();
         $counts = [];
         foreach ($rows as $row) {
-            $counts[$row['label']] = (int) $row['count'];
+            $row = \App\Services\Crypto\EncryptionService::decryptRowFields(
+                $row,
+                'patient_charts',
+                ['chief_complaint'],
+                'person_id',
+                isset($row['branch_id']) ? (int) $row['branch_id'] : null
+            );
+            $cat = $hasCategory ? strtolower(trim((string) ($row['complaint_category'] ?? ''))) : '';
+            $raw = strtolower(trim((string) ($row['chief_complaint'] ?? '')));
+            $label = 'Other recorded';
+            if ($cat === '' && $raw === '') {
+                $label = 'Not recorded';
+            } elseif ($cat !== '' && isset(self::COMPLAINTS[$cat])) {
+                $label = self::COMPLAINTS[$cat];
+            } elseif ($raw !== '' && isset(self::COMPLAINTS[$raw])) {
+                $label = self::COMPLAINTS[$raw];
+            }
+            $counts[$label] = ($counts[$label] ?? 0) + 1;
         }
+
         return $counts;
     }
 

@@ -367,7 +367,7 @@
         request = controller;
         this.loading = true;
         try {
-          const res = await fetch(`<?= site_url('/api/patients/search?q=') ?>${encodeURIComponent(term)}`, { signal: controller.signal });
+          const res = await fetch(`<?= site_url(($unit ?? 'clinic') === 'clinic' ? '/api/patients/search?q=' : '/api/guidance/clients/search?q=') ?>${encodeURIComponent(term)}`, { signal: controller.signal });
           if (!isCurrent()) return;
           if (window.SynapseCsrf?.fromResponse(res) || !res.ok) throw new Error();
           const data = await res.json();

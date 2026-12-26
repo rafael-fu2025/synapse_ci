@@ -23,8 +23,7 @@ final class EngagementAccess
             || !PortalContext::isRolePermitted($actor['role'], $unit))) {
             throw new RuntimeException('Department access forbidden.', 403);
         }
-        if ($permission !== null && $actor['role'] !== 'superadmin'
-            && !in_array($permission, $actor['permissions'], true)) {
+        if ($permission !== null && !in_array($permission, $actor['permissions'], true)) {
             throw new RuntimeException('You do not have permission to manage this content.', 403);
         }
         return $actor;

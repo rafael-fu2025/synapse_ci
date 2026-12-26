@@ -217,6 +217,7 @@ $toVal = ($filters['to'] ?? '') !== '' ? (string) $filters['to'] : (string) ($da
                         <form method="POST"
                               action="<?= esc(site_url('/clinic/encounters/' . $enc['id'] . '/restore'), 'attr') ?>"
                               class="d-inline"
+                              data-confirm="Restore this archived clinic encounter?"
                               data-archive-async="restore"
                               data-archive-undo-url="<?= esc(site_url('/clinic/encounters/' . $enc['id'] . '/archive'), 'attr') ?>"
                               data-archive-undo-label="Re-archive">
@@ -240,6 +241,7 @@ $toVal = ($filters['to'] ?? '') !== '' ? (string) $filters['to'] : (string) ($da
                           <form method="POST"
                                 action="<?= esc(site_url('/clinic/encounters/' . $enc['id'] . '/archive'), 'attr') ?>"
                                 class="d-inline"
+                                data-confirm="Archive this clinic encounter? It can be restored later."
                                 data-archive-async="archive"
                                 data-archive-undo-url="<?= esc(site_url('/clinic/encounters/' . $enc['id'] . '/restore'), 'attr') ?>"
                                 data-archive-undo-label="Undo">

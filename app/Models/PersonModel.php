@@ -51,7 +51,67 @@ final class PersonModel extends BranchModel
     protected $updatedField = 'updated_at';
     protected $deletedField = 'deleted_at';
 
-    protected $afterFind = ['populateDerivedEmail'];
+    protected $beforeUpdate = ['applyBranchScope', 'encryptHealthFields'];
+    protected $afterFind    = ['populateDerivedEmail', 'decryptHealthFields'];
+
+    protected function encryptHealthFields(array $eventData): array
+    {
+        if (! isset($eventData['data']) || ! is_array($eventData['data'])) {
+            return $eventData;
+        }
+        $personId = ! empty($eventData['id'])
+            ? (is_array($eventData['id']) ? (int) ($eventData['id'][0] ?? 0) : (int) $eventData['id'])
+            : (isset($eventData['data']['id']) ? (int) $eventData['data']['id'] : 0);
+        if ($personId <= 0) {
+            return $eventData;
+        }
+        $data = $eventData['data'];
+        $tenantId = isset($data['branch_id']) ? (int) $data['branch_id'] : \App\Services\CurrentBranch::id();
+        $data['branch_id'] = $tenantId;
+        $data['id'] = $personId;
+        $encrypted = \App\Services\Crypto\EncryptionService::encryptRowFields(
+            $data,
+            'university_users',
+            HealthProfileModel::ENCRYPTED_COLUMNS,
+            'id',
+            $tenantId
+        );
+        foreach (HealthProfileModel::ENCRYPTED_COLUMNS as $col) {
+            if (array_key_exists($col, $eventData['data'])) {
+                $eventData['data'][$col] = $encrypted[$col];
+            }
+        }
+
+        return $eventData;
+    }
+
+    protected function decryptHealthFields(array $eventData): array
+    {
+        if (empty($eventData['data']) || ! is_array($eventData['data'])) {
+            return $eventData;
+        }
+        if (! empty($eventData['singleton'])) {
+            $eventData['data'] = \App\Services\Crypto\EncryptionService::decryptRowFields(
+                $eventData['data'],
+                'university_users',
+                HealthProfileModel::ENCRYPTED_COLUMNS,
+                'id'
+            );
+        } else {
+            foreach ($eventData['data'] as $idx => $row) {
+                if (is_array($row)) {
+                    $eventData['data'][$idx] = \App\Services\Crypto\EncryptionService::decryptRowFields(
+                        $row,
+                        'university_users',
+                        HealthProfileModel::ENCRYPTED_COLUMNS,
+                        'id'
+                    );
+                }
+            }
+        }
+
+        return $eventData;
+    }
 
     /**
      * Finds a person by their MIS ID and kind within the active tenant.

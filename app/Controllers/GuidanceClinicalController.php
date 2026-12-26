@@ -59,8 +59,7 @@ final class GuidanceClinicalController extends BaseController
             $practitionerProfile = $this->practitionerService->getPractitionerProfile($actorId, $tenantId);
             $canCoSign = $this->practitionerService->canFinalizeDirectly($actorId, $tenantId);
             $perms = $actor['permissions'] ?? [];
-            $hasOversight = ($actor['role'] ?? '') === 'superadmin'
-                || in_array('guidance.clinical.cosign', $perms, true)
+            $hasOversight = in_array('guidance.clinical.cosign', $perms, true)
                 || in_array('guidance.cases.read_any', $perms, true)
                 || in_array($actor['role'] ?? '', ['guidance_admin', 'guidance_supervisor'], true);
 
@@ -294,15 +293,13 @@ final class GuidanceClinicalController extends BaseController
             }
             $isAssignedSupervisor = ($currentSupervisorId > 0 && $currentSupervisorId === $actorId) && $canFinalizeDirectly;
             $perms = $actor['permissions'] ?? [];
-            $hasCosignPerm = ($actor['role'] ?? '') === 'superadmin'
-                || in_array('guidance.clinical.cosign', $perms, true)
+            $hasCosignPerm = in_array('guidance.clinical.cosign', $perms, true)
                 || in_array('guidance.counseling.cosign', $perms, true)
                 || in_array('guidance.psychosocial.cosign', $perms, true);
             $canRecallPending = ($status === 'pending_cosign') && ($authorId === $actorId || $isAssignedSupervisor);
             $canReturnForRevision = ($status === 'pending_cosign') && $hasCosignPerm && $canFinalizeDirectly;
             $canReassignSupervisor = ($status === 'pending_cosign') && (
-                ($actor['role'] ?? '') === 'superadmin'
-                || in_array('guidance.governance.manage', $perms, true)
+                in_array('guidance.governance.manage', $perms, true)
                 || in_array('guidance.forms.manage', $perms, true)
                 || $hasCosignPerm
             );
@@ -1066,8 +1063,7 @@ final class GuidanceClinicalController extends BaseController
         $allowed = in_array('guidance.cases.read', $perms, true)
             || in_array('guidance.cases.read_any', $perms, true)
             || in_array('guidance.clinical.write', $perms, true)
-            || in_array('guidance.clinical.cosign', $perms, true)
-            || ($actor['role'] ?? '') === 'superadmin';
+            || in_array('guidance.clinical.cosign', $perms, true);
         if (!$allowed) {
             throw new DomainException('Guidance clinical permission forbidden.', 403);
         }

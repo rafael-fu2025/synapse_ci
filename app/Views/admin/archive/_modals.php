@@ -15,6 +15,7 @@ $currentReturn = '/admin/archive?tab=' . esc($tab ?? 'records', 'url');
       </div>
       <form method="POST"
             action="<?= esc(site_url('/admin/archive/records/archive'), 'attr') ?>"
+            data-confirm="Archive this record? It will be removed from active lists but can be restored later."
             data-archive-async="archive"
             data-archive-modal="arcArchiveModal"
             data-archive-undo-url="<?= esc(site_url('/admin/archive/records/restore'), 'attr') ?>"
@@ -53,6 +54,7 @@ $currentReturn = '/admin/archive?tab=' . esc($tab ?? 'records', 'url');
       </div>
       <form method="POST"
             action="<?= esc(site_url('/admin/archive/records/restore'), 'attr') ?>"
+            data-confirm="Restore this archived record?"
             data-archive-async="restore"
             data-archive-modal="arcRestoreModal"
             data-archive-undo-url="<?= esc(site_url('/admin/archive/records/archive'), 'attr') ?>"
@@ -90,7 +92,7 @@ $currentReturn = '/admin/archive?tab=' . esc($tab ?? 'records', 'url');
         <h5 class="modal-title" id="arcHoldTitle"><i class="bi bi-shield-lock text-primary" aria-hidden="true"></i>Place Legal Hold</h5>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
-      <form method="POST" action="<?= esc(site_url('/admin/archive/holds/place'), 'attr') ?>">
+      <form method="POST" action="<?= esc(site_url('/admin/archive/holds/place'), 'attr') ?>" data-confirm="Place a legal hold on this record? Archiving will be blocked until the hold is lifted.">
         <?= csrf_field() ?>
         <input type="hidden" name="return_url" value="/admin/archive?tab=holds">
         <div class="modal-body">
@@ -137,7 +139,7 @@ $currentReturn = '/admin/archive?tab=' . esc($tab ?? 'records', 'url');
         <h5 class="modal-title" id="arcLiftTitle"><i class="bi bi-shield-x text-danger" aria-hidden="true"></i>Lift Legal Hold</h5>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
-      <form method="POST" id="arcLiftHoldForm" action="">
+      <form method="POST" id="arcLiftHoldForm" action="" data-confirm="Lift this legal hold? The record will become eligible for archiving again.">
         <?= csrf_field() ?>
         <input type="hidden" name="return_url" value="/admin/archive?tab=holds">
         <div class="modal-body">
@@ -166,7 +168,7 @@ $currentReturn = '/admin/archive?tab=' . esc($tab ?? 'records', 'url');
         <h5 class="modal-title" id="arcPolicyModalTitle"><i class="bi bi-sliders2 text-primary" aria-hidden="true"></i>Configure Retention Policy</h5>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
-      <form method="POST" action="<?= esc(site_url('/admin/archive/policies/save'), 'attr') ?>">
+      <form method="POST" action="<?= esc(site_url('/admin/archive/policies/save'), 'attr') ?>" data-confirm="Save changes to this retention policy?">
         <?= csrf_field() ?>
         <input type="hidden" name="return_url" value="/admin/archive?tab=policies">
         <input type="hidden" name="policy_id" id="arcPolicyId" value="">

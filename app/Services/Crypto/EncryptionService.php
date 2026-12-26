@@ -169,6 +169,140 @@ final class EncryptionService
         return $this->decrypt($cipher, $nonce, $tag, (int) $parts[1], $aad);
     }
 
+    /**
+     * True when the value matches the `v1:<ver>:<b64_nonce>:<b64_tag>:<b64_cipher>` envelope format.
+     */
+    public static function isEnvelope(?string $value): bool
+    {
+        if ($value === null || ! str_starts_with($value, 'v1:')) {
+            return false;
+        }
+        $parts = explode(':', $value, 5);
+
+        return count($parts) === 5 && $parts[0] === 'v1' && ctype_digit($parts[1]);
+    }
+
+    /**
+     * Encrypts a nullable free-text column with contextual AAD. Preserves null/empty values and
+     * skips values that are already wrapped in `v1:` or legacy `enc:v1:` envelopes.
+     */
+    public function encryptNullableField(
+        ?string $plaintext,
+        int $tenantId,
+        string $table,
+        string $column,
+        ?int $subjectId = null
+    ): ?string {
+        if ($plaintext === null || $plaintext === '') {
+            return $plaintext;
+        }
+        if (self::isEnvelope($plaintext) || str_starts_with($plaintext, 'enc:v1:')) {
+            return $plaintext;
+        }
+
+        return $this->encryptEnvelope(
+            $plaintext,
+            self::contextAad($tenantId, $table, $column, $subjectId)
+        );
+    }
+
+    /**
+     * Decrypts a nullable free-text column wrapped in a `v1:` envelope with strict contextual AAD.
+     * Legacy unprefixed plaintext and `enc:v1:` (SafetyNarrativeCodec) values pass through unchanged.
+     */
+    public function decryptNullableField(
+        ?string $value,
+        int $tenantId,
+        string $table,
+        string $column,
+        ?int $subjectId = null
+    ): ?string {
+        if ($value === null || $value === '' || ! self::isEnvelope($value)) {
+            return $value;
+        }
+
+        return $this->decryptEnvelope(
+            $value,
+            self::contextAad($tenantId, $table, $column, $subjectId)
+        );
+    }
+
+    /**
+     * Encrypts the listed columns on a row array using contextual AAD bound to `$subjectCol`.
+     *
+     * @param array<string, mixed> $row
+     * @param list<string>         $columns
+     * @return array<string, mixed>
+     */
+    public static function encryptRowFields(
+        array $row,
+        string $table,
+        array $columns,
+        string $subjectCol = 'person_id',
+        ?int $tenantId = null
+    ): array {
+        $needsCrypto = false;
+        foreach ($columns as $col) {
+            if (isset($row[$col]) && is_string($row[$col]) && $row[$col] !== ''
+                && ! self::isEnvelope($row[$col]) && ! str_starts_with($row[$col], 'enc:v1:')) {
+                $needsCrypto = true;
+                break;
+            }
+        }
+        if (! $needsCrypto) {
+            return $row;
+        }
+
+        $tenant = $tenantId ?? (int) ($row['branch_id'] ?? \App\Services\CurrentBranch::id());
+        $subjectId = isset($row[$subjectCol]) && (int) $row[$subjectCol] > 0 ? (int) $row[$subjectCol] : null;
+        $crypto = new self();
+        foreach ($columns as $col) {
+            if (isset($row[$col]) && is_string($row[$col])) {
+                $row[$col] = $crypto->encryptNullableField($row[$col], $tenant, $table, $col, $subjectId);
+            }
+        }
+
+        return $row;
+    }
+
+    /**
+     * Decrypts the listed `v1:`-enveloped columns on a row array using contextual AAD bound to
+     * `$subjectCol`. Only initializes the encryption key if at least one column holds a `v1:` envelope.
+     *
+     * @param array<string, mixed> $row
+     * @param list<string>         $columns
+     * @return array<string, mixed>
+     */
+    public static function decryptRowFields(
+        array $row,
+        string $table,
+        array $columns,
+        string $subjectCol = 'person_id',
+        ?int $tenantId = null
+    ): array {
+        $needsCrypto = false;
+        foreach ($columns as $col) {
+            if (isset($row[$col]) && is_string($row[$col]) && self::isEnvelope($row[$col])) {
+                $needsCrypto = true;
+                break;
+            }
+        }
+        if (! $needsCrypto) {
+            return $row;
+        }
+
+        $tenant = $tenantId ?? (int) ($row['branch_id'] ?? \App\Services\CurrentBranch::id());
+        $subjectId = isset($row[$subjectCol]) && (int) $row[$subjectCol] > 0 ? (int) $row[$subjectCol] : null;
+        $crypto = new self();
+        foreach ($columns as $col) {
+            if (isset($row[$col]) && is_string($row[$col]) && self::isEnvelope($row[$col])) {
+                $row[$col] = $crypto->decryptNullableField($row[$col], $tenant, $table, $col, $subjectId);
+            }
+        }
+
+        return $row;
+    }
+
     private function resolveKeyBinary(int $version): string
     {
         if ($version < 1) {

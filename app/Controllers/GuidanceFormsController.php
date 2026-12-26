@@ -332,7 +332,7 @@ final class GuidanceFormsController extends BaseController
             'revision'          => (string) ($verification['revision'] ?? $meta['revision'] ?? '00'),
             'issued_at'         => (string) ($verification['issued_at'] ?? ''),
             'status'            => (string) ($verification['status'] ?? 'active'),
-            'void_reason'       => $verification['void_reason'] ?? null,
+            'voided_at'         => $verification['voided_at'] ?? null,
             'pdf_sha256'        => (string) ($verification['pdf_sha256'] ?? ''),
         ];
 

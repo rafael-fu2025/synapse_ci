@@ -397,8 +397,7 @@ final class GuidanceEvaluationController extends BaseController
                 ->getResultArray();
         }
 
-        $canModerate = $actor['role'] === 'superadmin'
-            || in_array('guidance.evaluations.moderate', $actor['permissions'] ?? [], true);
+        $canModerate = in_array('guidance.evaluations.moderate', $actor['permissions'] ?? [], true);
 
         $this->response->setHeader('Cache-Control', 'private, no-store');
 
@@ -628,9 +627,10 @@ final class GuidanceEvaluationController extends BaseController
             }
 
             $sessionId = (int) ($input['session_id'] ?? 0);
+            $sessionRow = null;
             if ($sessionId > 0) {
                 $sessionRow = $db->table('patient_charts gs')
-                    ->select('gs.id, cc.person_id')
+                    ->select('gs.id, gs.counsellor_user_id, cc.person_id')
                     ->join('counselling_cases cc', 'cc.id = gs.case_id AND cc.branch_id = gs.branch_id', 'inner')
                     ->where('gs.branch_id', $tenantId)
                     ->where('gs.id', $sessionId)
@@ -645,7 +645,9 @@ final class GuidanceEvaluationController extends BaseController
                 }
             }
 
-            $providerUserId = (int) $actor['id'];
+            $providerUserId = !empty($sessionRow['counsellor_user_id'])
+                ? (int) $sessionRow['counsellor_user_id']
+                : (int) $actor['id'];
             $requestedProviderId = (int) ($input['provider_user_id'] ?? 0);
             if ($this->canViewAnyProvider($actor) && $requestedProviderId > 0) {
                 $providerRow = $db->table('user_accounts')
@@ -654,13 +656,16 @@ final class GuidanceEvaluationController extends BaseController
                     ->where('id', $requestedProviderId)
                     ->where('status', 'active')
                     ->where('deleted_at', null)
-                    ->whereIn('role', ['counsellor', 'guidance_supervisor', 'guidance_admin', 'superadmin'])
+                    ->whereIn('role', ['counsellor', 'guidance_supervisor', 'guidance_admin'])
                     ->get()
                     ->getRowArray();
                 if ($providerRow === null) {
                     throw new InvalidArgumentException('Selected guidance provider was not found.', 404);
                 }
                 $providerUserId = $requestedProviderId;
+            }
+            if ((int) $actor['id'] === $providerUserId) {
+                throw new \RuntimeException('Providers cannot issue evaluation tokens for their own sessions.', 403);
             }
 
             $evaluationType = $this->evaluationService->resolveEvaluationType(
@@ -779,7 +784,7 @@ final class GuidanceEvaluationController extends BaseController
     private function canViewAnyProvider(array $actor): bool
     {
         $role = (string) ($actor['role'] ?? '');
-        if (in_array($role, ['guidance_supervisor', 'guidance_admin', 'superadmin'], true)) {
+        if (in_array($role, ['guidance_supervisor', 'guidance_admin'], true)) {
             return true;
         }
         $perms = $actor['permissions'] ?? [];
@@ -816,7 +821,7 @@ final class GuidanceEvaluationController extends BaseController
             return AuthenticatedUser::denied($this->request, false, 'Please sign in to continue.', '/auth/login');
         }
 
-        if (($user['role'] ?? '') !== 'superadmin' && !in_array($permission, $user['permissions'] ?? [], true)) {
+        if (!in_array($permission, $user['permissions'] ?? [], true)) {
             return AuthenticatedUser::denied($this->request, true, 'Permission required: ' . $permission, '/portal');
         }
 
@@ -839,8 +844,7 @@ final class GuidanceEvaluationController extends BaseController
         }
 
         $perms = $user['permissions'] ?? [];
-        $allowed = ($user['role'] ?? '') === 'superadmin'
-            || in_array($permission, $perms, true)
+        $allowed = in_array($permission, $perms, true)
             || ($permission === 'guidance.evaluations.view_aggregates' && in_array('guidance.evaluations.view_aggregate', $perms, true));
 
         if (!$allowed) {

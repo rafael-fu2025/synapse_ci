@@ -17,7 +17,7 @@ $metrics = [
     ['in_consultation', 'In Session', 'bi-heart-pulse'],
     ['done', 'Completed', 'bi-check2-circle'],
     ['skipped', 'Skipped', 'bi-skip-forward'],
-    ['total', 'Total Patients', 'bi-people'],
+    ['total', $unit === 'guidance' ? 'Total Clients' : 'Total Patients', 'bi-people'],
 ];
 $queueActor = session()->get('user');
 $queueRole = is_array($queueActor) ? (string) ($queueActor['role'] ?? '') : '';
@@ -65,7 +65,7 @@ $skipOnlyCard = ($unit === 'clinic' ? !$canOpenClinicChart : !$canOpenGuidanceSe
         <?php if (empty($summary['waiting'])): ?>
           <div class="queue-column-empty">
             <i class="bi bi-inbox fs-2 d-block mb-1" aria-hidden="true"></i>
-            No patients waiting
+            <?= $unit === 'guidance' ? 'No clients waiting' : 'No patients waiting' ?>
           </div>
         <?php else: ?>
           <?php foreach ($summary['waiting'] as $item): ?>

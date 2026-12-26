@@ -89,16 +89,22 @@ final class GuidanceIntakePayloadCodec
     {
         $decrypted = $referral;
 
+        $aadTenant = (int) ($referral['branch_id'] ?? \App\Services\CurrentBranch::id());
+        $aadSubject = isset($referral['subject_person_id']) && (int) $referral['subject_person_id'] > 0
+            ? (int) $referral['subject_person_id']
+            : (isset($referral['patient_person_id']) && (int) $referral['patient_person_id'] > 0 ? (int) $referral['patient_person_id'] : null);
+
         $decryptionFailed = false;
         if (! empty($referral['selections_cipher'])
             && ! empty($referral['selections_nonce'])
             && ! empty($referral['selections_tag'])) {
             try {
-                $rawSelections = $this->encryptionService->decrypt(
+                $rawSelections = $this->encryptionService->decryptWithLegacyFallback(
                     $referral['selections_cipher'],
                     $referral['selections_nonce'],
                     $referral['selections_tag'],
-                    (int) ($referral['selections_key_version'] ?? 1)
+                    (int) ($referral['selections_key_version'] ?? 1),
+                    EncryptionService::contextAad($aadTenant, 'referrals', 'selections', $aadSubject)
                 );
                 $decrypted['selections'] = json_decode($rawSelections, true) ?? [];
             } catch (Throwable $e) {
@@ -116,11 +122,12 @@ final class GuidanceIntakePayloadCodec
             && ! empty($referral['narrative_nonce'])
             && ! empty($referral['narrative_tag'])) {
             try {
-                $decrypted['narrative'] = $this->encryptionService->decrypt(
+                $decrypted['narrative'] = $this->encryptionService->decryptWithLegacyFallback(
                     $referral['narrative_cipher'],
                     $referral['narrative_nonce'],
                     $referral['narrative_tag'],
-                    (int) ($referral['narrative_key_version'] ?? 1)
+                    (int) ($referral['narrative_key_version'] ?? 1),
+                    EncryptionService::contextAad($aadTenant, 'referrals', 'narrative', $aadSubject)
                 );
             } catch (Throwable $e) {
                 SafeExceptionLogger::log($e, 'guidance.intake.decrypt_narrative', [
@@ -137,11 +144,12 @@ final class GuidanceIntakePayloadCodec
             && ! empty($referral['prior_actions_nonce'])
             && ! empty($referral['prior_actions_tag'])) {
             try {
-                $decrypted['prior_actions'] = $this->encryptionService->decrypt(
+                $decrypted['prior_actions'] = $this->encryptionService->decryptWithLegacyFallback(
                     $referral['prior_actions_cipher'],
                     $referral['prior_actions_nonce'],
                     $referral['prior_actions_tag'],
-                    (int) ($referral['prior_actions_key_version'] ?? 1)
+                    (int) ($referral['prior_actions_key_version'] ?? 1),
+                    EncryptionService::contextAad($aadTenant, 'referrals', 'prior_actions', $aadSubject)
                 );
             } catch (Throwable $e) {
                 SafeExceptionLogger::log($e, 'guidance.intake.decrypt_prior_actions', [

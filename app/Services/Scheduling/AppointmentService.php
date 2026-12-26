@@ -168,10 +168,22 @@ final class AppointmentService
                 throw new \DomainException('Your account must have a valid linked person.', 403);
             }
             $this->person($personId);
+            $startStr = $start->format('Y-m-d H:i:s');
+            $endStr = $start->modify('+30 minutes')->format('Y-m-d H:i:s');
+            $dup = $this->appointmentModel->scoped()
+                ->where('unit', $unit)
+                ->where('person_id', $personId)
+                ->where('deleted_at', null)
+                ->whereIn('status', ['requested', 'scheduled', 'confirmed'])
+                ->where('starts_at', $startStr)
+                ->first();
+            if ($dup !== null) {
+                throw new \RuntimeException('You already have an active appointment request for that date and time.', 409);
+            }
             $id = $this->appointmentModel->insert([
                 'branch_id' => CurrentBranch::id(), 'unit' => $unit, 'person_id' => $personId,
-                'staff_assignment_id' => null, 'provider_user_id' => null, 'starts_at' => $start->format('Y-m-d H:i:s'),
-                'ends_at' => $start->modify('+30 minutes')->format('Y-m-d H:i:s'), 'local_date' => $date,
+                'staff_assignment_id' => null, 'provider_user_id' => null, 'starts_at' => $startStr,
+                'ends_at' => $endStr, 'local_date' => $date,
                 'status' => 'requested', 'type' => $type, 'reason' => $reason !== '' ? $reason : null,
                 'booked_by_user_id' => (int) $user['id'], 'version' => 1,
             ]);
@@ -202,7 +214,7 @@ final class AppointmentService
     {
         $this->assertStaff($unit, $actor);
         $user = $this->actor($actor);
-        $roles = $unit === 'clinic' ? ['superadmin', 'clinic_admin'] : ['superadmin', 'guidance_admin', 'guidance_supervisor'];
+        $roles = $unit === 'clinic' ? ['clinic_admin'] : ['guidance_admin', 'guidance_supervisor'];
         if (!in_array($user['role'], $roles, true)) {
             throw new \DomainException('Department administrator access is required to manage availability.', 403);
         }
@@ -910,7 +922,7 @@ final class AppointmentService
         $permission = $queue ? $unit . '.queue.manage' : ($unit === 'clinic'
                     ? 'clinic.appointments.' . ($write ? 'write' : 'read')
                     : 'guidance.schedule.' . ($write ? 'manage' : 'read'));
-        if ($user === null || ($user['role'] !== 'superadmin' && !in_array($permission, $user['permissions'], true))) {
+        if ($user === null || !in_array($permission, $user['permissions'], true)) {
             throw new \DomainException('Permission required: ' . $permission, 403);
         }
     }

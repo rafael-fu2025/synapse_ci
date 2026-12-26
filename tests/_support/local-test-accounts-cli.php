@@ -43,7 +43,6 @@ if (str_starts_with($scenario, 'reset')) {
     if ($scenario === 'reset-missing') {
         $personId = $db->table('user_accounts')->where('username', 'test.employee')->get()->getRowArray()['person_id'];
         $db->table('user_accounts')->where('person_id', $personId)->delete();
-        $db->table('employee_profiles')->where('person_id', $personId)->delete();
         $db->table('university_users')->where('id', $personId)->delete();
     }
 }

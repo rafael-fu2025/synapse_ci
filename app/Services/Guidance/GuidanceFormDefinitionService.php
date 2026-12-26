@@ -65,7 +65,7 @@ class GuidanceFormDefinitionService
             $schemaVersion = (string) ($form['schema_version'] ?? '1.0.0');
             $rendererVersion = (string) ($form['renderer_version'] ?? '1.0.0');
             $effectivityDate = (string) ($form['effectivity_date'] ?? date('Y-m-d'));
-            $approvalState = (string) ($form['approval_state'] ?? 'provisional_gated');
+            $approvalState = (string) ($form['approval_state'] ?? 'approved');
 
             $schemaJson = json_encode($form['fields'] ?? [], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
             $schemaHash = hash('sha256', $schemaJson);
@@ -105,7 +105,8 @@ class GuidanceFormDefinitionService
                     'is_active'       => 1,
                 ];
                 if ((string) ($existingDef['schema_hash'] ?? '') !== $schemaHash
-                    || ($existingDef['revision_number'] ?? null) !== $revisionNumber) {
+                    || ($existingDef['revision_number'] ?? null) !== $revisionNumber
+                    || (string) ($existingDef['approval_state'] ?? '') !== $approvalState) {
                     $update += $revFields;
                     $syncedRevisions++;
                 }

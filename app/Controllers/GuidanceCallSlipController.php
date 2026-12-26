@@ -460,8 +460,7 @@ final class GuidanceCallSlipController extends BaseController
             || in_array('guidance.appointments.manage', $perms, true)
             || in_array('guidance.cases.read', $perms, true)
             || in_array('guidance.cases.read_any', $perms, true)
-            || in_array('guidance.documents.print', $perms, true)
-            || ($actor['role'] ?? '') === 'superadmin';
+            || in_array('guidance.documents.print', $perms, true);
         if (!$allowed) {
             throw new DomainException('Guidance permission forbidden.', 403);
         }

@@ -165,6 +165,9 @@ final class WebAccessFilter implements FilterInterface
                 throw new RuntimeException('Confidential Guidance records are restricted under RA 10173 for student interns.', 403);
             }
             if (preg_match('~^(clinic|guidance)/teams(?:/|$)~', $path, $teamMatch)) {
+                if (!config(\Config\TeamWorkspace::class)->enabled) {
+                    throw new RuntimeException('Team workspace is disabled.', 404);
+                }
                 $teamUnit = $teamMatch[1];
                 if ($teamUnit === 'clinic' && $actor['role'] === 'clinic_intern'
                     && !InternCapabilities::has($actor, InternCapabilities::CLINIC_TEAMS)) {
@@ -206,7 +209,7 @@ final class WebAccessFilter implements FilterInterface
 
     private function permit(string $permission): void
     {
-        if ($this->actor['role'] !== 'superadmin' && !in_array($permission, $this->actor['permissions'], true)) {
+        if (!in_array($permission, $this->actor['permissions'], true)) {
             throw new RuntimeException('Permission required: ' . $permission, 403);
         }
     }

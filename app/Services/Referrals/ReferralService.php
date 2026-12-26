@@ -82,9 +82,8 @@ final class ReferralService
     public static function ownModule(array $actor): ?string
     {
         return match ($actor['role'] ?? null) {
-            'clinic_admin', 'clinic_staff', 'clinic_intern' => 'clinic',
+            'clinic_admin', 'clinic_physician', 'clinic_staff', 'clinic_intern' => 'clinic',
             'guidance_admin', 'guidance_supervisor', 'counsellor', 'guidance_intern' => 'guidance',
-            'superadmin' => null,
             default => throw new RuntimeException('Referral staff role required.', 403),
         };
     }
@@ -102,12 +101,6 @@ final class ReferralService
             throw new RuntimeException('Active referral staff identity required.', 403);
         }
         $own = self::ownModule($fresh);
-        if ($fresh['role'] === 'superadmin') {
-            if ($permission !== 'referrals.read') {
-                throw new RuntimeException('Superadmin access to interdepartmental referrals is read-only.', 403);
-            }
-            return $fresh;
-        }
         if (!in_array($permission, $fresh['permissions'], true) || ($module !== null && $own !== $module)) {
             throw new RuntimeException('Referral permission or department forbidden.', 403);
         }
@@ -322,6 +315,13 @@ final class ReferralService
             $existing = $db->query("SELECT * FROM {$table} WHERE branch_id = ? AND issuer_user_id = ? AND request_key = ? FOR UPDATE",
                 [CurrentBranch::id(), $issuer, $key])->getRowArray();
             if ($existing !== null) {
+                $existing = \App\Services\Crypto\EncryptionService::decryptRowFields(
+                    $existing,
+                    'referrals',
+                    \App\Models\ReferralModel::ENCRYPTED_COLUMNS,
+                    'patient_person_id',
+                    CurrentBranch::id()
+                );
                 foreach ($payload as $field => $value) {
                     if (($value === null && $existing[$field] !== null)
                         || ($value !== null && (string) $value !== (string) $existing[$field])) {
@@ -533,11 +533,12 @@ final class ReferralService
     }
 
     /** Target identity is mandatory; nullable signature preserves existing call compatibility. */
-    public function close(int $referralId, ?array $actor = null): array
+    public function close(int $referralId, ?array $actor = null, bool $decline = false): array
     {
+        $status = $decline ? 'declined' : 'closed';
         return $this->mutate($referralId, $actor !== null ? self::positiveId($actor['id'] ?? null) : null,
             $actor, 'referrals.close', ['acknowledged', 'under_review', 'converted_to_case'], [
-                'status' => 'closed', 'closed_at' => date('Y-m-d H:i:s'),
+                'status' => $status, 'closed_at' => date('Y-m-d H:i:s'),
             ]);
     }
 
@@ -553,9 +554,9 @@ final class ReferralService
         $targetUnit = self::listUnit($query);
         $counts = [];
         foreach (['incoming', 'sent', 'history'] as $name) {
-            $counts[$name] = $this->listBuilder($unit, $name)->countAllResults();
+            $counts[$name] = $this->listBuilder($unit, $name, $fresh)->countAllResults();
         }
-        $builder = $this->listBuilder($unit, $tab);
+        $builder = $this->listBuilder($unit, $tab, $fresh);
         if ($page->kind !== 'all') {
             $builder->where('p.kind', $page->kind);
         }
@@ -612,6 +613,13 @@ final class ReferralService
     /** Clinical identifiers are capabilities, not part of the shared referral summary. */
     private function visibleReferral(array $ref, array $actor): array
     {
+        $ref = \App\Services\Crypto\EncryptionService::decryptRowFields(
+            $ref,
+            'referrals',
+            \App\Models\ReferralModel::ENCRYPTED_COLUMNS,
+            'patient_person_id',
+            isset($ref['branch_id']) ? (int) $ref['branch_id'] : CurrentBranch::id()
+        );
         $clinic = $ref['target_module'] === 'clinic';
         $targetField = $clinic ? 'target_encounter_id' : 'target_case_id';
         $targetId = $ref[$targetField] ?? null;
@@ -629,21 +637,20 @@ final class ReferralService
 
     private function canReadClinicalId(array $ref, int $id, string $module, array $actor): bool
     {
-        $superadmin = $actor['role'] === 'superadmin';
-        if (!$superadmin && (self::ownModule($actor) !== $module
-            || !in_array($module === 'clinic' ? 'clinic.encounters.read' : 'guidance.cases.read', $actor['permissions'], true))) {
+        if (self::ownModule($actor) !== $module
+            || !in_array($module === 'clinic' ? 'clinic.encounters.read' : 'guidance.cases.read', $actor['permissions'], true)) {
             return false;
         }
         $builder = $this->db->table($module === 'clinic' ? 'patient_charts' : 'counselling_cases')
             ->select('id')->where('branch_id', CurrentBranch::id())->where('person_id', $ref['patient_person_id'])
             ->where('id', $id)->where('deleted_at', null);
-        if ($module === 'guidance' && !$superadmin && !in_array('guidance.cases.read_any', $actor['permissions'], true)) {
+        if ($module === 'guidance' && !in_array('guidance.cases.read_any', $actor['permissions'], true)) {
             $builder->where('counsellor_user_id', $actor['id']);
         }
         return $builder->get()->getRowArray() !== null;
     }
 
-    private function listBuilder(string $unit, string $tab): \CodeIgniter\Database\BaseBuilder
+    private function listBuilder(string $unit, string $tab, ?array $actor = null): \CodeIgniter\Database\BaseBuilder
     {
         $builder = $this->db->table('referrals r')->where('r.branch_id', CurrentBranch::id())
             ->join('university_users p', 'p.id = r.patient_person_id AND p.branch_id = r.branch_id AND p.deleted_at IS NULL')
@@ -657,6 +664,15 @@ final class ReferralService
                 ->orWhere('r.target_module', $unit)->groupEnd();
         } else {
             $builder->where($tab === 'incoming' ? 'r.target_module' : 'r.source_module', $unit)->whereNotIn('r.status', ['closed', 'declined', 'withdrawn']);
+        }
+        if ($unit === 'guidance' && $actor !== null && !in_array('guidance.cases.read_any', $actor['permissions'] ?? [], true)) {
+            $actorId = (int) ($actor['id'] ?? 0);
+            $casesTable = $this->db->protectIdentifiers($this->db->prefixTable('counselling_cases'));
+            $builder->groupStart()
+                ->where('r.issuer_user_id', $actorId)
+                ->orWhere('r.assigned_user_id', $actorId)
+                ->orWhere("EXISTS (SELECT 1 FROM {$casesTable} cc WHERE cc.id = r.target_case_id AND cc.branch_id = r.branch_id AND cc.counsellor_user_id = {$actorId} AND cc.deleted_at IS NULL)", null, false)
+                ->groupEnd();
         }
         return $builder;
     }
@@ -920,6 +936,15 @@ final class ReferralService
                 ? " AND referral_scope = 'cross_unit'"
                 : '';
             $ref = $db->query("SELECT * FROM {$table} WHERE branch_id = ? AND id = ?{$scopeClause} FOR UPDATE", [CurrentBranch::id(), $id])->getRowArray();
+            if ($ref !== null) {
+                $ref = \App\Services\Crypto\EncryptionService::decryptRowFields(
+                    $ref,
+                    'referrals',
+                    \App\Models\ReferralModel::ENCRYPTED_COLUMNS,
+                    'patient_person_id',
+                    CurrentBranch::id()
+                );
+            }
         } else {
             $ref = $this->referralModel->scoped()->find($id);
         }

@@ -80,11 +80,11 @@ final class UserModel extends BranchModel
                 ->whereIn('p.code', ['portal.appointments.read', 'portal.appointments.create', 'portal.records.read'])->get()->getResultArray();
             $codes = array_values(array_unique(array_merge($codes, array_column($baseline, 'code'))));
         }
-        // Student interns retain their own student self-service assessment/evaluation abilities on /portal.
+        // Student interns retain their own student self-service evaluation abilities on /portal.
         if (in_array($role, ['clinic_intern', 'guidance_intern', 'bmg_intern'], true)) {
             $studentSelf = $db->table('role_permissions rp')->select('p.code')
                 ->join('permissions p', 'p.id = rp.permission_id')->where('rp.role', 'student')
-                ->whereIn('p.code', ['guidance.assessments.take', 'guidance.evaluations.submit'])->get()->getResultArray();
+                ->whereIn('p.code', ['guidance.evaluations.submit'])->get()->getResultArray();
             $codes = array_values(array_unique(array_merge($codes, array_column($studentSelf, 'code'))));
         }
         return $codes;

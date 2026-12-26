@@ -29,8 +29,8 @@ final class EngagementNotifications
         $people = $db->table('university_users p')->distinct()->select('p.id')
             ->join('user_accounts u', 'u.branch_id=p.branch_id AND u.person_id=p.id')
             ->join('branches t', 't.id=p.branch_id')
-            ->join('university_users sp', 'sp.branch_id=p.branch_id AND sp.id=p.id', 'left')
-            ->join('university_users ep', 'ep.branch_id=p.branch_id AND ep.id=p.id', 'left')
+            ->join('university_users sp', "sp.branch_id=p.branch_id AND sp.id=p.id AND sp.kind='student'", 'left')
+            ->join('university_users ep', "ep.branch_id=p.branch_id AND ep.id=p.id AND ep.kind='employee'", 'left')
             ->where('p.branch_id', $current['branch_id'])->where('p.deleted_at', null)
             ->where('u.status', 'active')->where('u.deleted_at', null)->where('t.is_active', 1)->where('t.deleted_at', null);
         if ($row['audience'] === 'students') { $people->where('sp.id IS NOT NULL', null, false); }

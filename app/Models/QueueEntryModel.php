@@ -77,9 +77,9 @@ final class QueueEntryModel extends BranchModel
     {
         return $this->scoped()
             ->select('queue_entries.*, p.first_name, p.middle_name, p.last_name, p.mis_id, p.kind, p.gender, sp.program, sp.year_level, ep.department as employee_dept')
-            ->join('university_users p', 'p.id = queue_entries.person_id')
-            ->join('university_users sp', 'sp.id = p.id', 'left')
-            ->join('university_users ep', 'ep.id = p.id', 'left')
+            ->join('university_users p', 'p.id = queue_entries.person_id AND p.branch_id = queue_entries.branch_id')
+            ->join('university_users sp', 'sp.id = p.id AND sp.branch_id = queue_entries.branch_id', 'left')
+            ->join('university_users ep', 'ep.id = p.id AND ep.branch_id = queue_entries.branch_id', 'left')
             ->where('queue_entries.unit', $unit)
             ->where('queue_entries.queue_date', $queueDate)
             ->orderBy("FIELD(queue_entries.priority, 'emergency', 'urgent', 'routine')", '', false)

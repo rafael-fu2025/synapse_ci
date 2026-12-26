@@ -189,11 +189,15 @@ final class GuidanceAppointmentService
         $episodeId = isset($data['episode_id']) && (int) $data['episode_id'] > 0 ? (int) $data['episode_id'] : null;
         $queueTicketId = isset($data['queue_ticket_id']) && (int) $data['queue_ticket_id'] > 0 ? (int) $data['queue_ticket_id'] : null;
 
+        // 5b. Prevent overlapping counselor bookings on the same slot
+        $this->assertNoConflict($tid, $counselorUserId, $scheduledDate, $scheduledTime);
+
         // Notes encryption
         $notes = isset($data['notes']) ? trim((string) $data['notes']) : null;
         $notesCipher = null;
         if ($notes !== null && $notes !== '') {
-            $enc = $this->encryptionService->encrypt($notes);
+            $aad = EncryptionService::contextAad($tid, 'appointments', 'notes_cipher', $personId);
+            $enc = $this->encryptionService->encrypt($notes, null, $aad);
             $notesCipher = json_encode([
                 'cipher'      => base64_encode($enc['cipher']),
                 'nonce'       => base64_encode($enc['nonce']),
@@ -295,6 +299,48 @@ final class GuidanceAppointmentService
     }
 
     /**
+     * Reject overlapping active Guidance bookings for the same counselor and slot.
+     *
+     * @throws DomainException with code 409 when a conflicting booking already exists
+     */
+    public function assertNoConflict(
+        int $tenantId,
+        int $counselorUserId,
+        string $scheduledDate,
+        string $scheduledTime,
+        ?int $ignoreAppointmentId = null
+    ): void {
+        if ($counselorUserId <= 0) {
+            return;
+        }
+        $padded = strlen($scheduledTime) <= 5 ? $scheduledTime . ':00' : $scheduledTime;
+        $startsAt = $scheduledDate . ' ' . $padded;
+        $dt = \DateTimeImmutable::createFromFormat('Y-m-d H:i:s', $startsAt) ?: new \DateTimeImmutable($startsAt);
+        $endsAt = $dt->modify('+30 minutes')->format('Y-m-d H:i:s');
+
+        $builder = $this->db->table('appointments')
+            ->where('branch_id', $tenantId)
+            ->where('unit', 'guidance')
+            ->where('deleted_at', null)
+            ->where('provider_user_id', $counselorUserId)
+            ->whereNotIn('status', ['cancelled', 'no_show'])
+            ->where('starts_at <', $endsAt)
+            ->where('ends_at >', $startsAt);
+
+        if ($ignoreAppointmentId !== null && $ignoreAppointmentId > 0) {
+            $builder->where('id !=', $ignoreAppointmentId);
+        }
+
+        $conflict = $builder->get(1)->getRowArray();
+        if ($conflict !== null) {
+            throw new DomainException(
+                'The selected counselor already has an overlapping appointment at that date and time.',
+                409
+            );
+        }
+    }
+
+    /**
      * Updates appointment status and records status history audit.
      *
      * @param int $appointmentId
@@ -328,7 +374,8 @@ final class GuidanceAppointmentService
         ];
 
         if ($notes !== null && $notes !== '') {
-            $enc = $this->encryptionService->encrypt($notes);
+            $aad = EncryptionService::contextAad($tid, 'appointments', 'notes_cipher', (int) ($apt['person_id'] ?? 0));
+            $enc = $this->encryptionService->encrypt($notes, null, $aad);
             $updateData['notes_cipher'] = json_encode([
                 'cipher'      => base64_encode($enc['cipher']),
                 'nonce'       => base64_encode($enc['nonce']),
@@ -430,11 +477,18 @@ final class GuidanceAppointmentService
             try {
                 $payload = json_decode((string) $apt['notes_cipher'], true);
                 if (is_array($payload) && isset($payload['cipher'], $payload['nonce'], $payload['tag'])) {
-                    $notes = $this->encryptionService->decrypt(
+                    $aad = EncryptionService::contextAad(
+                        (int) ($apt['branch_id'] ?? $tid),
+                        'appointments',
+                        'notes_cipher',
+                        (int) ($apt['person_id'] ?? 0)
+                    );
+                    $notes = $this->encryptionService->decryptWithLegacyFallback(
                         base64_decode((string) $payload['cipher']),
                         base64_decode((string) $payload['nonce']),
                         base64_decode((string) $payload['tag']),
-                        (int) ($payload['key_version'] ?? 1)
+                        (int) ($payload['key_version'] ?? 1),
+                        $aad
                     );
                 } else {
                     $notes = (string) $apt['notes_cipher'];
@@ -452,12 +506,12 @@ final class GuidanceAppointmentService
             'branch_id' => (int) $apt['branch_id'],
             'episode_id' => $apt['episode_id'] !== null ? (int) $apt['episode_id'] : null,
             'person_id' => (int) $apt['person_id'],
-            'counselor_user_id' => (int) $apt['counselor_user_id'],
-            'appointment_number' => (string) $apt['appointment_number'],
-            'scheduled_date' => (string) $apt['scheduled_date'],
-            'scheduled_time' => (string) $apt['scheduled_time'],
-            'purpose' => (string) $apt['purpose'],
-            'purpose_other' => $apt['purpose_other'],
+            'counselor_user_id' => (int) ($apt['counselor_user_id'] ?? $apt['provider_user_id'] ?? 0),
+            'appointment_number' => (string) ($apt['appointment_number'] ?? ''),
+            'scheduled_date' => (string) ($apt['scheduled_date'] ?? $apt['local_date'] ?? ''),
+            'scheduled_time' => (string) ($apt['scheduled_time'] ?? ''),
+            'purpose' => (string) ($apt['purpose'] ?? ''),
+            'purpose_other' => $apt['purpose_other'] ?? null,
             'status' => (string) $apt['status'],
             'form_instance_id' => $apt['form_instance_id'] !== null ? (int) $apt['form_instance_id'] : null,
             'queue_ticket_id' => $apt['queue_ticket_id'] !== null ? (int) $apt['queue_ticket_id'] : null,
@@ -547,9 +601,8 @@ final class GuidanceAppointmentService
                 (string) ($actor['role'] ?? 'system')
             );
         } catch (Throwable $e) {
-            // A failed audit write must never roll back a committed clinical transaction, but it must
-            // not be silent either: log the class and origin without the message or trace.
             \App\Services\Logging\SafeExceptionLogger::log($e, 'guidance.audit.appointment', [], 'warning');
+            throw new RuntimeException('Audit log failure.', 503, $e);
         }
     }
 }

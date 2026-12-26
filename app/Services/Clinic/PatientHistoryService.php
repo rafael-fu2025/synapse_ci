@@ -24,6 +24,8 @@ use CodeIgniter\Database\BaseConnection;
 final class PatientHistoryService
 {
     private const PORTAL_ACTIVE_STATUSES = ['requested', 'scheduled', 'confirmed', 'checked_in'];
+    public const VALID_BLOOD_TYPES = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
+    public const MAX_HEALTH_TEXT_LENGTH = 2000;
 
     private PersonModel $personModel;
     private StudentProfileModel $studentModel;
@@ -95,14 +97,32 @@ final class PatientHistoryService
             ->join('user_accounts enc_u', 'enc_u.id = patient_charts.encoded_by_user_id AND enc_u.branch_id = patient_charts.branch_id', 'left')
             ->orderBy('COALESCE(patient_charts.visited_at, patient_charts.started_at)', 'DESC', false)
             ->orderBy('patient_charts.id', 'DESC'), $historyPages['visits'] ?? null);
-        $encounters = $encounterPage['rows'];
+        $encounters = array_map(
+            static fn (array $row): array => \App\Services\Crypto\EncryptionService::decryptRowFields(
+                $row,
+                'patient_charts',
+                \App\Models\ClinicEncounterModel::ENCRYPTED_COLUMNS,
+                'person_id',
+                $tenant
+            ),
+            $encounterPage['rows']
+        );
         $openVisit = null;
         if ($historyQuery !== null) {
             $historyPagination['visits'] = $encounterPage['pagination'];
             // An older unfinished encounter must never disappear behind a history page.
-            $openVisit = (clone $encounterQuery)->where('patient_charts.status', 'in_progress')
+            $rawOpenVisit = (clone $encounterQuery)->where('patient_charts.status', 'in_progress')
                 ->orderBy('COALESCE(patient_charts.visited_at, patient_charts.started_at)', 'DESC', false)
                 ->orderBy('patient_charts.id', 'DESC')->get(1)->getRowArray();
+            $openVisit = $rawOpenVisit !== null
+                ? \App\Services\Crypto\EncryptionService::decryptRowFields(
+                    $rawOpenVisit,
+                    'patient_charts',
+                    \App\Models\ClinicEncounterModel::ENCRYPTED_COLUMNS,
+                    'person_id',
+                    $tenant
+                )
+                : null;
         }
 
         // Recent vitals trend
@@ -168,6 +188,16 @@ final class PatientHistoryService
                 ->orderBy('e.id', 'DESC')
                 ->get()
                 ->getResultArray();
+            $treatments = array_map(
+                static fn (array $row): array => \App\Services\Crypto\EncryptionService::decryptRowFields(
+                    $row,
+                    'patient_charts',
+                    \App\Models\ClinicEncounterModel::ENCRYPTED_COLUMNS,
+                    'person_id',
+                    $tenant
+                ),
+                $treatments
+            );
         }
         $dispensations = $db->table('clinic_dispensations d')
             ->select('d.encounter_id, d.quantity, d.instructions, d.created_at')
@@ -227,14 +257,30 @@ final class PatientHistoryService
             $totalVisits = (int) ($summary['total_visits'] ?? 0);
             $syVisits = (int) ($summary['current_sy_visits'] ?? 0);
             $lastVisitAt = $summary['last_visit_at'] ?? null;
-            $complaint = 'TRIM(' . $db->protectIdentifiers('patient_charts.chief_complaint') . ')';
-            $complaints = (clone $encounterQuery)->select($complaint . ' AS label, COUNT(*) AS complaint_count', false)
-                ->where($complaint . " <> ''", null, false)->groupBy($complaint, false)
-                ->orderBy('complaint_count', 'DESC')->orderBy('MAX(' . $visitAt . ')', 'DESC', false)
-                ->orderBy('MAX(' . $db->protectIdentifiers('patient_charts.id') . ')', 'DESC', false)
-                ->get(5)->getResultArray();
-            foreach ($complaints as $row) {
-                $topComplaints[] = ['label' => $row['label'], 'count' => (int) $row['complaint_count']];
+            // chief_complaint is encrypted at rest; aggregate in PHP after decryption.
+            $complaintRows = (clone $encounterQuery)
+                ->select('patient_charts.person_id, patient_charts.chief_complaint')
+                ->where('patient_charts.chief_complaint IS NOT NULL', null, false)
+                ->orderBy($visitAt, 'DESC', false)
+                ->orderBy('patient_charts.id', 'DESC')
+                ->get()->getResultArray();
+            $complaintCounts = [];
+            foreach ($complaintRows as $row) {
+                $dec = \App\Services\Crypto\EncryptionService::decryptRowFields(
+                    $row,
+                    'patient_charts',
+                    ['chief_complaint'],
+                    'person_id',
+                    $tenant
+                );
+                $label = trim((string) ($dec['chief_complaint'] ?? ''));
+                if ($label !== '') {
+                    $complaintCounts[$label] = ($complaintCounts[$label] ?? 0) + 1;
+                }
+            }
+            arsort($complaintCounts);
+            foreach (array_slice($complaintCounts, 0, 5, true) as $label => $cnt) {
+                $topComplaints[] = ['label' => $label, 'count' => $cnt];
             }
         } else {
             $complaintCounts = [];
@@ -269,7 +315,16 @@ final class PatientHistoryService
                 ->where('l.branch_id', $tenant)->where('l.person_id', $personId)->where('l.deleted_at', null)
                 ->orderBy('COALESCE(l.submitted_at, l.created_at)', 'DESC', false)->orderBy('l.id', 'DESC'),
                 $historyPages['labs'] ?? null);
-            $labResults = $labPage['rows'];
+            $labResults = array_map(
+                static fn (array $row): array => \App\Services\Crypto\EncryptionService::decryptRowFields(
+                    $row,
+                    'clinic_lab_results',
+                    \App\Models\ClinicLabResultModel::ENCRYPTED_COLUMNS,
+                    'person_id',
+                    $tenant
+                ),
+                $labPage['rows']
+            );
             if ($historyQuery !== null) {
                 $historyPagination['labs'] = $labPage['pagination'];
             }
@@ -306,6 +361,23 @@ final class PatientHistoryService
         $historyState = [];
         if ($historyQuery !== null) {
             $historyState = ['history_pagination' => $historyPagination, 'open_visit' => $openVisit];
+        }
+
+        // Fail-closed metadata-only read audit for non-self clinical chart views (RA 10173).
+        $actor = (new \App\Services\AuthenticatedUser())->current();
+        $isSelfView = $actor !== null
+            && in_array((string) ($actor['role'] ?? ''), ['student', 'employee'], true)
+            && (int) ($actor['person_id'] ?? 0) === $personId;
+        if ($actor !== null && ! $isSelfView) {
+            (new \App\Services\Audit\AuditService(null, $db))->log(
+                'clinic.patient.read',
+                'patient',
+                (string) $personId,
+                'read',
+                ['person_id' => $personId, 'encounter_count' => $totalVisits],
+                $actor['id'] ?? null,
+                isset($actor['role']) ? (string) $actor['role'] : null
+            );
         }
 
         return $historyState + [
@@ -479,17 +551,40 @@ final class PatientHistoryService
         $existing = $this->healthModel->findByPersonId($personId);
         $clean = static fn (mixed $v): ?string => is_string($v) && trim($v) !== '' ? trim($v) : null;
         $pick = static fn (string $k) => array_key_exists($k, $data) ? $clean($data[$k]) : ($existing[$k] ?? null);
-        $payload = [
-            'branch_id'                      => CurrentBranch::id(),
-            'person_id'                      => $personId,
-            'blood_type'                     => $clean($data['blood_type'] ?? null),
-            'allergies'                      => $clean($data['allergies'] ?? null),
-            'chronic_conditions'             => $clean($data['chronic_conditions'] ?? null),
-            'medical_history_notes'          => $pick('medical_history_notes'),
-            'surgical_history'               => $pick('surgical_history'),
-            'immunization_notes'             => $pick('immunization_notes'),
-            'family_history'                 => $pick('family_history'),
+
+        $bloodType = $clean($data['blood_type'] ?? null);
+        if ($bloodType !== null) {
+            $bloodType = strtoupper($bloodType);
+            if (!in_array($bloodType, self::VALID_BLOOD_TYPES, true)) {
+                throw new \InvalidArgumentException(
+                    'Invalid blood type. Allowed values: ' . implode(', ', self::VALID_BLOOD_TYPES) . '.',
+                    422
+                );
+            }
+        }
+
+        $textFields = [
+            'allergies'             => $clean($data['allergies'] ?? null),
+            'chronic_conditions'    => $clean($data['chronic_conditions'] ?? null),
+            'medical_history_notes' => $pick('medical_history_notes'),
+            'surgical_history'      => $pick('surgical_history'),
+            'immunization_notes'    => $pick('immunization_notes'),
+            'family_history'        => $pick('family_history'),
         ];
+        foreach ($textFields as $field => $val) {
+            if (is_string($val) && mb_strlen($val) > self::MAX_HEALTH_TEXT_LENGTH) {
+                throw new \InvalidArgumentException(
+                    "Health profile field '{$field}' must not exceed " . self::MAX_HEALTH_TEXT_LENGTH . ' characters.',
+                    422
+                );
+            }
+        }
+
+        $payload = [
+            'branch_id'  => CurrentBranch::id(),
+            'person_id'  => $personId,
+            'blood_type' => $bloodType,
+        ] + $textFields;
 
         if ($existing !== null) {
             $this->healthModel->update($existing['id'], $payload);

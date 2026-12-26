@@ -209,6 +209,7 @@ $nearIso = date('Y-m-d', strtotime('+90 days'));
                       <form method="POST"
                             action="<?= esc(site_url('/clinic/inventory/' . $id . '/archive'), 'attr') ?>"
                             class="d-inline"
+                            data-confirm="Archive this medicine from the active catalog?"
                             data-archive-async="archive"
                             data-archive-undo-url="<?= esc(site_url('/clinic/inventory/' . $id . '/restore'), 'attr') ?>"
                             data-archive-undo-label="Undo">
@@ -219,6 +220,7 @@ $nearIso = date('Y-m-d', strtotime('+90 days'));
                       <form method="POST"
                             action="<?= esc(site_url('/clinic/inventory/' . $id . '/restore'), 'attr') ?>"
                             class="d-inline"
+                            data-confirm="Restore this medicine to the active catalog?"
                             data-archive-async="restore"
                             data-archive-undo-url="<?= esc(site_url('/clinic/inventory/' . $id . '/archive'), 'attr') ?>"
                             data-archive-undo-label="Re-archive">

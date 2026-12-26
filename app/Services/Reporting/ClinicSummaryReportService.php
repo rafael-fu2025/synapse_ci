@@ -104,7 +104,7 @@ final class ClinicSummaryReportService
         $timeExpr = $hasVisitedAt ? 'COALESCE(e.visited_at, e.started_at)' : 'e.started_at';
 
         $rows = $this->db->table('patient_charts e')
-            ->select('e.id, e.status, e.chief_complaint, ' . ($hasVisitedAt ? 'e.complaint_category, ' : '') . 'e.disposition, ' . $timeExpr . ' AS effective_at, p.kind', false)
+            ->select('e.id, e.person_id, e.status, e.chief_complaint, ' . ($hasVisitedAt ? 'e.complaint_category, ' : '') . 'e.disposition, ' . $timeExpr . ' AS effective_at, p.kind', false)
             ->join('university_users p', 'p.id = e.person_id AND p.branch_id = e.branch_id')
             ->where('e.branch_id', $tenantId)
             ->where('e.deleted_at', null)
@@ -143,6 +143,13 @@ final class ClinicSummaryReportService
                 $dailyCounts[$dKey] = ($dailyCounts[$dKey] ?? 0) + 1;
             }
 
+            $row = \App\Services\Crypto\EncryptionService::decryptRowFields(
+                $row,
+                'patient_charts',
+                ['chief_complaint'],
+                'person_id',
+                $tenantId
+            );
             $cat = strtolower(trim((string) ($row['complaint_category'] ?? '')));
             $raw = strtolower(trim((string) ($row['chief_complaint'] ?? '')));
             $cLabel = 'Other recorded';

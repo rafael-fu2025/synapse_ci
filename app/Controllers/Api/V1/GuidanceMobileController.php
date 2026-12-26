@@ -128,8 +128,20 @@ final class GuidanceMobileController extends ApiV1Controller
     private function requireStudentIdentity(): array
     {
         $identity = $this->identity();
-        if (empty($identity['person_id']) || (int) $identity['person_id'] <= 0) {
-            throw new DomainException('An identified student profile is required for guidance mobile self-service.', 403);
+        $personId = (int) ($identity['person_id'] ?? 0);
+        $branchId = (int) ($identity['branch_id'] ?? 0);
+        if ($personId <= 0 || $branchId <= 0 || (string) ($identity['role'] ?? '') !== 'student') {
+            throw new DomainException('An active student account is required for guidance mobile self-service.', 403);
+        }
+        $person = \Config\Database::connect()->table('university_users')
+            ->select('id, kind')
+            ->where('branch_id', $branchId)
+            ->where('id', $personId)
+            ->where('deleted_at', null)
+            ->get()
+            ->getRowArray();
+        if ($person === null || ($person['kind'] ?? '') !== 'student') {
+            throw new DomainException('An active student profile is required for guidance mobile self-service.', 403);
         }
         return $identity;
     }

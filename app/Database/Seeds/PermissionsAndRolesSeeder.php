@@ -52,8 +52,6 @@ final class PermissionsAndRolesSeeder extends Seeder
             ['code' => 'guidance.assessments.administer', 'name' => 'Administer guidance assessments', 'module' => 'guidance'],
             ['code' => 'guidance.assessments.interpret', 'name' => 'Interpret psychological and guidance assessments', 'module' => 'guidance'],
             ['code' => 'guidance.assessments.assign', 'name' => 'Assign guidance assessments and surveys', 'module' => 'guidance'],
-            ['code' => 'guidance.assessments.take', 'name' => 'Take assigned guidance assessments', 'module' => 'guidance'],
-            ['code' => 'guidance.assessments.view', 'name' => 'View guidance assessment results', 'module' => 'guidance'],
             ['code' => 'guidance.evaluations.submit', 'name' => 'Submit pseudonymous service evaluations', 'module' => 'guidance'],
             ['code' => 'guidance.evaluations.view_aggregates', 'name' => 'View threshold-safe aggregate service evaluations', 'module' => 'guidance'],
             ['code' => 'guidance.evaluations.moderate', 'name' => 'Moderate service evaluation qualitative comments', 'module' => 'guidance'],
@@ -120,11 +118,15 @@ final class PermissionsAndRolesSeeder extends Seeder
 
         // Role permissions catalog
         $rolePermissions = [
-            // Hardware access requires deliberate commissioning, even for the platform owner.
-                        'superadmin' => array_values(array_filter(
-                                        array_diff(array_keys($permMap), ['facilities.hardware.manage']),
-                                        static fn (string $code): bool => !str_starts_with($code, 'ai.')
-                                    )),
+            // Hardware access requires deliberate commissioning, and clinical/counseling/referral
+            // records are restricted from IT superadmin under RA 10173, RA 9258, and CHED CMO 9 s. 2013.
+            'superadmin' => array_values(array_filter(
+                array_diff(array_keys($permMap), ['facilities.hardware.manage']),
+                static fn (string $code): bool => !str_starts_with($code, 'ai.')
+                    && !str_starts_with($code, 'clinic.')
+                    && !str_starts_with($code, 'guidance.')
+                    && !str_starts_with($code, 'referrals.')
+            )),
 
             'clinic_admin' => [
                 'clinic.announcements.manage',
@@ -159,13 +161,11 @@ final class PermissionsAndRolesSeeder extends Seeder
             'clinic_staff' => [
                 'clinic.queue.read', 'clinic.queue.manage',
                 'clinic.encounters.read', 'clinic.encounters.create', 'clinic.encounters.write',
-                'clinic.encounters.seal', 'clinic.encounters.addendum',
                 'clinic.patients.read', 'clinic.patients.write',
                 'clinic.appointments.read', 'clinic.appointments.write',
                 'clinic.inventory.read', 'clinic.inventory.write',
                 'clinic.isolation.read', 'clinic.isolation.write',
                 'clinic.clearances.read', 'clinic.clearances.write',
-                'clinic.reports.export',
                 'referrals.create', 'referrals.read', 'referrals.acknowledge', 'referrals.review', 'referrals.close',
                 'reports.read',
             ],
@@ -188,11 +188,10 @@ final class PermissionsAndRolesSeeder extends Seeder
                 'guidance.intake.process', 'guidance.safety.triage', 'guidance.cases.transfer', 'guidance.cases.reassign',
                 'guidance.psychosocial.author', 'guidance.psychosocial.cosign', 'guidance.counseling.author', 'guidance.counseling.cosign',
                 'guidance.call_slips.issue', 'guidance.assessments.administer', 'guidance.assessments.interpret',
-                'guidance.assessments.assign', 'guidance.assessments.take', 'guidance.assessments.view',
+                'guidance.assessments.assign',
                 'guidance.evaluations.submit', 'guidance.evaluations.view_aggregates', 'guidance.evaluations.moderate',
                 'guidance.evaluations.view_aggregate', 'guidance.forms.manage', 'guidance.documents.print', 'guidance.disclosures.govern',
                 'guidance.appointments.manage', 'guidance.intake.manage', 'guidance.clinical.author', 'guidance.clinical.cosign',
-                'clinic.patients.read',
                 'referrals.create', 'referrals.read', 'referrals.acknowledge', 'referrals.review', 'referrals.close',
                 'reports.read', 'reports.export', 'rbac.manage', 'interns.manage', 'mis.sync',
                 'archive.read', 'archive.manage', 'archive.legal_hold.manage',
@@ -206,11 +205,10 @@ final class PermissionsAndRolesSeeder extends Seeder
                 'guidance.intake.process', 'guidance.safety.triage', 'guidance.cases.transfer', 'guidance.cases.reassign',
                 'guidance.psychosocial.author', 'guidance.psychosocial.cosign', 'guidance.counseling.author', 'guidance.counseling.cosign',
                 'guidance.call_slips.issue', 'guidance.assessments.administer', 'guidance.assessments.interpret',
-                'guidance.assessments.assign', 'guidance.assessments.take', 'guidance.assessments.view',
+                'guidance.assessments.assign',
                 'guidance.evaluations.submit', 'guidance.evaluations.view_aggregates', 'guidance.evaluations.moderate',
                 'guidance.evaluations.view_aggregate', 'guidance.forms.manage', 'guidance.documents.print', 'guidance.disclosures.govern',
                 'guidance.appointments.manage', 'guidance.intake.manage', 'guidance.clinical.author', 'guidance.clinical.cosign',
-                'clinic.patients.read',
                 'referrals.create', 'referrals.read', 'referrals.acknowledge', 'referrals.review', 'referrals.close',
                 'reports.read',
                 'archive.read', 'archive.manage',
@@ -223,10 +221,9 @@ final class PermissionsAndRolesSeeder extends Seeder
                 'guidance.intake.process', 'guidance.safety.triage', 'guidance.cases.transfer',
                 'guidance.psychosocial.author', 'guidance.counseling.author',
                 'guidance.call_slips.issue', 'guidance.assessments.administer', 'guidance.assessments.interpret',
-                'guidance.assessments.assign', 'guidance.assessments.take', 'guidance.assessments.view',
+                'guidance.assessments.assign',
                 'guidance.evaluations.submit', 'guidance.evaluations.view_aggregates',
                 'guidance.documents.print', 'guidance.appointments.manage', 'guidance.intake.manage', 'guidance.clinical.author',
-                'clinic.patients.read',
                 'referrals.create', 'referrals.read', 'referrals.acknowledge', 'referrals.review', 'referrals.close',
                 'reports.read',
             ],
@@ -247,7 +244,6 @@ final class PermissionsAndRolesSeeder extends Seeder
                 'guidance.cases.read',
                 'guidance.psychosocial.author', 'guidance.clinical.author',
                 'guidance.schedule.read',
-                'clinic.patients.read',
                 'referrals.read',
             ],
 
@@ -265,13 +261,11 @@ final class PermissionsAndRolesSeeder extends Seeder
 
             'student' => [
                 'portal.appointments.read', 'portal.appointments.create', 'portal.records.read',
-                'guidance.assessments.take', 'guidance.assessments.view',
                 'guidance.evaluations.submit',
             ],
 
             'employee' => [
                 'portal.appointments.read', 'portal.appointments.create', 'portal.records.read',
-                'guidance.assessments.take', 'guidance.assessments.view',
                 'guidance.evaluations.submit',
             ],
         ];

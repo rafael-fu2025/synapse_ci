@@ -24,9 +24,6 @@ final class ClinicIsolationController extends BaseController
         }
         $role = $actor['role'] ?? '';
         $perms = $actor['permissions'] ?? [];
-        if ($role === 'superadmin') {
-            return $actor;
-        }
         if (! in_array($role, ['clinic_admin', 'clinic_physician', 'clinic_staff', 'clinic_intern'], true)) {
             throw new \RuntimeException('Clinic workstation access required.', 403);
         }

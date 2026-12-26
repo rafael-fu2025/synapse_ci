@@ -1,5 +1,7 @@
 # SYNAPSE Remediation Plan
 
+> **Supersession Notice (2026-12-26):** Historical unverified checkboxes below originate from the `319a715` audit snapshot. Phases 0–2 remediation has since been executed, verified against live disposable databases, and committed on `feat/clinic-isolation-vitals-reports-advisories` (starting at `12fa18c`, including Care Episodes removal `2581dc0`, Multiple Intelligences cleanup `140cfbe`, `Home.php` removal `50ad5ff`, and web Team Workspace gating `9b704b6`). Do not treat historical notes below as current runtime truth without re-checking the latest `05-fix-plan.md` evidence and tests.
+
 **Branch:** `fix/audit-remediation`
 **Baseline:** `319a715` (clean tree)
 **Source:** `capstone_bad_practices_and_fix_plan.md` (audit dated 2026-12-05)

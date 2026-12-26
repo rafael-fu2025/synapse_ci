@@ -684,7 +684,7 @@ final class InventoryService
             'supplier'=>$this->text($data['supplier'] ?? null, 'supplier', 150, true),
             'reference'=>$this->text($data['reference'] ?? null, 'reference', 150, true),
         ];
-        return $this->operate('receipt', $medicineId, null, $payload, $actorId, $key, false, function ($medicine, $op) use ($payload) {
+        $result = $this->operate('receipt', $medicineId, null, $payload, $actorId, $key, false, function ($medicine, $op) use ($payload) {
             $this->active($medicine);
             if ($payload['expiration_date'] < $this->today()) {
                 throw new InvalidArgumentException('Cannot receive an expired lot.', 422);
@@ -706,12 +706,14 @@ final class InventoryService
             }
             $this->movement($op, $batchId, $qty, 'receipt');
         });
+        \App\Services\WorkflowNotifications::scanAndDispatchInventoryBestEffort($this->db);
+        return $result;
     }
 
     public function dispense(int $encounterId, int $medicineId, mixed $quantity, ?string $instructions, int $actorId, string $key): array
     {
         $payload = ['quantity'=>$this->integer($quantity, 'quantity', 1, 1000000), 'instructions'=>$this->text($instructions, 'instructions', 255, true)];
-        return $this->operate('dispense', $medicineId, $encounterId, $payload, $actorId, $key, false, function ($medicine, $op, $encounter) use ($payload) {
+        $result = $this->operate('dispense', $medicineId, $encounterId, $payload, $actorId, $key, false, function ($medicine, $op, $encounter) use ($payload) {
             $this->active($medicine);
             if ($encounter['status'] !== 'in_progress' || $encounter['deleted_at'] !== null) {
                 throw new RuntimeException('Encounter must be open.', 409);
@@ -752,6 +754,8 @@ final class InventoryService
                 $left -= $take;
             }
         });
+        \App\Services\WorkflowNotifications::scanAndDispatchInventoryBestEffort($this->db);
+        return $result;
     }
 
     public function adjust(int $batchId, array $data, int $actorId, string $key): array
@@ -764,10 +768,12 @@ final class InventoryService
         }
         $payload = ['batch_id'=>$batchId, 'quantity'=>$this->integer($data['quantity'] ?? null, 'quantity', 1, 1000000), 'reason'=>$reason, 'note'=>$this->text($data['note'] ?? null, 'note', 900)];
         $batch = $this->batch($batchId);
-        return $this->operate('adjustment', (int) $batch['medicine_id'], null, $payload, $actorId, $key, true, function ($medicine, $op) use ($payload) {
+        $result = $this->operate('adjustment', (int) $batch['medicine_id'], null, $payload, $actorId, $key, true, function ($medicine, $op) use ($payload) {
             $this->changeBatch($payload['batch_id'], -$payload['quantity']);
             $this->movement($op, $payload['batch_id'], -$payload['quantity'], $payload['reason'] . ': ' . $payload['note']);
         });
+        \App\Services\WorkflowNotifications::scanAndDispatchInventoryBestEffort($this->db);
+        return $result;
     }
 
     public function setBatchStatus(int $batchId, string $status, string $reason, int $actorId, string $key): array
@@ -778,7 +784,7 @@ final class InventoryService
         }
         $payload = ['batch_id'=>$batchId, 'status'=>$status, 'reason'=>$this->text($reason, 'reason', 1000)];
         $batch = $this->batch($batchId);
-        return $this->operate('quarantine', (int) $batch['medicine_id'], null, $payload, $actorId, $key, true, function ($medicine, $op) use ($payload) {
+        $result = $this->operate('quarantine', (int) $batch['medicine_id'], null, $payload, $actorId, $key, true, function ($medicine, $op) use ($payload) {
             $batch = $this->batch($payload['batch_id']);
             if ($batch['status'] === $payload['status']) {
                 throw new RuntimeException('Batch already has requested status.', 409);
@@ -789,6 +795,8 @@ final class InventoryService
             $this->affected($this->db->table('clinic_medicine_batches')->where('branch_id', CurrentBranch::id())->where('id', $batch['id'])->update(['status'=>$payload['status'], 'updated_at'=>date('Y-m-d H:i:s')]));
             $this->movement($op, (int) $batch['id'], 0, $payload['reason']);
         });
+        \App\Services\WorkflowNotifications::scanAndDispatchInventoryBestEffort($this->db);
+        return $result;
     }
 
     /** restore_unissued explicitly affirms stock never left clinic custody; never use for patient returns. */

@@ -32,8 +32,70 @@ final class GuidanceSafetyEscalationModel extends BranchModel
 
     protected $useTimestamps = false;
 
-    protected $beforeUpdate = ['applyBranchScope', 'mapEscalationUpdateFields'];
-    protected $afterFind    = ['hydrateEscalationAliases'];
+    public const ENCRYPTED_COLUMNS = ['escalation_summary_notes'];
+
+    protected $beforeUpdate = ['applyBranchScope', 'mapEscalationUpdateFields', 'encryptFields'];
+    protected $afterFind    = ['hydrateEscalationAliases', 'decryptFields'];
+
+    protected function encryptFields(array $eventData): array
+    {
+        if (! isset($eventData['data']) || ! is_array($eventData['data']) || empty($eventData['data']['escalation_summary_notes'])) {
+            return $eventData;
+        }
+        $data = $eventData['data'];
+        $tenantId = isset($data['branch_id']) ? (int) $data['branch_id'] : \App\Services\CurrentBranch::id();
+        $personId = null;
+        if (! empty($eventData['id'])) {
+            $rowId = is_array($eventData['id']) ? (int) ($eventData['id'][0] ?? 0) : (int) $eventData['id'];
+            if ($rowId > 0) {
+                $existing = $this->db->table($this->table)->select('person_id')
+                    ->where('branch_id', $tenantId)->where('id', $rowId)->get()->getRowArray();
+                $personId = isset($existing['person_id']) && (int) $existing['person_id'] > 0 ? (int) $existing['person_id'] : null;
+            }
+        }
+        $data['branch_id'] = $tenantId;
+        if ($personId !== null) {
+            $data['person_id'] = $personId;
+        }
+        $encrypted = \App\Services\Crypto\EncryptionService::encryptRowFields(
+            $data,
+            'guidance_safety_assessments',
+            self::ENCRYPTED_COLUMNS,
+            'person_id',
+            $tenantId
+        );
+        $eventData['data']['escalation_summary_notes'] = $encrypted['escalation_summary_notes'];
+
+        return $eventData;
+    }
+
+    protected function decryptFields(array $eventData): array
+    {
+        if (empty($eventData['data']) || ! is_array($eventData['data'])) {
+            return $eventData;
+        }
+        if (! empty($eventData['singleton'])) {
+            $eventData['data'] = \App\Services\Crypto\EncryptionService::decryptRowFields(
+                $eventData['data'],
+                'guidance_safety_assessments',
+                self::ENCRYPTED_COLUMNS,
+                'person_id'
+            );
+        } else {
+            foreach ($eventData['data'] as $idx => $row) {
+                if (is_array($row)) {
+                    $eventData['data'][$idx] = \App\Services\Crypto\EncryptionService::decryptRowFields(
+                        $row,
+                        'guidance_safety_assessments',
+                        self::ENCRYPTED_COLUMNS,
+                        'person_id'
+                    );
+                }
+            }
+        }
+
+        return $eventData;
+    }
 
     /**
      * Persist an escalation onto its parent guidance_safety_assessments row (and append to escalations_json).
@@ -54,10 +116,22 @@ final class GuidanceSafetyEscalationModel extends BranchModel
 
         $branchId = (int) ($row['branch_id'] ?? \App\Services\CurrentBranch::id());
         $existing = $this->db->table($this->table)
-            ->select('id, escalations_json')
+            ->select('id, person_id, escalations_json')
             ->where('id', $assessmentId)
             ->where('branch_id', $branchId)
             ->get()->getRowArray();
+
+        $personId = isset($existing['person_id']) && (int) $existing['person_id'] > 0 ? (int) $existing['person_id'] : null;
+        $rawNotes = $row['summary_notes'] ?? $row['escalation_summary_notes'] ?? null;
+        if (is_string($rawNotes) && $rawNotes !== '') {
+            $rawNotes = (new \App\Services\Crypto\EncryptionService())->encryptNullableField(
+                $rawNotes,
+                $branchId,
+                'guidance_safety_assessments',
+                'escalation_summary_notes',
+                $personId
+            );
+        }
 
         $entries = [];
         if (is_array($existing) && ! empty($existing['escalations_json'])) {
@@ -74,7 +148,7 @@ final class GuidanceSafetyEscalationModel extends BranchModel
             'escalated_by_user_id'       => isset($row['escalated_by_user_id']) ? (int) $row['escalated_by_user_id'] : null,
             'escalation_channel'         => $row['escalation_channel'] ?? null,
             'recipient_agency_or_person' => $row['recipient_agency_or_person'] ?? $row['escalation_recipient'] ?? null,
-            'summary_notes'              => $row['summary_notes'] ?? $row['escalation_summary_notes'] ?? null,
+            'summary_notes'              => $rawNotes,
             'acknowledged_at'            => $row['acknowledged_at'] ?? $row['escalation_acknowledged_at'] ?? null,
             'acknowledged_by'            => $row['acknowledged_by'] ?? $row['escalation_acknowledged_by'] ?? null,
             'occurred_at'                => $occurredAt,

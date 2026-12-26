@@ -46,9 +46,9 @@ final class AuthService
      *
      * @return array<string, mixed>|null Returns session payload on success, null on failure.
      */
-    public function login(string $identifier, string $password, bool $allowStudentMis = true): ?array
+    public function login(string $identifier, string $password, bool $allowStudentMis = true, ?string $branchSlug = null): ?array
     {
-        $sessionData = $this->authenticate($identifier, $password, $allowStudentMis);
+        $sessionData = $this->authenticate($identifier, $password, $allowStudentMis, $branchSlug);
         if ($sessionData === null) {
             return null;
         }
@@ -60,19 +60,35 @@ final class AuthService
      *
      * @return array<string, mixed>|null Returns identity payload on success, null on failure.
      */
-    public function authenticate(string $identifier, string $password, bool $allowStudentMis = true): ?array
+    public function authenticate(string $identifier, string $password, bool $allowStudentMis = true, ?string $branchSlug = null): ?array
     {
         $id = trim($identifier);
         if ($id === '' || mb_strlen($id) > 100 || preg_match('/[\x00-\x1F\x7F]/', $id) || $password === '') {
             return null;
         }
 
+        $explicitBranchId = null;
+        if ($branchSlug !== null && trim($branchSlug) !== '') {
+            $slug = trim($branchSlug);
+            $branchRow = \Config\Database::connect()->table('branches')
+                ->select('id')
+                ->where('slug', $slug)
+                ->where('is_active', 1)
+                ->where('deleted_at', null)
+                ->get()->getRowArray();
+            if ($branchRow === null) {
+                return null;
+            }
+            $explicitBranchId = (int) $branchRow['id'];
+        }
+
         // Local credentials remain available for deliberately provisioned break-glass accounts.
-        ['user' => $localUser, 'ambiguousEmail' => $ambiguousEmail] = $this->resolveLocalUser($id);
+        ['user' => $localUser, 'ambiguousEmail' => $ambiguousEmail] = $this->resolveLocalUser($id, $explicitBranchId);
         if ($ambiguousEmail) {
             return null;
         }
-        if ($localUser !== null && (new AuthenticatedUser())->forIdentity((int) $localUser['id'], CurrentBranch::id()) === null) {
+        $localBranchId = $localUser !== null ? (int) ($localUser['branch_id'] ?? CurrentBranch::id()) : CurrentBranch::id();
+        if ($localUser !== null && (new AuthenticatedUser())->forIdentity((int) $localUser['id'], $localBranchId) === null) {
             return null;
         }
         if ($localUser !== null && !empty($localUser['password_hash'])) {
@@ -109,12 +125,59 @@ final class AuthService
 
     /**
      * Resolves a local user unambiguously by exact username first, or by unique tenant email.
+     * When `$explicitBranchId` is null, checks the active host branch first and then falls back
+     * to active non-deleted branches only when exactly one match exists (fail closed on collisions).
      *
      * @return array{user: ?array<string, mixed>, ambiguousEmail: bool}
      */
-    private function resolveLocalUser(string $id): array
+    private function resolveLocalUser(string $id, ?int $explicitBranchId = null): array
     {
-        $byUsername = $this->userModel->withDeleted()->scoped()
+        if ($explicitBranchId !== null) {
+            return $this->resolveLocalUserInBranch($id, $explicitBranchId);
+        }
+
+        $primary = $this->resolveLocalUserInBranch($id, CurrentBranch::id());
+        if ($primary['user'] !== null || $primary['ambiguousEmail']) {
+            return $primary;
+        }
+
+        $db = \Config\Database::connect();
+        $byUsername = $db->table('user_accounts u')
+            ->select('u.*')
+            ->join('branches b', 'b.id = u.branch_id AND b.is_active = 1 AND b.deleted_at IS NULL', 'inner')
+            ->where('u.username', $id)
+            ->where('u.deleted_at', null)
+            ->get(2)->getResultArray();
+        if (count($byUsername) === 1) {
+            return ['user' => $byUsername[0], 'ambiguousEmail' => false];
+        }
+        if (count($byUsername) > 1) {
+            return ['user' => null, 'ambiguousEmail' => true];
+        }
+
+        if (! str_contains($id, '@')) {
+            return ['user' => null, 'ambiguousEmail' => false];
+        }
+
+        $byEmail = $db->table('user_accounts u')
+            ->select('u.*')
+            ->join('branches b', 'b.id = u.branch_id AND b.is_active = 1 AND b.deleted_at IS NULL', 'inner')
+            ->where('LOWER(u.email)', mb_strtolower($id, 'UTF-8'))
+            ->where('u.deleted_at', null)
+            ->get(2)->getResultArray();
+        if (count($byEmail) === 1) {
+            return ['user' => $byEmail[0], 'ambiguousEmail' => false];
+        }
+
+        return ['user' => null, 'ambiguousEmail' => count($byEmail) > 1];
+    }
+
+    /**
+     * @return array{user: ?array<string, mixed>, ambiguousEmail: bool}
+     */
+    private function resolveLocalUserInBranch(string $id, int $branchId): array
+    {
+        $byUsername = $this->userModel->withDeleted()->scoped($branchId)
             ->where('username', $id)
             ->first();
         if ($byUsername !== null) {
@@ -125,7 +188,7 @@ final class AuthService
             return ['user' => null, 'ambiguousEmail' => false];
         }
 
-        $byEmail = $this->userModel->withDeleted()->scoped()
+        $byEmail = $this->userModel->withDeleted()->scoped($branchId)
             ->where('LOWER(email)', mb_strtolower($id, 'UTF-8'))
             ->findAll(2);
         if (count($byEmail) === 1) {
@@ -255,7 +318,8 @@ final class AuthService
     /** Identity payload with the same credential-version binding the session layer enforces. */
     private function identityFor(array $user): ?array
     {
-        $identity = (new AuthenticatedUser())->forIdentity((int) $user['id'], CurrentBranch::id());
+        $branchId = (int) ($user['branch_id'] ?? CurrentBranch::id());
+        $identity = (new AuthenticatedUser())->forIdentity((int) $user['id'], $branchId);
         if ($identity === null || (int) ($user['auth_version'] ?? 0) !== $identity['auth_version']) {
             return null;
         }
@@ -636,7 +700,7 @@ final class AuthService
             return null;
         }
         $sessionData = $fresh;
-        $this->userModel->update($sessionData['id'], ['last_login_at' => date('Y-m-d H:i:s')]);
+        $this->userModel->scoped((int) $sessionData['branch_id'])->update($sessionData['id'], ['last_login_at' => date('Y-m-d H:i:s')]);
 
         AuthenticatedUser::clear();
         session()->remove(['_auth_notice', '_auth_expired', '_auth_rotated_at', '_auth_obsolete', '_auth_handoff_doc_retries']);

@@ -56,9 +56,9 @@ $statusBadge = static fn (string $status): string => match (strtolower($status))
               <dt class="col-sm-4 text-muted">Status</dt>
               <dd class="col-sm-8 text-capitalize fw-semibold"><?= esc($docStatus) ?></dd>
 
-              <?php if (strtolower($docStatus) === 'void' && !empty($verification['void_reason'])): ?>
-                <dt class="col-sm-4 text-muted">Void Reason</dt>
-                <dd class="col-sm-8 text-danger"><?= esc($verification['void_reason']) ?></dd>
+              <?php if (strtolower($docStatus) === 'void' && !empty($verification['voided_at'])): ?>
+                <dt class="col-sm-4 text-muted">Voided At</dt>
+                <dd class="col-sm-8 text-danger"><?= esc($verification['voided_at']) ?></dd>
               <?php endif; ?>
 
               <?php if (!empty($verification['pdf_sha256'])): ?>

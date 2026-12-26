@@ -37,7 +37,73 @@ final class ReferralModel extends BranchModel
     protected $createdField = 'created_at';
     protected $updatedField = 'updated_at';
 
-    protected $beforeInsert = ['injectBranchId', 'injectReferralScope'];
+    public const ENCRYPTED_COLUMNS = ['reason_description'];
+
+    protected $beforeInsert = ['injectBranchId', 'injectReferralScope', 'encryptFields'];
+    protected $beforeUpdate = ['applyBranchScope', 'encryptFields'];
+    protected $afterFind    = ['decryptFields'];
+
+    protected function encryptFields(array $eventData): array
+    {
+        if (! isset($eventData['data']) || ! is_array($eventData['data'])) {
+            return $eventData;
+        }
+        $data = $eventData['data'];
+        $tenantId = isset($data['branch_id']) ? (int) $data['branch_id'] : \App\Services\CurrentBranch::id();
+        $personId = isset($data['patient_person_id']) ? (int) $data['patient_person_id'] : null;
+        if (($personId === null || $personId <= 0) && ! empty($eventData['id'])) {
+            $rowId = is_array($eventData['id']) ? (int) ($eventData['id'][0] ?? 0) : (int) $eventData['id'];
+            if ($rowId > 0) {
+                $existing = $this->db->table($this->table)->select('patient_person_id')
+                    ->where('branch_id', $tenantId)->where('id', $rowId)->get()->getRowArray();
+                $personId = isset($existing['patient_person_id']) && (int) $existing['patient_person_id'] > 0 ? (int) $existing['patient_person_id'] : null;
+            }
+        }
+        $data['branch_id'] = $tenantId;
+        if ($personId !== null) {
+            $data['patient_person_id'] = $personId;
+        }
+        $encrypted = \App\Services\Crypto\EncryptionService::encryptRowFields(
+            $data,
+            'referrals',
+            self::ENCRYPTED_COLUMNS,
+            'patient_person_id',
+            $tenantId
+        );
+        if (array_key_exists('reason_description', $eventData['data'])) {
+            $eventData['data']['reason_description'] = $encrypted['reason_description'];
+        }
+
+        return $eventData;
+    }
+
+    protected function decryptFields(array $eventData): array
+    {
+        if (empty($eventData['data']) || ! is_array($eventData['data'])) {
+            return $eventData;
+        }
+        if (! empty($eventData['singleton'])) {
+            $eventData['data'] = \App\Services\Crypto\EncryptionService::decryptRowFields(
+                $eventData['data'],
+                'referrals',
+                self::ENCRYPTED_COLUMNS,
+                'patient_person_id'
+            );
+        } else {
+            foreach ($eventData['data'] as $idx => $row) {
+                if (is_array($row)) {
+                    $eventData['data'][$idx] = \App\Services\Crypto\EncryptionService::decryptRowFields(
+                        $row,
+                        'referrals',
+                        self::ENCRYPTED_COLUMNS,
+                        'patient_person_id'
+                    );
+                }
+            }
+        }
+
+        return $eventData;
+    }
 
     /**
      * @param array<string, mixed> $data

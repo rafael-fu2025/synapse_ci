@@ -7,7 +7,6 @@ namespace App\Services\Guidance;
 use App\Models\GuidanceDocumentIssuanceModel;
 use App\Services\CurrentBranch;
 use App\Services\Reporting\GuidanceFormLatex;
-use App\Services\Reporting\GuidanceMultipleIntelligenceLatex;
 use App\Services\Reporting\LatexReportCompiler;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
@@ -156,17 +155,6 @@ class GuidanceDocumentService
                 'is_draft' => false,
             ];
             $source = GuidanceFormLatex::renderCounselingEvaluation($snapshot, $options);
-        } elseif ($key === 'guidance_multiple_intelligence' || str_contains($code, 'MIR-010') || str_contains($code, 'MI-')) {
-            $snapshot = [
-                'instance' => $formInstance,
-                'definition' => $definition,
-                'revision' => $revision,
-                'data' => $formData,
-                'attestation' => $attestation,
-                'verification_code' => $verificationCode,
-                'is_draft' => false,
-            ];
-            $source = GuidanceMultipleIntelligenceLatex::render($snapshot, $options);
         } else {
             $source = GuidanceFormLatex::render(
                 $formInstance,
@@ -397,17 +385,6 @@ class GuidanceDocumentService
                 'is_draft' => true,
             ];
             $source = GuidanceFormLatex::renderCounselingEvaluation($snapshot, $options);
-        } elseif ($key === 'guidance_multiple_intelligence' || str_contains($code, 'MIR-010') || str_contains($code, 'MI-')) {
-            $snapshot = [
-                'instance' => $formInstance,
-                'definition' => $definition,
-                'revision' => $revision,
-                'data' => $formData,
-                'attestation' => null,
-                'verification_code' => null,
-                'is_draft' => true,
-            ];
-            $source = GuidanceMultipleIntelligenceLatex::render($snapshot, $options);
         } else {
             $source = GuidanceFormLatex::render(
                 $formInstance,
@@ -525,18 +502,6 @@ class GuidanceDocumentService
     }
 
     /**
-     * Renders and compiles a Multiple Intelligence Report PDF.
-     *
-     * @param array<string, mixed> $snapshot
-     * @param array<string, mixed> $options
-     * @return string Compiled PDF bytes
-     */
-    public function renderMultipleIntelligencePdf(array $snapshot, array $options = []): string
-    {
-        return GuidanceMultipleIntelligenceLatex::renderPdf($snapshot, $options);
-    }
-
-    /**
      * Renders and compiles a Psychosocial Support Evaluation Form PDF.
      *
      * @param array<string, mixed> $snapshot
@@ -616,8 +581,8 @@ class GuidanceDocumentService
             'verification_code' => $issuance['verification_code'],
             'status' => $issuance['status'],
             'issued_at' => $issuance['issued_at'],
+            'voided_at' => $issuance['voided_at'] ?? null,
             'pdf_sha256' => $issuance['pdf_sha256'],
-            'void_reason' => $issuance['void_reason'],
         ];
     }
 }

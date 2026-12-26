@@ -1,6 +1,6 @@
 <?= $this->extend('layouts/modal_form') ?>
 <?= $this->section('content') ?>
-<div class="rw-modal-form" x-data="referralForm($el.dataset)" data-patient-url="<?= site_url('/api/patients/search') ?>"
+<div class="rw-modal-form" x-data="referralForm($el.dataset)" data-patient-url="<?= site_url($unit === 'clinic' ? '/api/patients/search' : '/api/guidance/clients/search') ?>"
      data-initial-person="<?= esc(json_encode($patient ?? null), 'attr') ?>">
   <div class="rw-modal-intro">
     <p class="rw-modal-route-heading mb-1"><i class="bi bi-arrow-left-right" aria-hidden="true"></i> Referral route: <?= $unit === 'clinic' ? 'Clinic → Guidance' : 'Guidance → Clinic' ?></p>
