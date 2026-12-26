@@ -133,7 +133,6 @@ final class ProblemDetailsResponderTest extends CIUnitTestCase
             'app/Controllers/ClinicController.php',
             'app/Controllers/GuidanceFormsController.php',
             'app/Controllers/GuidanceEvaluationController.php',
-            'app/Controllers/GuidanceMultipleIntelligenceController.php',
             'app/Controllers/PortalSurveyController.php',
             'app/Controllers/ProfileSettingsController.php',
             'app/Controllers/ReferralController.php',

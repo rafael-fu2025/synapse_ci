@@ -18,7 +18,6 @@ use App\Services\Guidance\GuidanceClinicalFormService;
 use App\Services\Guidance\GuidanceEpisodeService;
 use App\Services\Guidance\GuidanceFormDefinitionService;
 use App\Services\Guidance\GuidanceFormService;
-use App\Services\Guidance\GuidanceMultipleIntelligenceService;
 use App\Services\Guidance\GuidanceTransferService;
 use CodeIgniter\Test\DatabaseTestTrait;
 use DomainException;
@@ -329,44 +328,6 @@ final class SecurityAuditLeadsRegressionTest extends FreshDatabaseTestCase
             ['id' => $this->supervisorUserId]
         );
         self::assertSame($this->licensedAUserId, (int) $transferred['primary_counselor_user_id']);
-    }
-
-    public function testNv17EmployeeWithAssessmentsViewCannotReadOtherPersonsMiResults(): void
-    {
-        $mi = new GuidanceMultipleIntelligenceService(db: $this->db);
-
-        $all80 = [];
-        for ($i = 1; $i <= 80; $i++) {
-            $all80[$i] = $i % 5;
-        }
-
-        // Student's own MI assessment
-        $studentAssign = $mi->assignSurvey($this->studentPersonId, ['assigned_by_user_id' => $this->licensedAUserId], $this->tenantId, ['id' => $this->licensedAUserId]);
-        $studentUserId = $this->createUser('student', 'mi_s_' . bin2hex(random_bytes(3)), $this->studentPersonId);
-        $studentSub = $mi->finalizeAssessment((int) $studentAssign['id'], $all80, 'Student attested', $this->tenantId, ['id' => $studentUserId]);
-
-        // Employee's own MI assessment
-        $empAssign = $mi->assignSurvey($this->employeePersonId, ['assigned_by_user_id' => $this->licensedAUserId], $this->tenantId, ['id' => $this->licensedAUserId]);
-        $empSub = $mi->finalizeAssessment((int) $empAssign['id'], $all80, 'Employee attested', $this->tenantId, ['id' => $this->employeeUserId]);
-
-        // Grant guidance.assessments.view to employee role in-test to verify portal-scoped self-only enforcement
-        $viewPerm = $this->db->table('permissions')->where('code', 'guidance.assessments.view')->get()->getRowArray();
-        if ($viewPerm !== null && $this->db->table('role_permissions')->where('role', 'employee')->where('permission_id', (int) $viewPerm['id'])->countAllResults() === 0) {
-            $this->db->table('role_permissions')->insert([
-                'role'          => 'employee',
-                'permission_id' => (int) $viewPerm['id'],
-            ]);
-        }
-
-        // Employee CAN view their own MI result, but CANNOT view another student's MI result
-        $ownResult = $mi->getResults((int) $empSub['id'], $this->tenantId, ['id' => $this->employeeUserId]);
-        self::assertSame($this->employeePersonId, (int) $ownResult['assignment']['person_id']);
-
-        $this->expect403(fn () => $mi->getResults((int) $studentSub['id'], $this->tenantId, ['id' => $this->employeeUserId]));
-
-        // Guidance counselor CAN still read student MI result
-        $counselorView = $mi->getResults((int) $studentSub['id'], $this->tenantId, ['id' => $this->licensedAUserId]);
-        self::assertSame($this->studentPersonId, (int) $counselorView['assignment']['person_id']);
     }
 
     public function testNv19ManagerReassignmentCancelsPendingFullTransferOffer(): void

@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Tests\Unit;
 
 use App\Services\Guidance\GuidanceDocumentService;
-use App\Services\Reporting\GuidanceMultipleIntelligenceLatex;
 use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\Test\CIUnitTestCase;
 use Config\Database;
@@ -76,19 +75,10 @@ final class GuidancePdfFailClosedTest extends CIUnitTestCase
         $this->service()->renderAppointmentSlipPdf([]);
     }
 
-    public function testMultipleIntelligencePdfFailsClosed(): void
-    {
-        $this->expectException(RuntimeException::class);
-        $this->expectExceptionCode(503);
-
-        GuidanceMultipleIntelligenceLatex::renderPdf([]);
-    }
-
     public function testNoSyntheticPdfStubRemainsInRenderPaths(): void
     {
         foreach ([
             APPPATH . 'Services/Guidance/GuidanceDocumentService.php',
-            APPPATH . 'Services/Reporting/GuidanceMultipleIntelligenceLatex.php',
         ] as $path) {
             $source = file_get_contents($path);
             self::assertIsString($source);

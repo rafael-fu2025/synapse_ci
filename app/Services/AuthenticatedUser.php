@@ -158,7 +158,7 @@ final class AuthenticatedUser
                 ? array_values(array_unique(array_merge(
                     InternCapabilities::effectivePermissions($user['role'], $internPlacement),
                     // Enrolled student interns retain personal self-service /portal permissions (matches UserModel::getPermissionsForRole).
-                    ['portal.appointments.read', 'portal.appointments.create', 'portal.records.read', 'guidance.assessments.take', 'guidance.evaluations.submit']
+                    ['portal.appointments.read', 'portal.appointments.create', 'portal.records.read', 'guidance.evaluations.submit']
                 )))
                 : (new UserModel())->getPermissionsForRole($user['role']),
             'logged_in' => true,
