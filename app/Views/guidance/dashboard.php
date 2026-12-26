@@ -625,10 +625,12 @@ $shiftNow = method_exists(\App\Services\Scheduling\SchedulingClock::class, 'now'
           <i class="bi bi-bar-chart-line" aria-hidden="true"></i>
           <span>Evaluations</span>
         </a>
-        <a href="<?= site_url('/guidance/teams') ?>" class="cdc-tool-link">
-          <i class="bi bi-people" aria-hidden="true"></i>
-          <span>Teams</span>
-        </a>
+        <?php if (config(\Config\TeamWorkspace::class)->enabled): ?>
+          <a href="<?= site_url('/guidance/teams') ?>" class="cdc-tool-link">
+            <i class="bi bi-people" aria-hidden="true"></i>
+            <span>Teams</span>
+          </a>
+        <?php endif; ?>
       </nav>
     </div>
   </section>
