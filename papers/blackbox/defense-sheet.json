@@ -1090,28 +1090,6 @@
       "remarks": ""
     },
     {
-      "id": "CNS-02",
-      "role": "counsellor",
-      "module": "Guidance & Counseling",
-      "function": "Care Episodes & Case Transfers",
-      "use_cases": [
-        "UC-GD-06"
-      ],
-      "mapped_cases": [
-        "GD-004",
-        "GD-EPI-001",
-        "GD-EPI-002"
-      ],
-      "scenario": "Verify a Counsellor can manage care episodes and request a case transfer",
-      "steps": [
-        "Open a client folder and create or update a Care Episode.",
-        "Record consultation notes and initiate a Transfer to another counsellor.",
-        "Confirm the transfer status."
-      ],
-      "expected": "The care episode tracks progress and the transfer updates case ownership properly.",
-      "remarks": ""
-    },
-    {
       "id": "CNS-03",
       "role": "counsellor",
       "module": "Guidance & Counseling",

@@ -87,14 +87,6 @@ final class ArchiveEntityRegistry
             'mechanism'    => 'deleted_at',
             'confidential' => true,
         ],
-        'guidance_episode' => [
-            'label'        => 'Guidance Episode',
-            'module'       => 'guidance',
-            'unit_scoped'  => false,
-            'table'        => 'guidance_episodes',
-            'mechanism'    => 'deleted_at',
-            'confidential' => true,
-        ],
         'guidance_form_instance' => [
             'label'        => 'Guidance Controlled Form',
             'module'       => 'guidance',
@@ -212,7 +204,6 @@ final class ArchiveEntityRegistry
             'clinic_clearance'       => trim((string) ($row['school_year'] ?? '')) !== ''
                 ? "Clearance #{$id} ({$row['school_year']} {$row['semester']})"
                 : "Clearance #{$id}",
-            'guidance_episode'       => "Episode #{$id}",
             'guidance_form_instance' => trim((string) ($row['instance_number'] ?? '')) ?: "Form #{$id}",
             'bmg_unit'               => trim((string) ($row['unit_code'] ?? '') . ' · ' . (string) ($row['name'] ?? ''), ' ·') ?: "Drum #{$id}",
             'clinic_medicine'        => static function () use ($row, $id): string {
@@ -272,10 +263,6 @@ final class ArchiveEntityRegistry
                 'confidential' => true,
             ],
             'counselling_case' => [
-                'status'       => $row['status'] ?? null,
-                'confidential' => true,
-            ],
-            'guidance_episode' => [
                 'status'       => $row['status'] ?? null,
                 'confidential' => true,
             ],
