@@ -49,6 +49,11 @@ final class LocalTestAccounts
         $ownsConnection = $this->db === null;
         try {
             $db = $this->connection();
+            $needsRoleId = false;
+            if ($create) {
+                $needsRoleId = \App\Services\Database\SchemaCapabilities::tableExists($db, 'roles')
+                    && \App\Services\Database\SchemaCapabilities::fieldExists($db, 'role_id', 'user_accounts');
+            }
             if ($create || $resetPassword !== null) {
                 $this->requireTransactionalTables($db);
                 if (!$db->transBegin()) {
@@ -115,7 +120,7 @@ final class LocalTestAccounts
                         'person_id' => $personId,
                         'password_hash' => password_hash($password, PASSWORD_DEFAULT),
                     ] + $timestamps;
-                    if ($db->tableExists('roles') && $db->fieldExists('role_id', 'user_accounts')) {
+                    if ($needsRoleId) {
                         $roleRow = $db->table('roles')->select('id')
                             ->where('role_name', $fixture['user']['role'])
                             ->get()->getRowArray();
