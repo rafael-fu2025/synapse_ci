@@ -34,7 +34,7 @@ final class GuidanceFormContextPolicy
     private const TABLES = [
         'case' => ['counselling_cases', ['id', 'branch_id', 'person_id', 'counsellor_user_id', 'deleted_at']],
         'session' => ['patient_charts', ['id', 'branch_id', 'case_id', 'appointment_id', 'deleted_at']],
-        'episode' => ['guidance_episodes', ['id', 'branch_id', 'person_id', 'case_id', 'intake_referral_id', 'primary_counselor_user_id', 'deleted_at']],
+        'episode' => ['guidance_episodes', ['id', 'branch_id', 'person_id', 'case_id', 'intake_referral_id', 'counsellor_user_id', 'primary_counselor_user_id', 'deleted_at']],
         'appointment' => ['guidance_appointments', ['id', 'branch_id', 'person_id', 'episode_id', 'form_instance_id', 'deleted_at']],
         'referral' => ['referrals', ['id', 'branch_id', 'patient_person_id', 'target_case_id', 'source_module', 'target_module', 'deleted_at']],
         'intake' => ['referrals', ['id', 'branch_id', 'patient_person_id', 'target_case_id', 'clinic_referral_id', 'deleted_at']],
@@ -239,7 +239,7 @@ final class GuidanceFormContextPolicy
     {
         $episode = $context['episode'];
         if ($episode === null || $context['case'] !== null) return;
-        $ownerId = (int) ($episode['primary_counselor_user_id'] ?? 0);
+        $ownerId = (int) ($episode['counsellor_user_id'] ?? $episode['primary_counselor_user_id'] ?? 0);
         $actorId = (int) $authority['id'];
         if ($ownerId === $actorId) return;
         if (!$write && in_array('guidance.cases.read_any', $authority['permissions'] ?? [], true)) return;
