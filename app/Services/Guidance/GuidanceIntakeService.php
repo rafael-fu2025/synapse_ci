@@ -375,10 +375,10 @@ final class GuidanceIntakeService
             throw new InvalidArgumentException('Failed to encode concern selections: ' . $e->getMessage(), 422, $e);
         }
 
-        $encSelections = $this->encryptionService->encrypt($selectionsJson);
-        $encNarrative = $this->encryptionService->encrypt($narrative);
+        $encSelections = $this->encryptionService->encrypt($selectionsJson, null, EncryptionService::contextAad($tenantId, 'referrals', 'selections', $subjectPersonId));
+        $encNarrative = $this->encryptionService->encrypt($narrative, null, EncryptionService::contextAad($tenantId, 'referrals', 'narrative', $subjectPersonId));
         $encPrior = ($priorActions !== null && trim($priorActions) !== '')
-            ? $this->encryptionService->encrypt(trim($priorActions))
+            ? $this->encryptionService->encrypt(trim($priorActions), null, EncryptionService::contextAad($tenantId, 'referrals', 'prior_actions', $subjectPersonId))
             : null;
 
         $referralNumber = $this->generateReferralNumber($tenantId);
@@ -462,19 +462,38 @@ final class GuidanceIntakeService
         string $priorityHint = 'routine',
         ?array $actor = null
     ): array {
+        $isUpdateSubmit = is_array($param2) && $narrative !== null;
+        $actorHint = $isUpdateSubmit ? $actor : (is_array($param2) ? $param2 : $actor);
+
+        $authority = $this->resolveReferrerActor($actorHint);
+        $tenantId = (int) $authority['branch_id'];
+
+        $referral = $this->referralModel->scoped($tenantId)->find($referralId);
+        if ($referral === null) {
+            throw new InvalidArgumentException('Intake referral not found.', 404);
+        }
+
+        if ($referral['status'] !== 'draft') {
+            throw new RuntimeException("Only draft referrals can be submitted. Current status: {$referral['status']}.", 409);
+        }
+
+        if (!empty($referral['referrer_user_id']) && (int) $referral['referrer_user_id'] !== (int) $authority['id']) {
+            throw new DomainException('Only the original referrer may update or submit this draft.', 403);
+        }
+
         $extraUpdate = [];
-        if (is_array($param2) && $narrative !== null) {
+        if ($isUpdateSubmit) {
             $selections = $param2;
-            $actorHint = $actor;
+            $subjectPersonId = (int) ($referral['subject_person_id'] ?? $referral['patient_person_id'] ?? 0);
             try {
                 $selectionsJson = json_encode($selections, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
             } catch (JsonException $e) {
                 throw new InvalidArgumentException('Failed to encode concern selections: ' . $e->getMessage(), 422, $e);
             }
-            $encSelections = $this->encryptionService->encrypt($selectionsJson);
-            $encNarrative = $this->encryptionService->encrypt(trim($narrative));
+            $encSelections = $this->encryptionService->encrypt($selectionsJson, null, EncryptionService::contextAad($tenantId, 'referrals', 'selections', $subjectPersonId));
+            $encNarrative = $this->encryptionService->encrypt(trim($narrative), null, EncryptionService::contextAad($tenantId, 'referrals', 'narrative', $subjectPersonId));
             $encPrior = ($priorActions !== null && trim($priorActions) !== '')
-                ? $this->encryptionService->encrypt(trim($priorActions))
+                ? $this->encryptionService->encrypt(trim($priorActions), null, EncryptionService::contextAad($tenantId, 'referrals', 'prior_actions', $subjectPersonId))
                 : null;
             $extraUpdate = [
                 'selections_cipher' => $encSelections['cipher'],
@@ -491,24 +510,6 @@ final class GuidanceIntakeService
                 'prior_actions_key_version' => $encPrior['key_version'] ?? null,
                 'priority_hint' => in_array($priorityHint, self::PRIORITY_HINTS, true) ? $priorityHint : 'routine',
             ];
-        } else {
-            $actorHint = is_array($param2) ? $param2 : $actor;
-        }
-
-        $authority = $this->resolveReferrerActor($actorHint);
-        $tenantId = (int) $authority['branch_id'];
-
-        $referral = $this->referralModel->scoped($tenantId)->find($referralId);
-        if ($referral === null) {
-            throw new InvalidArgumentException('Intake referral not found.', 404);
-        }
-
-        if ($referral['status'] !== 'draft') {
-            throw new RuntimeException("Only draft referrals can be submitted. Current status: {$referral['status']}.", 409);
-        }
-
-        if (!empty($referral['referrer_user_id']) && (int) $referral['referrer_user_id'] !== (int) $authority['id']) {
-            throw new DomainException('Only the original referrer may update or submit this draft.', 403);
         }
 
         return $this->transaction(function () use ($referralId, $tenantId, $authority, $extraUpdate): array {
@@ -560,7 +561,7 @@ final class GuidanceIntakeService
             throw new InvalidArgumentException('Intake referral not found.', 404);
         }
 
-        $this->assertNotInternSelfPerson((int) ($referral['subject_person_id'] ?? 0), $actor);
+        $this->assertNotInternSelfPerson((int) ($referral['subject_person_id'] ?? 0), $authority);
 
         if ($referral['status'] !== 'submitted') {
             throw new RuntimeException("Only submitted referrals can be received. Current status: {$referral['status']}.", 409);
@@ -610,7 +611,7 @@ final class GuidanceIntakeService
             throw new InvalidArgumentException('Intake referral not found.', 404);
         }
 
-        $this->assertNotInternSelfPerson((int) ($referral['subject_person_id'] ?? 0), $actor);
+        $this->assertNotInternSelfPerson((int) ($referral['subject_person_id'] ?? 0), $authority);
 
         if (!in_array($priorityHint, self::PRIORITY_HINTS, true)) {
             throw new InvalidArgumentException("Invalid priority hint '{$priorityHint}'. Must be routine, urgent, or crisis.", 422);
@@ -664,7 +665,7 @@ final class GuidanceIntakeService
             throw new InvalidArgumentException('Intake referral not found.', 404);
         }
 
-        $this->assertNotInternSelfPerson((int) ($referral['subject_person_id'] ?? 0), $actor);
+        $this->assertNotInternSelfPerson((int) ($referral['subject_person_id'] ?? 0), $authority);
 
         if (in_array($referral['status'], ['declined', 'closed', 'withdrawn'], true)) {
             throw new RuntimeException("Cannot accept closed, declined, or withdrawn referral. Current status: {$referral['status']}.", 409);
@@ -723,7 +724,7 @@ final class GuidanceIntakeService
             throw new InvalidArgumentException('Intake referral not found.', 404);
         }
 
-        $this->assertNotInternSelfPerson((int) ($referral['subject_person_id'] ?? 0), $actor);
+        $this->assertNotInternSelfPerson((int) ($referral['subject_person_id'] ?? 0), $authority);
 
         $cleanReason = trim($reason);
         if ($cleanReason === '') {
@@ -782,7 +783,7 @@ final class GuidanceIntakeService
             throw new InvalidArgumentException('Intake referral not found.', 404);
         }
 
-        $this->assertNotInternSelfPerson((int) ($referral['subject_person_id'] ?? 0), $actor);
+        $this->assertNotInternSelfPerson((int) ($referral['subject_person_id'] ?? 0), $authority);
 
         if (in_array($referral['status'], ['declined', 'withdrawn', 'closed'], true)) {
             throw new RuntimeException("Cannot link closed or inactive referral. Current status: {$referral['status']}.", 409);
@@ -900,7 +901,7 @@ final class GuidanceIntakeService
             throw new InvalidArgumentException('Intake referral not found.', 404);
         }
 
-        $this->assertNotInternSelfPerson((int) ($referral['subject_person_id'] ?? 0), $actor);
+        $this->assertNotInternSelfPerson((int) ($referral['subject_person_id'] ?? 0), $authority);
 
         if ((new GuidanceSafetyService(db: $this->db))->hasUnacknowledgedEscalationsForIntake($referralId, $tenantId)) {
             throw new UnacknowledgedEscalationException(
@@ -960,7 +961,7 @@ final class GuidanceIntakeService
             if ($referral === null) {
                 throw new InvalidArgumentException('Intake referral not found.', 404);
             }
-            $this->assertNotInternSelfPerson((int) ($referral['patient_person_id'] ?? $referral['subject_person_id'] ?? 0), $actor);
+            $this->assertNotInternSelfPerson((int) ($referral['patient_person_id'] ?? $referral['subject_person_id'] ?? 0), $authority);
             if ((int) ($referral['issuer_user_id'] ?? $referral['referrer_user_id'] ?? 0) !== $actorId) {
                 throw new DomainException('Only the original referrer can withdraw this referral.', 403);
             }
@@ -1015,7 +1016,7 @@ final class GuidanceIntakeService
             throw new InvalidArgumentException('Intake referral not found.', 404);
         }
 
-        $this->assertNotInternSelfPerson((int) ($referral['subject_person_id'] ?? 0), $actor);
+        $this->assertNotInternSelfPerson((int) ($referral['subject_person_id'] ?? 0), $authority);
 
         $facilityName = trim($facilityName);
         if ($facilityName === '') {
@@ -1122,8 +1123,8 @@ final class GuidanceIntakeService
             ? (string) $clinicRef['reason_description']
             : 'Referred from University Clinic encounter.';
 
-        $encSelections = $this->encryptionService->encrypt(json_encode($selections, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
-        $encNarrative = $this->encryptionService->encrypt(trim($narrative));
+        $encSelections = $this->encryptionService->encrypt(json_encode($selections, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), null, EncryptionService::contextAad($tenantId, 'referrals', 'selections', $subjectPersonId));
+        $encNarrative = $this->encryptionService->encrypt(trim($narrative), null, EncryptionService::contextAad($tenantId, 'referrals', 'narrative', $subjectPersonId));
         $refNumber = 'GIR-CR' . str_pad((string) $clinicReferralId, 4, '0', STR_PAD_LEFT) . '-' . strtoupper(bin2hex(random_bytes(2)));
         $now = date('Y-m-d H:i:s');
 
@@ -1212,7 +1213,8 @@ final class GuidanceIntakeService
             throw new InvalidArgumentException('Intake referral not found.', 404);
         }
 
-        $this->assertNotInternSelfPerson((int) ($record['subject_person_id'] ?? 0), $actor);
+        $guardActor = $actor !== null ? $this->resolveGuidanceActor($actor) : null;
+        $this->assertNotInternSelfPerson((int) ($record['subject_person_id'] ?? 0), $guardActor);
 
         return $decrypt ? $this->decryptPayload($record) : $record;
     }

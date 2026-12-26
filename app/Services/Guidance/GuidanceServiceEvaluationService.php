@@ -343,13 +343,11 @@ class GuidanceServiceEvaluationService
             try {
                 $insertData['encrypted_token'] = $this->encryptComment($rawToken);
             } catch (Throwable $error) {
-                // Degrading to a null ciphertext stores the raw token in plaintext, so this is a
-                // security-relevant fallback and must be loud (CWE-390).
                 \App\Services\Logging\SafeExceptionLogger::log($error, 'guidance.service_evaluation.token.encrypt', [
                     'appointment_id' => $appointmentId,
                     'person_id'      => $personId,
                 ]);
-                $insertData['encrypted_token'] = null;
+                throw new RuntimeException('Unable to protect evaluation token.', 503, $error);
             }
         }
 
@@ -989,7 +987,8 @@ class GuidanceServiceEvaluationService
     private function encryptComment(string $plaintext): string
     {
         try {
-            $encrypted = $this->encryptionService->encrypt($plaintext);
+            $aad = EncryptionService::contextAad(CurrentBranch::id(), 'guidance_service_evaluations', 'comment');
+            $encrypted = $this->encryptionService->encrypt($plaintext, null, $aad);
             return json_encode([
                 'c' => base64_encode($encrypted['cipher']),
                 'n' => base64_encode($encrypted['nonce']),
@@ -1012,11 +1011,13 @@ class GuidanceServiceEvaluationService
                 return null;
             }
 
-            return $this->encryptionService->decrypt(
+            $aad = EncryptionService::contextAad(CurrentBranch::id(), 'guidance_service_evaluations', 'comment');
+            return $this->encryptionService->decryptWithLegacyFallback(
                 base64_decode((string) $decoded['c'], true) ?: '',
                 base64_decode((string) $decoded['n'], true) ?: '',
                 base64_decode((string) $decoded['t'], true) ?: '',
-                (int) $decoded['v']
+                (int) $decoded['v'],
+                $aad
             );
         } catch (Throwable $error) {
             \App\Services\Logging\SafeExceptionLogger::log($error, 'guidance.service_evaluation.token.decrypt', [], 'warning');

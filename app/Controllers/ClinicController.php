@@ -1567,6 +1567,7 @@ final class ClinicController extends BaseController
                 'event_type' => $eventType,
                 'entity_id'  => $entityId,
             ], 'warning');
+            throw new \RuntimeException('Audit log failure.', 503, $e);
         }
     }
 }

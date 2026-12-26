@@ -427,7 +427,7 @@ class GuidanceEpisodeService
         );
         $closureNotesDecryptionFailed = false;
         $decryptedClosureNotes = !empty($episode['closure_notes_cipher'])
-            ? $this->decryptClosureNotesPayload((string) $episode['closure_notes_cipher'], $closureNotesDecryptionFailed) : null;
+            ? $this->decryptClosureNotesPayload((string) $episode['closure_notes_cipher'], $closureNotesDecryptionFailed, (int) ($episode['branch_id'] ?? $tenantId), $episodeId) : null;
         unset($episode['closure_notes_cipher']);
         $episode['closure_notes'] = $decryptedClosureNotes;
         $episode['closure_notes_decryption_failed'] = $closureNotesDecryptionFailed;
@@ -525,7 +525,8 @@ class GuidanceEpisodeService
         // Encrypt closure notes if provided
         $closureNotesCipher = null;
         if ($closureNotes !== null && trim($closureNotes) !== '') {
-            $encrypted = $this->encryptionService->encrypt(trim($closureNotes));
+            $aad = EncryptionService::contextAad($tenantId, 'guidance_episodes', 'closure_notes', $episodeId);
+            $encrypted = $this->encryptionService->encrypt(trim($closureNotes), null, $aad);
             $closureNotesCipher = json_encode([
                 'cipher'      => base64_encode($encrypted['cipher']),
                 'nonce'       => base64_encode($encrypted['nonce']),
@@ -644,7 +645,13 @@ class GuidanceEpisodeService
             return null;
         }
 
-        return $this->decryptClosureNotesPayload((string) $episode['closure_notes_cipher']);
+        $dummyFailed = false;
+        return $this->decryptClosureNotesPayload(
+            (string) $episode['closure_notes_cipher'],
+            $dummyFailed,
+            (int) ($episode['branch_id'] ?? $tenantId),
+            (int) ($episode['id'] ?? 0)
+        );
     }
 
     /**
@@ -691,16 +698,18 @@ class GuidanceEpisodeService
     /**
      * Decrypt an encrypted closure notes JSON payload.
      */
-    private function decryptClosureNotesPayload(string $cipherPayload, bool &$failed = false): ?string
+    private function decryptClosureNotesPayload(string $cipherPayload, bool &$failed = false, ?int $tenantId = null, ?int $episodeId = null): ?string
     {
         try {
             $decoded = json_decode($cipherPayload, true);
             if (is_array($decoded) && isset($decoded['cipher'], $decoded['nonce'], $decoded['tag'], $decoded['key_version'])) {
-                return ($this->encryptionService ??= new EncryptionService())->decrypt(
+                $aad = EncryptionService::contextAad($tenantId ?? CurrentBranch::id(), 'guidance_episodes', 'closure_notes', $episodeId);
+                return ($this->encryptionService ??= new EncryptionService())->decryptWithLegacyFallback(
                     base64_decode((string) $decoded['cipher'], true),
                     base64_decode((string) $decoded['nonce'], true),
                     base64_decode((string) $decoded['tag'], true),
-                    (int) $decoded['key_version']
+                    (int) $decoded['key_version'],
+                    $aad
                 );
             }
             $failed = true;
@@ -888,9 +897,8 @@ class GuidanceEpisodeService
                 (string) ($actor['role'] ?? 'system')
             );
         } catch (Throwable $e) {
-            // A failed audit write must never roll back a committed clinical transaction, but it must
-            // not be silent either: log the class and origin without the message or trace.
             \App\Services\Logging\SafeExceptionLogger::log($e, 'guidance.audit.episode', [], 'warning');
+            throw new RuntimeException('Audit log failure.', 503, $e);
         }
     }
 

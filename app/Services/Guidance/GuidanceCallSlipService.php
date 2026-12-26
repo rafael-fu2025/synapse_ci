@@ -896,9 +896,8 @@ final class GuidanceCallSlipService
                 (string) ($actor['role'] ?? 'system')
             );
         } catch (Throwable $e) {
-            // A failed audit write must never roll back a committed clinical transaction, but it must
-            // not be silent either: log the class and origin without the message or trace.
             \App\Services\Logging\SafeExceptionLogger::log($e, 'guidance.audit.call_slip', [], 'warning');
+            throw new RuntimeException('Audit log failure.', 503, $e);
         }
     }
 }

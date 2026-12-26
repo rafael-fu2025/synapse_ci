@@ -360,7 +360,8 @@ final class GuidanceCaseService
         if ($note === null) {
             return null;
         }
-        $plaintext = $this->encryptionService->decrypt($note['notes_cipher'], $note['notes_nonce'], $note['notes_tag'], (int) $note['notes_key_version']);
+        $noteAad = EncryptionService::contextAad(CurrentBranch::id(), 'counselling_notes', 'notes', $sessionId);
+        $plaintext = $this->encryptionService->decryptWithLegacyFallback($note['notes_cipher'], $note['notes_nonce'], $note['notes_tag'], (int) $note['notes_key_version'], $noteAad);
         // Never release plaintext unless the same-connection audit append succeeds.
         $this->audit('session', $sessionId, 'note_read', $actor);
         return [
@@ -501,12 +502,13 @@ final class GuidanceCaseService
         $session = $this->getSession($sessionId);
         [, $actor] = $this->authorizedCase((int) $session['case_id'], 'guidance.cases.read');
         $history = [];
+        $noteAad = EncryptionService::contextAad(CurrentBranch::id(), 'counselling_notes', 'notes', $sessionId);
         foreach ($this->noteModel->getVersionHistory($sessionId) as $note) {
             $history[] = [
                 'id' => (int) $note['id'],
                 'version' => (int) $note['version'], 'is_draft' => false,
                 'created_at' => $note['created_at'], 'author_name' => $note['author_name'],
-                'text' => $this->encryptionService->decrypt($note['notes_cipher'], $note['notes_nonce'], $note['notes_tag'], (int) $note['notes_key_version']),
+                'text' => $this->encryptionService->decryptWithLegacyFallback($note['notes_cipher'], $note['notes_nonce'], $note['notes_tag'], (int) $note['notes_key_version'], $noteAad),
             ];
         }
         // Fail closed if the metadata-only audit append cannot be persisted.
@@ -637,7 +639,8 @@ final class GuidanceCaseService
         if (in_array(null, $values, true) || !is_numeric($version) || (int) $version < 1) {
             throw new RuntimeException('Guidance outcome ciphertext is incomplete.', 503);
         }
-        return $this->encryptionService->decrypt((string) $cipher, (string) $nonce, (string) $tag, (int) $version);
+        $aad = EncryptionService::contextAad((int) ($row['branch_id'] ?? CurrentBranch::id()), 'counselling_outcomes', $prefix);
+        return $this->encryptionService->decryptWithLegacyFallback((string) $cipher, (string) $nonce, (string) $tag, (int) $version, $aad);
     }
 
     /** Build nullable encrypted outcome columns; null notes leave legacy behavior unchanged. */
@@ -650,7 +653,8 @@ final class GuidanceCaseService
         if ($plaintext === '' || mb_strlen($plaintext) > 2000) {
             throw new InvalidArgumentException('Outcome notes must be between 1 and 2000 characters.', 422);
         }
-        $encrypted = $this->encryptionService->encrypt($plaintext);
+        $aad = EncryptionService::contextAad(CurrentBranch::id(), 'counselling_outcomes', $prefix);
+        $encrypted = $this->encryptionService->encrypt($plaintext, null, $aad);
         return [
             $prefix . '_cipher' => $encrypted['cipher'],
             $prefix . '_nonce' => $encrypted['nonce'],
@@ -982,7 +986,8 @@ final class GuidanceCaseService
         if (strlen($plaintext) > 8192) {
             throw new GuidanceNoteTooLongException('Session notes must not exceed 8192 bytes.', 422);
         }
-        $encrypted = $this->encryptionService->encrypt($plaintext);
+        $aad = EncryptionService::contextAad(CurrentBranch::id(), 'counselling_notes', 'notes', $sessionId);
+        $encrypted = $this->encryptionService->encrypt($plaintext, null, $aad);
         return [
             'branch_id' => CurrentBranch::id(), 'session_id' => $sessionId,
             'notes_cipher' => $encrypted['cipher'], 'notes_nonce' => $encrypted['nonce'],

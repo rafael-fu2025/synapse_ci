@@ -196,7 +196,8 @@ final class GuidanceAppointmentService
         $notes = isset($data['notes']) ? trim((string) $data['notes']) : null;
         $notesCipher = null;
         if ($notes !== null && $notes !== '') {
-            $enc = $this->encryptionService->encrypt($notes);
+            $aad = EncryptionService::contextAad($tid, 'appointments', 'notes_cipher', $personId);
+            $enc = $this->encryptionService->encrypt($notes, null, $aad);
             $notesCipher = json_encode([
                 'cipher'      => base64_encode($enc['cipher']),
                 'nonce'       => base64_encode($enc['nonce']),
@@ -373,7 +374,8 @@ final class GuidanceAppointmentService
         ];
 
         if ($notes !== null && $notes !== '') {
-            $enc = $this->encryptionService->encrypt($notes);
+            $aad = EncryptionService::contextAad($tid, 'appointments', 'notes_cipher', (int) ($apt['person_id'] ?? 0));
+            $enc = $this->encryptionService->encrypt($notes, null, $aad);
             $updateData['notes_cipher'] = json_encode([
                 'cipher'      => base64_encode($enc['cipher']),
                 'nonce'       => base64_encode($enc['nonce']),
@@ -475,11 +477,18 @@ final class GuidanceAppointmentService
             try {
                 $payload = json_decode((string) $apt['notes_cipher'], true);
                 if (is_array($payload) && isset($payload['cipher'], $payload['nonce'], $payload['tag'])) {
-                    $notes = $this->encryptionService->decrypt(
+                    $aad = EncryptionService::contextAad(
+                        (int) ($apt['branch_id'] ?? $tid),
+                        'appointments',
+                        'notes_cipher',
+                        (int) ($apt['person_id'] ?? 0)
+                    );
+                    $notes = $this->encryptionService->decryptWithLegacyFallback(
                         base64_decode((string) $payload['cipher']),
                         base64_decode((string) $payload['nonce']),
                         base64_decode((string) $payload['tag']),
-                        (int) ($payload['key_version'] ?? 1)
+                        (int) ($payload['key_version'] ?? 1),
+                        $aad
                     );
                 } else {
                     $notes = (string) $apt['notes_cipher'];
@@ -592,9 +601,8 @@ final class GuidanceAppointmentService
                 (string) ($actor['role'] ?? 'system')
             );
         } catch (Throwable $e) {
-            // A failed audit write must never roll back a committed clinical transaction, but it must
-            // not be silent either: log the class and origin without the message or trace.
             \App\Services\Logging\SafeExceptionLogger::log($e, 'guidance.audit.appointment', [], 'warning');
+            throw new RuntimeException('Audit log failure.', 503, $e);
         }
     }
 }
