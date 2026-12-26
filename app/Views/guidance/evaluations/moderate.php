@@ -122,6 +122,7 @@ foreach ($pendingComments as $item) {
           <div class="gse-mod-actions">
             <form method="POST"
                   action="<?= esc(site_url('/guidance/evaluations/moderate/' . $evalId), 'attr') ?>"
+                  data-confirm="Redact and exclude this evaluation comment from aggregates?"
                   data-gse-mod-form
                   data-navigation-dirty="false">
               <?= csrf_field() ?>
@@ -132,6 +133,7 @@ foreach ($pendingComments as $item) {
             </form>
             <form method="POST"
                   action="<?= esc(site_url('/guidance/evaluations/moderate/' . $evalId), 'attr') ?>"
+                  data-confirm="Approve this evaluation comment for threshold-safe aggregates?"
                   data-gse-mod-form
                   data-navigation-dirty="false">
               <?= csrf_field() ?>

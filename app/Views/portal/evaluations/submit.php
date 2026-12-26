@@ -114,7 +114,7 @@ $pendingEvaluations = is_array($pendingEvaluations ?? null) ? $pendingEvaluation
         </div>
       </section>
     <?php else: ?>
-      <form id="guidance-evaluation-form" class="pe-eval-form" method="POST" action="<?= esc($submitUrl, 'attr') ?>" autocomplete="off">
+      <form id="guidance-evaluation-form" class="pe-eval-form" method="POST" action="<?= esc($submitUrl, 'attr') ?>" autocomplete="off" data-confirm="Submit this evaluation now? Your single-use link cannot be used again.">
         <?= csrf_field() ?>
         <input type="hidden" name="raw_token" value="<?= esc($rawToken, 'attr') ?>">
 

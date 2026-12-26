@@ -717,6 +717,7 @@ if (isset($casesByDay[$today])) {
                       <form method="POST"
                             action="<?= esc(site_url('/clinic/isolation/' . (int) $c['id'] . '/restore'), 'attr') ?>"
                             class="d-inline"
+                            data-confirm="Restore this archived isolation case?"
                             data-archive-async="restore"
                             data-archive-undo-url="<?= esc(site_url('/clinic/isolation/' . (int) $c['id'] . '/archive'), 'attr') ?>"
                             data-archive-undo-label="Re-archive">
@@ -762,6 +763,7 @@ if (isset($casesByDay[$today])) {
                       <form method="POST"
                             action="<?= esc(site_url('/clinic/isolation/' . (int) $c['id'] . '/archive'), 'attr') ?>"
                             class="d-inline"
+                            data-confirm="Archive this cleared isolation case? It can be restored later."
                             data-archive-async="archive"
                             data-archive-undo-url="<?= esc(site_url('/clinic/isolation/' . (int) $c['id'] . '/restore'), 'attr') ?>"
                             data-archive-undo-label="Undo">

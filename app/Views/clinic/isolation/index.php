@@ -191,7 +191,7 @@ $returnInputs = static function () use ($month, $filters, $searchQ, $currentPage
 <!-- Single Reusable Update / Clear Isolation Status Modal -->
 <div class="modal fade iso-modal" id="clearIsolationModal" tabindex="-1" aria-labelledby="clearIsolationModalLabel" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
-    <form method="POST" action="" class="modal-content" data-iso-clear-form>
+    <form method="POST" action="" class="modal-content" data-iso-clear-form data-confirm="Update this isolation case status?">
       <?= csrf_field() ?>
       <?= $returnInputs() ?>
       <div class="modal-header">
@@ -262,7 +262,7 @@ $returnInputs = static function () use ($month, $filters, $searchQ, $currentPage
 <!-- Single Reusable Extend Isolation Window Modal -->
 <div class="modal fade iso-modal" id="extendIsolationModal" tabindex="-1" aria-labelledby="extendIsolationModalLabel" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
-    <form method="POST" action="" class="modal-content" data-iso-extend-form>
+    <form method="POST" action="" class="modal-content" data-iso-extend-form data-confirm="Extend the isolation monitoring window for this case?">
       <?= csrf_field() ?>
       <?= $returnInputs() ?>
       <div class="modal-header">

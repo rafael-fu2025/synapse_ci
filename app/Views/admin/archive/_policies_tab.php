@@ -79,7 +79,7 @@ $immutableLedgers = $immutableLedgers ?? [];
                           data-arc-policy-basis="<?= esc($pol['legal_basis'], 'attr') ?>">
                     Edit
                   </button>
-                  <form method="POST" action="<?= esc(site_url('/admin/archive/policies/' . (int) $pol['id'] . '/toggle'), 'attr') ?>" class="d-inline">
+                  <form method="POST" action="<?= esc(site_url('/admin/archive/policies/' . (int) $pol['id'] . '/toggle'), 'attr') ?>" class="d-inline" data-confirm="<?= $active ? 'Disable this retention policy?' : 'Activate this retention policy?' ?>">
                     <?= csrf_field() ?>
                     <input type="hidden" name="return_url" value="/admin/archive?tab=policies">
                     <button type="submit" class="btn btn-outline-primary btn-sm">
