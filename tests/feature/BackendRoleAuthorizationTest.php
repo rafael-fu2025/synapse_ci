@@ -547,12 +547,19 @@ final class BackendRoleAuthorizationTest extends CIUnitTestCase
 
     public function testTeamsDoNotAcquireDashboardOrClinicalGrantRequirements(): void
     {
-        foreach (['clinic_staff' => 'clinic', 'counsellor' => 'guidance', 'facilities_op' => 'facilities'] as $role => $unit) {
-            $this->db->table('role_permissions')->where('role', $role)->delete();
-            foreach (['GET' => ['/teams', '/teams/chat/history', '/teams/calendar'],
-                'POST' => ['/teams/store', '/teams/chat/send', '/teams/calendar/events/store']] as $method => $suffixes) {
-                foreach ($suffixes as $suffix) $this->assertNull($this->boundary($role, $method, $unit . $suffix));
+        $config = config(\Config\TeamWorkspace::class);
+        $previous = $config->enabled;
+        $config->enabled = true;
+        try {
+            foreach (['clinic_staff' => 'clinic', 'counsellor' => 'guidance', 'facilities_op' => 'facilities'] as $role => $unit) {
+                $this->db->table('role_permissions')->where('role', $role)->delete();
+                foreach (['GET' => ['/teams', '/teams/chat/history', '/teams/calendar'],
+                    'POST' => ['/teams/store', '/teams/chat/send', '/teams/calendar/events/store']] as $method => $suffixes) {
+                    foreach ($suffixes as $suffix) $this->assertNull($this->boundary($role, $method, $unit . $suffix));
+                }
             }
+        } finally {
+            $config->enabled = $previous;
         }
     }
 
