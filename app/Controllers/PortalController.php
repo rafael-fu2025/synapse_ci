@@ -135,9 +135,9 @@ final class PortalController extends BaseController
         try {
             $announcementService = new \App\Services\AnnouncementService();
             $pinnedAdvisories = $announcementService->pinnedAdvisories(5);
-            $announcementSummary = $announcementService->portalListing(1, ['per_page' => 3]);
+            $announcementSummary = $announcementService->portalListing(1, ['per_page' => 25]);
             $recentAnnouncements = is_array($announcementSummary['announcements'] ?? null)
-                ? $announcementSummary['announcements']
+                ? array_slice($announcementSummary['announcements'], 0, 3)
                 : [];
             $unreadAnnouncementsCount = (int) ($announcementSummary['counts']['unread'] ?? 0);
         } catch (\Throwable $error) {
@@ -150,7 +150,7 @@ final class PortalController extends BaseController
 
         $availableSurveysCount = 0;
         try {
-            $surveySummary = (new \App\Services\Guidance\SurveyService())->available(['per_page' => 1]);
+            $surveySummary = (new \App\Services\Guidance\SurveyService())->available(['per_page' => 25]);
             $availableSurveysCount = (int) ($surveySummary['counts']['available'] ?? 0);
         } catch (\Throwable $error) {
             // Optional survey schema guard.
