@@ -9,7 +9,7 @@ $unitName = $isClinic ? 'University Clinic' : 'Guidance & Counseling';
      x-data="appointmentRequest($el.dataset)"
      data-unit="<?= esc($unit) ?>"
      data-initial-date="<?= esc($today) ?>"
-     data-patient-url="<?= site_url('/api/patients/search') ?>">
+     data-patient-url="<?= site_url($isClinic ? '/api/patients/search' : '/api/guidance/clients/search') ?>">
   <form action="<?= esc($formAction) ?>" method="POST" data-modal-submit>
     <?= csrf_field() ?>
 

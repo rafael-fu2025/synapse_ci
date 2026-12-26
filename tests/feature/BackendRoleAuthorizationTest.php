@@ -270,9 +270,9 @@ final class BackendRoleAuthorizationTest extends CIUnitTestCase
                 }
             }
         }
-        // Guidance's seeded patient-read grant must not open the clinic department.
+        // Guidance roles must not hold clinic.patients.read or enter the clinic department (P1-6).
         if (str_starts_with($role, 'guidance_') || $role === 'counsellor') {
-            $this->assertContains('clinic.patients.read', session('user')['permissions']);
+            $this->assertNotContains('clinic.patients.read', session('user')['permissions']);
             $this->requestAs($role, 'GET', 'clinic/patients')->assertStatus(403);
         }
     }

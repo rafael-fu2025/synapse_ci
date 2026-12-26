@@ -369,6 +369,7 @@ $routes->group('', ['filter' => ['auth', 'web_csrf', 'portal_host', 'web_access'
 
     // APIs
     $routes->get('api/patients/search', 'PatientLookupController::search');
+    $routes->get('api/guidance/clients/search', 'PatientLookupController::searchGuidanceClients');
     $routes->get('api/appointments/slots', 'AppointmentController::slots');
 
     // Guidance Console - Gated to Guidance Staff & Counselors

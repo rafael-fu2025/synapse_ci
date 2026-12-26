@@ -553,9 +553,9 @@ final class ReferralService
         $targetUnit = self::listUnit($query);
         $counts = [];
         foreach (['incoming', 'sent', 'history'] as $name) {
-            $counts[$name] = $this->listBuilder($unit, $name)->countAllResults();
+            $counts[$name] = $this->listBuilder($unit, $name, $fresh)->countAllResults();
         }
-        $builder = $this->listBuilder($unit, $tab);
+        $builder = $this->listBuilder($unit, $tab, $fresh);
         if ($page->kind !== 'all') {
             $builder->where('p.kind', $page->kind);
         }
@@ -649,7 +649,7 @@ final class ReferralService
         return $builder->get()->getRowArray() !== null;
     }
 
-    private function listBuilder(string $unit, string $tab): \CodeIgniter\Database\BaseBuilder
+    private function listBuilder(string $unit, string $tab, ?array $actor = null): \CodeIgniter\Database\BaseBuilder
     {
         $builder = $this->db->table('referrals r')->where('r.branch_id', CurrentBranch::id())
             ->join('university_users p', 'p.id = r.patient_person_id AND p.branch_id = r.branch_id AND p.deleted_at IS NULL')
@@ -663,6 +663,15 @@ final class ReferralService
                 ->orWhere('r.target_module', $unit)->groupEnd();
         } else {
             $builder->where($tab === 'incoming' ? 'r.target_module' : 'r.source_module', $unit)->whereNotIn('r.status', ['closed', 'declined', 'withdrawn']);
+        }
+        if ($unit === 'guidance' && $actor !== null && !in_array('guidance.cases.read_any', $actor['permissions'] ?? [], true)) {
+            $actorId = (int) ($actor['id'] ?? 0);
+            $casesTable = $this->db->protectIdentifiers($this->db->prefixTable('counselling_cases'));
+            $builder->groupStart()
+                ->where('r.issuer_user_id', $actorId)
+                ->orWhere('r.assigned_user_id', $actorId)
+                ->orWhere("EXISTS (SELECT 1 FROM {$casesTable} cc WHERE cc.id = r.target_case_id AND cc.branch_id = r.branch_id AND cc.counsellor_user_id = {$actorId} AND cc.deleted_at IS NULL)", null, false)
+                ->groupEnd();
         }
         return $builder;
     }

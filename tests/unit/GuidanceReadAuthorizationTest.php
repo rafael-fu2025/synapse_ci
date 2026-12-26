@@ -461,7 +461,10 @@ final class GuidanceReadAuthorizationTest extends CIUnitTestCase
         $this->signIn('clinic_staff');
         $this->fixture->table('patient_charts')->where('id', 12)->update(['status' => 'completed']);
         self::assertSame(409, $this->filter('clinic/encounters/12/assessment', 'POST')?->getStatusCode());
+        self::assertSame(403, $this->filter('clinic/encounters/12/addendum', 'POST')?->getStatusCode());
+        $this->signIn('clinic_physician');
         self::assertNull($this->filter('clinic/encounters/12/addendum', 'POST'));
+        $this->signIn('clinic_staff');
         $this->revoke('clinic_staff', 'clinic.encounters.read');
         self::assertSame(403, $this->filter('clinic/encounters/12')?->getStatusCode());
         $this->revoke('clinic_staff', 'clinic.patients.read');

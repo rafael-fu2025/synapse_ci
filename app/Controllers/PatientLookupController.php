@@ -10,22 +10,41 @@ use App\Services\AuthenticatedUser;
 
 final class PatientLookupController extends BaseController
 {
-    /** Read-only local directory: never searches MIS or provisions source records. */
+    /** Clinic-only patient lookup: strictly requires Clinic role and clinic.patients.read. */
     public function search()
     {
         $this->response->setHeader('Cache-Control', 'no-store, private');
         $actor = (new AuthenticatedUser())->current();
         $role = $actor['role'] ?? null;
         $permissions = $actor['permissions'] ?? [];
-        $allowed = (in_array($role, ['clinic_admin', 'clinic_staff', 'clinic_physician', 'clinic_intern'], true)
-                && in_array('clinic.patients.read', $permissions, true))
-            || (in_array($role, ['guidance_admin', 'guidance_supervisor', 'counsellor', 'guidance_intern'], true)
-                && (in_array('guidance.cases.create', $permissions, true)
-                    || in_array('guidance.cases.read', $permissions, true)));
+        $allowed = in_array($role, ['clinic_admin', 'clinic_staff', 'clinic_physician', 'clinic_intern'], true)
+            && in_array('clinic.patients.read', $permissions, true);
         if (!$allowed) {
             return $this->response->setStatusCode(403)->setJSON(['message' => 'Patient lookup forbidden.']);
         }
 
+        return $this->runDirectorySearch($actor, $role);
+    }
+
+    /** Guidance-only client directory lookup: strictly requires Guidance role and case read/create grant. */
+    public function searchGuidanceClients()
+    {
+        $this->response->setHeader('Cache-Control', 'no-store, private');
+        $actor = (new AuthenticatedUser())->current();
+        $role = $actor['role'] ?? null;
+        $permissions = $actor['permissions'] ?? [];
+        $allowed = in_array($role, ['guidance_admin', 'guidance_supervisor', 'counsellor', 'guidance_intern'], true)
+            && (in_array('guidance.cases.create', $permissions, true)
+                || in_array('guidance.cases.read', $permissions, true));
+        if (!$allowed) {
+            return $this->response->setStatusCode(403)->setJSON(['message' => 'Guidance client lookup forbidden.']);
+        }
+
+        return $this->runDirectorySearch($actor, $role);
+    }
+
+    private function runDirectorySearch(array $actor, ?string $role)
+    {
         $query = $this->request->getGet('q');
         if (!is_string($query) || mb_strlen($query) > 150 || mb_strlen(trim($query)) < 2) {
             return $this->response->setStatusCode(422)->setJSON(['message' => 'q must be a string of 2 to 150 characters.']);
