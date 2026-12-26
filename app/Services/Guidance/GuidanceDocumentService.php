@@ -616,8 +616,8 @@ class GuidanceDocumentService
             'verification_code' => $issuance['verification_code'],
             'status' => $issuance['status'],
             'issued_at' => $issuance['issued_at'],
+            'voided_at' => $issuance['voided_at'] ?? null,
             'pdf_sha256' => $issuance['pdf_sha256'],
-            'void_reason' => $issuance['void_reason'],
         ];
     }
 }
