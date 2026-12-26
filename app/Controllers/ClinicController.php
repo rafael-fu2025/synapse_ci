@@ -572,6 +572,25 @@ final class ClinicController extends BaseController
         $previousVitals = $isOpenVisit
             ? (new \App\Models\ClinicVitalsModel())->findLatestForPersonExcluding($patientId, $id)
             : null;
+        try {
+            $actorRole = isset($sessionUser['role']) ? (string) $sessionUser['role'] : null;
+            (new \App\Services\Audit\AuditService(null, $db))->log(
+                'clinic.encounter.read',
+                'patient_chart',
+                (string) $id,
+                'read',
+                [
+                    'encounter_id' => $id,
+                    'person_id'    => $patientId,
+                    'status'       => (string) ($encounterPackage['encounter']['status'] ?? ''),
+                ],
+                $actorId,
+                $actorRole
+            );
+        } catch (\Throwable $e) {
+            \App\Services\Logging\SafeExceptionLogger::log($e, 'clinic.encounter.read_audit', ['encounter_id' => $id]);
+            return $this->response->setStatusCode(503)->setBody('Audit log failure.');
+        }
         return view('clinic/encounters/stepper', [
             'title'                   => 'Visit: ' . $encounterPackage['patient']['last_name'],
             'pageTitle'               => $isOpenVisit ? 'Clinical Consultation' : 'Visit Record',
@@ -1142,6 +1161,23 @@ final class ClinicController extends BaseController
         $mime = (string) ($lab['attachment_mime'] ?? 'application/octet-stream');
         $downloadName = str_replace(['"', "\r", "\n"], ['', '', ''], (string) ($lab['attachment_original_name'] ?? ('lab_' . $labId)));
         $disposition = $this->request->getGet('download') === '1' ? 'attachment' : 'inline';
+
+        try {
+            $actorId = $this->authorizeEncounter();
+            $actorRole = isset($sessionUser['role']) ? (string) $sessionUser['role'] : null;
+            (new \App\Services\Audit\AuditService())->log(
+                'clinic.lab_attachment.read',
+                'clinic_lab_result',
+                (string) $labId,
+                'read',
+                ['lab_result_id' => $labId, 'person_id' => $personId, 'has_attachment' => true],
+                $actorId,
+                $actorRole
+            );
+        } catch (\Throwable $e) {
+            \App\Services\Logging\SafeExceptionLogger::log($e, 'clinic.lab_attachment.read_audit', ['lab_result_id' => $labId]);
+            return $this->response->setStatusCode(503)->setBody('Audit log failure.');
+        }
 
         return $this->response
             ->setHeader('Content-Type', $mime)

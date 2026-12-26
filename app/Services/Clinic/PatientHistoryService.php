@@ -308,6 +308,23 @@ final class PatientHistoryService
             $historyState = ['history_pagination' => $historyPagination, 'open_visit' => $openVisit];
         }
 
+        // Fail-closed metadata-only read audit for non-self clinical chart views (RA 10173).
+        $actor = (new \App\Services\AuthenticatedUser())->current();
+        $isSelfView = $actor !== null
+            && in_array((string) ($actor['role'] ?? ''), ['student', 'employee'], true)
+            && (int) ($actor['person_id'] ?? 0) === $personId;
+        if ($actor !== null && ! $isSelfView) {
+            (new \App\Services\Audit\AuditService(null, $db))->log(
+                'clinic.patient.read',
+                'patient',
+                (string) $personId,
+                'read',
+                ['person_id' => $personId, 'encounter_count' => $totalVisits],
+                $actor['id'] ?? null,
+                isset($actor['role']) ? (string) $actor['role'] : null
+            );
+        }
+
         return $historyState + [
             'person'                => $person,
             'student_profile'       => $studentProfile,
