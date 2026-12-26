@@ -1160,7 +1160,7 @@ final class ClinicController extends BaseController
 
         $mime = (string) ($lab['attachment_mime'] ?? 'application/octet-stream');
         $downloadName = str_replace(['"', "\r", "\n"], ['', '', ''], (string) ($lab['attachment_original_name'] ?? ('lab_' . $labId)));
-        $disposition = $this->request->getGet('download') === '1' ? 'attachment' : 'inline';
+        $disposition = 'attachment';
 
         try {
             $actorId = $this->authorizeEncounter();

@@ -210,6 +210,9 @@ final class SurveyEvidenceAttachmentService
         if (! str_starts_with($bytes, '%PDF-')) {
             throw new RuntimeException('Invalid PDF file header.', 422);
         }
+        if (preg_match('/\/(?:JavaScript|JS|OpenAction|AA|Launch)(?![A-Za-z])/i', $bytes) === 1) {
+            throw new RuntimeException('PDF files containing active scripts or actions are not permitted.', 422);
+        }
         return $bytes;
     }
 

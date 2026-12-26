@@ -819,6 +819,14 @@ class GuidanceServiceEvaluationService
 
         $booleanRate = round($trueCount / $count, 4);
 
+        if (is_array($visitDistribution)) {
+            foreach ($visitDistribution as $vtKey => $vtCount) {
+                if ((int) $vtCount > 0 && (int) $vtCount < self::MIN_COHORT_SIZE) {
+                    $visitDistribution[$vtKey] = null;
+                }
+            }
+        }
+
         return [
             'cohort_met'                   => true,
             'total_responses'              => $count,

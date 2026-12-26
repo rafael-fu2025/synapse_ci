@@ -207,7 +207,6 @@ TEX;
         $startLabel = $fmtDate((string) ($case['isolation_start_date'] ?? ''));
         $endLabel = $fmtDate((string) ($case['isolation_end_date'] ?? ''));
         $clearedAtLabel = self::formatManilaTimestamp((string) ($case['cleared_at'] ?? ''));
-        $notes = trim((string) ($case['notes'] ?? ''));
         $days = max(1, (int) ($case['isolation_days'] ?? 1));
 
         $replacements = [
@@ -216,7 +215,6 @@ TEX;
             '__MIS_ID__'    => $e((string) ($person['mis_id'] ?? '--')),
             '__WINDOW__'    => $e($startLabel . ' to ' . $endLabel . ' (' . $days . ($days === 1 ? ' day' : ' days') . ')'),
             '__CLEARED_AT__' => $e($clearedAtLabel),
-            '__NOTES__'     => $e($notes !== '' ? $notes : 'Isolation period completed and clinically cleared to resume campus activities.'),
             '__SIGNER__'    => $e((string) ($case['cleared_by_display_name'] ?? $case['cleared_by_name'] ?? $issuedBy)),
         ];
 
@@ -267,7 +265,6 @@ This is to certify that \\textbf{__FULL_NAME__} (University ID: \\textbf{__MIS_I
 \\textbf{Monitoring Window:} & __WINDOW__ \\\\ \\hline
 \\textbf{Clearance Status:} & \\textbf{CLEARED TO RETURN TO CLASS / WORK} \\\\ \\hline
 \\textbf{Cleared Date/Time:} & __CLEARED_AT__ \\\\ \\hline
-\\textbf{Clinical Clearance Notes:} & __NOTES__ \\\\ \\hline
 \\end{tabularx}
 
 \\vspace{12mm}

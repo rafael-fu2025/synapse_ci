@@ -116,7 +116,7 @@ final class ProfileSettingsController extends BaseController
             return $this->response->setStatusCode(403)->setHeader('Cache-Control', 'private, no-store')->setBody('Photo unavailable.');
         }
         $role = (string) ($actor['role'] ?? '');
-        $allowedRoles = ['superadmin', 'clinic_admin', 'clinic_staff', 'clinic_physician', 'clinic_intern', 'guidance_admin', 'guidance_supervisor', 'counsellor', 'guidance_intern'];
+        $allowedRoles = ['clinic_admin', 'clinic_staff', 'clinic_physician', 'guidance_admin', 'guidance_supervisor', 'counsellor'];
         if ((int) ($actor['person_id'] ?? 0) !== $personId && !in_array($role, $allowedRoles, true)) {
             return $this->response->setStatusCode(403)->setHeader('Cache-Control', 'private, no-store')->setBody('Photo unavailable.');
         }

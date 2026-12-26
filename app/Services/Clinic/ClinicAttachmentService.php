@@ -193,6 +193,9 @@ final class ClinicAttachmentService
         if (! str_starts_with($bytes, '%PDF-')) {
             throw new \InvalidArgumentException('Invalid PDF file header.', 422);
         }
+        if (preg_match('/\/(?:JavaScript|JS|OpenAction|AA|Launch)(?![A-Za-z])/i', $bytes) === 1) {
+            throw new \InvalidArgumentException('PDF files containing active scripts or actions are not permitted.', 422);
+        }
         return $bytes;
     }
 
