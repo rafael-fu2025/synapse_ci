@@ -52,6 +52,12 @@ $statusDotClass = match ($statusRaw) {
     </div>
     <?php if (in_array($statusRaw, ['completed', 'referred'], true)): ?>
       <div class="d-flex flex-wrap gap-2">
+        <?php if (!empty($canWriteIsolation) && empty($linkedIsolationCase)): ?>
+          <a href="<?= esc(site_url('/clinic/isolation?' . http_build_query(['log' => 1, 'person_id' => (int) ($encounter['patient']['id'] ?? 0), 'encounter_id' => (int) $enc['id']])), 'attr') ?>"
+             class="btn btn-outline-danger btn-sm text-nowrap">
+            <i class="bi bi-shield-exclamation" aria-hidden="true"></i> Log Isolation Case
+          </a>
+        <?php endif; ?>
         <a href="<?= site_url('/clinic/encounters/' . (int) $enc['id'] . '/certificate') ?>"
            class="btn btn-outline-secondary btn-sm clinic-cert-btn text-nowrap"
            target="_blank"
@@ -67,6 +73,33 @@ $statusDotClass = match ($statusRaw) {
       </div>
     <?php endif; ?>
   </div>
+
+  <?php if (!empty($linkedIsolationCase)):
+      $liStart = !empty($linkedIsolationCase['isolation_start_date']) ? date('M j, Y', strtotime((string) $linkedIsolationCase['isolation_start_date'])) : '—';
+      $liEnd = !empty($linkedIsolationCase['isolation_end_date']) ? date('M j, Y', strtotime((string) $linkedIsolationCase['isolation_end_date'])) : '—';
+      $liStatus = ucwords(str_replace('_', ' ', (string) ($linkedIsolationCase['clearance_status'] ?? 'active_isolation')));
+  ?>
+    <div class="alert alert-info d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3" role="status">
+      <div>
+        <i class="bi bi-shield-check me-1" aria-hidden="true"></i>
+        <strong>Linked Isolation Case:</strong> <?= esc($liStatus) ?> · <span class="ce-mono"><?= esc($liStart . ' – ' . $liEnd) ?></span>
+      </div>
+      <a href="<?= esc(site_url('/clinic/isolation'), 'attr') ?>" class="btn btn-outline-primary btn-sm text-nowrap">
+        <i class="bi bi-calendar3" aria-hidden="true"></i> View in Isolation Calendar
+      </a>
+    </div>
+  <?php elseif (($enc['disposition'] ?? '') === 'sent_home_isolation' && !empty($canWriteIsolation)): ?>
+    <div class="alert alert-warning d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3" role="alert">
+      <div>
+        <i class="bi bi-exclamation-triangle-fill me-1" aria-hidden="true"></i>
+        <strong>Isolation case not yet logged:</strong> This encounter was sealed as Sent Home / Isolation, but no linked isolation record was found.
+      </div>
+      <a href="<?= esc(site_url('/clinic/isolation?' . http_build_query(['log' => 1, 'person_id' => (int) ($encounter['patient']['id'] ?? 0), 'encounter_id' => (int) $enc['id']])), 'attr') ?>"
+         class="btn btn-warning btn-sm text-nowrap">
+        <i class="bi bi-shield-exclamation" aria-hidden="true"></i> Log Missing Isolation Case
+      </a>
+    </div>
+  <?php endif; ?>
 
   <?php if (($enc['disposition'] ?? '') === 'referred_to_guidance' && empty($linkedGuidanceReferral) && !empty($canCreateReferral)): ?>
     <div class="alert alert-warning d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3" role="alert">
@@ -117,6 +150,20 @@ $statusDotClass = match ($statusRaw) {
               <?= esc($val !== null && $val !== '' ? (string) $val : '—') ?>
               <?php if ($val !== null && $val !== '' && $tile['unit'] !== ''): ?>
                 <span class="ce-vital-tile-unit"><?= esc($tile['unit']) ?></span>
+              <?php endif; ?>
+              <?php if ($tile['key'] === 'bmi' && $val !== null && $val !== '' && is_numeric($val)): ?>
+                <?php
+                  $bmiCat = \App\Models\ClinicVitalsModel::bmiCategory((float) $val);
+                  $bmiBadgeClass = match ($bmiCat) {
+                      'Normal' => 'bg-success',
+                      'Overweight' => 'bg-warning text-dark',
+                      'Underweight', 'Obese' => 'bg-danger',
+                      default => '',
+                  };
+                ?>
+                <?php if ($bmiCat !== null && $bmiBadgeClass !== ''): ?>
+                  <span class="badge ce-bmi-tag <?= esc($bmiBadgeClass, 'attr') ?> ms-2 align-middle"><?= esc($bmiCat) ?></span>
+                <?php endif; ?>
               <?php endif; ?>
             </div>
           </div>

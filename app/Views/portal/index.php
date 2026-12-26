@@ -94,40 +94,75 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
 ?>
 
 <?php if (!empty($pinnedAdvisories)): ?>
+<?php
+  $advisoryGroups = ['clinic' => [], 'guidance' => []];
+  foreach ($pinnedAdvisories as $adv) {
+      $u = strtolower((string) ($adv['unit'] ?? 'clinic')) === 'guidance' ? 'guidance' : 'clinic';
+      $advisoryGroups[$u][] = $adv;
+  }
+  $advisoryGroups = array_filter($advisoryGroups, static fn (array $items): bool => $items !== []);
+?>
 <?= $this->section('top_banner') ?>
   <div class="portal-advisory-stack" data-pinned-advisories>
-    <?php foreach ($pinnedAdvisories as $adv): ?>
+    <?php foreach ($advisoryGroups as $advUnit => $unitAdvs): ?>
       <?php
-        $advId = (int) ($adv['id'] ?? 0);
-        $advUnit = (string) ($adv['unit'] ?? 'clinic');
         $isClinicAdv = $advUnit === 'clinic';
-        $advUrl = $advId > 0 ? site_url('/portal/announcements/' . $advId) : site_url('/portal/announcements');
+        $unitDisplay = $isClinicAdv ? 'Clinic' : 'Guidance';
+        $unitCount = count($unitAdvs);
       ?>
       <div class="alert portal-advisory-banner <?= $isClinicAdv ? 'portal-advisory-banner--clinic' : 'portal-advisory-banner--guidance' ?>"
            role="region"
-           aria-label="<?= esc(ucfirst($advUnit)) ?> advisory"
-           data-banner-id="pinned-advisory-<?= $advId ?>"
+           aria-label="<?= esc($unitDisplay) ?> advisory"
+           data-advisory-group="<?= esc($advUnit, 'attr') ?>"
+           data-advisory-index="0"
            data-banner-dismiss="off">
-        <a href="<?= esc($advUrl) ?>"
-           class="portal-advisory-link"
-           data-portal-pane-target="announcements">
-          <span class="portal-advisory-icon" aria-hidden="true">
-            <i class="bi <?= $isClinicAdv ? 'bi-megaphone-fill' : 'bi-info-circle-fill' ?>" aria-hidden="true"></i>
-          </span>
-          <span class="portal-advisory-pill">
-            <?= view('partials/unit_vector_icon', ['unit' => $isClinicAdv ? 'clinic' : 'guidance', 'class' => 'portal-advisory-pill-icon']) ?>
-            <span><?= esc(ucfirst($advUnit)) ?> Advisory</span>
-          </span>
-          <span class="portal-advisory-title"><?= esc((string) ($adv['title'] ?? 'Campus Notice')) ?></span>
-          <span class="portal-advisory-cta" aria-hidden="true">
-            <span>Read</span>
-            <i class="bi bi-arrow-right-short" aria-hidden="true"></i>
-          </span>
-        </a>
-        <button type="button"
-                class="btn-close"
-                data-advisory-dismiss="pinned-advisory-<?= $advId ?>"
-                aria-label="Dismiss advisory"></button>
+        <div class="portal-advisory-slides">
+          <?php foreach ($unitAdvs as $slideIndex => $adv): ?>
+            <?php
+              $advId = (int) ($adv['id'] ?? 0);
+              $advUrl = $advId > 0 ? site_url('/portal/announcements/' . $advId) : site_url('/portal/announcements');
+            ?>
+            <a href="<?= esc($advUrl) ?>"
+               class="portal-advisory-link"
+               data-advisory-slide
+               data-banner-id="pinned-advisory-<?= $advId ?>"
+               data-portal-pane-target="announcements"<?= $slideIndex > 0 ? ' hidden' : '' ?>>
+              <span class="portal-advisory-icon" aria-hidden="true">
+                <i class="bi <?= $isClinicAdv ? 'bi-megaphone-fill' : 'bi-info-circle-fill' ?>" aria-hidden="true"></i>
+              </span>
+              <span class="portal-advisory-pill">
+                <?= view('partials/unit_vector_icon', ['unit' => $isClinicAdv ? 'clinic' : 'guidance', 'class' => 'portal-advisory-pill-icon']) ?>
+                <span><?= esc($unitDisplay) ?> Advisory</span>
+              </span>
+              <span class="portal-advisory-title"><?= esc((string) ($adv['title'] ?? 'Campus Notice')) ?></span>
+              <span class="portal-advisory-cta" aria-hidden="true">
+                <span>Read</span>
+                <i class="bi bi-arrow-right-short" aria-hidden="true"></i>
+              </span>
+            </a>
+          <?php endforeach; ?>
+        </div>
+        <div class="portal-advisory-controls">
+          <div class="portal-advisory-pager" data-advisory-pager<?= $unitCount <= 1 ? ' hidden' : '' ?>>
+            <button type="button"
+                    class="portal-advisory-nav"
+                    data-advisory-prev
+                    aria-label="Previous <?= esc($unitDisplay, 'attr') ?> advisory">
+              <i class="bi bi-chevron-left" aria-hidden="true"></i>
+            </button>
+            <span class="portal-advisory-counter" data-advisory-counter aria-live="polite">1/<?= $unitCount ?></span>
+            <button type="button"
+                    class="portal-advisory-nav"
+                    data-advisory-next
+                    aria-label="Next <?= esc($unitDisplay, 'attr') ?> advisory">
+              <i class="bi bi-chevron-right" aria-hidden="true"></i>
+            </button>
+          </div>
+          <button type="button"
+                  class="btn-close portal-advisory-close"
+                  data-advisory-dismiss-active
+                  aria-label="Dismiss <?= esc($unitDisplay, 'attr') ?> advisory"></button>
+        </div>
       </div>
     <?php endforeach; ?>
   </div>
@@ -384,11 +419,13 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
               <?= !empty($health['blood_type']) ? esc($health['blood_type']) : 'Not Recorded' ?>
             </dd>
 
+            <dt>Allergies</dt>
             <?php if (!empty($health['allergies'])): ?>
-              <dt>Allergies</dt>
               <dd class="text-warning fw-bold" title="<?= esc($health['allergies']) ?>">
                 <i class="bi bi-exclamation-triangle-fill me-1" aria-hidden="true"></i><?= esc($health['allergies']) ?>
               </dd>
+            <?php else: ?>
+              <dd>None Recorded</dd>
             <?php endif; ?>
           </dl>
         </div>
@@ -1066,15 +1103,22 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
     border-bottom-color: rgba(30, 64, 175, 0.34) !important;
     background: linear-gradient(90deg, #e8f0ff 0%, #f8faff 65%);
   }
+  .portal-advisory-slides {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
   .portal-advisory-link {
     display: flex;
     align-items: center;
     gap: 0.65rem;
     flex: 1 1 auto;
     min-width: 0;
-    padding: 0.6rem 3.25rem 0.6rem 1.75rem;
+    padding: 0.6rem 0.9rem 0.6rem 1.75rem;
     color: inherit;
     text-decoration: none;
+  }
+  .portal-advisory-link[hidden] {
+    display: none !important;
   }
   .portal-advisory-link:hover,
   .portal-advisory-link:focus-visible {
@@ -1150,17 +1194,73 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
   .portal-advisory-link:hover .portal-advisory-cta {
     transform: translateX(2px);
   }
-  .portal-advisory-banner .btn-close {
-    position: absolute;
-    top: 50%;
-    right: 1.1rem;
-    transform: translateY(-50%);
+  .portal-advisory-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-shrink: 0;
+    padding-right: 1.1rem;
+  }
+  .portal-advisory-pager {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.15rem;
+    padding: 0.12rem 0.2rem;
+    border-radius: 999px;
+    border: 1px solid rgba(122, 18, 32, 0.2);
+    background: rgba(255, 255, 255, 0.85);
+    color: #7a1220;
+  }
+  .portal-advisory-pager[hidden] {
+    display: none !important;
+  }
+  .portal-advisory-banner--guidance .portal-advisory-pager {
+    border-color: rgba(30, 64, 175, 0.22);
+    color: #1e40af;
+  }
+  .portal-advisory-nav {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: inherit;
+    font-size: 0.74rem;
+    line-height: 1;
+    cursor: pointer;
+    transition: background-color 0.14s ease;
+  }
+  .portal-advisory-nav:hover,
+  .portal-advisory-nav:focus-visible {
+    background: rgba(122, 18, 32, 0.12);
+    outline: none;
+  }
+  .portal-advisory-banner--guidance .portal-advisory-nav:hover,
+  .portal-advisory-banner--guidance .portal-advisory-nav:focus-visible {
+    background: rgba(30, 64, 175, 0.12);
+  }
+  .portal-advisory-counter {
+    font-size: 0.72rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    padding: 0 0.24rem;
+    min-width: 1.9rem;
+    text-align: center;
+    user-select: none;
+  }
+  .portal-advisory-banner .portal-advisory-close {
+    position: static;
+    transform: none;
     padding: 0.45rem;
     font-size: 0.7rem;
     opacity: 0.55;
-    z-index: 2;
+    flex-shrink: 0;
   }
-  .portal-advisory-banner .btn-close:hover {
+  .portal-advisory-banner .portal-advisory-close:hover {
     opacity: 0.95;
   }
   [data-theme="dark"] .portal-advisory-banner {
@@ -1177,17 +1277,36 @@ $callSlipsTooltip = $unacknowledgedCallSlipsCount > 0
   [data-theme="dark"] .portal-advisory-cta {
     color: #fda4af;
   }
+  [data-theme="dark"] .portal-advisory-pager {
+    border-color: rgba(244, 114, 130, 0.34);
+    background: rgba(24, 28, 39, 0.85);
+    color: #fda4af;
+  }
+  [data-theme="dark"] .portal-advisory-nav:hover,
+  [data-theme="dark"] .portal-advisory-nav:focus-visible {
+    background: rgba(244, 114, 130, 0.18);
+  }
   [data-theme="dark"] .portal-advisory-banner--guidance .portal-advisory-icon,
   [data-theme="dark"] .portal-advisory-banner--guidance .portal-advisory-pill,
   [data-theme="dark"] .portal-advisory-banner--guidance .portal-advisory-cta {
     color: #93c5fd;
   }
+  [data-theme="dark"] .portal-advisory-banner--guidance .portal-advisory-pager {
+    border-color: rgba(147, 197, 253, 0.34);
+    background: rgba(24, 28, 39, 0.85);
+    color: #93c5fd;
+  }
+  [data-theme="dark"] .portal-advisory-banner--guidance .portal-advisory-nav:hover,
+  [data-theme="dark"] .portal-advisory-banner--guidance .portal-advisory-nav:focus-visible {
+    background: rgba(147, 197, 253, 0.18);
+  }
   @media (max-width: 767.98px) {
     .portal-advisory-link {
-      padding: 0.6rem 2.75rem 0.6rem 1rem;
+      padding: 0.6rem 0.5rem 0.6rem 1rem;
     }
-    .portal-advisory-banner .btn-close {
-      right: 0.65rem;
+    .portal-advisory-controls {
+      padding-right: 0.65rem;
+      gap: 0.35rem;
     }
   }
   @media (max-width: 575.98px) {

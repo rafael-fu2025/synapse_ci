@@ -37,6 +37,7 @@
       root.dataset.clinicAppointmentsUrl, root.dataset.guidanceAppointmentsUrl,
       root.dataset.clinicReferralSentUrl, root.dataset.guidanceReferralSentUrl,
       root.dataset.guidanceCasesUrl, root.dataset.clinicAwaitingSealUrl,
+      root.dataset.clinicIsolationUrl,
       root.dataset.clinicInventoryUrl, root.dataset.facilitiesOperationsUrl,
             root.dataset.announcementsUrl, root.dataset.surveysUrl,
       root.dataset.clinicTeamsUrl, root.dataset.clinicTeamCalendarUrl,
@@ -88,6 +89,7 @@
     if (title.startsWith('Referral ') || title.includes('intake referral') || title.includes('referral ')) return 'bi bi-arrow-left-right';
     if (title.startsWith('Follow-up ') || title.includes('case transfer')) return 'bi bi-journal-check';
     if (title.startsWith('Medicine stock ') || title === 'Expired medicine stock') return 'bi bi-capsule';
+    if (title.toLowerCase().includes('threshold') || title.toLowerCase().includes('clearance')) return 'bi bi-shield-exclamation';
     if (title.startsWith('BMG ')) return 'bi bi-gear';
     return null;
   }

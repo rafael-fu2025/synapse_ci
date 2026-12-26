@@ -134,7 +134,7 @@ final class PortalController extends BaseController
         $unreadAnnouncementsCount = 0;
         try {
             $announcementService = new \App\Services\AnnouncementService();
-            $pinnedAdvisories = $announcementService->pinnedAdvisories(3);
+            $pinnedAdvisories = $announcementService->pinnedAdvisories(5);
             $announcementSummary = $announcementService->portalListing(1, ['per_page' => 3]);
             $recentAnnouncements = is_array($announcementSummary['announcements'] ?? null)
                 ? $announcementSummary['announcements']
@@ -182,6 +182,28 @@ final class PortalController extends BaseController
             ]);
         }
 
+        $portalIsolationNotices = [];
+        $isoCutoff = gmdate('Y-m-d H:i:s', strtotime('-14 days'));
+        foreach ((array) ($chart['isolation_cases'] ?? []) as $isoRow) {
+            $isoStatus = (string) ($isoRow['clearance_status'] ?? '');
+            if (in_array($isoStatus, ['active_isolation', 'hospitalized'], true)) {
+                $portalIsolationNotices[] = [
+                    'clearance_status'     => $isoStatus,
+                    'isolation_start_date' => (string) ($isoRow['isolation_start_date'] ?? ''),
+                    'isolation_end_date'   => (string) ($isoRow['isolation_end_date'] ?? ''),
+                    'cleared_at'           => $isoRow['cleared_at'] ?? null,
+                ];
+            } elseif ($isoStatus === 'cleared' && ! empty($isoRow['cleared_at']) && (string) $isoRow['cleared_at'] >= $isoCutoff) {
+                $portalIsolationNotices[] = [
+                    'clearance_status'     => 'cleared',
+                    'isolation_start_date' => (string) ($isoRow['isolation_start_date'] ?? ''),
+                    'isolation_end_date'   => (string) ($isoRow['isolation_end_date'] ?? ''),
+                    'cleared_at'           => (string) $isoRow['cleared_at'],
+                ];
+            }
+        }
+        $portalIsolationNotices = array_slice($portalIsolationNotices, 0, 5);
+
         return view('portal/index', [
             'title'        => $activePane === 'appointments' ? 'My Appointments' : 'Dashboard',
             'pageTitle'    => match ($user['role']) {
@@ -199,6 +221,7 @@ final class PortalController extends BaseController
             'activeTickets' => $activeTickets,
             'pendingCallSlips' => $pendingCallSlips,
             'activeReferrals' => $activeReferrals,
+            'portalIsolationNotices' => $portalIsolationNotices,
             'activeMiAssignments' => $activeMiAssignments,
             'pinnedAdvisories' => $pinnedAdvisories,
             'recentAnnouncements' => $recentAnnouncements,

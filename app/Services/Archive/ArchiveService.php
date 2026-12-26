@@ -72,11 +72,12 @@ final class ArchiveService
             if ($row === null) {
                 throw new RuntimeException(ArchiveEntityRegistry::label($entityType) . ' not found.', 404);
             }
-
-            [$module, $unit] = ArchiveEntityRegistry::resolveModuleAndUnit($entityType, $row);
-            $this->policy->assertModuleUnitAllowed($actor, $module, $unit);
-
-            $this->holds->assertNotHeld($tenantId, $entityType, $entityId);
+            if ($entityType === 'clinic_isolation' && ($row['case_type'] ?? 'isolation') !== 'isolation') {
+                throw new RuntimeException(ArchiveEntityRegistry::label($entityType) . ' not found.', 404);
+            }
+            if ($entityType === 'clinic_clearance' && array_key_exists('case_type', $row) && ($row['case_type'] ?? '') !== 'enrollment_clearance') {
+                throw new RuntimeException(ArchiveEntityRegistry::label($entityType) . ' not found.', 404);
+            }
 
             if (ArchiveEntityRegistry::isNativelyArchived($entityType, $row)) {
                 throw new RuntimeException('This record is already archived.', 409);
@@ -140,6 +141,12 @@ final class ArchiveService
                 ->get()
                 ->getRowArray();
             if ($row === null) {
+                throw new RuntimeException(ArchiveEntityRegistry::label($entityType) . ' not found.', 404);
+            }
+            if ($entityType === 'clinic_isolation' && ($row['case_type'] ?? 'isolation') !== 'isolation') {
+                throw new RuntimeException(ArchiveEntityRegistry::label($entityType) . ' not found.', 404);
+            }
+            if ($entityType === 'clinic_clearance' && array_key_exists('case_type', $row) && ($row['case_type'] ?? '') !== 'enrollment_clearance') {
                 throw new RuntimeException(ArchiveEntityRegistry::label($entityType) . ' not found.', 404);
             }
 
@@ -483,9 +490,15 @@ final class ArchiveService
                 break;
             case 'clinic_isolation':
                 $builder->where('deleted_at', null)->where('clearance_status', 'cleared');
+                if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'case_type', 'clinic_cases')) {
+                    $builder->where('case_type', 'isolation');
+                }
                 break;
             case 'clinic_clearance':
                 $builder->where('deleted_at', null);
+                if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'case_type', 'clinic_cases')) {
+                    $builder->where('case_type', 'enrollment_clearance');
+                }
                 break;
             case 'counselling_case':
                 $builder->where('deleted_at', null)->where('status', 'closed');

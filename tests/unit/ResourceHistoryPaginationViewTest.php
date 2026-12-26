@@ -112,6 +112,25 @@ final class ResourceHistoryPaginationViewTest extends CIUnitTestCase
         }
     }
 
+    public function testTaskModalHidesPaginationWhenDiscussionAndActivityFitOnOnePage(): void
+    {
+        service('request')->setGlobal('get', ['fragment' => '1']);
+        $fixture = $this->taskFixture();
+        $fixture['task']['comments'] = [];
+        $fixture['task']['comments_total'] = 0;
+        $fixture['task']['comments_limit'] = 20;
+        $fixture['task']['commentsPagination'] = $this->metadata(1, 20, 0);
+        $fixture['task']['activity_total'] = 8;
+        $fixture['task']['activity_limit'] = 20;
+        $fixture['task']['activityPagination'] = $this->metadata(1, 20, 8);
+
+        $html = $this->render('teams/show', $fixture);
+        $this->assertStringContainsString('No comments yet.', $html);
+        $this->assertStringNotContainsString('Showing 0–0 of 0', $html);
+        $this->assertStringNotContainsString('Task discussion pages', $html);
+        $this->assertStringNotContainsString('Task activity pages', $html);
+    }
+
     private function facilitiesFixture(): array
     {
         return [
@@ -202,8 +221,8 @@ final class ResourceHistoryPaginationViewTest extends CIUnitTestCase
             $task['task'][$kind . 'Pagination'] = $this->metadata(1, 50, 0);
         }
         $html = $this->render('teams/show', $task);
-        $this->assertSame(2, substr_count($html, 'Showing 0–0 of 0'));
-        $this->assertCount(0, $this->xpath($html)->query('//*[@data-table-pagination]//a'));
+        $this->assertSame(0, substr_count($html, 'Showing 0–0 of 0'));
+        $this->assertCount(0, $this->xpath($html)->query('//*[@data-table-pagination]'));
         service('request')->setGlobal('get', []);
         $facilities = $this->facilitiesFixture();
         foreach (['commands' => 20, 'runs' => 20, 'batches' => 50] as $kind => $size) {

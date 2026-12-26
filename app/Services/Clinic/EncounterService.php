@@ -38,9 +38,11 @@ final class EncounterService
         'chief_complaint' => 255, 'diagnosis' => 255,
         'assessment_notes' => 10000, 'treatment_plan' => 10000,
         'services_rendered' => 10000, 'disposition_notes' => 10000,
+        'allergies' => 1000,
     ];
+    public const VALID_BLOOD_TYPES = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
     public const STRUCTURED_COMPLAINT_LIMITS = ['complaint_category' => 64, 'complaint_qualifier' => 120];
-    public const DISPOSITIONS = ['discharged', 'admitted', 'referred_to_guidance', 'sent_home', 'referred_to_hospital'];
+    public const DISPOSITIONS = ['discharged', 'admitted', 'referred_to_guidance', 'sent_home', 'sent_home_isolation', 'referred_to_hospital'];
     public const ADDENDUM_TYPES = ['lab_followup', 'clinical_note', 'time_correction'];
 
     public const COMPLAINT_CATALOG = [
@@ -309,12 +311,10 @@ final class EncounterService
         $existing = $this->vitalsModel->findByEncounterId($encounterId);
         $data = $vitals + [
             'branch_id' => CurrentBranch::id(), 'encounter_id' => $encounterId,
+            'bmi' => $bmi,
             'recorded_by_user_id' => $recordedByUserId,
             'recorded_at' => date('Y-m-d H:i:s'),
         ];
-        if ($this->vitalsModel->db->DBDriver !== 'MySQLi') {
-            $data['bmi'] = $bmi;
-        }
         $saved = $existing !== null
             ? $this->vitalsModel->scoped()->update($existing['id'], $data)
             : $this->vitalsModel->insert($data);
@@ -452,7 +452,7 @@ final class EncounterService
             }
 
             if ($pendingDraft !== null) {
-                $this->persistDraft($encounterId, $pendingDraft, $recordedByUserId);
+                $this->persistDraft($encounterId, $pendingDraft, $recordedByUserId, (int) ($encounter['person_id'] ?? 0));
                 $dispositionNotes = array_key_exists('disposition_notes', $pendingDraft)
                     ? $pendingDraft['disposition_notes'] : ($dispositionNotes ?? $encounter['disposition_notes'] ?? null);
                 $followUpDate = array_key_exists('follow_up_date', $pendingDraft)
@@ -498,6 +498,7 @@ final class EncounterService
 
     public const DRAFT_FIELDS = [
         'bp_systolic', 'bp_diastolic', 'pulse_bpm', 'temp_c', 'spo2_pct', 'weight_kg', 'height_cm',
+        'blood_type', 'allergies',
         'chief_complaint', 'complaint_category', 'complaint_qualifier', 'visited_at',
         'assessment_notes', 'diagnosis', 'treatment_plan', 'services_rendered',
         'disposition', 'disposition_notes', 'follow_up_date',
@@ -512,7 +513,7 @@ final class EncounterService
         $this->transaction(function () use ($encounterId, $draft, $recordedByUserId, $requestReview, &$reviewRecorded): void {
             $encounter = $this->lockOpenEncounter($encounterId);
             if ($draft !== []) {
-                $this->persistDraft($encounterId, $draft, $recordedByUserId);
+                $this->persistDraft($encounterId, $draft, $recordedByUserId, (int) ($encounter['person_id'] ?? 0));
             }
             if ($requestReview) {
                 $now = gmdate('Y-m-d H:i:s');
@@ -641,6 +642,13 @@ final class EncounterService
             }
             $value = $value === null ? null : trim($value);
             $draft[$field] = $value === '' ? null : $value;
+            if ($field === 'blood_type' && $draft[$field] !== null) {
+                $bloodType = strtoupper($draft[$field]);
+                if (!in_array($bloodType, self::VALID_BLOOD_TYPES, true)) {
+                    throw new \InvalidArgumentException('Choose a valid blood type.', 422);
+                }
+                $draft[$field] = $bloodType;
+            }
             if ($field === 'complaint_category' && $draft[$field] !== null && !isset(self::COMPLAINT_CATALOG[$draft[$field]])) {
                 throw new \InvalidArgumentException('Invalid chief complaint category.', 422);
             }
@@ -664,12 +672,23 @@ final class EncounterService
     }
 
     /** Patch only whitelisted fields, inside an existing transaction and encounter lock. */
-    private function persistDraft(int $encounterId, array $draft, ?int $recordedByUserId): void
+    private function persistDraft(int $encounterId, array $draft, ?int $recordedByUserId, ?int $personId = null): void
     {
         $vitals = array_intersect_key($draft, self::VITAL_BOUNDS);
         if ($vitals !== []) {
             $existing = $this->vitalsModel->findByEncounterId($encounterId) ?? [];
             $this->persistVitals($encounterId, self::validateVitals(array_replace($existing, $vitals)), $recordedByUserId);
+        }
+        $healthFields = array_intersect_key($draft, array_flip(['blood_type', 'allergies']));
+        if ($healthFields !== [] && $personId !== null && $personId > 0) {
+            $savedHealth = $this->db->table('university_users')
+                ->where('branch_id', CurrentBranch::id())
+                ->where('id', $personId)
+                ->where('deleted_at', null)
+                ->update($healthFields + ['updated_at' => gmdate('Y-m-d H:i:s')]);
+            if ($savedHealth === false) {
+                throw new \RuntimeException('Could not save baseline health profile.');
+            }
         }
         $treatment = array_intersect_key($draft, array_flip(['diagnosis', 'treatment_plan', 'services_rendered']));
         if ($treatment !== []) {

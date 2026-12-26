@@ -49,6 +49,8 @@ final class WorkflowNotifications
         'guidance_case_transfer_requested' => ['guidance_case_transfers', 'transfer_recipient', 'Incoming case transfer or consultation', 'A counselor sent you a case transfer or consultation offer. Open Guidance Cases to accept or decline.'],
         'guidance_case_transfer_responded' => ['guidance_case_transfers', 'transfer_requester', 'Case transfer offer updated', 'The receiving counselor responded to your case transfer or consultation request. Open Guidance Cases to review.'],
         'clinic_encounter_review_requested' => ['patient_charts', 'clinic_sealers', 'Clinical draft ready to seal', 'A student nurse saved a clinical draft awaiting attending review and seal.'],
+        'clinic_isolation_threshold' => ['clinic_cases', 'clinic_isolation_leads', 'Communicable threshold advisory', 'An anonymized communicable disease threshold was reached. Open Isolation & Outbreaks to review.'],
+        'clinic_isolation_cleared' => ['clinic_cases', 'patient', 'Clinic clearance status updated', 'Your University Clinic return-to-campus clearance status has been updated. Open My Health Portal for details.'],
         'inventory_low_stock' => ['clinic_medicines', 'inventory', 'Medicine stock low', 'An active medicine needs stock review. Open medicine inventory.'],
         'inventory_near_expiry' => ['clinic_medicine_batches', 'inventory', 'Medicine stock nearing expiry', 'Stock is approaching its expiration date. Open medicine inventory.'],
         'inventory_expired' => ['clinic_medicine_batches', 'inventory', 'Expired medicine stock', 'Expired stock remains on hand. Review it in medicine inventory.'],
@@ -112,7 +114,7 @@ final class WorkflowNotifications
                 : ($source['source_module'] ?? null),
             'guidance_followups', 'guidance_intake_referrals', 'guidance_safety_escalations', 'guidance_call_slips', 'guidance_case_transfers' => 'guidance',
             'queue_entries' => $source['unit'] ?? null,
-            'clinic_medicines', 'clinic_medicine_batches', 'patient_charts' => 'clinic',
+            'clinic_medicines', 'clinic_medicine_batches', 'patient_charts', 'clinic_cases' => 'clinic',
             default => 'facilities',
         };
         if ($tenant < 1 || $sourceUnit !== $unit || ($actorId !== null
@@ -242,6 +244,7 @@ final class WorkflowNotifications
                     : ['guidance_admin', 'guidance_supervisor', 'counsellor'],
                 'guidance_intake_staff' => ['guidance_admin', 'guidance_supervisor', 'counsellor'],
                 'clinic_sealers' => ['clinic_admin', 'clinic_physician', 'clinic_staff'],
+                'clinic_isolation_leads' => ['clinic_admin', 'clinic_physician'],
                 default => PortalContext::allowedRoles($event['unit'] === 'facilities' ? 'bmg' : $event['unit']),
             };
             $query->whereIn('role', $roles);
@@ -307,6 +310,21 @@ final class WorkflowNotifications
             if ($this->db->table('university_users')->where('branch_id', $event['branch_id'])->where('id', $id)->where('deleted_at', null)->countAllResults() !== 1) return null;
             return $id;
         }
+        if ($event['subject_kind'] === 'clinic_cases') {
+            if (!\App\Services\Database\SchemaCapabilities::tableExists($this->db, 'clinic_cases')) return null;
+            $sourceBuilder = $this->db->table('clinic_cases')->where('branch_id', $event['branch_id'])
+                ->where('id', $event['subject_id'])->where('deleted_at', null);
+            if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'case_type', 'clinic_cases')) {
+                $sourceBuilder->where('case_type', 'isolation');
+            }
+            $source = $sourceBuilder->get()->getRowArray();
+            if ($source === null || ($source['clearance_status'] ?? null) !== 'cleared') return null;
+            $id = (int) $source['person_id'];
+            if ($this->db->table('university_users')->where('branch_id', $event['branch_id'])->where('id', $id)->where('deleted_at', null)->countAllResults() !== 1) return null;
+            if ($event['actor_user_id'] !== null && $this->db->table('user_accounts')->where('branch_id', $event['branch_id'])
+                ->where('id', $event['actor_user_id'])->where('person_id', $id)->countAllResults() > 0) return null;
+            return $id;
+        }
         $source = $this->db->table('appointments')->where('branch_id', $event['branch_id'])->where('id', $event['subject_id'])
             ->where('unit', $event['unit'])->where('deleted_at', null)->get()->getRowArray();
         if ($source === null || !$this->appointmentCurrent($event['event_kind'], $source)) return null;
@@ -359,7 +377,7 @@ final class WorkflowNotifications
             $allowed = false;
             $unit = match ($audience) {
                 'counsellor', 'guidance_intake_staff', 'guidance_supervisors', 'intake_referrer', 'transfer_recipient', 'transfer_requester' => 'guidance',
-                'inventory', 'clinic_sealers' => 'clinic',
+                'inventory', 'clinic_sealers', 'clinic_isolation_leads' => 'clinic',
                 'facilities', 'requester' => 'facilities',
                 default => null,
             };
@@ -481,6 +499,23 @@ final class WorkflowNotifications
                     ->where('workflow_case.counsellor_user_id', $user)->where('workflow_case.deleted_at', null)->where('workflow_case.status !=', 'closed')
                     ->where('ws.status', 'pending');
                 $kind === 'guidance_followup_due' ? $source->where('ws.due_date', substr($this->localNow(), 0, 10)) : $source->where('ws.due_date <', substr($this->localNow(), 0, 10));
+            } elseif ($table === 'clinic_cases') {
+                if (\App\Services\Database\SchemaCapabilities::fieldExists($this->db, 'case_type', 'clinic_cases')) {
+                    $source->where('ws.case_type', 'isolation');
+                }
+                $source->where('ws.deleted_at', null);
+                if ($audience === 'patient') {
+                    $allowed = $person > 0 && $grant('portal.records.read');
+                    $source->where('we.unit', 'clinic')
+                        ->where('ws.person_id', $person)
+                        ->where('ws.clearance_status', 'cleared')
+                        ->join('university_users workflow_patient', 'workflow_patient.branch_id=ws.branch_id AND workflow_patient.id=ws.person_id AND workflow_patient.deleted_at IS NULL');
+                    if ($notificationTable !== null) $source->where("{$notificationTable}.recipient_person_id", $person)->where("{$notificationTable}.recipient_user_id", null);
+                } else {
+                    $allowed = $member('clinic')
+                        && in_array($actor['role'], ['clinic_admin', 'clinic_physician', 'superadmin'], true)
+                        && $grant('clinic.isolation.read');
+                }
             } elseif ($audience === 'clinic_sealers') {
                 $allowed = $member('clinic') && $grant('clinic.encounters.read') && $grant('clinic.encounters.seal');
                 $source->where('ws.deleted_at', null)->where('ws.status', 'in_progress');
@@ -552,7 +587,7 @@ final class WorkflowNotifications
         $destination = match ($definition[1]) {
             'patient' => match ($kind) {
                 'guidance_call_slip_issued' => 'callSlips',
-                'queue_ticket_skipped', 'queue_ticket_no_show' => 'portalQueue',
+                'queue_ticket_skipped', 'queue_ticket_no_show', 'clinic_isolation_cleared' => 'portalQueue',
                 default => 'portal',
             },
             'schedulers' => $unit . 'Appointments',
@@ -562,6 +597,7 @@ final class WorkflowNotifications
             'intake_referrer' => 'portalReferrals',
             'counsellor', 'transfer_recipient', 'transfer_requester' => 'guidanceCases',
             'clinic_sealers' => 'clinicAwaitingSeal',
+            'clinic_isolation_leads' => 'clinicIsolation',
             'inventory' => 'clinicInventory',
             default => 'facilitiesOperations',
         };

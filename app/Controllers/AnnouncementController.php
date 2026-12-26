@@ -36,7 +36,22 @@ final class AnnouncementController extends BaseController
     {
         return $this->respond(function () use ($unit) {
             $this->announcements->manager($unit);
-            return $this->form($unit);
+            $prefill = null;
+            if ($unit === 'clinic') {
+                $pTitle = trim((string) ($this->request->getGet('prefill_title') ?? ''));
+                $pBody = trim((string) ($this->request->getGet('prefill_body') ?? ''));
+                $pPinned = $this->request->getGet('prefill_pinned') === '1';
+                $pAudience = (string) ($this->request->getGet('prefill_audience') ?? 'all');
+                if ($pTitle !== '' || $pBody !== '' || $pPinned) {
+                    $prefill = [
+                        'title'              => mb_substr($pTitle, 0, 160),
+                        'body'               => mb_substr($pBody, 0, 10000),
+                        'audience'           => in_array($pAudience, ['all', 'students', 'employees'], true) ? $pAudience : 'all',
+                        'is_pinned_advisory' => $pPinned ? 1 : 0,
+                    ];
+                }
+            }
+            return $this->form($unit, null, $prefill);
         });
     }
 
@@ -125,13 +140,19 @@ final class AnnouncementController extends BaseController
         );
     }
 
-    private function form(string $unit, ?array $announcement = null): string
+    private function form(string $unit, ?array $announcement = null, ?array $prefill = null): string
     {
         $base = '/' . $unit . '/announcements';
-        return view('announcements/form', ['announcement' => $announcement, 'unit' => $unit,
-            'title' => $announcement === null ? 'New Announcement Draft' : 'Edit Announcement Draft',
-            'formAction' => site_url($base . ($announcement === null ? '/store' : '/' . $announcement['id'] . '/update')),
-            'cancelUrl' => site_url($base), 'formModalPage' => true]);
+        $isNew = $announcement === null;
+        return view('announcements/form', [
+            'announcement'  => $isNew ? $prefill : $announcement,
+            'isNewDraft'    => $isNew,
+            'unit'          => $unit,
+            'title'         => $isNew ? 'New Announcement Draft' : 'Edit Announcement Draft',
+            'formAction'    => site_url($base . ($isNew ? '/store' : '/' . $announcement['id'] . '/update')),
+            'cancelUrl'     => site_url($base),
+            'formModalPage' => true,
+        ]);
     }
 
     private function respond(callable $operation)

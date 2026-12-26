@@ -136,6 +136,15 @@ final class PatientHistoryService
                 ->get(10)
                 ->getResultArray();
         }
+        foreach ($vitalsHistory as &$v) {
+            if (($v['bmi'] ?? null) === null || $v['bmi'] === '') {
+                $computedBmi = \App\Models\ClinicVitalsModel::computeBmi($v['weight_kg'] ?? null, $v['height_cm'] ?? null);
+                if ($computedBmi !== null) {
+                    $v['bmi'] = number_format($computedBmi, 2, '.', '');
+                }
+            }
+        }
+        unset($v);
 
         if (\App\Services\Database\SchemaCapabilities::tableExists($db, 'clinic_treatments')) {
             $treatments = $db->table('clinic_treatments t')
@@ -637,11 +646,15 @@ final class PatientHistoryService
 
         $remarks = trim((string) ($data['remarks'] ?? ''));
         $model = new ClinicEnrollmentClearanceModel();
-        $existing = $model->scoped()
+        $hasCaseType = \App\Services\Database\SchemaCapabilities::fieldExists($model->db, 'case_type', 'clinic_cases');
+        $existingQuery = $model->scoped()
             ->where('person_id', $personId)
             ->where('school_year', $schoolYear)
-            ->where('semester', $semester)
-            ->first();
+            ->where('semester', $semester);
+        if ($hasCaseType) {
+            $existingQuery->where('case_type', 'enrollment_clearance');
+        }
+        $existing = $existingQuery->first();
 
         $payload = [
             'branch_id'          => CurrentBranch::id(),
@@ -654,6 +667,9 @@ final class PatientHistoryService
             'cleared_by_user_id' => $status === 'cleared' ? $actorUserId : ($existing['cleared_by_user_id'] ?? null),
             'cleared_at'         => $status === 'cleared' ? gmdate('Y-m-d H:i:s') : ($existing['cleared_at'] ?? null),
         ];
+        if ($hasCaseType) {
+            $payload['case_type'] = 'enrollment_clearance';
+        }
         if (\App\Services\Database\SchemaCapabilities::fieldExists($model->db, 'labs_json', 'clinic_cases')) {
             $payload['labs_json'] = json_encode($checklist, JSON_THROW_ON_ERROR);
         } elseif (\App\Services\Database\SchemaCapabilities::fieldExists($model->db, 'required_labs_json', 'clinic_cases')) {

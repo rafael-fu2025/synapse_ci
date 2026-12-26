@@ -1,14 +1,14 @@
 <?php
 $unitLabel = ucfirst($unit);
 $advisoryNote = $unit === 'clinic'
-    ? 'Use for important Clinic medical exam schedules, outbreak prevention, or service advisories.'
-    : 'Use for important Guidance schedules, counselling availability, or service advisories.';
+    ? 'Use for important Clinic medical exam schedules, outbreak prevention, or service advisories. Up to 1 banner row per department appears in the portal; multiple pinned advisories cycle cleanly inside your department’s banner.'
+    : 'Use for important Guidance schedules, counselling availability, or service advisories. Up to 1 banner row per department appears in the portal; multiple pinned advisories cycle cleanly inside your department’s banner.';
 ?>
 <div class="guidance-ui ga-editor">
   <p class="ga-editor-intro"><?= esc($unitLabel) ?> announcement · Saving creates a draft only. Publication is a separate, confirmed action.</p>
   <form action="<?= esc($formAction) ?>" method="POST" data-modal-submit x-data="{ audience: <?= esc(json_encode($announcement['audience'] ?? 'all'), 'attr') ?> }">
     <?= csrf_field() ?>
-    <?php if ($announcement !== null): ?><input type="hidden" name="version" value="<?= (int) $announcement['version'] ?>"><?php endif; ?>
+    <?php if ($announcement !== null && empty($isNewDraft) && !empty($announcement['version'])): ?><input type="hidden" name="version" value="<?= (int) $announcement['version'] ?>"><?php endif; ?>
     <section class="ga-editor-section" aria-labelledby="ga-content-title">
       <div class="ga-section-head"><span class="ga-section-number" aria-hidden="true">01</span><h2 id="ga-content-title" class="ga-section-title">Announcement content</h2></div>
       <div class="ga-field">

@@ -13,7 +13,7 @@
 <p class="text-muted small"><?= esc(ucfirst($unit)) ?> announcement · Saving creates a draft only. Publication is a separate, confirmed action.</p>
 <form action="<?= esc($formAction) ?>" method="POST" data-modal-submit x-data="{ audience: <?= esc(json_encode($announcement['audience'] ?? 'all'), 'attr') ?> }">
   <?= csrf_field() ?>
-  <?php if ($announcement !== null): ?><input type="hidden" name="version" value="<?= (int) $announcement['version'] ?>"><?php endif; ?>
+  <?php if ($announcement !== null && empty($isNewDraft) && !empty($announcement['version'])): ?><input type="hidden" name="version" value="<?= (int) $announcement['version'] ?>"><?php endif; ?>
   <div class="mb-3"><label for="announcementTitle" class="form-label">Title</label><input id="announcementTitle" name="title" class="form-control" maxlength="160" required value="<?= esc($announcement['title'] ?? '') ?>"></div>
   <div class="mb-3"><label for="announcementBody" class="form-label">Announcement text</label><textarea id="announcementBody" name="body" class="form-control" rows="8" maxlength="10000" data-announcement-editor required><?= esc($announcement['body'] ?? '') ?></textarea></div>
   <div class="mb-3"><label for="announcementAudience" class="form-label">Audience</label><select id="announcementAudience" name="audience" class="form-select" x-model="audience" required><?php foreach (['all' => 'All students and employees', 'students' => 'Students', 'employees' => 'Employees (including staff self-service)'] as $value => $label): ?><option value="<?= esc($value) ?>" <?= ($announcement['audience'] ?? 'all') === $value ? 'selected' : '' ?>><?= esc($label) ?></option><?php endforeach; ?></select></div>

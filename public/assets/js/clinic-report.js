@@ -1,24 +1,31 @@
-/** Clinic Periodic & CHED Report: zero-reload horizon switching + custom SVG monthly telemetry. */
+/** Clinic Periodic & CHED Report: zero-reload horizon switching + adaptive daily/monthly SVG telemetry. */
 (function () {
   'use strict';
 
   const instances = new Map();
   const SVG_NS = 'http://www.w3.org/2000/svg';
 
-  function niceMax(value) {
-    if (value <= 4) return 4;
-    const mag = Math.pow(10, Math.floor(Math.log10(value)));
-    const norm = value / mag;
-    if (norm <= 1.2) return Math.ceil(1.2 * mag);
-    if (norm <= 1.5) return Math.ceil(1.5 * mag);
-    if (norm <= 2) return 2 * mag;
-    if (norm <= 2.5) return Math.ceil(2.5 * mag);
-    if (norm <= 3) return 3 * mag;
-    if (norm <= 4) return 4 * mag;
-    if (norm <= 5) return 5 * mag;
-    if (norm <= 6) return 6 * mag;
-    if (norm <= 8) return 8 * mag;
-    return 10 * mag;
+  function computeYAxis(maxVal) {
+    const safeMax = Math.max(1, Number(maxVal) || 1);
+    const targetTicks = 4;
+    const rawStep = safeMax / targetTicks;
+    const mag = Math.pow(10, Math.floor(Math.log10(rawStep)));
+    const norm = rawStep / mag;
+    let step;
+    if (norm <= 1) step = 1 * mag;
+    else if (norm <= 2) step = 2 * mag;
+    else if (norm <= 2.5) step = mag >= 10 ? 2.5 * mag : 2 * mag;
+    else if (norm <= 5) step = 5 * mag;
+    else step = 10 * mag;
+    step = Math.max(1, Math.round(step));
+    const yMax = Math.ceil(safeMax / step) * step;
+    const ticks = [];
+    for (let v = 0; v <= yMax; v += step) ticks.push(v);
+    if (ticks.length < 3) {
+      const altStep = Math.max(1, Math.ceil(yMax / 2));
+      return { yMax: altStep * 2, step: altStep, ticks: [0, altStep, altStep * 2] };
+    }
+    return { yMax, step, ticks };
   }
 
   function svgEl(tag, attrs = {}) {
@@ -27,9 +34,9 @@
     return el;
   }
 
-  function isoToDmy(iso) {
+  function isoToMdy(iso) {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec((iso || '').trim());
-    return m ? `${m[3]}/${m[2]}/${m[1]}` : '';
+    return m ? `${m[2]}/${m[3]}/${m[1]}` : '';
   }
 
   function routeOf(pathname) {
@@ -50,12 +57,14 @@
     const series = Array.isArray(payload.series) ? payload.series : [];
     if (!series.length) return;
 
+    const granularity = payload.granularity === 'day' ? 'day' : 'month';
+    const isDaily = granularity === 'day';
     const total = Number(payload.total) || series.reduce((acc, item) => acc + (Number(item.count) || 0), 0);
     const avg = Number(payload.avg) || (series.length ? total / series.length : 0);
     const counts = series.map(item => Number(item.count) || 0);
     const maxVal = Math.max(...counts, 1);
     const peakIndex = counts.indexOf(maxVal);
-    const yMax = niceMax(maxVal * 1.14);
+    const { yMax, ticks } = computeYAxis(maxVal * 1.12);
 
     let drawEvents = null;
     let lastWidth = 0;
@@ -68,11 +77,10 @@
       const measuredW = Math.round(host.clientWidth) || 860;
       lastWidth = measuredW;
       const isCompact = measuredW < 520;
-      const minSlot = isCompact ? 46 : 64;
-      const W = Math.max(measuredW, series.length * minSlot + (isCompact ? 44 : 58));
-      const H = isCompact ? 206 : 244;
-      const padL = isCompact ? 34 : 42;
-      const padR = isCompact ? 10 : 14;
+      const W = isCompact ? Math.max(260, measuredW) : Math.max(measuredW, isDaily ? measuredW : series.length * 56 + 52);
+      const H = isCompact ? 204 : 244;
+      const padL = isCompact ? 30 : 42;
+      const padR = isCompact ? 10 : 16;
       const padT = 26;
       const padB = isCompact ? 28 : 32;
       const plotW = W - padL - padR;
@@ -85,22 +93,16 @@
         height: H,
         class: 'cr-viz-svg',
         role: 'img',
-        'aria-label': `Monthly encounter volume across ${series.length} ${series.length === 1 ? 'month' : 'months'}, totaling ${total.toLocaleString()} encounters`,
+        'aria-label': `${isDaily ? 'Daily' : 'Monthly'} encounter volume across ${series.length} ${isDaily ? (series.length === 1 ? 'day' : 'days') : (series.length === 1 ? 'month' : 'months')}, totaling ${total.toLocaleString()} encounters`,
       });
-      if (W > measuredW) {
-        svg.style.width = `${W}px`;
-      } else {
-        svg.style.width = '100%';
-      }
+      svg.style.width = W > measuredW ? `${W}px` : '100%';
 
-      // Horizontal gridlines & Y ticks
-      const tickCount = 4;
-      for (let i = 0; i <= tickCount; i++) {
-        const val = Math.round((yMax / tickCount) * i);
+      // Clean integer horizontal gridlines & Y ticks
+      ticks.forEach((val, idx) => {
         const y = yFor(val);
         svg.appendChild(svgEl('line', {
           x1: padL, y1: y.toFixed(1), x2: W - padR, y2: y.toFixed(1),
-          class: i === 0 ? 'cr-viz-axis' : 'cr-viz-grid',
+          class: idx === 0 ? 'cr-viz-axis' : 'cr-viz-grid',
         }));
         const txt = svgEl('text', {
           x: padL - 8, y: (y + 3.5).toFixed(1),
@@ -109,34 +111,53 @@
         });
         txt.textContent = val.toLocaleString();
         svg.appendChild(txt);
-      }
+      });
 
-      // Bars
       const slotW = plotW / series.length;
-      const barW = Math.min(isCompact ? 32 : 56, Math.max(16, Math.floor(slotW * 0.44)));
-      const useShortX = slotW < 68;
+      const barMaxW = isDaily ? (isCompact ? 16 : 26) : (isCompact ? 28 : 44);
+      const barMinW = isDaily ? 4 : 16;
+      const barRatio = isDaily ? 0.56 : 0.42;
+      const barW = Math.min(barMaxW, Math.max(barMinW, Math.floor(slotW * barRatio)));
+      const useShortX = !isDaily && slotW < 72;
+
+      // Smart X-axis label thinning so labels never collide
+      const maxLabels = Math.max(3, Math.floor(plotW / (isCompact ? 54 : 62)));
+      const labelStep = series.length <= maxLabels ? 1 : Math.ceil((series.length - 1) / (maxLabels - 1));
+      const showDirectValues = series.length <= 14;
       const barGroups = [];
 
       series.forEach((item, idx) => {
         const count = Number(item.count) || 0;
-        const cx = padL + slotW * idx + slotW / 2;
+        const slotX = padL + slotW * idx;
+        const cx = slotX + slotW / 2;
         const x = cx - barW / 2;
         const y = yFor(count);
-        const h = Math.max(count > 0 ? 4 : 0, padT + plotH - y);
+        const h = Math.max(count > 0 ? 3 : 0, padT + plotH - y);
         const isPeak = idx === peakIndex && series.length > 1 && count > 0;
 
         const g = svgEl('g', { class: 'cr-viz-bar-group', 'data-cr-bar-idx': idx, tabindex: '0' });
 
-        // Full-height hover hit zone for effortless pointer interaction
+        // Subtle column hover backdrop
         g.appendChild(svgEl('rect', {
-          x: (padL + slotW * idx).toFixed(1),
+          x: slotX.toFixed(1),
           y: padT,
           width: slotW.toFixed(1),
           height: plotH,
-          class: 'cr-viz-hit',
+          class: 'cr-viz-hover-col',
         }));
 
-        // Visible bar column (top rounded 3px, crisp flat base)
+        // Zero-count subtle baseline tick for daily charts
+        if (count === 0 && isDaily) {
+          g.appendChild(svgEl('line', {
+            x1: (cx - Math.min(4, barW / 2)).toFixed(1),
+            y1: (padT + plotH - 0.5).toFixed(1),
+            x2: (cx + Math.min(4, barW / 2)).toFixed(1),
+            y2: (padT + plotH - 0.5).toFixed(1),
+            class: 'cr-viz-zero-tick',
+          }));
+        }
+
+        // Visible bar column (top rounded 3px, flat base)
         const radius = Math.min(3, barW / 2, h);
         const d = h > 0
           ? `M ${x.toFixed(1)} ${(y + h).toFixed(1)} V ${(y + radius).toFixed(1)} Q ${x.toFixed(1)} ${y.toFixed(1)} ${(x + radius).toFixed(1)} ${y.toFixed(1)} H ${(x + barW - radius).toFixed(1)} Q ${(x + barW).toFixed(1)} ${y.toFixed(1)} ${(x + barW).toFixed(1)} ${(y + radius).toFixed(1)} V ${(y + h).toFixed(1)} Z`
@@ -148,8 +169,8 @@
           }));
         }
 
-        // Clean direct value label above every bar when <= 12 bars
-        if (series.length <= 12) {
+        // Direct value labels: all bars if <= 14, otherwise peak bar only
+        if ((showDirectValues && (count > 0 || !isDaily)) || isPeak) {
           const valText = svgEl('text', {
             x: cx.toFixed(1),
             y: Math.max(14, y - 7).toFixed(1),
@@ -160,15 +181,22 @@
           g.appendChild(valText);
         }
 
-        // X-axis label
-        const xText = svgEl('text', {
-          x: cx.toFixed(1),
-          y: H - (isCompact ? 8 : 10),
-          'text-anchor': 'middle',
-          class: 'cr-viz-xlabel',
-        });
-        xText.textContent = useShortX ? shortMonthLabel(item.label) : item.label;
-        g.appendChild(xText);
+        // X-axis label (always show first, last, and spaced intervals)
+        const showX = idx === 0 || idx === series.length - 1 || idx % labelStep === 0;
+        if (showX) {
+          const xText = svgEl('text', {
+            x: cx.toFixed(1),
+            y: H - (isCompact ? 8 : 10),
+            'text-anchor': idx === 0 && series.length > 10 ? 'start' : (idx === series.length - 1 && series.length > 10 ? 'end' : 'middle'),
+            class: 'cr-viz-xlabel',
+          });
+          if (isDaily) {
+            xText.textContent = item.short_label || item.label || '';
+          } else {
+            xText.textContent = useShortX ? (item.short_label || shortMonthLabel(item.label)) : (item.label || '');
+          }
+          g.appendChild(xText);
+        }
 
         svg.appendChild(g);
         barGroups.push({ g, item, idx, cx, y, count });
@@ -181,16 +209,17 @@
           x1: padL, y1: avgY.toFixed(1), x2: W - padR, y2: avgY.toFixed(1),
           class: 'cr-viz-avg-line',
         }));
-        const avgText = `avg ${avg.toFixed(1)}`;
-        const tagW = Math.max(54, avgText.length * 6.4 + 12);
+        const avgText = `Avg ${avg.toFixed(1)} / ${isDaily ? 'day' : 'mo'}`;
+        const tagW = Math.max(76, avgText.length * 6.2 + 14);
         const tagX = W - padR - tagW;
-        const tagY = Math.max(4, avgY - 19);
+        const nearBottom = avgY > padT + plotH - 18;
+        const tagY = nearBottom ? Math.max(padT + 2, avgY - 21) : Math.max(4, avgY - 19);
         svg.appendChild(svgEl('rect', {
-          x: tagX.toFixed(1), y: tagY.toFixed(1), width: tagW.toFixed(1), height: 16, rx: 3,
+          x: tagX.toFixed(1), y: tagY.toFixed(1), width: tagW.toFixed(1), height: 17, rx: 3,
           class: 'cr-viz-avg-bg',
         }));
         const avgLabel = svgEl('text', {
-          x: (tagX + tagW / 2).toFixed(1), y: (tagY + 11).toFixed(1),
+          x: (tagX + tagW / 2).toFixed(1), y: (tagY + 11.5).toFixed(1),
           'text-anchor': 'middle',
           class: 'cr-viz-avg-text',
         });
@@ -228,12 +257,12 @@
           const diff = entry.count - prev;
           const sign = diff > 0 ? '+' : '';
           const pct = prev > 0 ? ` (${sign}${((diff / prev) * 100).toFixed(1)}%)` : '';
-          deltaText = `${sign}${diff.toLocaleString()}${pct} vs prior month`;
+          deltaText = `${sign}${diff.toLocaleString()}${pct} vs prior ${isDaily ? 'day' : 'month'}`;
         }
         tooltip.replaceChildren();
         const head = document.createElement('div');
         head.className = 'cr-tt-head';
-        head.textContent = entry.item.label;
+        head.textContent = entry.item.label || entry.item.short_label || '';
         const num = document.createElement('div');
         num.className = 'cr-tt-val';
         num.textContent = `${entry.count.toLocaleString()} ${entry.count === 1 ? 'encounter' : 'encounters'}`;
@@ -246,8 +275,8 @@
         const stageRect = container.getBoundingClientRect();
         const svgRect = svg.getBoundingClientRect();
         const leftPx = (entry.cx / W) * svgRect.width + (svgRect.left - stageRect.left);
-        const topPx = Math.max(6, (entry.y / H) * svgRect.height - 12);
-        const clampedLeft = Math.max(96, Math.min(stageRect.width - 96, leftPx));
+        const topPx = Math.max(8, (entry.y / H) * svgRect.height - 12);
+        const clampedLeft = Math.max(98, Math.min(stageRect.width - 98, leftPx));
         tooltip.style.left = `${clampedLeft}px`;
         tooltip.style.top = `${topPx}px`;
       }
@@ -289,6 +318,8 @@
     const bodyEl = root.querySelector('[data-cr-body]');
     const customForm = root.querySelector('[data-cr-custom-form]');
     const statusEl = root.querySelector('[data-cr-status]');
+    const rangeLabelEl = root.querySelector('[data-cr-range-label]');
+    const syLabelEl = root.querySelector('[data-cr-sy-label]');
     const errorBox = root.querySelector('[data-cr-error]');
     const errorMsg = root.querySelector('[data-cr-error-message]');
     const pdfForm = document.querySelector('[data-cr-pdf-form]');
@@ -312,7 +343,7 @@
       bodyEl.querySelectorAll('[data-cr-monthly-viz]').forEach(el => renderMonthlyViz(el, vizEvents.signal));
     }
 
-    function syncPresetUi(preset, fromDate, toDate) {
+    function syncPresetUi(preset, fromDate, toDate, rangeLabel, syLabel) {
       root.querySelectorAll('[data-cr-preset]').forEach(tab => {
         const active = tab.dataset.crPreset === preset;
         tab.classList.toggle('is-active', active);
@@ -327,12 +358,18 @@
         const toDisp = customForm.querySelector('#reportToDisplay');
         if (fromIso && fromDate) {
           fromIso.value = fromDate;
-          if (fromDisp) fromDisp.value = isoToDmy(fromDate);
+          if (fromDisp) fromDisp.value = isoToMdy(fromDate);
         }
         if (toIso && toDate) {
           toIso.value = toDate;
-          if (toDisp) toDisp.value = isoToDmy(toDate);
+          if (toDisp) toDisp.value = isoToMdy(toDate);
         }
+      }
+      if (rangeLabelEl && rangeLabel) {
+        rangeLabelEl.textContent = rangeLabel;
+      }
+      if (syLabelEl && syLabel) {
+        syLabelEl.textContent = `SY ${syLabel.replace('-', '–')}`;
       }
       if (fromDate && toDate) {
         if (pdfPresetInput) pdfPresetInput.value = preset;
@@ -392,7 +429,7 @@
 
         bodyEl.replaceChildren(content);
         committedPreset = content.dataset.preset || clean.searchParams.get('preset') || 'monthly';
-        syncPresetUi(committedPreset, content.dataset.from, content.dataset.to);
+        syncPresetUi(committedPreset, content.dataset.from, content.dataset.to, content.dataset.rangeLabel, content.dataset.sy);
         initViz();
 
         if (historyMode !== 'none') {
@@ -422,13 +459,20 @@
 
     root.addEventListener('click', event => {
       if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      if (event.target.closest('[data-cr-cancel-custom]')) {
+        event.preventDefault();
+        syncPresetUi(committedPreset);
+        return;
+      }
       const tab = event.target.closest('[data-cr-preset]');
       if (tab && root.contains(tab)) {
         event.preventDefault();
         const preset = tab.dataset.crPreset;
         if (!preset) return;
         if (preset === 'custom') {
-          syncPresetUi('custom');
+          const fromIso = customForm?.querySelector('#reportFromIso')?.value;
+          const toIso = customForm?.querySelector('#reportToIso')?.value;
+          syncPresetUi('custom', fromIso, toIso);
           customForm?.querySelector('#reportFromDisplay')?.focus();
           return;
         }

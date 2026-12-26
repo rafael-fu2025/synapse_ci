@@ -608,6 +608,72 @@
     }
   }
 
+  async function reloadModalAfterSave(record, targetUrl) {
+    if (!record || active !== record || record.closeRequested) return false;
+    let url;
+    try { url = new URL(targetUrl, location.href); } catch (_) { return false; }
+    if (url.origin !== location.origin || url.username || url.password) return false;
+    url.searchParams.set('fragment', '1');
+    const token = ++record.pageSequence;
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    record.controller.signal.addEventListener('abort', abort, { once: true });
+    let timedOut = false, styles = null;
+    const timeout = setTimeout(() => { timedOut = true; controller.abort(); }, 20000);
+    record.root.dataset.modalPaging = 'true';
+    const content = record.root.querySelector('.modal-content');
+    content.inert = true;
+    const finish = window.SynapseLoading?.begin(content, { label: 'Updating…' }) || (() => {});
+    try {
+      const response = await fetch(url.href, { credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal: controller.signal,
+        headers: { Accept: 'text/html', 'X-Requested-With': 'XMLHttpRequest' } });
+      window.SynapseCsrf?.fromResponse(response);
+      if (!response.ok || response.redirected || !response.headers.get('Content-Type')?.includes('text/html')) return false;
+      const html = await response.text();
+      if (active !== record || token !== record.pageSequence || controller.signal.aborted || record.closeRequested) return false;
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      const source = doc.querySelector('[data-app-form-modal]');
+      const incoming = source?.querySelector('.modal-content');
+      if (!incoming?.querySelector('.modal-body') || incoming.querySelector('script, iframe, object, embed, base, link, style, [data-modal-styles]')) {
+        return false;
+      }
+      styles = await stageModalStyles(doc, response.url || url.href, controller.signal);
+      if (active !== record || token !== record.pageSequence || controller.signal.aborted || record.closeRequested) return false;
+      finish();
+      window.SynapsePageLifecycle?.destroy(content);
+      window.BalaySelect?.destroy(content);
+      const insert = () => {
+        window.Alpine?.destroyTree(content);
+        commitModalStyles(record, styles);
+        content.replaceChildren(...Array.from(incoming.childNodes, node => document.importNode(node, true)));
+        window.Alpine?.initTree(content);
+      };
+      if (window.Alpine) Alpine.mutateDom(insert); else insert();
+      record.root.dataset.returnUrl = source.dataset.returnUrl;
+      record.pageUrl = new URL(url); record.pageUrl.searchParams.delete('fragment'); record.pageUrl.hash = '';
+      record.dirty = false;
+      record.root.querySelectorAll('form').forEach(form => window.SynapseNavigation?.markSaved(form));
+      separateActions(record.root);
+      window.SynapsePageLifecycle?.init(content);
+      initCatalogComboboxes(record.root);
+      content.inert = false;
+      focusField(record.root);
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      clearTimeout(timeout);
+      styles?.dispose();
+      record.controller.signal.removeEventListener('abort', abort);
+      finish();
+      content.inert = false;
+      delete record.root.dataset.modalPaging;
+      if (timedOut) {
+        // Timed-out reload falls back to caller's standard navigation refresh.
+      }
+    }
+  }
+
   // Read-only detail dialogs may explicitly link to a different modal route.
   // Ordinary navigation remains blocked, especially during an in-flight write.
   document.addEventListener('click', event => {
@@ -673,14 +739,29 @@
         saved = true;
         committed.add(form);
         finish();
-        lockSavedForm(form);
         form.removeAttribute('aria-busy');
-        await closeSaved(record);
-        const workspace = document.querySelector('[data-live-filters][data-mutation-refresh]');
         const destination = new URL(payload.redirect, location.href);
-        const scoped = workspace && new URL(workspace.dataset.filterUrl, location.href);
         const regional = window.SynapseRefreshRegions?.descriptor(payload.refresh, payload.redirect);
         const mountedOwner = regional?.mode === 'regions' && document.querySelector('[data-refresh-owner="' + CSS.escape(regional.owner) + '"]');
+        const stayInModal = Boolean(
+          mutations
+          && !mountedOwner
+          && record.pageUrl
+          && destination.origin === location.origin
+          && destination.pathname === record.pageUrl.pathname
+        );
+        if (stayInModal) {
+          window.SynapseNavigation?.markSaved(form);
+          const reloaded = await reloadModalAfterSave(record, destination);
+          if (reloaded) {
+            window.SynapseToast?.show(payload.message || 'Saved successfully.', { type: 'success' });
+            return;
+          }
+        }
+        lockSavedForm(form);
+        await closeSaved(record);
+        const workspace = document.querySelector('[data-live-filters][data-mutation-refresh]');
+        const scoped = workspace && new URL(workspace.dataset.filterUrl, location.href);
         const returnUrl = mountedOwner && !payload.refresh.url ? location.href
           : scoped && destination.origin === scoped.origin && destination.pathname === scoped.pathname ? location.href : payload.redirect;
         if (mutations) await mutations.refresh(returnUrl, payload.message, { form, descriptor: payload.refresh });

@@ -96,8 +96,37 @@ final class TeamChatInvalidationTest extends TestCase
             },
             static function ($channel) use (&$sent) { $sent[] = $channel; return true; }, true, static fn () => 0.0);
         $publisher->publish(10, 'clinic');
-        $this->assertCount(4, $sent);
-        $this->assertSame([1, 2, 3, 4], $checked);
+        $this->assertCount(64, $sent);
+        $this->assertSame(range(1, 64), $checked);
+    }
+
+    public function testFullDepartmentRosterBeyondFourMembersReceivesHints(): void
+    {
+        $roster = [1, 2, 3, 4, 5, 17, 36, 37];
+        $roles = [
+            1 => 'superadmin',
+            2 => 'superadmin',
+            3 => 'clinic_admin',
+            4 => 'clinic_staff',
+            5 => 'clinic_staff',
+            17 => 'clinic_intern',
+            36 => 'clinic_physician',
+            37 => 'clinic_intern',
+        ];
+        $sent = [];
+        $publisher = new TeamChatInvalidation(
+            static fn () => array_map(static fn ($id) => ['id' => $id], $roster),
+            static fn ($id, $tenant) => ['id' => $id, 'branch_id' => $tenant, 'logged_in' => true, 'role' => $roles[$id]],
+            static function (...$args) use (&$sent) { $sent[] = $args; return true; },
+            true,
+            static fn () => 0.0
+        );
+        $publisher->publish(10, 'clinic');
+        $expected = array_map(
+            static fn ($id) => ["private.tenant.10.user.{$id}", 'team.chat.changed', ['unit' => 'clinic']],
+            $roster
+        );
+        $this->assertSame($expected, $sent);
     }
 
     public function testElapsedBudgetIncludesAudienceAndIdentityWorkAndReservesTransportTime(): void

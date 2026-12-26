@@ -16,27 +16,63 @@
 <?= $this->section('content') ?>
 <?php
 $currentMonth = substr((string) $today, 0, 7);
-$isFiltered = $month !== $currentMonth || $filters['condition'] !== 'all' || $filters['status'] !== 'all';
+$currentPage = (int) ($pagination['page'] ?? 1);
+$searchQ = (string) ($filters['q'] ?? '');
+$overdueCount = (int) ($overdueCount ?? 0);
+$isFiltered = $month !== $currentMonth || $filters['condition'] !== 'all' || $filters['status'] !== 'all' || $searchQ !== '';
 $statusTabs = [
-    'all'              => 'All',
-    'active_isolation' => 'Active',
-    'hospitalized'     => 'Hospitalized',
-    'cleared'          => 'Cleared',
+    'all'                => 'All',
+    'active_isolation'   => 'Active',
+    'awaiting_clearance' => 'Awaiting Clearance',
+    'hospitalized'       => 'Hospitalized',
+    'cleared'            => 'Cleared',
 ];
 if (!empty($canArchive) || ($filters['status'] ?? '') === 'archived') {
     $statusTabs['archived'] = 'Archived';
 }
+$prefillCase = $prefillCase ?? null;
+$reopenModal = (string) ($reopenModal ?? '');
+$oldCondition = (string) old('condition_code', 'chickenpox');
+$oldOther = (string) old('condition_other', '');
+$oldStart = (string) old('isolation_start_date', $today);
+$oldDays = (int) (old('isolation_days', $defaultDays[$oldCondition] ?? 7));
+$oldStatus = (string) old('clearance_status', 'active_isolation');
+$oldNotes = (string) old('notes', '');
+$oldEncounterId = (string) (old('encounter_id', $prefillCase['encounter_id'] ?? '') ?? '');
+$logConfig = [
+    'defaultDays'  => $defaultDays,
+    'today'        => $today,
+    'searchUrl'    => site_url('/api/patients/search?q='),
+    'prefill'      => $prefillCase,
+    'reopenOnLoad' => $reopenModal === 'log' || $prefillCase !== null,
+    'initial'      => [
+        'condition' => isset($conditions[$oldCondition]) ? $oldCondition : 'chickenpox',
+        'other'     => $oldOther,
+        'startDate' => preg_match('/\A\d{4}-\d{2}-\d{2}\z/D', $oldStart) ? $oldStart : $today,
+        'days'      => max(1, min(90, $oldDays)),
+        'status'    => in_array($oldStatus, ['active_isolation', 'hospitalized'], true) ? $oldStatus : 'active_isolation',
+        'notes'     => $oldNotes,
+        'encounterId' => ctype_digit($oldEncounterId) ? (int) $oldEncounterId : null,
+    ],
+];
+$returnInputs = static function () use ($month, $filters, $searchQ, $currentPage): string {
+    return '<input type="hidden" name="return_month" data-iso-return="month" value="' . esc($month, 'attr') . '">'
+        . '<input type="hidden" name="return_condition" data-iso-return="condition" value="' . esc((string) $filters['condition'], 'attr') . '">'
+        . '<input type="hidden" name="return_status" data-iso-return="status" value="' . esc((string) $filters['status'], 'attr') . '">'
+        . '<input type="hidden" name="return_q" data-iso-return="q" value="' . esc($searchQ, 'attr') . '">'
+        . '<input type="hidden" name="return_page" data-iso-return="page" value="' . $currentPage . '">';
+};
 ?>
 <section class="iso-workspace"
          data-iso-workspace
          data-endpoint="<?= esc(site_url('/clinic/isolation'), 'attr') ?>"
          data-current-month="<?= esc($currentMonth, 'attr') ?>">
 
-  <!-- Unified Instant-Switch Command Bar (Month · Status · Condition) -->
+  <!-- Unified Instant-Switch Command Bar (Month · Status · Search · Condition) -->
   <div class="iso-toolbar-shell">
     <div class="iso-toolbar" data-iso-toolbar>
       <div class="iso-month-nav" role="group" aria-label="Month navigation">
-        <a href="<?= esc(site_url('/clinic/isolation?' . http_build_query(['month' => $prevMonth, 'condition' => $filters['condition'], 'status' => $filters['status']])), 'attr') ?>"
+        <a href="<?= esc(site_url('/clinic/isolation?' . http_build_query(array_filter(['month' => $prevMonth, 'condition' => $filters['condition'], 'status' => $filters['status'], 'q' => $searchQ !== '' ? $searchQ : null]))), 'attr') ?>"
            class="btn btn-outline-secondary btn-sm iso-month-btn"
            data-iso-month-nav="prev"
            data-month-target="<?= esc($prevMonth, 'attr') ?>"
@@ -46,7 +82,7 @@ if (!empty($canArchive) || ($filters['status'] ?? '') === 'archived') {
           <i class="bi bi-chevron-left" aria-hidden="true"></i>
         </a>
         <strong class="iso-month-title" data-iso-month-label><?= esc($monthLabel) ?></strong>
-        <a href="<?= esc(site_url('/clinic/isolation?' . http_build_query(['month' => $nextMonth, 'condition' => $filters['condition'], 'status' => $filters['status']])), 'attr') ?>"
+        <a href="<?= esc(site_url('/clinic/isolation?' . http_build_query(array_filter(['month' => $nextMonth, 'condition' => $filters['condition'], 'status' => $filters['status'], 'q' => $searchQ !== '' ? $searchQ : null]))), 'attr') ?>"
            class="btn btn-outline-secondary btn-sm iso-month-btn"
            data-iso-month-nav="next"
            data-month-target="<?= esc($nextMonth, 'attr') ?>"
@@ -67,17 +103,32 @@ if (!empty($canArchive) || ($filters['status'] ?? '') === 'archived') {
       <nav class="iso-status-tabs" aria-label="Filter by clearance status">
         <?php foreach ($statusTabs as $sKey => $sLabel):
             $isActiveTab = $filters['status'] === $sKey;
-            $tabHref = site_url('/clinic/isolation?' . http_build_query(['month' => $month, 'condition' => $filters['condition'], 'status' => $sKey]));
+            $tabHref = site_url('/clinic/isolation?' . http_build_query(array_filter(['month' => $month, 'condition' => $filters['condition'], 'status' => $sKey, 'q' => $searchQ !== '' ? $searchQ : null])));
         ?>
           <a href="<?= esc($tabHref, 'attr') ?>"
              class="iso-status-tab<?= $isActiveTab ? ' is-active' : '' ?>"
              data-iso-status-tab="<?= esc($sKey, 'attr') ?>"
              data-navigation="false"
-             <?= $isActiveTab ? 'aria-current="page"' : '' ?>><?= esc($sLabel) ?></a>
+             <?= $isActiveTab ? 'aria-current="page"' : '' ?>>
+            <?= esc($sLabel) ?><?php if ($sKey === 'awaiting_clearance' && $overdueCount > 0): ?><span class="iso-tab-count" data-iso-overdue-badge><?= $overdueCount ?></span><?php endif; ?>
+          </a>
         <?php endforeach; ?>
       </nav>
 
       <div class="iso-filter-right">
+        <div class="iso-toolbar-search-wrap">
+          <i class="bi bi-search iso-toolbar-search-icon" aria-hidden="true"></i>
+          <label for="isoRosterSearch" class="visually-hidden">Search patient name, MIS ID, or program</label>
+          <input type="search"
+                 id="isoRosterSearch"
+                 name="q"
+                 value="<?= esc($searchQ, 'attr') ?>"
+                 class="form-control form-control-sm iso-toolbar-search"
+                 placeholder="Search name / MIS ID..."
+                 autocomplete="off"
+                 data-iso-search>
+        </div>
+
         <div class="iso-cond-select-wrap">
           <label for="isoFilterCondition" class="visually-hidden">Filter by condition</label>
           <select id="isoFilterCondition"
@@ -111,22 +162,27 @@ if (!empty($canArchive) || ($filters['status'] ?? '') === 'archived') {
   <!-- Live Replaceable Workspace Body -->
   <div data-iso-body>
     <?= view('clinic/isolation/_body', [
-        'month'           => $month,
-        'monthLabel'      => $monthLabel,
-        'prevMonth'       => $prevMonth,
-        'nextMonth'       => $nextMonth,
-        'monthStart'      => $monthStart,
-        'monthEnd'        => $monthEnd,
-        'today'           => $today,
-        'cases'           => $cases,
-        'activeCount'     => $activeCount,
-        'conditionCounts' => $conditionCounts,
-        'alerts'          => $alerts,
-        'filters'         => $filters,
-        'canWrite'        => $canWrite,
-        'canArchive'      => $canArchive ?? false,
-        'conditions'      => $conditions,
-        'defaultDays'     => $defaultDays,
+        'month'                     => $month,
+        'monthLabel'                => $monthLabel,
+        'prevMonth'                 => $prevMonth,
+        'nextMonth'                 => $nextMonth,
+        'monthStart'                => $monthStart,
+        'monthEnd'                  => $monthEnd,
+        'today'                     => $today,
+        'cases'                     => $cases,
+        'calendarCases'             => $calendarCases ?? $cases,
+        'pagination'                => $pagination ?? null,
+        'activeCount'               => $activeCount,
+        'overdueCount'              => $overdueCount,
+        'crossMonthUnresolvedCount' => $crossMonthUnresolvedCount ?? 0,
+        'conditionCounts'           => $conditionCounts,
+        'alerts'                    => $alerts,
+        'filters'                   => $filters,
+        'canWrite'                  => $canWrite,
+        'canArchive'                => $canArchive ?? false,
+        'canManageAnnouncements'    => $canManageAnnouncements ?? false,
+        'conditions'                => $conditions,
+        'defaultDays'               => $defaultDays,
     ], ['saveData' => false]) ?>
   </div>
 </section>
@@ -137,10 +193,11 @@ if (!empty($canArchive) || ($filters['status'] ?? '') === 'archived') {
   <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
     <form method="POST" action="" class="modal-content" data-iso-clear-form>
       <?= csrf_field() ?>
+      <?= $returnInputs() ?>
       <div class="modal-header">
         <div>
           <h5 class="modal-title" id="clearIsolationModalLabel">Update Isolation Status</h5>
-          <p class="iso-modal-sub mb-0">Record return-to-campus clearance or hospital referral.</p>
+          <p class="iso-modal-sub mb-0">Record return-to-campus clearance, hospital referral, or step-down monitoring.</p>
         </div>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
@@ -157,7 +214,7 @@ if (!empty($canArchive) || ($filters['status'] ?? '') === 'archived') {
         <fieldset class="iso-modal-section">
           <legend class="iso-section-eyebrow">01 · Clearance Decision</legend>
           <div class="iso-choice-stack">
-            <label class="iso-choice-card is-selected" data-iso-choice-card>
+            <label class="iso-choice-card is-selected" data-iso-choice-card="cleared">
               <input type="radio" name="clearance_status" value="cleared" class="iso-choice-radio" checked>
               <span class="iso-choice-copy">
                 <strong class="iso-choice-title">
@@ -166,13 +223,22 @@ if (!empty($canArchive) || ($filters['status'] ?? '') === 'archived') {
                 <span class="iso-choice-desc">Isolation window completed or patient medically cleared to resume campus activity.</span>
               </span>
             </label>
-            <label class="iso-choice-card" data-iso-choice-card>
+            <label class="iso-choice-card" data-iso-choice-card="hospitalized">
               <input type="radio" name="clearance_status" value="hospitalized" class="iso-choice-radio">
               <span class="iso-choice-copy">
                 <strong class="iso-choice-title">
                   <span class="iso-dot iso-dot--hospitalized" aria-hidden="true"></span>Referred / Hospitalized
                 </strong>
                 <span class="iso-choice-desc">Patient escalated to external hospital or inpatient care for monitoring.</span>
+              </span>
+            </label>
+            <label class="iso-choice-card" data-iso-choice-card="active_isolation">
+              <input type="radio" name="clearance_status" value="active_isolation" class="iso-choice-radio">
+              <span class="iso-choice-copy">
+                <strong class="iso-choice-title">
+                  <span class="iso-dot" aria-hidden="true"></span>Return to Active Home Isolation
+                </strong>
+                <span class="iso-choice-desc">Discharged from inpatient care and continuing monitored isolation prior to final clearance.</span>
               </span>
             </label>
           </div>
@@ -193,12 +259,61 @@ if (!empty($canArchive) || ($filters['status'] ?? '') === 'archived') {
   </div>
 </div>
 
+<!-- Single Reusable Extend Isolation Window Modal -->
+<div class="modal fade iso-modal" id="extendIsolationModal" tabindex="-1" aria-labelledby="extendIsolationModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+    <form method="POST" action="" class="modal-content" data-iso-extend-form>
+      <?= csrf_field() ?>
+      <?= $returnInputs() ?>
+      <div class="modal-header">
+        <div>
+          <h5 class="modal-title" id="extendIsolationModalLabel">Extend Isolation Window</h5>
+          <p class="iso-modal-sub mb-0">Adjust total isolation days when symptoms persist or additional monitoring is required.</p>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div class="iso-modal-summary">
+          <div class="iso-modal-summary-patient" data-iso-extend-patient>—</div>
+          <div class="iso-modal-summary-meta">
+            <span data-iso-extend-condition>—</span>
+            <span aria-hidden="true">·</span>
+            <span class="iso-mono" data-iso-extend-window>—</span>
+          </div>
+        </div>
+
+        <div class="iso-modal-section">
+          <label class="iso-section-eyebrow" for="extendIsolationDays">01 · Updated Total Duration (Days)</label>
+          <input type="number" name="isolation_days" id="extendIsolationDays" min="1" max="90" class="form-control form-control-sm iso-mono" required>
+          <div class="iso-schedule-preview mt-2">
+            <span class="iso-schedule-preview-label">Revised isolation window</span>
+            <strong class="iso-mono" data-iso-extend-preview>—</strong>
+          </div>
+        </div>
+
+        <div class="iso-modal-section mb-0">
+          <label class="iso-section-eyebrow" for="extendIsolationNotes">02 · Reason / Extension Note (Optional)</label>
+          <textarea name="notes" id="extendIsolationNotes" rows="3" class="form-control form-control-sm" placeholder="Lesions still not crusted on Day 7; extended +3 days pending re-evaluation..." maxlength="1000"></textarea>
+        </div>
+      </div>
+      <div class="modal-footer iso-modal-footer">
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" class="btn btn-primary btn-sm">
+          <i class="bi bi-calendar-plus" aria-hidden="true"></i> Save Updated Window
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <!-- Log Communicable Disease / Isolation Case Modal -->
 <div class="modal fade iso-modal" id="logIsolationModal" tabindex="-1" aria-labelledby="logIsolationModalLabel" aria-hidden="true"
-     x-data="isolationLogForm(<?= esc((string) json_encode(['defaultDays' => $defaultDays, 'today' => $today, 'searchUrl' => site_url('/api/patients/search?q=')]), 'attr') ?>)">
+     x-data="isolationLogForm(<?= esc((string) json_encode($logConfig, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), 'attr') ?>)">
   <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
     <form method="POST" action="<?= esc(site_url('/clinic/isolation/store'), 'attr') ?>" class="modal-content">
       <?= csrf_field() ?>
+      <?= $returnInputs() ?>
+      <input type="hidden" name="encounter_id" :value="encounterId || ''">
       <div class="modal-header">
         <div>
           <h5 class="modal-title" id="logIsolationModalLabel">Log Communicable Disease / Isolation Case</h5>
@@ -207,6 +322,13 @@ if (!empty($canArchive) || ($filters['status'] ?? '') === 'archived') {
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <div class="modal-body">
+        <template x-if="encounterId">
+          <div class="alert alert-info py-2 px-3 small mb-3 d-flex align-items-center gap-2" role="status">
+            <i class="bi bi-link-45deg" aria-hidden="true"></i>
+            <span>Linked to Clinic Encounter <strong class="iso-mono" x-text="'#' + encounterId"></strong>.</span>
+          </div>
+        </template>
+
         <!-- 01 · Patient -->
         <div class="iso-modal-section">
           <div class="iso-section-eyebrow">01 · Patient (Student or Employee)</div>
@@ -279,13 +401,13 @@ if (!empty($canArchive) || ($filters['status'] ?? '') === 'archived') {
             </div>
             <div class="col-12 col-md-6" x-show="condition === 'other'">
               <label for="isoConditionOther" class="form-label">Specify Illness</label>
-              <input type="text" name="condition_other" id="isoConditionOther" class="form-control form-control-sm" placeholder="Enter illness name" maxlength="100" :required="condition === 'other'">
+              <input type="text" name="condition_other" id="isoConditionOther" class="form-control form-control-sm" x-model="conditionOther" placeholder="Enter illness name" maxlength="100" :required="condition === 'other'">
             </div>
             <div class="col-12 col-sm-4">
               <label for="isoStartDateDisplay" class="form-label">Isolation Start Date</label>
               <input type="text" class="form-control form-control-sm" id="isoStartDateDisplay"
                      data-datepicker data-target="#isoStartDateIso" placeholder="MM/DD/YYYY">
-              <input type="hidden" name="isolation_start_date" id="isoStartDateIso" value="<?= esc($today, 'attr') ?>" x-model="startDate" @input="startDate = $el.value" @change="startDate = $el.value" required>
+              <input type="hidden" name="isolation_start_date" id="isoStartDateIso" value="<?= esc($logConfig['initial']['startDate'], 'attr') ?>" x-model="startDate" @input="startDate = $el.value" @change="startDate = $el.value" required>
             </div>
             <div class="col-6 col-sm-4">
               <label for="isoDays" class="form-label">Duration (Days)</label>
@@ -293,7 +415,7 @@ if (!empty($canArchive) || ($filters['status'] ?? '') === 'archived') {
             </div>
             <div class="col-6 col-sm-4">
               <label for="isoStatus" class="form-label">Initial Status</label>
-              <select name="clearance_status" id="isoStatus" class="form-select form-select-sm">
+              <select name="clearance_status" id="isoStatus" class="form-select form-select-sm" x-model="initialStatus">
                 <option value="active_isolation">Active Isolation</option>
                 <option value="hospitalized">Hospitalized</option>
               </select>
@@ -302,7 +424,7 @@ if (!empty($canArchive) || ($filters['status'] ?? '') === 'archived') {
 
           <div class="iso-schedule-preview">
             <span class="iso-schedule-preview-label">Estimated isolation window</span>
-            <strong class="iso-mono" x-text="(startDate || '—') + ' → ' + previewEndDate()"></strong>
+            <strong class="iso-mono" x-text="formatDisplayDate(startDate) + ' → ' + previewEndDate()"></strong>
             <span class="iso-schedule-preview-days" x-text="(days || 1) + ((Number(days) === 1) ? ' calendar day' : ' calendar days')"></span>
           </div>
         </div>

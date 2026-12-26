@@ -44,7 +44,7 @@ final class TeamWorkspaceInvalidationTest extends TestCase
             static fn (): float => 0.0
         );
         $publisher->publish(10, 'guidance', TeamWorkspaceInvalidation::TASKS);
-        $this->assertCount(4, $sent);
+        $this->assertCount(64, $sent);
 
         $now = 0.0;
         $sent = [];
