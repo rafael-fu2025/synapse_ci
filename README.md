@@ -146,7 +146,7 @@ Campus MIS authentication needs authorized server-side configuration. Without it
 
 ```sh
 php spark migrate --all
-php spark db:seed PermissionsAndRolesSeeder
+php spark db:seed DatabaseSeeder
 php spark synapse:superadmin
 ```
 
